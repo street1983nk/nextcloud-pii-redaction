@@ -170,3 +170,4 @@ Resume file: None
 | 261128-jxe | 2026-11-28 | fetch_corpus names the refused file and the reason (run 46141427114 amd64 refused a corpus file without naming it; arm64 and local check of all 10 files clean) | done, push pending |
 | 261128-omr | 2026-11-28 | convert_corpus time limit 1800 s for the arm64 BuFI conversion (Befund A) | done, push pending |
 | 261128-qaa | 2026-11-28 | soffice diagnosis: why 1800107_pdf.odt needs 4.4 GB and how long 1800107_pdf.docx needs (measurement only) | done, push pending |
+| 261128-st4 | 2026-11-28 | pixel pre-check, render_timeout and soffice address space 2304 MiB | done, push pending |
