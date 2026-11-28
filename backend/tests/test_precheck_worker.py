@@ -197,3 +197,24 @@ def test_the_module_prints_and_logs_nothing() -> None:
     assert "print(" not in source
     assert "logging" not in source
     assert "sys.stderr" not in source
+
+
+# -- quick 261128-st4: the pixel check of stage B2 ------------------------------------------
+
+
+@pytest.mark.parametrize("fmt", ["docx", "odt"])
+def test_a_pixel_bomb_package_is_too_large_and_a_bufi_shaped_one_passes(tmp_path: Path, fmt: str) -> None:
+    from tests.intake_builders import bomb_images, bufi_images, docx_package, odt_package
+
+    build = docx_package if fmt == "docx" else odt_package
+    bomb = precheck.judge(build(tmp_path / f"bomb.{fmt}", bomb_images()), fmt)  # type: ignore[arg-type]
+    assert bomb == {"verdict": "too_large", "format": None, "pages": None, "signed": False, "ownerProtected": False}
+    bufi = precheck.judge(build(tmp_path / f"bufi.{fmt}", bufi_images()), fmt)  # type: ignore[arg-type]
+    assert (bufi["verdict"], bufi["format"]) == ("ok", fmt)
+
+
+def test_the_zip_structure_is_judged_before_the_pixels(tmp_path: Path) -> None:
+    from tests.intake_builders import bomb_images, docx_package
+
+    package = docx_package(tmp_path / "both.docx", bomb_images(), [("../escape.png", b"x")])
+    assert precheck.judge(package, "docx")["verdict"] == "unsafe_content"

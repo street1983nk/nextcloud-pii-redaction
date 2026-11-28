@@ -397,3 +397,16 @@ def test_every_sanitize_case_of_the_corpus_passes_the_counter_check(corpus: Corp
     assert manifest[name]["sanitize"] is True
     out, _ = _clean(corpus, name, tmp_path)
     _passes_the_counter_check(out)
+
+
+# -- quick 261128-st4: the cleaned copy is measured again ----------------------------------
+
+
+def test_a_pixel_bomb_is_too_large_on_the_cleaned_copy_and_leaves_no_output(tmp_path: Path) -> None:
+    from tests.intake_builders import bomb_images, docx_package
+
+    source = docx_package(tmp_path / "bomb.docx", bomb_images())
+    out = tmp_path / "out.docx"
+    with pytest.raises(Rejected, match="too_large"):
+        sanitize(source, out, "docx")
+    assert not out.exists()

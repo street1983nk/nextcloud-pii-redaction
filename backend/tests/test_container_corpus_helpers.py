@@ -374,3 +374,17 @@ async def test_harness_the_download_copies_and_hashes(tmp_path: Path) -> None:
     small = await world.fetch(None, CLAIM, tmp_path / "src2", max_bytes=3)
     assert not small.ok
     assert not (tmp_path / "src2").exists()
+
+
+async def test_harness_a_pixel_bomb_is_refused_before_soffice(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.intake_builders import bomb_images, docx_package
+
+    source = docx_package(tmp_path / "bomb.docx", bomb_images())
+    fake = FakeSoffice()
+    watched = _watched(monkeypatch, fake)
+
+    run = await product_path.run_product(source, 990_307, tmp_path / "root", watched, in_process_child)
+
+    assert (run.result, run.reason) == ("failed", "too_large")
+    assert fake.sources == []
+    assert watched.end is None
