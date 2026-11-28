@@ -58,5 +58,17 @@ ZIP_MAX_DEPTH: Final = 0
 # One XML part is read at most as large as a member may be.
 XML_MAX_PART_BYTES: Final = ZIP_MAX_MEMBER_BYTES
 
+# Images of a DOCX or ODT package, counted from their headers and never decoded
+# (owner 28.11.2026, quick 261128-st4, intake/imagecheck.py). 1800107_pdf.odt holds
+# 945,375,721 pixels, 3.78 GB decoded at four bytes each, and drove soffice to a
+# VmPeak of 4.58 GB; BMBF_BuFI-2024 holds 158,065,325 and converts. One frame stays
+# bounded by MAX_IMAGE_PIXELS. The RLIMIT_AS of soffice is the security boundary,
+# this count is the first line in front of it.
+MAX_PACKAGE_PIXELS: Final = 400_000_000
+# Embedded signature hits, data URIs or office:binary-data elements in one member.
+MAX_EMBEDDED_HITS: Final = 4096
+# SVG data URIs inside SVG data URIs, counted from the member.
+MAX_IMAGE_NESTING: Final = 3
+
 # The compound file directory of an encrypted Office document is read at most this far.
 CFB_MAX_DIRECTORY_BYTES: Final = 4 * MIB
