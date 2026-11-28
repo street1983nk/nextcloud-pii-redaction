@@ -15,16 +15,19 @@ Nextcloud side replaced). A refusal of the pre-check or the page cap is a
 result with its reason, not a failure. While soffice runs, a sampler reads
 VmPeak, VmHWM and the address space limit of every soffice.bin of this uid.
 soffice_corpus in tests/out/measurements.json gets one entry per file;
-ci/soffice_cap.py derives the cap from both architectures (step 4); the value
-in sandbox/profiles.py is set only after that (address_space stays None).
+ci/soffice_cap.py derives the cap from both architectures (step 4). Owner
+28.11.2026 (quick 261128-st4): the cap is 2304 MiB from BuFI odt; the pixel
+pre-check refuses 1800107_pdf.odt and .docx with too_large before soffice, and
+where soffice ran, it ran under exactly the product cap.
 
 Step 5, the negative test: a probe (tests/probes/as_cap.py) puts a cap of
 256 MiB in front of soffice inside the product jail. The file must end as
-failed with a reason of the closed list, without an exception out of the
-runner, without a zombie and without a left job profile or pipe socket. Its
-positive control runs the same file with the same probe and a cap of 4 GiB:
-it converts, and the sampler sees exactly that limit on soffice.bin, so the
-refusal comes from the cap and not from the probe.
+failed/render_failed (an abort under the cap is never too_large, quick
+261128-st4), without an exception out of the runner, without a zombie and
+without a left job profile or pipe socket. Its positive control runs the same
+file with the same probe at the product cap of the soffice profile (the probe
+can only lower a limit): it converts, and the sampler sees exactly that limit
+on soffice.bin, so the refusal comes from the cap and not from the probe.
 
 Lines in the job log:
 
@@ -49,6 +52,7 @@ from typing import Any, Final
 import pymupdf
 import pytest
 
+from pii_redaction_backend.sandbox.profiles import PROFILES
 from pii_redaction_backend.sandbox.reaper import become_subreaper
 from pii_redaction_backend.workers import child, soffice
 from tests import product_path
@@ -70,11 +74,17 @@ CAPPED_JOB: Final = 990_391
 MIB: Final = 1024 * 1024
 # One step of the 256 MiB grid of D-02-13, below the 360 MiB VmPeak of the made files (run 46123496042).
 TEST_CAP: Final = 256 * MIB
-CONTROL_CAP: Final = 4096 * MIB
+# The product cap (owner 28.11.2026): the probe sets soft and hard to it, never above.
+_PRODUCT_CAP = PROFILES["soffice"].address_space
+assert _PRODUCT_CAP is not None
+CONTROL_CAP: Final = _PRODUCT_CAP
 CAP_PROBE: Final = Path(__file__).with_name("probes") / "as_cap.py"
 # The product command, taken before any test patches it (capped_command).
 PRODUCT_COMMAND: Final = soffice.command
 RESULTS: Final = frozenset({"review", "failed", "confirm"})
+# Quick 261128-st4: the conversions of the pixel bomb and of BuFI.
+BOMB_DERIVED: Final = ("1800107_pdf.odt", "1800107_pdf.docx")
+BUFI_DERIVED: Final = ("BMBF_BuFI-2024_Hauptband_pdf.odt", "BMBF_BuFI-2024_Hauptband_pdf.docx")
 DASH: Final = "-"
 
 
@@ -374,13 +384,22 @@ async def test_the_real_corpus_goes_through_the_product_path_and_soffice_is_meas
         assert (entry["grund"] is not None) == (entry["ergebnis"] == "failed"), (name, report)
         if entry["format"] == "pdf":
             assert entry["soffice_ende"] is None, (name, report)
-    # Positive control of the sampler: where soffice ran, it was seen, with no cap (address_space None).
+    # Positive control of the sampler: where soffice ran, it was seen, under the product cap.
     for name, entry in entries.items():
         if entry["soffice_ende"] is not None:
             assert entry["samples"] > 0, (name, report)
             assert entry["soffice_vmpeak_kb"] > 0, (name, report)
-            assert entry["as_limit"] == "unlimited", (name, report)
+            assert entry["as_limit"] == str(PROFILES["soffice"].address_space), (name, report)
     assert any(entry["soffice_ende"] is not None for entry in entries.values()), report
+    # Quick 261128-st4: the pixel bomb never reaches soffice, BuFI still does.
+    for name in BOMB_DERIVED:
+        bomb = entries[name]
+        assert (bomb["ergebnis"], bomb["grund"], bomb["soffice_ende"]) == ("failed", "too_large", None), (
+            name,
+            report,
+        )
+    for name in BUFI_DERIVED:
+        assert entries[name]["soffice_ende"] is not None, (name, report)
     assert jail_marks == 0, report
     assert left == {}, report
     assert zombies == [], report

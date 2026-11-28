@@ -2,9 +2,11 @@
 
 usage: python -I as_cap.py <bytes> <absolute command> [args ...]
 
-The soffice profile has no address space limit until plan 02-24 has measured
-one, and the jail reads its profile in its own process, so a test cannot
-patch a value into it. The negative test of test_container_corpus.py instead
+The soffice profile has a cap of its own since quick 261128-st4 (2304 MiB,
+owner 28.11.2026), and the jail reads its profile in its own process, so a
+test cannot patch a value into it. The probe can only lower that cap: a
+higher value fails with EPERM, because the jail set the hard limit already.
+The negative test of test_container_corpus.py instead
 puts this probe in front of soffice inside the product jail: it sets soft and
 hard limit to <bytes> and replaces itself with the command, so soffice and
 everything it starts inherit exactly that cap. Exit 2 for wrong arguments;

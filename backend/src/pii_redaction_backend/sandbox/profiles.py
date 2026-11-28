@@ -135,13 +135,20 @@ PROFILES: Final[Mapping[str, Profile]] = types.MappingProxyType(
         "precheck": _profile("precheck", wall_s=60, address_space=GIB, file_size=MIB, deny_connect=True),
         # The sanitizer writes the cleaned copy of the source.
         "sanitize": _profile("sanitize", wall_s=60, address_space=GIB, file_size=SANITIZE_FILE_SIZE, deny_connect=True),
-        # LibreOffice: 120 s like phase 1; no address space limit until plan
-        # 02-24 has measured it (D-02-13); it opens many files at start.
+        # LibreOffice: 120 s like phase 1; it opens many files at start.
         # It may bind its own pipe, connect() is refused (see above).
+        # RLIMIT_AS (D-02-13), owner 2026-11-28, quick 261128-st4: the security
+        # boundary against decode bombs. 1.5 x VmPeak 1432624 kB of
+        # BMBF_BuFI-2024_Hauptband_pdf.odt (arm64, run 46167327129), the highest
+        # outside the pixel bomb, rounded up to a multiple of 256 MiB = 2304 MiB.
+        # 1800107_pdf.odt (VmPeak 4576892 kB, 945,375,721 pixels, run 46177278034)
+        # is excluded: the pixel pre-check (intake/imagecheck.py) refuses it before
+        # soffice starts. The tiny ODT of it peaks at 870400 kB. An abort under the
+        # cap ends as render_failed with nothing left behind.
         "soffice": _profile(
             "soffice",
             wall_s=120,
-            address_space=None,
+            address_space=2304 * MIB,
             file_size=512 * MIB,
             open_files=1024,
             read_paths=SOFFICE_READ,

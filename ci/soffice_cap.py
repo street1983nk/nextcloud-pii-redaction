@@ -23,7 +23,11 @@ the merged form): soffice ended without a PDF for a file of the set (time
 limit or crash); its VmPeak is only a lower bound, so the cap would rest on
 a guess, and the owner decides first (its sampled value still counts toward
 the highest VmPeak, never against it). The one-architecture form prints the
-same lines and exits 0 for an incomplete set, so the CI log shows it.
+same lines and exits 0 for an incomplete set, so the CI log shows it. A file
+the pre-check refuses (the pixel bomb 1800107_pdf.odt/.docx since quick
+261128-st4) never reaches soffice: its entry has no soffice end and no VmPeak,
+counts neither toward the highest VmPeak nor as incomplete, and the comment
+names it "no soffice (too_large)".
 
 Lines:
 

@@ -121,8 +121,9 @@ jobs:
       # of every derived file counted and sized, and copies of the 1800107
       # conversions with 1x1 images (ci/soffice_diag.py), in a throwaway
       # container without network. Both architectures, since it takes seconds;
-      # the soffice runs of the diagnosis are amd64 only (job budget, see
-      # tests/test_container_soffice_diag.py). The folder stays in RUNNER_TEMP
+      # since quick 261128-st4 the tiny copies feed the gate of the pixel
+      # pre-check and of render_timeout on both architectures
+      # (tests/test_container_soffice_diag.py). The folder stays in RUNNER_TEMP
       # and is never uploaded.
       - name: Inventory the images of the derived files and make the tiny copies
         run: |
