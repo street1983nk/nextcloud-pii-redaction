@@ -50,6 +50,8 @@ SKELETON_EXTRA = frozenset(
         "exit_code",
         "signal",
         "stderr_tail",
+        # Quick 261128-st4: the CPU seconds of a failed child (a number), for render_timeout.
+        "cpu_s",
     }
 )
 

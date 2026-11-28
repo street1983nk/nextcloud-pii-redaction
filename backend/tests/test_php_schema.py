@@ -62,6 +62,7 @@ CLOSED_LISTS = {
         "too_large",
         "unsafe_content",
         "signature_declined",
+        "render_timeout",
     ],
     "Stage": ["waiting", "fetching", "checking", "converting", "rendering", "done"],
     "Task": ["analyze", "apply", "purge"],

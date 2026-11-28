@@ -236,6 +236,7 @@ final class JobServiceTest extends TestCase {
 		yield 'out_of_memory' => ['out_of_memory'];
 		yield 'leak_detected' => ['leak_detected'];
 		yield 'repeatedly_stuck' => ['repeatedly_stuck'];
+		yield 'render_timeout' => ['render_timeout'];
 	}
 
 	#[DataProvider('errorReasons')]

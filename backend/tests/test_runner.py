@@ -729,26 +729,78 @@ async def test_exit_71_of_soffice_marks_the_jail_too(fake: Fake) -> None:
     assert fake.jail_marks == 1
 
 
-@pytest.mark.parametrize(
-    "error",
-    [child.ChildTimeout(), child.ChildFailed(-SIGXFSZ), child.ChildFailed(-SIGXCPU), child.ChildFailed(2)],
-    ids=["timeout", "sigxfsz", "sigxcpu", "exit2"],
-)
-async def test_failures_of_render_or_soffice_stay_render_failed(fake: Fake, error: Exception) -> None:
+# Quick 261128-st4: how a child ended, by a plain word. The exception is built in the
+# test body, so a missing keyword fails the test and never the collection.
+_EXITS = {
+    "sigxcpu_signal": -SIGXCPU,
+    "sigxcpu_exit": 128 + SIGXCPU,
+    "sigkill_exit_at_limit": 137,
+    "sigkill_signal_at_limit": -9,
+    "sigkill_exit_low_cpu": 137,
+    "sigkill_exit_no_cpu": 137,
+    "abort_exit": 134,
+    "abort_signal": -6,
+    "exit1": 1,
+    "exit2": 2,
+    "sigxfsz": -SIGXFSZ,
+    "exit71": 71,
+}
+# CPU seconds of run 46177278034 (125.2 at the 125 s limit of the soffice profile).
+_CPU = {"sigkill_exit_at_limit": 125.2, "sigkill_signal_at_limit": 124.0, "sigkill_exit_low_cpu": 10.0}
+
+
+def _ended(word: str) -> Exception:
+    if word == "timeout":
+        return child.ChildTimeout()
+    if word in _CPU:
+        return child.ChildFailed(_EXITS[word], cpu_s=_CPU[word])
+    return child.ChildFailed(_EXITS[word])
+
+
+async def _soffice_ends(fake: Fake, word: str) -> None:
     fake.source = _docx_bytes()
     fake.verdict = _docx_verdict()
     fake.cleaned = _cleaned()
-    fake.convert_error = error
+    fake.convert_error = _ended(word)
     fake.claims = [_claim(expected="docx")]
     await fake.runner().run_once()
-    assert fake.acks() == [("ack", "failed", {"reason": Reason.RENDER_FAILED})]
 
-    second = Fake(fake.root / "second")
-    second.child_errors = {"render": error}
-    second.claims = [_claim()]
-    await second.runner().run_once()
-    assert second.acks() == [("ack", "failed", {"reason": Reason.RENDER_FAILED})]
-    assert fake.jail_marks == second.jail_marks == 0
+
+@pytest.mark.parametrize("word", ["timeout", "sigxfsz", "sigxcpu_signal", "exit2", "sigkill_exit_at_limit"])
+async def test_failures_of_render_stay_render_failed(fake: Fake, word: str) -> None:
+    fake.child_errors = {"render": _ended(word)}
+    fake.claims = [_claim()]
+    await fake.runner().run_once()
+    assert fake.acks() == [("ack", "failed", {"reason": Reason.RENDER_FAILED})]
+    assert fake.jail_marks == 0
+
+
+@pytest.mark.parametrize(
+    "word", ["timeout", "sigxcpu_signal", "sigxcpu_exit", "sigkill_exit_at_limit", "sigkill_signal_at_limit"]
+)
+async def test_soffice_stopped_by_its_wall_clock_or_cpu_limit_is_render_timeout(fake: Fake, word: str) -> None:
+    await _soffice_ends(fake, word)
+    assert fake.acks() == [("ack", "failed", {"reason": Reason["RENDER_TIMEOUT"]})]
+    assert fake.jail_marks == 0
+
+
+@pytest.mark.parametrize(
+    "word",
+    ["sigkill_exit_low_cpu", "sigkill_exit_no_cpu", "abort_exit", "abort_signal", "exit1", "sigxfsz", "exit71"],
+)
+async def test_every_other_soffice_failure_stays_render_failed(fake: Fake, word: str) -> None:
+    await _soffice_ends(fake, word)
+    assert fake.acks() == [("ack", "failed", {"reason": Reason.RENDER_FAILED})]
+    assert fake.jail_marks == (1 if word == "exit71" else 0)
+
+
+async def test_a_soffice_failure_logs_its_cpu_seconds_and_word(fake: Fake, caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.INFO, logger="pii_redaction_backend"):
+        await _soffice_ends(fake, "sigkill_exit_at_limit")
+    (record,) = [record for record in caplog.records if record.getMessage() == "render step failed"]
+    assert record.__dict__["cpu_s"] == 125.2
+    assert record.__dict__["exit_code"] == 137
+    assert record.__dict__["reason"] == "render_timeout"
 
 
 async def test_exit_71_of_the_placeholder_marks_the_jail(fake: Fake) -> None:
@@ -768,6 +820,16 @@ def test_the_child_failure_words() -> None:
     assert reason("sanitize", child.ChildFailed(1)) is Reason.DAMAGED
     assert reason("render", child.ChildTimeout()) is Reason.RENDER_FAILED
     assert reason("soffice", child.ChildFailed(-SIGXFSZ)) is Reason.RENDER_FAILED
+    timeout = Reason["RENDER_TIMEOUT"]
+    for word in ("timeout", "sigxcpu_signal", "sigxcpu_exit", "sigkill_exit_at_limit", "sigkill_signal_at_limit"):
+        assert reason("soffice", _ended(word)) is timeout, word
+    for word in ("sigkill_exit_low_cpu", "sigkill_exit_no_cpu", "abort_exit", "abort_signal", "exit1", "exit71"):
+        assert reason("soffice", _ended(word)) is Reason.RENDER_FAILED, word
+    # Only soffice knows render_timeout; render keeps render_failed, the checks keep their words.
+    assert reason("render", _ended("sigxcpu_signal")) is Reason.RENDER_FAILED
+    assert reason("render", _ended("sigkill_exit_at_limit")) is Reason.RENDER_FAILED
+    assert reason("precheck", _ended("sigkill_exit_at_limit")) is Reason.DAMAGED
+    assert reason("sanitize", _ended("timeout")) is Reason.TOO_LARGE
 
 
 async def test_a_stale_source_sends_no_ack_and_clears_the_folder(fake: Fake) -> None:

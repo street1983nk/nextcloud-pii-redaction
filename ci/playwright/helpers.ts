@@ -81,6 +81,7 @@ export const REASONS = [
 	'too_large',
 	'unsafe_content',
 	'signature_declined',
+	'render_timeout',
 ] as const;
 export type JobStatus = (typeof STATUSES)[number];
 export type JobStage = (typeof STAGES)[number];

@@ -206,6 +206,31 @@ def test_a_signal_is_reported_apart_from_the_exit_code() -> None:
     assert "Fatal" not in str(failed)
 
 
+def test_the_cpu_seconds_are_a_keyword_that_defaults_to_none() -> None:
+    # Quick 261128-st4: the positional signature stays, cpu_s is new and optional.
+    failed = child.ChildFailed(137, "tail")
+    assert (failed.exit_code, failed.signal, failed.stderr_tail) == (137, None, "tail")
+    assert getattr(failed, "cpu_s", "missing") is None
+    measured = child.ChildFailed(-9, cpu_s=124.0)
+    assert (measured.signal, measured.cpu_s) == (9, 124.0)
+    assert "124" not in str(measured)
+
+
+@pytest.mark.linux
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="the jail needs Linux")
+async def test_a_failed_child_carries_the_cpu_seconds_it_burnt(tmp_path: Path) -> None:
+    script = tmp_path / "burn.py"
+    lines = ["import sys, time", "start = time.process_time()", "while time.process_time() - start < 1.0:"]
+    script.write_text("\n".join([*lines, "    pass", "sys.exit(3)", ""]), encoding="utf-8")
+
+    with pytest.raises(child.ChildFailed) as failure:
+        await child.run_child([sys.executable, "-I", str(script)], **_jailed(tmp_path), timeout_s=30)
+
+    assert failure.value.exit_code == 3
+    assert failure.value.cpu_s is not None
+    assert failure.value.cpu_s >= 0.5
+
+
 TMP = "/tmp"  # noqa: S108 - the soffice profile root under test, nothing is written there
 JOB = f"{TMP}/lo-1"
 SOFFICE_ENV_VALUES = {

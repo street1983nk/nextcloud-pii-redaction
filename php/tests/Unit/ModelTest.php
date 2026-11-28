@@ -38,7 +38,7 @@ final class ModelTest extends TestCase {
 
 	public function testReasonIsTheClosedList(): void {
 		self::assertSame(
-			['encrypted_pdf', 'unsupported_format', 'too_many_pages', 'out_of_memory', 'repeatedly_stuck', 'leak_detected', 'check_error', 'original_changed', 'original_deleted', 'target_not_writable', 'backend_state_lost', 'download_blocked', 'not_readable', 'render_failed', 'backend_unavailable', 'e2e_encrypted', 'encrypted_document', 'wrong_type', 'damaged', 'too_large', 'unsafe_content', 'signature_declined'],
+			['encrypted_pdf', 'unsupported_format', 'too_many_pages', 'out_of_memory', 'repeatedly_stuck', 'leak_detected', 'check_error', 'original_changed', 'original_deleted', 'target_not_writable', 'backend_state_lost', 'download_blocked', 'not_readable', 'render_failed', 'backend_unavailable', 'e2e_encrypted', 'encrypted_document', 'wrong_type', 'damaged', 'too_large', 'unsafe_content', 'signature_declined', 'render_timeout'],
 			self::values(Reason::cases()),
 		);
 	}
@@ -57,7 +57,7 @@ final class ModelTest extends TestCase {
 			self::values($refusals),
 		);
 		self::assertSame(
-			['out_of_memory', 'repeatedly_stuck', 'leak_detected', 'check_error', 'original_changed', 'original_deleted', 'target_not_writable', 'backend_state_lost', 'download_blocked', 'not_readable', 'render_failed', 'backend_unavailable', 'e2e_encrypted', 'signature_declined'],
+			['out_of_memory', 'repeatedly_stuck', 'leak_detected', 'check_error', 'original_changed', 'original_deleted', 'target_not_writable', 'backend_state_lost', 'download_blocked', 'not_readable', 'render_failed', 'backend_unavailable', 'e2e_encrypted', 'signature_declined', 'render_timeout'],
 			self::values($others),
 		);
 	}

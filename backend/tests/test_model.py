@@ -41,6 +41,7 @@ def test_reason_is_the_skeleton_list() -> None:
         "too_large",
         "unsafe_content",
         "signature_declined",
+        "render_timeout",
     ]
 
 
