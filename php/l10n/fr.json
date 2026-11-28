@@ -57,6 +57,8 @@
         "The copy could not be requested. Try again.": "La copie n'a pas pu être demandée. Réessayez.",
         "The file could not be displayed": "Le fichier n'a pas pu être affiché",
         "It may be damaged. Save it as PDF and analyse that.": "Il est peut-être endommagé. Enregistrez-le en PDF et analysez celui-ci.",
+        "The document is too complex to convert": "Le document est trop complexe pour la conversion",
+        "Upload it as PDF and analyse that.": "Téléversez-le en PDF et analysez celui-ci.",
         "Not enough memory": "Mémoire insuffisante",
         "The analysis was stopped. Start it again later.": "L'analyse a été interrompue. Relancez-la plus tard.",
         "The analysis got stuck": "L'analyse s'est bloquée",

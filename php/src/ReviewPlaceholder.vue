@@ -323,6 +323,8 @@ function failure(reason: string | null): [string, string] {
 	switch (reason) {
 	case 'render_failed':
 		return [t('pii_redaction', 'The file could not be displayed'), t('pii_redaction', 'It may be damaged. Save it as PDF and analyse that.')]
+	case 'render_timeout':
+		return [t('pii_redaction', 'The document is too complex to convert'), t('pii_redaction', 'Upload it as PDF and analyse that.')]
 	case 'out_of_memory':
 		return [t('pii_redaction', 'Not enough memory'), t('pii_redaction', 'The analysis was stopped. Start it again later.')]
 	case 'repeatedly_stuck':

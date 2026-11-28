@@ -29,6 +29,8 @@ Je Grund zwei Zeilen: T = Titel, A = Abhilfe-Satz.
 | `damaged` A | Open it in the original program, save it again and analyse that. | Im ursprünglichen Programm öffnen, neu speichern und diese analysieren. | Im ursprünglichen Programm öffnen, neu speichern und diese analysieren. | Ouvrez-le dans son application d'origine, enregistrez-le à nouveau et analysez celui-ci. |
 | `too_large` T | The file is too large to analyse | Die Datei ist zu groß für die Analyse | Die Datei ist zu groß für die Analyse | Le fichier est trop volumineux pour l'analyse |
 | `too_large` A | It exceeds a safety limit. Split it into smaller files or reduce the images. | Sie überschreitet eine Sicherheitsgrenze. In kleinere Dateien aufteilen oder die Bilder verkleinern. | Sie überschreitet eine Sicherheitsgrenze. In kleinere Dateien aufteilen oder die Bilder verkleinern. | Il dépasse une limite de sécurité. Divisez-le en fichiers plus petits ou réduisez les images. |
+| `render_timeout` T (Quick 261128-st4) | The document is too complex to convert | Das Dokument ist zu aufwendig für die Umwandlung | Das Dokument ist zu aufwendig für die Umwandlung | Le document est trop complexe pour la conversion |
+| `render_timeout` A (Quick 261128-st4) | Upload it as PDF and analyse that. | Als PDF hochladen und diese analysieren. | Als PDF hochladen und diese analysieren. | Téléversez-le en PDF et analysez celui-ci. |
 | `too_many_pages` T | The document has more than 300 pages | Das Dokument hat mehr als 300 Seiten | Das Dokument hat mehr als 300 Seiten | Le document compte plus de 300 pages |
 | `too_many_pages` A | Split it into parts of at most 300 pages and analyse each part. | In Teile mit höchstens 300 Seiten aufteilen und jeden Teil analysieren. | In Teile mit höchstens 300 Seiten aufteilen und jeden Teil analysieren. | Divisez-le en parties de 300 pages au maximum et analysez chaque partie. |
 | `unsafe_content` T | The file contains unsafe parts | Die Datei enthält unsichere Bestandteile | Die Datei enthält unsichere Bestandteile | Le fichier contient des éléments dangereux |
@@ -40,6 +42,8 @@ Je Grund zwei Zeilen: T = Titel, A = Abhilfe-Satz.
 
 Hinweise:
 
+- `too_large` und die Pixel-Vorprüfung (Owner 28.11.2026, Quick 261128-st4): Lehnt die Vorprüfung ein DOCX oder ODT wegen zu vieler Bildpixel ab, lautet der Grund `too_large` mit dem bestehenden Text oben, einen eigenen Pixel-Text gibt es nicht.
+- `render_timeout` (Quick 261128-st4): LibreOffice wurde von seiner Zeit- oder CPU-Grenze gestoppt; der Fehler entsteht erst nach dem Start der Umwandlung und löst wie `render_failed` eine Benachrichtigung aus.
 - `unsupported_format`: bestehende Phase-1-Texte unverändert übernommen; Prüfung ergab keinen Änderungsbedarf.
 - `too_many_pages`: Die Zahl 300 steht fest im Satz (feste Konstante nach D-02-07/D-02-08, kein Platzhalter), in Ziffern für bessere Lesbarkeit.
 - Wortlaut "neu analysieren" statt "erneut starten" aus dem Beispiel D-02-01, damit der Ton zu den Phase-1-Texten passt ("Die Datei neu analysieren.").

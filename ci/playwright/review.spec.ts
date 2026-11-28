@@ -143,6 +143,7 @@ const FAILURE_REASONS = [
 	'backend_state_lost',
 	'target_not_writable',
 	'check_error',
+	'render_timeout',
 ] as const;
 
 const FORGED: ForgedShot[] = [
