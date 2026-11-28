@@ -290,12 +290,21 @@ def docx_package(path: Path, media: list[bytes], extra: list[tuple[str, bytes]] 
     return docx(path, [*members, *(extra or [])])
 
 
+# Well formed parts with their namespaces: the XML check of the pre-check reads them.
+ODT_CONTENT = (
+    b'<?xml version="1.0"?><office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"/>'
+)
+ODT_MANIFEST = (
+    b'<?xml version="1.0"?><manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"/>'
+)
+
+
 def odt_package(path: Path, pictures: list[bytes], extra: list[tuple[str, bytes]] | None = None) -> Path:
     """An ODT: mimetype first and stored, content.xml, META-INF/manifest.xml, the images under Pictures/."""
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr(zipfile.ZipInfo("mimetype"), ODT_MIMETYPE, compress_type=zipfile.ZIP_STORED)
-        archive.writestr("content.xml", b"<office:document-content/>", compress_type=zipfile.ZIP_DEFLATED)
-        archive.writestr("META-INF/manifest.xml", b"<manifest:manifest/>", compress_type=zipfile.ZIP_DEFLATED)
+        archive.writestr("content.xml", ODT_CONTENT, compress_type=zipfile.ZIP_DEFLATED)
+        archive.writestr("META-INF/manifest.xml", ODT_MANIFEST, compress_type=zipfile.ZIP_DEFLATED)
         for number, data in enumerate(pictures, start=1):
             archive.writestr(f"Pictures/{number:04d}.bin", data, compress_type=zipfile.ZIP_DEFLATED)
         for name, data in extra or []:

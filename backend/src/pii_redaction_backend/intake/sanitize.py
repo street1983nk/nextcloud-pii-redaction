@@ -19,7 +19,8 @@ goes; section and table sources and DDE declarations go; office:scripts,
 office:event-listeners, Basic/ and Scripts/ go, with their manifest entries.
 
 Every XML part goes through the one parser of xmlcheck. The copy is checked
-again by zipcheck and xmlcheck before it is handed on (the sanitizer must not
+again by zipcheck, xmlcheck and the pixel count of imagecheck (quick
+261128-st4) before it is handed on (the sanitizer must not
 create a new danger). The report carries two numbers and nothing else.
 Nothing is logged.
 """
@@ -33,6 +34,7 @@ from typing import Any, Final, Literal
 
 from lxml import etree  # pyright: ignore[reportAttributeAccessIssue] - compiled module, no stubs pinned
 
+from pii_redaction_backend.intake.imagecheck import check_images
 from pii_redaction_backend.intake.limits import XML_MAX_PART_BYTES, ZIP_MAX_MEMBER_BYTES
 from pii_redaction_backend.intake.verdict import Rejected
 from pii_redaction_backend.intake.xmlcheck import check_parts, parse_part
@@ -147,6 +149,7 @@ def sanitize(src: Path, dst: Path, fmt: Literal["docx", "odt"]) -> SanitizeRepor
             raise Rejected("too_large")
         report = check_zip(dst)
         check_parts(dst, report.names)
+        check_images(dst)
     except Rejected as rejected:
         dst.unlink(missing_ok=True)
         verdict = rejected.verdict if rejected.verdict == "too_large" else "damaged"

@@ -7,7 +7,10 @@ file claims to be (pdf, docx or odt, from its Nextcloud mime type).
 
 Order: stage A by the bytes (intake.magic), then for a PDF stage C
 (intake.pdfcheck), for a DOCX or ODT stage B (intake.zipcheck) and the XML
-parts (intake.xmlcheck). out.json holds exactly five keys:
+parts (intake.xmlcheck), then stage B2, the header pixels of every image
+(intake.imagecheck, quick 261128-st4: the first line in front of the RLIMIT_AS
+of soffice, which stays the boundary against decode bombs). out.json holds
+exactly five keys:
 verdict (a word of intake.verdict.VERDICTS), format (the format found, null on
 a rejection), pages (int for a PDF, null for DOCX and ODT, whose page count
 comes only from the LibreOffice PDF), signed and ownerProtected (bools,
@@ -41,7 +44,7 @@ def _rejected(verdict: str) -> Answer:
 
 
 def _check(source: Path, expected: Literal["pdf", "docx", "odt"]) -> Answer:
-    from pii_redaction_backend.intake import magic, pdfcheck, xmlcheck, zipcheck
+    from pii_redaction_backend.intake import imagecheck, magic, pdfcheck, xmlcheck, zipcheck
 
     found = magic.detect(source, expected)
     if found == "pdf":
@@ -54,6 +57,7 @@ def _check(source: Path, expected: Literal["pdf", "docx", "odt"]) -> Answer:
             "ownerProtected": report.owner_protected,
         }
     xmlcheck.check_parts(source, zipcheck.check_zip(source).names)
+    imagecheck.check_images(source)
     return {"verdict": OK, "format": found, "pages": None, "signed": False, "ownerProtected": False}
 
 
