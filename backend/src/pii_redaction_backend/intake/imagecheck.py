@@ -38,7 +38,6 @@ import base64
 import binascii
 import re
 import struct
-import urllib.parse
 import zlib
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -158,6 +157,7 @@ BUDGET_FLOOR: Final = 100_000
 _SVG_TAG: Final = re.compile(r"<(?:[A-Za-z_][\w.\-]*:)?svg[\s/>]")
 _DATA_URI: Final = re.compile(r"data:image/([\w.+\-]+)((?:;[\w.+\-=]*)*),([^\"'()<>]*)", re.IGNORECASE)
 _BINARY_DATA: Final = re.compile(r"<(?:[\w.\-]+:)?binary-data\b[^<>]*>([^<]*)<")
+_PERCENT: Final = re.compile(rb"%([0-9A-Fa-f]{2})")
 
 RASTER: Final = frozenset({"png", "jpeg", "gif", "bmp", "tiff", "webp"})
 # What a data URI may carry: an image this module measures.
@@ -610,6 +610,12 @@ def _decode_base64(text: str) -> bytes:
         raise _too_large() from None
 
 
+def _decode_percent(text: str) -> bytes:
+    """RFC 3986 percent decoding as urllib.parse.unquote_to_bytes does it (a bare % stays); urllib
+    itself stays out of the package, only nc.py may import it (tests/test_boundary.py)."""
+    return _PERCENT.sub(lambda match: bytes((int(match.group(1), 16),)), text.encode("utf-8"))
+
+
 def _svg(text: str, depth: int, tally: _Tally) -> None:
     if depth > MAX_IMAGE_NESTING:
         raise _too_large()
@@ -618,7 +624,7 @@ def _svg(text: str, depth: int, tally: _Tally) -> None:
             raise _too_large()
         mime, params, payload = match.group(1).lower(), match.group(2).lower(), match.group(3)
         encoded = "base64" in params.split(";")
-        raw = _decode_base64(payload) if encoded else urllib.parse.unquote_to_bytes(payload)
+        raw = _decode_base64(payload) if encoded else _decode_percent(payload)
         kind = _measure(raw, depth + 1, tally)
         if kind not in URI_KINDS or (mime == "svg+xml") != (kind == "svg"):
             raise _too_large()
