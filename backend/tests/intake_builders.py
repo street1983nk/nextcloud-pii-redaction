@@ -1,8 +1,16 @@
-"""Builders for pre-check test files: ZIP packages and compound files, made in tmp_path, never committed."""
+"""Builders for pre-check test files: ZIP packages, compound files and image headers, made in tmp_path.
 
+Never committed as files. Below the compound file follow the shared builders of quick
+261128-st4 (header-only images, EMF and WMF records, packages); no tests live here.
+"""
+
+import base64
+import gzip
 import struct
+import urllib.parse
 import warnings
 import zipfile
+import zlib
 from pathlib import Path
 
 ODT_MIMETYPE = b"application/vnd.oasis.opendocument.text"
@@ -104,3 +112,205 @@ def compound_file(path: Path, streams: list[str]) -> Path:
     struct.pack_into("<109I", header, 0x4C, *difat)
     path.write_bytes(bytes(header) + struct.pack("<128I", *fat) + directory)
     return path
+
+
+# Quick 261128-st4: header-only image builders and packages for the pixel pre-check
+# (intake/imagecheck.py). Nothing here is decoded by the tests: the headers declare
+# their sizes and carry at most a token of image data. The EMF and WMF records are
+# hand built from the specifications field by field (Pillow writes them only on
+# Windows); the section of the specification stands beside each one.
+
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
+def _png_chunk(kind: bytes, data: bytes) -> bytes:
+    """PNG 1.2, 5.3: length, type, data, CRC-32 over type and data."""
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+
+def png_header(width: int, height: int, *, frames: int | None = None, idat: bool = True) -> bytes:
+    """Signature, IHDR (8 bit RGB), an acTL before IDAT when frames is given, one byte of IDAT, IEND."""
+    out = PNG_SIGNATURE + _png_chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+    if frames is not None:
+        out += _png_chunk(b"acTL", struct.pack(">II", frames, 0))
+    if idat:
+        out += _png_chunk(b"IDAT", b"\x00")
+    return out + _png_chunk(b"IEND", b"")
+
+
+def jpeg_header(width: int, height: int, *, sof: int = 0xC0) -> bytes:
+    """SOI, one frame header (ITU T.81 B.2.2, one component), a minimal SOS (B.2.3), EOI."""
+    frame = struct.pack(">BHHB", 8, height, width, 1) + b"\x01\x11\x00"
+    scan = b"\x01\x01\x00\x00\x3f\x00"
+    return (
+        b"\xff\xd8"
+        + bytes((0xFF, sof))
+        + struct.pack(">H", len(frame) + 2)
+        + frame
+        + b"\xff\xda"
+        + struct.pack(">H", len(scan) + 2)
+        + scan
+        + b"\xff\xd9"
+    )
+
+
+def gif_header(screen_width: int, screen_height: int, frames: list[tuple[int, int]]) -> bytes:
+    """GIF89a: logical screen without colour table, one image descriptor per frame, no image data, trailer."""
+    out = b"GIF89a" + struct.pack("<HHBBB", screen_width, screen_height, 0, 0, 0)
+    for width, height in frames:
+        out += b"\x2c" + struct.pack("<HHHHB", 0, 0, width, height, 0) + b"\x02\x00"
+    return out + b"\x3b"
+
+
+def dib_header(width: int, height: int, *, compression: int = 1, core: bool = False) -> bytes:
+    """BITMAPINFOHEADER (40 bytes, MS-WMF 2.2.2.3) or BITMAPCOREHEADER (12 bytes, 2.2.2.2); 1 is BI_RLE8."""
+    if core:
+        return struct.pack("<IHHHH", 12, width, height, 1, 8)
+    return struct.pack("<IiiHHIIiiII", 40, width, height, 1, 8, compression, 2, 0, 0, 0, 0)
+
+
+# RLE8 end of bitmap: two bytes that "decode" to a picture of any declared size.
+RLE8_END = b"\x00\x01"
+
+# MS-EMF 2.3.1: fixed part of each bitmap record and the record offset of offBmiSrc
+# (2.3.1.1 ALPHABLEND 0x72, 2.3.1.2 BITBLT 0x4C, 2.3.1.3 MASKBLT 0x4E, 2.3.1.4 PLGBLT
+# 0x4F, 2.3.1.5 SETDIBITSTODEVICE 0x50, 2.3.1.6 STRETCHBLT 0x4D, 2.3.1.7 STRETCHDIBITS
+# 0x51, 2.3.1.8 TRANSPARENTBLT 0x74), and of offBmiMask for MASKBLT and PLGBLT.
+EMF_FIXED = {0x4C: 100, 0x4D: 108, 0x4E: 128, 0x4F: 140, 0x50: 76, 0x51: 80, 0x72: 108, 0x74: 108}
+EMF_BMI = {0x4C: 84, 0x4D: 84, 0x4E: 84, 0x4F: 96, 0x50: 48, 0x51: 48, 0x72: 84, 0x74: 84}
+EMF_MASK = {0x4E: 112, 0x4F: 124}
+
+
+def emf_record(kind: int, body: bytes) -> bytes:
+    """MS-EMF 2.3: Type (u32), Size (u32, a multiple of 4, header included), the body padded to 4."""
+    body += b"\x00" * (-len(body) % 4)
+    return struct.pack("<II", kind, 8 + len(body)) + body
+
+
+def emf_bitmap_record(kind: int, dib: bytes, *, mask: bytes | None = None) -> bytes:
+    """One bitmap record of MS-EMF 2.3.1 with the DIB (and the mask DIB) behind its fixed part."""
+    fixed = EMF_FIXED[kind]
+    record = bytearray(fixed)
+    struct.pack_into("<II", record, EMF_BMI[kind], fixed, len(dib))
+    struct.pack_into("<II", record, EMF_BMI[kind] + 8, fixed + len(dib), 0)
+    record += dib
+    if mask is not None:
+        struct.pack_into("<II", record, EMF_MASK[kind], len(record), len(mask))
+        struct.pack_into("<II", record, EMF_MASK[kind] + 8, len(record) + len(mask), 0)
+        record += mask
+    record += b"\x00" * (-len(record) % 4)
+    struct.pack_into("<II", record, 0, kind, len(record))
+    return bytes(record)
+
+
+def emf_plus_bitmap(width: int, height: int, *, continued: bool = False) -> bytes:
+    """EMR_COMMENT (MS-EMF 2.3.3) carrying EMF+: EmfPlusObject (MS-EMFPLUS 2.3.5.1, ObjectType Image 5),
+    EmfPlusImage of type Bitmap (2.2.1.4) and its EmfPlusBitmap header (2.2.2.2)."""
+    image = struct.pack("<II", 0xDBC01002, 1) + struct.pack("<iiiII", width, height, width * 4, 0x0026200A, 0)
+    flags = (0x8000 if continued else 0) | (5 << 8)
+    plus = struct.pack("<HHII", 0x4008, flags, 12 + len(image), len(image)) + image
+    data = b"EMF+" + plus
+    return emf_record(0x46, struct.pack("<I", len(data)) + data)
+
+
+def emf(records: list[bytes]) -> bytes:
+    """EMR_HEADER (MS-EMF 2.3.4.2, 88 bytes, " EMF" at offset 40), the records, EMR_EOF (2.3.4.1)."""
+    eof = emf_record(0x0E, struct.pack("<III", 0, 16, 20))
+    body = b"".join(records) + eof
+    header = struct.pack(
+        "<II4i4iIIIIHHIIIiiii",
+        1, 88, 0, 0, 63, 63, 0, 0, 1000, 1000, 0x464D4520, 0x10000, 88 + len(body), len(records) + 2,
+        1, 0, 0, 0, 0, 1024, 768, 320, 240,
+    )  # fmt: skip
+    return header + body
+
+
+def emf_with_dib(width: int, height: int, *, kind: int = 0x51, compression: int = 1, after: bytes = b"") -> bytes:
+    """An EMF whose bitmap record of this kind declares a DIB of width x height; raw bytes may follow it."""
+    dib = dib_header(width, height, compression=compression) + RLE8_END
+    record = emf_bitmap_record(kind, dib, mask=dib if kind in EMF_MASK else None)
+    return emf([record, after] if after else [record])
+
+
+def wmf_record(function: int, params: bytes) -> bytes:
+    """MS-WMF 2.3: RecordSize (u32, in 16 bit words, header included), RecordFunction (u16), parameters."""
+    params += b"\x00" * (len(params) % 2)
+    return struct.pack("<IH", (6 + len(params)) // 2, function) + params
+
+
+def wmf(records: list[bytes], *, placeable: bool = True) -> bytes:
+    """Optional placeable header (MS-WMF 2.3.2.3, key D7 CD C6 9A), META_HEADER (2.3.2.2), records, META_EOF."""
+    body = b"".join(records) + struct.pack("<IH", 3, 0)
+    header = struct.pack("<HHHIHIH", 1, 9, 0x0300, (18 + len(body)) // 2, 0, 3, 0)
+    if not placeable:
+        return header + body
+    words = struct.pack("<IHhhhhHI", 0x9AC6CDD7, 0, 0, 0, 1000, 1000, 1440, 0)
+    checksum = 0
+    for (word,) in struct.iter_unpack("<H", words):
+        checksum ^= word
+    return words + struct.pack("<H", checksum) + header + body
+
+
+# MS-WMF 2.3.1: bytes of parameters in front of the DIB, behind the 6 byte record header.
+WMF_BEFORE_DIB = {0x0F43: 22, 0x0B41: 20, 0x0940: 16, 0x0D33: 18}
+
+
+def wmf_with_dib(
+    width: int, height: int, *, function: int = 0x0F43, after: bytes = b"", placeable: bool = True
+) -> bytes:
+    """A WMF with one DIB record: META_STRETCHDIB (2.3.1.3, DIB at 28), META_DIBSTRETCHBLT (2.3.1.3,
+    at 26), META_DIBBITBLT (2.3.1.2, at 22) or META_SETDIBTODEV (2.3.1.4, at 24), parameters zero."""
+    dib = dib_header(width, height) + RLE8_END
+    records = [wmf_record(function, b"\x00" * WMF_BEFORE_DIB[function] + dib)]
+    if after:
+        records.append(after)
+    return wmf(records, placeable=placeable)
+
+
+def svg_with_uri(payload: bytes, mime: str = "image/png", *, encoding: str = "base64") -> bytes:
+    """An SVG whose one image element points at a data URI of the payload (base64 or percent encoded)."""
+    if encoding == "base64":
+        uri = f"data:{mime};base64," + base64.b64encode(payload).decode("ascii")
+    else:
+        uri = f"data:{mime}," + urllib.parse.quote_from_bytes(payload, safe="")
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">'
+        f'<image width="1" height="1" xlink:href="{uri}"/></svg>'
+    ).encode()
+
+
+def gzip_member(data: bytes) -> bytes:
+    """One gzip member (RFC 1952) as SVGZ, EMZ and WMZ store it."""
+    return gzip.compress(data, mtime=0)
+
+
+def docx_package(path: Path, media: list[bytes], extra: list[tuple[str, bytes]] | None = None) -> Path:
+    """A DOCX with [Content_Types].xml, word/document.xml and the images under word/media/."""
+    members = [(f"word/media/image{number}.bin", data) for number, data in enumerate(media, start=1)]
+    return docx(path, [*members, *(extra or [])])
+
+
+def odt_package(path: Path, pictures: list[bytes], extra: list[tuple[str, bytes]] | None = None) -> Path:
+    """An ODT: mimetype first and stored, content.xml, META-INF/manifest.xml, the images under Pictures/."""
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr(zipfile.ZipInfo("mimetype"), ODT_MIMETYPE, compress_type=zipfile.ZIP_STORED)
+        archive.writestr("content.xml", b"<office:document-content/>", compress_type=zipfile.ZIP_DEFLATED)
+        archive.writestr("META-INF/manifest.xml", b"<manifest:manifest/>", compress_type=zipfile.ZIP_DEFLATED)
+        for number, data in enumerate(pictures, start=1):
+            archive.writestr(f"Pictures/{number:04d}.bin", data, compress_type=zipfile.ZIP_DEFLATED)
+        for name, data in extra or []:
+            archive.writestr(name, data, compress_type=zipfile.ZIP_DEFLATED)
+    return path
+
+
+def bufi_images() -> list[bytes]:
+    """The image set of BMBF_BuFI-2024_Hauptband (run 46177278034): 6 PNG and 261 JPEG, the largest
+    2248x2508, together 158,066,624 pixels (measured 158,065,325)."""
+    rest = [png_header(760, 754) for _ in range(6)] + [jpeg_header(760, 754) for _ in range(260)]
+    return [jpeg_header(2248, 2508), *rest]
+
+
+def bomb_images() -> list[bytes]:
+    """The image set of 1800107_pdf.odt/.docx (run 46177278034): 144 PNG, the largest 12080x672,
+    together 945,648,640 pixels (measured 945,375,721)."""
+    return [png_header(12080, 672)] + [png_header(2560, 2561) for _ in range(143)]
