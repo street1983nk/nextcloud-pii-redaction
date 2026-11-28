@@ -151,6 +151,25 @@ def test_a_refusal_of_the_precheck_is_a_result_not_a_gap(tmp_path: Path, capsys:
     assert "#   sh-3.docx: no soffice (too_large) | no soffice (too_large)" in out
 
 
+def test_the_pixel_bomb_refused_before_soffice_leaves_bufi_as_the_cap(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Quick 261128-st4: the pre-check refuses both 1800107 conversions (too_large, no
+    # soffice); BuFI odt on arm64 (1432624 kB, run 46167327129) is then the highest.
+    refused = entry("docx", None, ergebnis="failed", grund="too_large", samples=0)
+    bomb = {"1800107_pdf.docx": refused, "1800107_pdf.odt": {**refused, "format": "odt"}}
+    arm = arch_data(override={**bomb, "BMBF_BuFI-2024_Hauptband_pdf.odt": entry("odt", 1_432_624)})
+    path = _write(tmp_path, merged(arch_data(override=bomb), arm))
+
+    assert sc().main([str(path), "2026-11-28"]) == 0
+
+    out = capsys.readouterr().out
+    assert "SOFFICE-CAP-INCOMPLETE" not in out
+    assert "max_vmpeak_kb=1432624 at=arm64/BMBF_BuFI-2024_Hauptband_pdf.odt" in out
+    assert "cap_bytes=2415919104 cap_mib=2304 " in out
+    assert "#   1800107_pdf.odt: no soffice (too_large) | no soffice (too_large)" in out
+
+
 def test_negative_soffice_without_a_pdf_makes_the_merged_set_incomplete(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

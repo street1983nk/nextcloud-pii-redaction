@@ -46,11 +46,30 @@ def test_the_wall_clocks_match_the_research_table() -> None:
     assert walls == {"precheck": 60, "sanitize": 60, "soffice": 120, "render": 60, "ocr": 120, "detect": 1800}
 
 
-def test_only_torch_and_libreoffice_run_without_an_address_space_limit() -> None:
+def test_only_torch_runs_without_an_address_space_limit() -> None:
     assert PROFILES["detect"].address_space is None
-    assert PROFILES["soffice"].address_space is None
+    assert [name for name, profile in PROFILES.items() if profile.address_space is None] == ["detect"]
     for name in ("precheck", "sanitize", "render", "ocr"):
         assert PROFILES[name].address_space == GIB
+
+
+# Quick 261128-st4: VmPeak in KiB of BMBF_BuFI-2024_Hauptband_pdf.odt (arm64, run
+# 46167327129), the highest outside the pixel bomb, and of 1800107_pdf.odt (run 46177278034).
+BUFI_VMPEAK_KIB = 1_432_624
+BOMB_VMPEAK_KIB = 4_576_892
+
+
+def test_the_soffice_cap_is_the_measured_value_without_the_pixel_bomb() -> None:
+    cap = PROFILES["soffice"].address_space
+    assert cap == 2304 * MIB
+    assert cap == 2_415_919_104
+    assert cap % (256 * MIB) == 0
+    assert cap >= BUFI_VMPEAK_KIB * 1024 * 3 // 2
+    assert cap - 256 * MIB < BUFI_VMPEAK_KIB * 1024 * 3 // 2  # rounded up by less than one step
+    assert cap < BOMB_VMPEAK_KIB * 1024 * 3 // 2  # the bomb is excluded on purpose
+    text = Path(profiles.__file__).read_text(encoding="utf-8")
+    for needle in ("VmPeak", "1432624", "46167327129", "46177278034", "2026-11-28"):
+        assert needle in text, needle
 
 
 def test_the_file_size_limits() -> None:
