@@ -117,6 +117,7 @@ EXPANDED: dict[str, tuple[str, ...]] = {
         "repeatedly_stuck",
         "backend_state_lost",
         "target_not_writable",
+        "render_timeout",
         "'pdf'",
         "'docx'",
         "'odt'",

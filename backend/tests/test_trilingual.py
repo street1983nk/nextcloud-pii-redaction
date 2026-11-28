@@ -336,3 +336,48 @@ def test_self_the_text_extraction_finds_t_and_n_calls() -> None:
     php = "$this->l->t('A review is ready'); $l->t(\"Review: %s\", [$n]);"
     assert used_texts(php, php=True) == {"A review is ready", "Review: %s"}
     assert used_texts("t('other_app', 'Foreign')", php=False) == set()
+
+
+# -- quick 261128-st4: the card of render_timeout -------------------------------------------
+
+RENDER_TIMEOUT_TITLE = "The document is too complex to convert"
+RENDER_TIMEOUT_REMEDY = "Upload it as PDF and analyse that."
+RENDER_TIMEOUT_TEXTS = {
+    "de": ("Das Dokument ist zu aufwendig für die Umwandlung", "Als PDF hochladen und diese analysieren."),
+    "de_DE": ("Das Dokument ist zu aufwendig für die Umwandlung", "Als PDF hochladen und diese analysieren."),
+    "en": (RENDER_TIMEOUT_TITLE, RENDER_TIMEOUT_REMEDY),
+    "fr": ("Le document est trop complexe pour la conversion", "Téléversez-le en PDF et analysez celui-ci."),
+}
+TOO_LARGE_REMEDY = "It exceeds a safety limit. Split it into smaller files or reduce the images."
+
+
+def _js_catalogue(language: str) -> dict[str, Value]:
+    text = (PHP_L10N / f"{language}.js").read_text(encoding="utf-8")
+    body = text[text.index("{") : text.rindex("}") + 1]
+    return json.loads(body)
+
+
+def test_the_render_timeout_card_is_in_every_language() -> None:
+    vue = (PHP_ROOT / "src" / "ReviewPlaceholder.vue").read_text(encoding="utf-8")
+    assert "case 'render_timeout':" in vue
+    case = vue[vue.index("case 'render_timeout':") :]
+    case = case[: case.index("case '", len("case 'render_timeout':"))]
+    assert f"'{RENDER_TIMEOUT_TITLE}'" in case
+    assert f"'{RENDER_TIMEOUT_REMEDY}'" in case
+    catalogues = load_php_catalogues()
+    for language, (title, remedy) in RENDER_TIMEOUT_TEXTS.items():
+        for source, catalogue in (
+            (f"{language}.json", catalogues[language]),
+            (f"{language}.js", _js_catalogue(language)),
+        ):
+            assert catalogue.get(RENDER_TIMEOUT_TITLE) == title, source
+            assert catalogue.get(RENDER_TIMEOUT_REMEDY) == remedy, source
+    assert "für" in RENDER_TIMEOUT_TEXTS["de"][0]
+    assert catalogues["de"] == catalogues["de_DE"]
+
+
+def test_the_too_large_card_keeps_its_text_for_the_pixel_check() -> None:
+    # Owner 28.11.2026: the pixel pre-check answers too_large with the existing text.
+    vue = (PHP_ROOT / "src" / "ReviewPlaceholder.vue").read_text(encoding="utf-8")
+    assert f"'{TOO_LARGE_REMEDY}'" in vue
+    assert load_php_catalogues()["en"][TOO_LARGE_REMEDY] == TOO_LARGE_REMEDY
