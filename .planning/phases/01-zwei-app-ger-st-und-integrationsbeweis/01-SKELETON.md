@@ -50,7 +50,7 @@ Ein Admin installiert die PHP-App `pii_redaction` und die ExApp `pii_redaction_b
 
 ## Logging-Allowlists
 
-- Python `extra`-Schlüssel (`ALLOWED_EXTRA` in `logs.py`, gleiche Menge als Literal in `backend/tests/test_log_calls.py`): `job_id, task, stage, status, reason, pages, bytes, duration_ms, attempt, http_status, exc_type, where, child, rss_kb, version, binding, enabled, companion, cancelled_tasks`. `where` ist `modul:zeile` des innersten eigenen Rahmens.
+- Python `extra`-Schlüssel (`ALLOWED_EXTRA` in `logs.py`, gleiche Menge als Literal in `backend/tests/test_log_calls.py` und `backend/tests/test_logs.py`): `job_id, task, stage, status, reason, pages, bytes, duration_ms, attempt, http_status, exc_type, where, child, rss_kb, version, binding, enabled, companion, cancelled_tasks, seccomp, landlock, landlock_abi, jail, exit_code, signal, stderr_tail, cpu_s`. `where` ist `modul:zeile` des innersten eigenen Rahmens. Seit Phase 2 kommen der Zustand der Sandbox (`seccomp, landlock, landlock_abi, jail`) und die Angaben eines gescheiterten Kindprozesses hinzu (`exit_code, signal, stderr_tail`); `cpu_s` (Quick 261128-st4) sind die CPU-Sekunden eines gescheiterten Kindprozesses als Zahl, aus ihnen folgt `render_timeout`.
 - PHP-Kontextschlüssel in Logger-Aufrufen: `jobId, fileId, status, reason, app, exception, class`.
 
 ## Geschlossene Listen (PHP string-backed `enum` in `php/lib/Model/`, Python `StrEnum` in `backend/src/pii_redaction_backend/model.py`)

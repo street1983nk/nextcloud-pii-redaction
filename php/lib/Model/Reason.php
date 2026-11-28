@@ -33,6 +33,8 @@ enum Reason: string {
 	case TooLarge = 'too_large';
 	case UnsafeContent = 'unsafe_content';
 	case SignatureDeclined = 'signature_declined';
+	// Quick 261128-st4: soffice stopped by its wall clock or RLIMIT_CPU; an error, it notifies.
+	case RenderTimeout = 'render_timeout';
 
 	/**
 	 * True for the words the pre-check of the container answers for a file

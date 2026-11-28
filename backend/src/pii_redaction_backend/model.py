@@ -46,6 +46,8 @@ class Reason(StrEnum):
     TOO_LARGE = "too_large"
     UNSAFE_CONTENT = "unsafe_content"
     SIGNATURE_DECLINED = "signature_declined"
+    # Quick 261128-st4: soffice stopped by its wall clock or RLIMIT_CPU.
+    RENDER_TIMEOUT = "render_timeout"
 
 
 class Task(StrEnum):

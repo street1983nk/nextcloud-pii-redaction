@@ -96,12 +96,15 @@ class ChildTimeout(Exception):
 class ChildFailed(Exception):
     """The child ended with a non-zero exit code: the code, the signal that killed it, the cleaned stderr tail."""
 
-    def __init__(self, exit_code: int, stderr_tail: str = "") -> None:
+    def __init__(self, exit_code: int, stderr_tail: str = "", cpu_s: float | None = None) -> None:
         super().__init__(f"child exited with code {exit_code}")
         self.exit_code = exit_code
         # asyncio reports a child killed by a signal as minus the signal number.
         self.signal = -exit_code if exit_code < 0 else None
         self.stderr_tail = stderr_tail
+        # CPU seconds the child and its descendants used (quick 261128-st4), None
+        # where they are not measured (Windows, or a caller that does not know).
+        self.cpu_s = cpu_s
 
 
 def diagnostic_tail(raw: bytes, lines_kept: int = TAIL_LINES) -> str:
@@ -199,6 +202,7 @@ async def run_child(
     at most tail_lines lines.
     """
     limit = profile_for(profile).wall_s if timeout_s is None else timeout_s
+    cpu_before = _children_cpu_s()
     process = await asyncio.create_subprocess_exec(
         *jail_argv(profile, args, read=read, write=write),
         cwd=cwd,
@@ -228,7 +232,21 @@ async def run_child(
             await asyncio.wait_for(asyncio.shield(reader), timeout=2)
         reader.cancel()
     if code != 0:
-        raise ChildFailed(code, diagnostic_tail(bytes(kept), tail_lines) if diagnose else "")
+        cpu_after = _children_cpu_s()
+        # One child at a time and the server is subreaper, so the delta after
+        # reap_group holds the child and every descendant reaped with it.
+        cpu_s = None if cpu_before is None or cpu_after is None else round(cpu_after - cpu_before, 1)
+        raise ChildFailed(code, diagnostic_tail(bytes(kept), tail_lines) if diagnose else "", cpu_s=cpu_s)
+
+
+def _children_cpu_s() -> float | None:
+    """User plus system CPU seconds of all reaped children so far; None on Windows."""
+    if sys.platform == "win32":
+        return None
+    import resource
+
+    usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return usage.ru_utime + usage.ru_stime
 
 
 def _kill_group(pid: int) -> None:

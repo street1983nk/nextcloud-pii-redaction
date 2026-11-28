@@ -50,6 +50,7 @@ from pii_redaction_backend.intake.verdict import OK, VERDICTS
 from pii_redaction_backend.model import AckResult, Reason, Stage, Task
 from pii_redaction_backend.resources import memory_guard
 from pii_redaction_backend.sandbox import probe
+from pii_redaction_backend.sandbox.profiles import profile_for
 from pii_redaction_backend.store import repo
 from pii_redaction_backend.workers import child, soffice
 
@@ -85,6 +86,14 @@ _EXIT_LAYER_FAILED: Final = 71
 # RLIMIT_CPU and RLIMIT_FSIZE; asyncio reports a killed child as minus the number.
 _SIGXCPU: Final = 24
 _SIGXFSZ: Final = 25
+# RLIMIT_CPU ends soffice.bin with SIGKILL at the hard limit, and the soffice
+# wrapper reports a child killed by signal n as exit 128 + n: run 46177278034
+# measured exit 137 after 125.2 CPU seconds at the 125 s limit (quick 261128-st4).
+_SIGKILL: Final = 9
+_SHELL_SIGNAL_BASE: Final = 128
+# A SIGKILL counts as the CPU limit only with at least the profile's CPU seconds
+# minus this slack measured (the kernel checks the limit once a second).
+_CPU_SLACK_S: Final = 1.0
 # The children that judge the file itself: a limit hit there means the file is too large.
 _CHECK_CHILDREN: Final = frozenset({"precheck", "sanitize"})
 _VERDICT_KEYS: Final = frozenset({"verdict", "format", "pages", "signed", "ownerProtected"})
@@ -153,11 +162,22 @@ def _child_failure_reason(kind: str, exc: Exception) -> Reason:
     as failed besides). In precheck and sanitize, the time limit and the
     rlimit signals SIGXCPU and SIGXFSZ mean the file asks for more than a safe
     analysis gives: too_large; any other crash there is a file the parsers
-    could not take: damaged. In render and soffice every failure stays
-    render_failed.
+    could not take: damaged. In render every failure stays render_failed.
+
+    soffice (quick 261128-st4): stopped by its wall clock (ChildTimeout), by
+    SIGXCPU (signal 24 or exit 152, only RLIMIT_CPU sends it) or by SIGKILL
+    (signal 9 or exit 137) with measured CPU seconds of at least the profile's
+    cpu_s minus _CPU_SLACK_S is render_timeout: the document needs more time
+    than a conversion gets. A SIGKILL with less CPU (the OOM killer) and every
+    other failure stay render_failed. An abort under the address space limit
+    (bad_alloc, std::terminate, SIGABRT, exit 134 or a plain exit 1) is not
+    mapped to too_large: an abort has many causes and the dead child leaves no
+    VmPeak to tell them apart.
     """
     if isinstance(exc, child.ChildFailed) and exc.exit_code == _EXIT_LAYER_FAILED:
         return Reason.RENDER_FAILED
+    if kind == "soffice":
+        return Reason.RENDER_TIMEOUT if _soffice_out_of_time(exc) else Reason.RENDER_FAILED
     if kind not in _CHECK_CHILDREN:
         return Reason.RENDER_FAILED
     if isinstance(exc, child.ChildTimeout):
@@ -165,6 +185,19 @@ def _child_failure_reason(kind: str, exc: Exception) -> Reason:
     if isinstance(exc, child.ChildFailed) and exc.signal in {_SIGXCPU, _SIGXFSZ}:
         return Reason.TOO_LARGE
     return Reason.DAMAGED
+
+
+def _soffice_out_of_time(exc: Exception) -> bool:
+    """soffice ended by its wall clock or by RLIMIT_CPU (see _child_failure_reason)."""
+    if isinstance(exc, child.ChildTimeout):
+        return True
+    if not isinstance(exc, child.ChildFailed):
+        return False
+    if exc.signal == _SIGXCPU or exc.exit_code == _SHELL_SIGNAL_BASE + _SIGXCPU:
+        return True
+    killed = exc.signal == _SIGKILL or exc.exit_code == _SHELL_SIGNAL_BASE + _SIGKILL
+    limit = profile_for("soffice").cpu_s - _CPU_SLACK_S
+    return killed and exc.cpu_s is not None and exc.cpu_s >= limit
 
 
 Client = Any
@@ -384,7 +417,7 @@ class Runner:
                 }
                 await self._report(job, stage, Stage.CONVERTING, None, None)
                 # LibreOffice only ever opens the cleaned copy (T-02-13).
-                pdf = await self._timed("soffice", self._convert(clean, folder / "pdf", str(job.job_id)))
+                pdf = await self._soffice(job, clean, folder)
 
             await self._report(job, stage, Stage.RENDERING, 0, None)
             args = child.python_child("render", str(pdf), str(folder / PAGE_FILE), str(RENDER_DPI))
@@ -427,6 +460,27 @@ class Runner:
         await self._close(
             job, AckResult.REVIEW, pages_total=pages, etag_seen=fetched.etag, image=(width, height), **flags
         )
+
+    async def _soffice(self, job: nc.Claim, clean: Path, folder: Path) -> Path:
+        """LibreOffice on the cleaned copy; a stopped or failed child becomes its word (quick 261128-st4)."""
+        try:
+            return await self._timed("soffice", self._convert(clean, folder / "pdf", str(job.job_id)))
+        except (child.ChildTimeout, child.ChildFailed) as exc:
+            self._note_jail(exc)
+            reason = _child_failure_reason("soffice", exc)
+            LOGGER.info(
+                "render step failed",
+                extra={
+                    "job_id": job.job_id,
+                    "exc_type": type(exc).__name__,
+                    "exit_code": getattr(exc, "exit_code", None),
+                    "signal": getattr(exc, "signal", None),
+                    "stderr_tail": getattr(exc, "stderr_tail", None) or None,
+                    "cpu_s": getattr(exc, "cpu_s", None),
+                    "reason": reason.value,
+                },
+            )
+            raise _Fail(reason) from None
 
     async def _precheck(self, job: nc.Claim, folder: Path, expected: Literal["pdf", "docx", "odt"]) -> Verdict:
         """The pre-check child on the source, its answer checked again here (T-02-15)."""
