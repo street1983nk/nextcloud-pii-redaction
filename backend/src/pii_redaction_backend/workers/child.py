@@ -200,7 +200,50 @@ async def run_child(
     The group is killed and collected on every way out, success included. With
     diagnose, a failure carries the cleaned tail of stderr (diagnostic_tail),
     at most tail_lines lines.
+
+    ChildFailed.cpu_s is the RUSAGE_CHILDREN delta over this run, so it is
+    given only for a child that ran alone: when another run_child was live at
+    any time during this one, both report cpu_s None (quick 261128-v47, IN-01),
+    and render_timeout never rests on a mixed measurement. It is None on
+    Windows as well. The runner's Semaphore(1) keeps overlaps from happening.
     """
+    run = _Run()
+    if _LIVE:
+        run.overlapped = True
+        for other in _LIVE:
+            other.overlapped = True
+    _LIVE.append(run)
+    try:
+        await _run_child(run, args, profile, cwd, read, write, timeout_s, extra_env, diagnose, tail_lines)
+    finally:
+        _LIVE.remove(run)
+
+
+class _Run:
+    """One live run_child; overlapped once another one was live at the same time."""
+
+    __slots__ = ("overlapped",)
+
+    def __init__(self) -> None:
+        self.overlapped = False
+
+
+# The run_child calls in progress, in this process (IN-01 of quick 261128-st4).
+_LIVE: Final[list[_Run]] = []
+
+
+async def _run_child(
+    run: _Run,
+    args: list[str],
+    profile: str,
+    cwd: Path,
+    read: tuple[str, ...],
+    write: tuple[str, ...],
+    timeout_s: float | None,
+    extra_env: dict[str, str] | None,
+    diagnose: bool,
+    tail_lines: int,
+) -> None:
     limit = profile_for(profile).wall_s if timeout_s is None else timeout_s
     cpu_before = _children_cpu_s()
     process = await asyncio.create_subprocess_exec(
@@ -233,9 +276,10 @@ async def run_child(
         reader.cancel()
     if code != 0:
         cpu_after = _children_cpu_s()
-        # One child at a time and the server is subreaper, so the delta after
-        # reap_group holds the child and every descendant reaped with it.
-        cpu_s = None if cpu_before is None or cpu_after is None else round(cpu_after - cpu_before, 1)
+        # A lone child and the server is subreaper, so the delta after reap_group
+        # holds the child and every descendant reaped with it; an overlapped run
+        # would mix in the other child, so it reports nothing.
+        cpu_s = None if cpu_before is None or cpu_after is None or run.overlapped else round(cpu_after - cpu_before, 1)
         raise ChildFailed(code, diagnostic_tail(bytes(kept), tail_lines) if diagnose else "", cpu_s=cpu_s)
 
 

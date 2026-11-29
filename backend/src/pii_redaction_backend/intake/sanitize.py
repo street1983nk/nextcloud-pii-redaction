@@ -138,7 +138,9 @@ class _Tally:
 
 
 def sanitize(src: Path, dst: Path, fmt: Literal["docx", "odt"]) -> SanitizeReport:
-    """Write the cleaned copy of src to dst; raises Rejected and leaves no dst on failure."""
+    """Write the cleaned copy of src to dst; raises Rejected on a refused file and leaves no dst on
+    failure, whatever the failure: any other exception (RecursionError, MemoryError,
+    KeyboardInterrupt) removes dst and goes on unchanged (quick 261128-v47, IN-03)."""
     tally = _Tally()
     try:
         with zipfile.ZipFile(src) as archive:
@@ -157,6 +159,9 @@ def sanitize(src: Path, dst: Path, fmt: Literal["docx", "odt"]) -> SanitizeRepor
     except (*_UNREADABLE, KeyError, etree.LxmlError):
         dst.unlink(missing_ok=True)
         raise Rejected("damaged") from None
+    except BaseException:
+        dst.unlink(missing_ok=True)
+        raise
     return SanitizeReport(macros_removed=tally.macros, external_links_removed=tally.links)
 
 

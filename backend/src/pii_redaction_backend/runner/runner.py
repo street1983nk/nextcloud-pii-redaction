@@ -173,6 +173,12 @@ def _child_failure_reason(kind: str, exc: Exception) -> Reason:
     (bad_alloc, std::terminate, SIGABRT, exit 134 or a plain exit 1) is not
     mapped to too_large: an abort has many causes and the dead child leaves no
     VmPeak to tell them apart.
+
+    Quick 261128-v47 (IN-02): the SIGXCPU branch is dead while jail.py sets
+    RLIMIT_CPU with soft == hard (the kernel then sends SIGKILL at the limit,
+    never SIGXCPU); it stays as defence should the limits ever part.
+    ChildTimeout is the wall clock: it cannot tell a hang from work, so both
+    are too_large in precheck and sanitize and render_timeout in soffice.
     """
     if isinstance(exc, child.ChildFailed) and exc.exit_code == _EXIT_LAYER_FAILED:
         return Reason.RENDER_FAILED
@@ -188,7 +194,13 @@ def _child_failure_reason(kind: str, exc: Exception) -> Reason:
 
 
 def _soffice_out_of_time(exc: Exception) -> bool:
-    """soffice ended by its wall clock or by RLIMIT_CPU (see _child_failure_reason)."""
+    """soffice ended by its wall clock or by RLIMIT_CPU (see _child_failure_reason).
+
+    ChildTimeout is the wall clock and cannot tell a hang from work: both are
+    render_timeout. The SIGXCPU and exit 152 test is dead while jail.py sets
+    RLIMIT_CPU with soft == hard (SIGKILL at the limit), kept as defence; the
+    SIGKILL test with the measured cpu_s is the one that fires.
+    """
     if isinstance(exc, child.ChildTimeout):
         return True
     if not isinstance(exc, child.ChildFailed):
