@@ -1,0 +1,280 @@
+# Phase 2: Accepted Risks (Vorlagen)
+
+Stand: 29.11.2026, Plan 02-25 Task 1. Format nach 01-SECURITY.md (Abschnitt "Accepted Risks Log"), je Restrisiko ein Abschnitt, vom Owner EINZELN zu entscheiden (D-02-05, D-02-11, T-02-26). Offene Entscheide blockieren den Phasenabschluss.
+
+Messquelle, wenn nicht anders genannt: `02-MEASUREMENTS.json` aus dem Lauf "Sandbox and network proof" 46253756805 (https://github.com/street1983nk/nextcloud-pii-redaction/actions/runs/46253756805), SHA 201b483d26c7923cb5ffab7b2cdae8560a4a98c2, amd64 und arm64; Zusammenfassung in `02-24-SUMMARY.md`. Wo kein Messwert vorliegt, steht "Messwert: fehlt, Nachweis nötig".
+
+Übersicht:
+
+| AR | Titel | Threat-IDs | Status der Vorlage |
+|----|-------|------------|--------------------|
+| AR-02-01 | Kein RLIMIT_NPROC | T-02-05 | zu entscheiden |
+| AR-02-02 | Host ohne seccomp oder Landlock | T-02-26, T-02-04 | zu entscheiden |
+| AR-02-03 | Landlock-ABI unter 6 | T-02-04, T-02-05, T-02-26 | zu entscheiden |
+| AR-02-04 | Audit-Hook nur auf Python-Ebene | T-02-44, T-02-04 | zu entscheiden |
+| AR-02-05 | frpc-Umgebung nur durch Landlock geschützt | T-02-02 | entfällt (A1 hält) |
+| AR-02-06 | LibreOffice-Profil nicht getrennt belegbar | T-02-51 | entfällt (alle Positivkontrollen ausgelöst) |
+| AR-02-07 | Besitzerschutz entfällt in der Ausgabe | T-02-27 | zu entscheiden |
+| AR-02-08 | /frpc.toml für nicht eingesperrte Prozesse derselben uid lesbar | T-02-02 | zu entscheiden |
+| AR-02-09 | Jail-Schicht verfügbar, aber nicht ladbar (Exit 71) | T-02-26, T-02-07 | zu entscheiden |
+| AR-02-10 | Nicht-Raster-Bildträger nur durch RLIMIT_AS begrenzt | T-02-05 | zu entscheiden |
+| AR-02-11 | DOCX, die LibreOffice nicht in 125 CPU-Sekunden wandelt | T-02-05 | zu entscheiden |
+| AR-02-12 | Erkennungskind ohne RLIMIT_AS, Wanduhr 1800 s | T-02-05 | zu entscheiden |
+| AR-02-13 | OCR-Profil ohne echten Tesseract-Lauf | T-02-04, T-02-05 | zu entscheiden |
+| AR-02-14 | LibreOffice ungepinnt, Produkttor in docker.yml unbelegt | T-02-51 | zu entscheiden |
+| AR-02-15 | Kanarienwerte in CI-Logs | T-02-46 | zu entscheiden |
+| AR-02-16 | Langsamere Tensorarbeit im Jail (cpuinfo ohne /sys) | keine im Register | zu entscheiden |
+| AR-02-17 | render_timeout statt render_failed bei Speicherabbruch mit mehreren Kernen | T-02-05 | zu entscheiden |
+
+---
+
+## AR-02-01
+
+**Titel:** Kein RLIMIT_NPROC, Gabelflut nur über Gruppen-Kill und Zeitdeckel begrenzt
+
+- **Threat-ID(s):** T-02-05 (Denial of Service, Gabelflut ohne RLIMIT_NPROC; Disposition accept in 02-25-PLAN.md)
+- **Befund:** Kein Profil setzt RLIMIT_NPROC. Der Kernel zählt diese Grenze für die reale uid über den ganzen Host; Findling, Audio & Video Search und diese App laufen alle als uid 10001, eine Grenze für ein Kind ließe Kinder der anderen Apps zufällig scheitern (`backend/src/pii_redaction_backend/sandbox/jail.py:27-30`). Eine Gabelflut eines übernommenen Kinds endet erst am Gruppen-Kill nach der Wanduhr: 60 s (render, precheck, sanitize), 120 s (soffice, ocr), 1800 s (detect) laut `sandbox/profiles.py:133-165`.
+- **Messwert:** Gruppen-Kill belegt: `JAIL-ZOMBIES n=0` auf amd64 und arm64, `lo_network_a` bis `d` je 0 Zombies, `soffice_cap_probe` 0 Zombies und keine Reste. Gabelflut selbst: Messwert: fehlt, Nachweis nötig (kein Containertest startet eine Gabelflut und misst Prozesszahl, Dauer bis zum Kill und Wirkung auf den Server).
+- **Belege (Tests):** `backend/tests/test_jail.py:194` `test_no_profile_ever_sets_the_process_count`, `backend/tests/test_jail_profiles.py:153`, `backend/tests/test_jail_container.py:362` `test_a_hanging_soffice_child_and_its_grandchild_leave_nothing`.
+- **Wirksame Gegenmaßnahmen:** eigene Prozessgruppe je Kind mit `killpg(SIGKILL)` und `waitpid(-pgid)` (`sandbox/reaper.py:33`), Server als Subreaper (`main.py:89`), RLIMIT_CPU = Wanduhr + Rand je Prozess, RLIMIT_AS je Prozess (außer detect), ein Auftrag zur Zeit, RAM-Wächter vor dem Start.
+- **Restwirkung:** Während der Wanduhr kann ein übernommenes Kind die PID- und Speicherressourcen der uid 10001 erschöpfen; auf einem gemeinsamen Host sind dann auch andere Apps derselben uid betroffen. Im detect-Kind bis zu 30 Minuten. Kein Datenabfluss.
+- **Bedingung für Neubewertung:** eigene uid je App oder ein pids-Limit der cgroup, das AppAPI/HaRP setzt; Messung einer Gabelflut im Container; Verlängerung einer Wanduhr.
+- **Owner-Entscheid: offen**
+
+---
+
+## AR-02-02
+
+**Titel:** Host ohne seccomp oder Landlock: Weiterbetrieb mit weicher Isolation und Admin-Hinweis
+
+- **Threat-ID(s):** T-02-26 (geminderte Isolation bleibt unbemerkt), T-02-04 (Netzaufruf aus dem Kind)
+- **Befund:** Bietet der Kernel eine Schicht nicht an (keine Landlock-ABI, kein libseccomp), überspringt das Jail sie und das Kind startet trotzdem (D-02-11, `sandbox/jail.py:32-36`). DOCX und ODT laufen dann weiter über LibreOffice. Ohne seccomp fehlt die Sperre von `socket(AF_INET/AF_INET6/AF_PACKET/AF_NETLINK)` und von `connect()`; ohne Landlock fehlen die Leseliste und die Schreibsperren.
+- **Messwert:** Auf beiden CI-Runnern sind beide Schichten aktiv (`sandbox_seccomp=active`, `sandbox_landlock=active`, `sandbox_jail=ok`), der Fall "Schicht fehlt" kommt dort nicht vor. Teilbeleg für die weiche Isolation: `lo_network_b` (gehärtetes LibreOffice-Profil allein) 0 Verbindungen bei 6 Dokumenten mit externen Verweisen und Makro, 0 Zombies, beide Architekturen. Ein Lauf auf einem echten Host ohne seccomp oder ohne Landlock: Messwert: fehlt, Nachweis nötig.
+- **Belege (Tests):** `backend/tests/test_jail.py:265` `test_without_seccomp_the_child_still_starts`, `:272` `test_without_landlock_the_child_still_starts`, `backend/tests/test_lo_network.py:540` `test_layer_b_hardened_profile_alone_makes_no_connection`, `backend/tests/test_jail_container.py:342` `test_status_shows_seccomp_and_landlock_active`; Admin-Hinweis `php/templates/admin.php:142-148` (seccomp- und Landlock-Zeile), `php/tests/Unit/AdminSettingsTest.php`.
+- **Wirksame Gegenmaßnahmen:** geleerte Umgebung ohne APP_SECRET, eigene Prozessgruppe mit Gruppen-Kill, rlimits, Zeitdeckel, Bereiniger vor LibreOffice (Makros und externe Verweise entfernt), gehärtetes LibreOffice-Profil, Server nicht dumpable (`dumpable_server_environ=denied`), Probe und `/status`-Feld, Hinweis "Analyses run with reduced protection" im Admin-Bereich.
+- **Restwirkung:** Ein übernommenes Kind kann auf einem solchen Host Netzverbindungen aufbauen (Ausleitung, SSRF) und alles lesen, was uid 10001 lesen darf. Der Admin sieht es, der Nutzer nicht.
+- **Bedingung für Neubewertung:** Meldung eines Hosts ohne diese Schichten; Wunsch, in diesem Fall DOCX/ODT abzulehnen statt weiterzuarbeiten (fail closed); Messung auf einem Host ohne seccomp.
+- **Owner-Entscheid: offen**
+
+---
+
+## AR-02-03
+
+**Titel:** Landlock-ABI unter 6: abstrakte Unix-Sockets und Signale nicht gesperrt
+
+- **Threat-ID(s):** T-02-04 (Netz und Sockets), T-02-05 (Signal an Server oder frpc als Dienstausfall), T-02-26 (geminderte Isolation unbemerkt)
+- **Befund:** Erst ab Landlock-ABI 6 sperrt der Regelsatz abstrakte Unix-Sockets und Signale an Prozesse außerhalb der Domäne (`sandbox/landlock.py:10-11`, `handled_access` `:128` setzt `scoped` erst ab ABI 6). Ab ABI 4 deckt Landlock TCP bind/connect ab, darunter nur seccomp. Verhalten auf Hosts mit ABI 1 bis 5: (a) Abstrakte Unix-Sockets: Landlock regelt sie nicht; `connect()` ist aber für alle sechs Profile per seccomp für jede Adressfamilie mit EACCES gesperrt (`profiles.py:133-165` `deny_connect=True`), solange seccomp aktiv ist. `bind()`/`listen()` auf einen abstrakten Namen bleibt möglich. (b) Signale: seccomp sperrt `kill()` nicht (Liste `sandbox/seccomp.py:51-60`), ein übernommenes Kind kann dann Prozesse derselben uid 10001 außerhalb seiner Gruppe signalisieren, also den Server (PID 1) und frpc. (c) Der Admin-Hinweis erscheint nicht: die Probe meldet Landlock bei jeder ABI > 0 als `active` (`sandbox/probe.py:85`), `php/lib/Service/ExAppService.php:157-173` `degradedLayers` wertet `landlockAbi` nicht aus, `admin.php` zeigt nur bei fehlender Schicht einen Hinweis.
+- **Messwert:** gemessen ABI 8 auf beiden Runnern (`sandbox_landlock_abi=8`, `a2_landlock.abi=8`, amd64 und arm64), dort ist `scoped` gesetzt. `socket_connect` aller sechs Profile `refused EACCES`. Ein Lauf auf einem Kernel mit ABI unter 6 und ein Containertest, dass ein Kind den Server nicht signalisieren kann (auch bei ABI 8): Messwert: fehlt, Nachweis nötig.
+- **Belege (Tests):** `backend/tests/test_landlock.py:122-126` (scoped 0 bis ABI 5, beide Bits ab 6), `backend/tests/jail_layers.py:78` Variante `scope-off` (nur Diagnose), `backend/tests/test_jail.py:236` `test_connect_is_refused_exactly_where_the_owner_decided`.
+- **Wirksame Gegenmaßnahmen:** seccomp `deny_connect` für alle Profile, seccomp-Sperre von `socket()` für Netzfamilien, `ptrace`, `process_vm_readv/writev`; Server nicht dumpable; Gruppen-Kill.
+- **Restwirkung:** Auf Kerneln mit ABI unter 6 kann ein übernommenes Kind den Server oder frpc beenden (Dienstausfall bis zum Neustart des Containers), kein Datenabfluss bekannt. Ohne seccomp zusätzlich Verbindungen zu abstrakten Sockets. Ohne Hinweis für den Admin.
+- **Bedingung für Neubewertung:** Containertest "Kind signalisiert Server" mit Positivkontrolle; Entscheid, ob ABI unter 6 im Admin-Bereich als geminderter Schutz erscheinen soll; seccomp-Regel für `kill`/`tgkill` außerhalb der eigenen Gruppe.
+- **Owner-Entscheid: offen**
+
+---
+
+## AR-02-04
+
+**Titel:** Audit-Hook erfasst nur die Python-Ebene, C-Ebene über seccomp und --network none
+
+- **Threat-ID(s):** T-02-44 (Audit-Hook im Server würde die Nextcloud-Verbindung brechen; Disposition accept in 02-10-PLAN.md), T-02-04
+- **Befund:** Der Netz-Stolperdraht (`sys.addaudithook`) läuft nur in Kindern und Tests, nicht im Server, und sieht nur Aufrufe über Python (`socket.*`). Netzaufrufe aus C-Bibliotheken (LibreOffice, Tesseract, torch-Erweiterungen) sieht er nicht; dort wirken seccomp im Kind und `--network none` im Beweislauf.
+- **Messwert:** `offline_positive_control` 2 net_events (`socket.getaddrinfo`, 531 ms amd64, 603 ms arm64); `offline_stack_jailed`, `offline_stack_jailed_raise`, `offline_stack_unjailed` je 0 net_events, Person und E-Mail gefunden. C-Ebene: `socket_connect` aller sechs Profile `refused EACCES`, `lo_network_a` und `lo_network_c` (seccomp allein) 0 Verbindungen, Positivkontrolle `lo_network_d` 3 Verbindungen (`odt_ext_image.odt`), Bridge-Schritt 0 Pakete auf docker0; beide Architekturen.
+- **Belege (Tests):** `backend/tests/test_offline.py:106` `test_the_tripwire_stops_a_connect_to_localhost`, `:136`, `backend/tests/test_offline_container.py:163`, `backend/tests/test_offline_stack_probe.py:75`, `backend/tests/test_lo_network.py:529-591`, `backend/tests/test_container_soffice.py:1350` `test_each_profile_does_its_work_with_connect_denied`.
+- **Wirksame Gegenmaßnahmen:** seccomp im Kind, Offline-Variablen (`offline.configure`), `--network none`-Beweis am Produktions-Image, Host-Mitschnitt im Bridge-Schritt.
+- **Restwirkung:** Im Server selbst gibt es keinen Stolperdraht; ein Netzaufruf einer Bibliothek im Serverprozess fiele nur über den CI-Beweis auf, nicht im Betrieb. Im Kind ist ein C-Aufruf ohne seccomp (siehe AR-02-02) nicht erkennbar.
+- **Bedingung für Neubewertung:** neue Bibliothek im Serverprozess; Ausfall von seccomp auf einem Zielhost.
+- **Owner-Entscheid: offen**
+
+---
+
+## AR-02-05
+
+**Titel:** frpc-Umgebung nur durch Landlock geschützt (falls A1 nicht hält)
+
+- **Threat-ID(s):** T-02-02 (frpc-Umgebung mit APP_SECRET und HP_SHARED_KEY über `/proc/<frpc>/environ`)
+- **Status: entfällt.** A1 hält: frpc bleibt 0711 (D-02-14), kein Rückfall auf 0755.
+- **Messwert:** `a1_frpc_environ=denied` auf amd64 und arm64; zusätzlich im Jail `jail_reads_*.frpc_environ=denied` für alle sechs Profile, Kontrolle `control=read`.
+- **Belege (Tests):** `backend/tests/test_jail_container.py:247` `test_a1_frpc_environ_is_only_measured`, `:270` `test_no_jailed_child_reads_a_secret`; `backend/Dockerfile:54` `install -m 0711 ... frpc`.
+- **Restwirkung:** keine über AR-02-08 hinaus; zwei unabhängige Schichten (Modus 0711, Landlock-Leseliste) schützen die frpc-Umgebung.
+- **Bedingung für Neubewertung:** `a1_frpc_environ` nicht mehr `denied` in einem späteren Lauf, Änderung an frpc-Installation, start.sh oder Basis-Image; dann wird diese Vorlage aktiv.
+- **Owner-Entscheid: offen** (Vorschlag: als "entfällt" zur Kenntnis nehmen)
+
+---
+
+## AR-02-06
+
+**Titel:** Schicht (b) LibreOffice-Profil nicht getrennt belegbar (falls eine Positivkontrolle not_triggered)
+
+- **Threat-ID(s):** T-02-51 (Test kann Leck nicht sehen, falsch grün)
+- **Status: entfällt.** Keine Positivkontrolle steht auf `not_triggered`.
+- **Messwert:** `positive_control=triggered` (3 Verbindungen aus `odt_ext_image.odt`), `offline_positive_control` 2 net_events, `soffice_starts_control n=2` (Tor n>=2), `soffice_cap_probe.capped` render_failed bei 256 MiB, `jail_reads_*.control=read`, `unlink_risk` ohne Jail `ok`; amd64 und arm64. Schicht (b) allein: `lo_network_b` 0 Verbindungen bei derselben Positivkontrolle.
+- **Belege (Tests):** `backend/tests/test_lo_network.py:540` (Schicht b), `:562` `test_layer_d_positive_control_is_measured`.
+- **Restwirkung:** keine; Schicht (b) ist getrennt belegt.
+- **Bedingung für Neubewertung:** eine Positivkontrolle meldet in einem späteren Lauf `not_triggered`; dann wird diese Vorlage aktiv.
+- **Owner-Entscheid: offen** (Vorschlag: als "entfällt" zur Kenntnis nehmen)
+
+---
+
+## AR-02-07
+
+**Titel:** Besitzerschutz der Quell-PDF entfällt in der Ausgabe (D-02-10)
+
+- **Threat-ID(s):** T-02-27 (Besitzerschutz still verloren)
+- **Befund:** Eine PDF nur mit Besitzerpasswort (öffnet ohne Passwort) wird angenommen; Druck-, Kopier- oder Änderungssperren der Quelle werden nicht in die geschwärzte Ausgabe übernommen. Nutzerpasswort-PDFs bleiben abgelehnt (JOB-05).
+- **Messwert:** `corpus_jail`: `pdf_owner_only.pdf` -> `ok`, `pdf_user_password.pdf` -> `encrypted_pdf`, 47/47, 0 falsch, beide Architekturen.
+- **Belege (Tests):** `backend/tests/test_precheck_worker.py:69` `test_owner_protection_is_set_only_for_the_owner_only_pdf`, `backend/tests/test_runner.py:582` `test_an_owner_protected_pdf_is_reported_with_the_review`; Protokolleintrag über `ownerProtectionDropped` im Ack `php/lib/Controller/QueueController.php:175,191`, `php/lib/Service/JobService.php:334-342`.
+- **Wirksame Gegenmaßnahmen:** Protokolleintrag je Auftrag; Ausgabe ist ohnehin eine neue Datei neben dem Original, das Original bleibt unverändert.
+- **Restwirkung:** Wer die Ausgabe herausgibt, gibt sie ohne die Sperren der Quelle heraus. Besitzerpasswörter sind kein Zugriffsschutz (jedes Werkzeug kann sie ignorieren); der Verlust steht im Protokoll, nicht in einem Hinweis an der Dateikarte.
+- **Bedingung für Neubewertung:** Wunsch nach Hinweis an der Dateikarte; spätere Ausgabe mit eigenen Sperren.
+- **Owner-Entscheid: offen**
+
+---
+
+## AR-02-08
+
+**Titel:** /frpc.toml ist für nicht eingesperrte Prozesse derselben uid lesbar
+
+- **Threat-ID(s):** T-02-02
+- **Befund:** start.sh bleibt byteweise unverändert (D-02-14) und schreibt `/frpc.toml`; die Datei gehört uid 10001 mit Modus 0600 (`backend/Dockerfile:107-111`). Nur Kinder sind eingesperrt; der Server, frpc und start.sh laufen als uid 10001 ohne Jail und können sie lesen. Gleiches gilt für den Server-Socket: ein nicht eingesperrter Prozess der uid erreicht `/tmp/exapp.sock`.
+- **Messwert:** im Jail `jail_reads_*.frpc_toml=denied` und `client_key=denied` für alle sechs Profile; `socket_connect test-process=ok` (nicht eingesperrter Prozess erreicht den Socket), alle sechs Profile `refused EACCES`; amd64 und arm64.
+- **Belege (Tests):** `backend/tests/test_jail_container.py:270` `test_no_jailed_child_reads_a_secret`, `backend/tests/test_container_soffice.py:970` `test_soffice_reaches_no_socket`.
+- **Wirksame Gegenmaßnahmen:** Landlock-Leseliste ohne `/frpc.toml`, `/certs/frp/client.key`, `state.db`; seccomp `deny_connect`; Server nicht dumpable; Kinder ohne APP_SECRET.
+- **Restwirkung:** Ein Angreifer, der Code im Server oder in frpc ausführt (nicht in einem Kind), liest die frp-Zugangsdaten; dieser Angreifer hat aber ohnehin das APP_SECRET des Servers. Aus einem Kind heraus ist die Datei nicht lesbar.
+- **Bedingung für Neubewertung:** Änderung an start.sh durch das Skeleton oder AppAPI; ein weiterer nicht eingesperrter Prozess im Container.
+- **Owner-Entscheid: offen**
+
+---
+
+## AR-02-09
+
+**Titel:** Jail-Schicht verfügbar, aber nicht ladbar (Exit 71)
+
+- **Threat-ID(s):** T-02-26 (geminderte Isolation unbemerkt, Schicht scheitert still), T-02-07 (Startweg des Jails)
+- **Befund:** Meldet die Probe eine Schicht als verfügbar und scheitert das Laden später im Kind, endet das Jail mit Exit 71 und das Kommando startet nicht (fail closed, `sandbox/jail.py:33-35,51`). Abbildung: Kind-Exit 71 -> Auftrag `render_failed` (02-19, `runner/runner.py:161,566-568`) -> `probe.mark_jail_failed()` (`sandbox/probe.py:93-102`) -> `/status` zeigt `jail failed` dauerhaft -> Admin-Hinweis "The protection layer for helper processes could not be loaded. Analyses fail until this is fixed." (02-20, `php/templates/admin.php` Abschnitt `data-sandbox="jail"`) und Logzeile `jail layer failed` ohne Inhalt, Pfad oder Ausnahmetext (02-14).
+- **Messwert:** im CI kein Exit 71 (`sandbox_jail=ok` auf amd64 und arm64). Ein echter Exit 71 im Container (Schicht angeboten, aber nicht ladbar): Messwert: fehlt, Nachweis nötig; belegt ist der Weg mit Fakes und mit erzwungenem Fehler im Jail.
+- **Belege (Tests):** `backend/tests/test_jail.py:280` `test_a_layer_that_fails_to_load_stops_the_start` mit Positivkontrolle `:286`, `backend/tests/test_runner.py:708` `test_exit_71_is_render_failed_and_marks_the_jail_once`, `:720` (soffice), `:806` (Platzhalter), `backend/tests/test_probe.py:71` `test_mark_jail_failed_turns_the_jail_and_logs_once`, `:87`, `php/tests/Unit/AdminSettingsTest.php`, `php/tests/Unit/ExAppServiceTest.php`.
+- **Wirksame Gegenmaßnahmen:** fail closed, Zustand bleibt bis zum Neustart, Hinweis mit Abhilfe "Restart the backend container and check its log."
+- **Restwirkung:** Der Nutzer sieht nur `render_failed`; alle Aufträge scheitern bis zum Neustart des Containers (fail closed). Kein Schutzverlust.
+- **Bedingung für Neubewertung:** Wunsch nach eigenem Nutzertext statt `render_failed`; automatischer Neustart.
+- **Owner-Entscheid: offen**
+
+---
+
+## AR-02-10
+
+**Titel:** Nicht-Raster-Bildträger in DOCX/ODT nur durch RLIMIT_AS 2304 MiB begrenzt
+
+- **Threat-ID(s):** T-02-05 (Ressourcenflut, Dekodierbombe); Quick-Register T-261128-st4-05
+- **Befund:** Die Pixel-Vorprüfung (`intake/imagecheck.py`) misst nach Owner-Entscheid 29.11.2026 ("schmal und sicher") nur Rasterbilder, die als ZIP-Eintrag liegen. Dem Deckel überlassen: SVG und SVGZ (data-URIs), `office:binary-data` und andere Textteile, gzip-Einträge, EMF, WMF, EMF+, SVM, EPS, PICT, MET, TGA, PCX, PDF-Einträge, OLE-Objekte, verschachtelte ZIPs, Rasterformate ohne Parser mit schwacher Signatur (JPEG-XL-Codestream, PNM, XBM), JPEG oder BMP mit unlesbarem Kopf (`.planning/quick/261128-v47-st4-review-befunde-bildpruefung-mit-lxml/SUMMARY.md`, "Left to the cap"). Eine Bombe in diesen Trägern endet als `render_failed` statt als klares `too_large`.
+- **Messwert:** Der Deckel wirkt: `soffice_cap_probe` mit 256 MiB `sh-1.docx` -> `render_failed`, soffice exit 134, VmPeak 246.052 kB (amd64), 0 Zombies, keine Reste; Kontrolle mit 2304 MiB -> `review`. Höchster echter Bedarf BuFI-ODT VmPeak 1.432.600 kB (arm64), 1,5-fach 2.148.900 kB unter dem Deckel 2.359.296 kB. Rasterannahmen gegen das LibreOffice im Container gemessen und bestätigt (Quick 261129-7ze und 261129-aq1, Lauf 46238932211: implausible BMP-Köpfe und JPEG mit mehr als 1000 Fremdbytes dekodiert LibreOffice nicht). Eine Bombe in SVG, EMF, WMF oder `office:binary-data` gegen den 2304-MiB-Deckel: Messwert: fehlt, Nachweis nötig.
+- **Belege (Tests):** `backend/tests/test_imagecheck.py` `test_members_left_to_the_cap_count_zero` (Fälle `office_binary_data`, `svg_data_uri`, `svgz`, `emf_rle8_dib`, `wmf_rle8_dib`, `emf_plus_bitmap`, `svm_with_a_png_bomb`, `gzip_member`), `backend/tests/test_container_soffice_risk.py` `test_libreoffice_decodes_the_crafted_images_as_the_image_check_assumes` (nur amd64), `backend/tests/test_jail_profiles.py` (Deckel 2304 MiB).
+- **Wirksame Gegenmaßnahmen:** RLIMIT_AS 2304 MiB je soffice-Prozess, RLIMIT_CPU 125 s, Wanduhr 120 s, Gruppen-Kill, Bereiniger vor LibreOffice, ZIP-Grenzen (Eintragsgröße, Kompressionsrate, Eintragszahl).
+- **Restwirkung:** Nutzer sieht `render_failed` ohne Hinweis "zu groß"; der Arbeitsprozess ist bis zum Abbruch belegt (höchstens 120 s); Speicher je Prozess bis 2304 MiB. Kein Datenabfluss.
+- **Bedingung für Neubewertung:** Messung einer SVG- oder EMF-Bombe im Container; LibreOffice-Version mit anderem Importverhalten; Wunsch nach klarem `too_large` für diese Träger.
+- **Owner-Entscheid: offen**
+
+---
+
+## AR-02-11
+
+**Titel:** DOCX, die LibreOffice nicht innerhalb von 125 CPU-Sekunden wandelt
+
+- **Threat-ID(s):** T-02-05
+- **Befund:** Echte Dokumente können am Zeitdeckel scheitern, unabhängig von Bildern. `1800107_pdf.docx` und seine Kopie mit allen Bildern auf 1x1 verkleinert (`1800107_pdf_tiny.docx`) endeten im Jail mit exit 137 nach 125,2 CPU-Sekunden am RLIMIT_CPU von 125 s; ohne Jail lief die Wandlung nach 900 CPU-Sekunden noch. Mehr Zeit hilft nicht. Das Produkt meldet `render_timeout` mit dem Hinweis "Als PDF speichern, hochladen und erneut prüfen." (Owner-Abnahme 29.11.2026, Quick 261129-daj).
+- **Messwert:** Lauf 46177278034 (Commit 1dee877, Quick 261128-qaa/261128-st4): exit 137 nach 125,2 CPU-s, ohne Jail über 900 CPU-s; `SOFFICE-GATE-RUN 1800107_pdf_tiny.docx result=failed reason=render_timeout` nach rund 120.000 ms (Quick 261128-st4 SUMMARY). Im Lauf 46253756805 wird `1800107_pdf.docx` bereits in der Vorprüfung abgelehnt (`check=image too_large limit=package`), die tiny-Kopie steht nicht in 02-MEASUREMENTS.json.
+- **Belege (Tests):** Quick 261128-qaa `backend/tests/test_container_soffice_diag.py` (nur amd64), Zuordnung in `Runner._soffice` (`ChildFailed.cpu_s`), Playwright-Karte `fehlgeschlagen-render_timeout` (`ci/playwright/review.spec.ts`).
+- **Wirksame Gegenmaßnahmen:** RLIMIT_CPU, Wanduhr 120 s, Gruppen-Kill, eigener Grund `render_timeout` mit Handlungshinweis.
+- **Restwirkung:** Solche DOCX lassen sich nicht direkt prüfen (Nutzer muss als PDF speichern); jede solche Datei belegt den einzigen Arbeitsprozess rund 120 s, gezielt wiederholt ein Dienstausfall für andere Aufträge.
+- **Bedingung für Neubewertung:** neue LibreOffice-Version, die die Datei schneller wandelt; Häufung von `render_timeout` bei Nutzern; Grenze je Nutzer für Wiederholungen.
+- **Owner-Entscheid: offen**
+
+---
+
+## AR-02-12
+
+**Titel:** Erkennungskind (detect) ohne RLIMIT_AS, Wanduhr 1800 s
+
+- **Threat-ID(s):** T-02-05
+- **Befund:** Das detect-Profil setzt keine Adressraumgrenze, weil torch viel virtuellen Speicher reserviert (STACK.md, AV-Begründung), und hat 1800 s Wanduhr (`sandbox/profiles.py:163-165`). Gegen Speicherflut wirkt nur der RAM-Wächter vor dem Start und der Kernel-OOM-Killer.
+- **Messwert:** RSS ohne Jail (amd64, `detect_variants.unjailed`): höchstens 2.788.120 kB nach `gliner_extracted`, 1.306.592 kB nach `spacy_loaded`; im Jail ist `rss` nicht lesbar (`rss=-`). Lauf bis `done` 12,2 bis 12,3 s. Verhalten bei Speicherflut im detect-Kind: Messwert: fehlt, Nachweis nötig.
+- **Belege (Tests):** `backend/src/pii_redaction_backend/resources/memory_guard.py` (Phase 1, `admit` vor dem Claim), `backend/tests/test_jail_profiles.py` (Profilwerte), `backend/tests/test_container_soffice.py` `test_detect_finds_the_name_in_time_on_every_architecture` (Tor 60 s, deferred-items 18.11.).
+- **Wirksame Gegenmaßnahmen:** RAM-Wächter (cgroup `memory.max`), ein Auftrag zur Zeit, RLIMIT_CPU, RLIMIT_FSIZE 64 MiB, Gruppen-Kill nach der Wanduhr, keine Netzverbindung (`deny_connect`).
+- **Restwirkung:** Ein Fehler im Erkennungsstapel kann den Container bis an seine Speichergrenze treiben und den Arbeitsprozess bis zu 30 Minuten belegen. Das echte Erkennungskind kommt erst in einer späteren Phase; heute läuft detect nur im Test (`profile_work.py`).
+- **Bedingung für Neubewertung:** Bau des echten Erkennungskinds; Linux-RSS-Messung des vollen Stapels; Messung, ob ein RLIMIT_AS mit Abstand torch nicht stört.
+- **Owner-Entscheid: offen**
+
+---
+
+## AR-02-13
+
+**Titel:** OCR-Profil ohne echten Tesseract-Lauf unter dem Jail
+
+- **Threat-ID(s):** T-02-04, T-02-05
+- **Befund:** Das Image enthält noch kein Tesseract (`result=absent`, deferred-items 17.11.); das ocr-Profil (1 GiB Adressraum, 120 s, `OMP_THREAD_LIMIT=1`, `deny_connect=True`) wurde nur mit den Probe-Programmen geprüft, nie mit seiner echten Arbeit (`profiles.py:117-126`: "its first real run (phase 12) has to work under the refusal").
+- **Messwert:** `jail_reads_ocr` alle Geheimnisse `denied`, Kontrolle `read`; `socket_connect ocr=refused EACCES`; beide Architekturen. Tesseract-Lauf im ocr-Jail (Funktion, Zeit, Speicher, Netz): Messwert: fehlt, Nachweis nötig.
+- **Belege (Tests):** `backend/tests/test_jail_container.py:270` (Profil ocr), `backend/tests/test_container_soffice.py:1350`.
+- **Wirksame Gegenmaßnahmen:** dieselben Schichten wie bei den übrigen Profilen.
+- **Restwirkung:** Ob Tesseract unter den Grenzen arbeitet, ist offen; ein Fehler fiele als `render_failed` oder Zeitdeckel auf, nicht als Schutzverlust.
+- **Bedingung für Neubewertung:** Tesseract im Image (Phase 12); dann Produkttor wie bei soffice.
+- **Owner-Entscheid: offen**
+
+---
+
+## AR-02-14
+
+**Titel:** LibreOffice ungepinnt, Produkttor in docker.yml noch nicht belegt
+
+- **Threat-ID(s):** T-02-51 (falsch grün nach einem Paketwechsel); keine eigene ID im Register, Vorschlag für secure-phase
+- **Befund:** LibreOffice kommt ungepinnt aus trixie-security (STACK.md), damit Sicherheitsupdates ankommen. sandbox.yml prüft einen eigenen Bau auf Push und PR; das Tor am gepushten Digest (`ci/soffice_gate.py`, Zeilen `LO-PACKAGE` und `SOFFICE-GATE`) läuft nur in docker.yml auf main, Release-Tags und im Monatslauf (deferred-items R3, 02-16-SUMMARY).
+- **Messwert:** Die Version wandert bereits: STACK.md nennt 4:25.2.3-2+deb13u8, der Container der Quick 261129-aq1 meldet 4:25.2.3-2+deb13u12. Ein docker.yml-Lauf mit `SOFFICE-GATE` auf dem gepushten Digest: Messwert: fehlt, Nachweis nötig (die fünf grünen Läufe zu 201b483 enthalten docker.yml nicht).
+- **Belege (Tests):** `.github/workflows/docker.yml` (Schritt mit `ci/soffice_gate.py`), `backend/tests/test_lo_network.py`, `backend/tests/test_container_soffice.py`.
+- **Wirksame Gegenmaßnahmen:** volle Container-Suite in sandbox.yml bei jedem Push; Merge-Job mit den Tags hängt in docker.yml am Tor; `soffice --version` in Protokoll und Status.
+- **Restwirkung:** Ein LibreOffice-Update zwischen zwei Pushes (Monatslauf, Rebuild) ist bis zum nächsten Torlauf ungeprüft.
+- **Bedingung für Neubewertung:** erster grüner docker.yml-Lauf mit `SOFFICE-GATE` (spätestens beim Merge auf main).
+- **Owner-Entscheid: offen**
+
+---
+
+## AR-02-15
+
+**Titel:** Kanarienwerte in CI-Logs
+
+- **Threat-ID(s):** T-02-46 (Information Disclosure, Disposition accept in 02-12-PLAN.md)
+- **Befund:** Die Leseproben schreiben Kanarienwerte (Attrappen für APP_SECRET, Schlüssel, fremde Dateien) in Testdateien und können sie bei einem Fehlschlag im öffentlichen CI-Log zeigen.
+- **Messwert:** in Lauf 46253756805 alle `jail_reads_*` `denied`, keine Kanarie gelesen. Die Werte werden je Lauf erzeugt und haben keine Rechte (Plan 02-12).
+- **Belege (Tests):** `backend/tests/probes/read_secrets.py`, `backend/tests/test_jail_container.py:270`, `backend/tests/test_ci_fixtures.py`.
+- **Wirksame Gegenmaßnahmen:** Werte zufällig je Lauf, keine echten Geheimnisse im Testcontainer, `permissions: contents: read`, keine Secrets in sandbox.yml.
+- **Restwirkung:** keine verwertbare Information; ein Fehlschlag macht nur die Attrappe sichtbar.
+- **Bedingung für Neubewertung:** ein echtes Geheimnis im Testaufbau.
+- **Owner-Entscheid: offen**
+
+---
+
+## AR-02-16
+
+**Titel:** Langsamere Tensorarbeit im Jail, weil cpuinfo /sys nicht lesen darf
+
+- **Threat-ID(s):** keine im Register (Betriebsfolge der Landlock-Leseliste zu T-02-02); Vorschlag für secure-phase
+- **Befund:** Im Jail meldet torch/cpuinfo `Error in cpuinfo: failed to parse processor information`, `/sys/devices/system/cpu` ist nicht lesbar (`online/possible/present=EACCES`); torch wählt auf amd64 dann den Kernpfad `DEFAULT` statt `AVX512` (deferred-items 17.11.: "gesondert prüfen").
+- **Messwert:** amd64 `torch_facts`: matmul 26,9 ms im Jail gegen 14,1 ms ohne Jail, `score_queries` 57,1 gegen 48,2 ms; `offline_stack_jailed` 12.970 ms gegen `offline_stack_unjailed` 10.232 ms. arm64: matmul 61,9 gegen 61,3 ms (`DEFAULT` gegen `SVE128`), `offline_stack` 13.374 gegen 13.137 ms.
+- **Belege (Tests):** `backend/tests/profile_work.py` (torchbench), `backend/tests/test_container_soffice.py` `test_detect_finds_the_name_in_time_on_every_architecture`.
+- **Wirksame Gegenmaßnahmen:** Threadzahl rechnet der Elternprozess (`hardware.worker_threads`), Tor "Name in 60 s gefunden" auf beiden Architekturen.
+- **Restwirkung:** Auf amd64 rechnet die Erkennung im Jail messbar langsamer (matmul rund 1,9-fach, Stapel rund 27 % länger); kein Schutzverlust. Abhilfe wäre eine Leseregel für `/sys/devices/system/cpu`, die mehr über den Host zeigt.
+- **Bedingung für Neubewertung:** Messung der echten Erkennung je Seite; Entscheid über eine Leseregel nur für `/sys/devices/system/cpu`.
+- **Owner-Entscheid: offen**
+
+---
+
+## AR-02-17
+
+**Titel:** Speicherabbruch mit mehreren Kernen kann als render_timeout statt render_failed erscheinen
+
+- **Threat-ID(s):** T-02-05 (Zuordnung des Abbruchgrunds)
+- **Befund:** `render_timeout` gilt für ChildTimeout, SIGXCPU und SIGKILL mit `cpu_s >= 124`. Der Wert ist das RUSAGE_CHILDREN-Delta und enthält oosplash und die Shell; ein OOM-SIGKILL zählt nur dann als `render_timeout`, wenn soffice innerhalb der 120 s Wanduhr mehr als einen Kern nutzt (Review L-3 in Quick 261128-v47, im Docstring dokumentiert in Quick 261129-74c). Laufen Kinder überlappend, ist `cpu_s` `None` und der Grund `render_failed`.
+- **Messwert:** Messwert: fehlt, Nachweis nötig (kein CI-Lauf mit OOM-Kill über 124 CPU-s).
+- **Belege (Tests):** `backend/tests/test_jail_profiles.py` `test_the_runner_names_the_multi_core_oom_corner_of_cpu_s` (Quick 261129-74c), `backend/tests/test_child.py` `test_overlapping_children_report_no_cpu_seconds` und `test_children_one_after_the_other_carry_their_cpu_delta` (Quick 261128-v47).
+- **Wirksame Gegenmaßnahmen:** `None` führt sicher auf `render_failed`; beide Gründe beenden den Auftrag ohne Reste.
+- **Restwirkung:** im seltenen Fall falscher Hinweistext für den Nutzer ("Als PDF speichern"), kein Schutzverlust.
+- **Bedingung für Neubewertung:** Meldung eines falschen Grunds; Änderung der Zeitgrenzen.
+- **Owner-Entscheid: offen**
