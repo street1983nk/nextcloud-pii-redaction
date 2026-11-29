@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from pii_redaction_backend.sandbox.profiles import PROFILES
 from tests.conftest import REPO_ROOT, ci_module
 
 MIB = 1024 * 1024
@@ -208,10 +209,29 @@ def _refused(tmp_path: Path, data: object, capsys: pytest.CaptureFixture[str], *
     return capsys.readouterr().err
 
 
-def test_negative_the_measurements_of_today_have_no_corpus_yet(capsys: pytest.CaptureFixture[str]) -> None:
-    # The file of run 46123496042 holds only the two made files: no cap may come out of it.
-    assert sc().main([str(MEASUREMENTS / "02-MEASUREMENTS.json"), "2026-11-29"]) == 2
-    assert "soffice_corpus missing" in capsys.readouterr().err
+def test_the_committed_measurements_give_the_product_cap(capsys: pytest.CaptureFixture[str]) -> None:
+    # Run 46253756805 (201b483, plan 02-24) holds the whole corpus on both architectures; the
+    # cap it gives is the one in sandbox/profiles.py, so measurement and product stay linked.
+    assert sc().main([str(MEASUREMENTS / "02-MEASUREMENTS.json"), "2026-11-29"]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert [line for line in out if line.startswith("SOFFICE-CAP ")] == [
+        (
+            "SOFFICE-CAP mode=merged max_vmpeak_kb=1432600 at=arm64/BMBF_BuFI-2024_Hauptband_pdf.odt "
+            "cap_bytes=2415919104 cap_mib=2304 values=36"
+        )
+    ]
+    assert not [line for line in out if line.startswith("SOFFICE-CAP-INCOMPLETE")]
+    assert by_float(1432600) == 2415919104
+    assert PROFILES["soffice"].address_space == 2415919104
+
+
+@pytest.mark.parametrize("arch", ["amd64", "arm64"])
+def test_negative_the_committed_measurements_without_a_corpus_are_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], arch: str
+) -> None:
+    data = json.loads((MEASUREMENTS / "02-MEASUREMENTS.json").read_text(encoding="utf-8"))
+    del data[arch]["soffice_corpus"]
+    assert f"{arch}: soffice_corpus missing" in _refused(tmp_path, data, capsys)
 
 
 def test_negative_one_architecture_missing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
