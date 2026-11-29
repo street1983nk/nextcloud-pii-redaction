@@ -16,9 +16,14 @@ result with its reason, not a failure. While soffice runs, a sampler reads
 VmPeak, VmHWM and the address space limit of every soffice.bin of this uid.
 soffice_corpus in tests/out/measurements.json gets one entry per file;
 ci/soffice_cap.py derives the cap from both architectures (step 4). Owner
-28.11.2026 (quick 261128-st4): the cap is 2304 MiB from BuFI odt; the pixel
-pre-check refuses 1800107_pdf.odt and .docx with too_large before soffice, and
-where soffice ran, it ran under exactly the product cap.
+28.11.2026 (quick 261128-st4): the cap is 2304 MiB from BuFI odt, and where
+soffice ran, it ran under exactly the product cap. The pixel pre-check refuses
+1800107_pdf.odt and .docx with too_large before soffice. Quick 261129-aq1: the
+pre-check refuses BMBF_BuFI-2024_Hauptband_pdf.docx and 1913500_pdf.docx with
+too_large before converting; a local conversion (LibreOffice 26.2.4.2) put
+word/document.xml over ZIP_MAX_MEMBER_BYTES in both (zip check, limit member),
+proven for the local files only, since their sizes differ from CI. The BuFI
+odt reaches soffice and ends too_many_pages (451 pages).
 
 Step 5, the negative test: a probe (tests/probes/as_cap.py) puts a cap of
 256 MiB in front of soffice inside the product jail. The file must end as
@@ -34,6 +39,9 @@ Lines in the job log:
     SOFFICE-CORPUS-CONVERT source=<pdf> format=<docx|odt> result=<word> bytes=<n> images=<n> ms=<n>
     SOFFICE-CORPUS doc=<name> format= origin= bytes= result= reason= soffice=<pdf|timeout|exit=..|-> vmpeak_kb=
         vmhwm_kb= samples= as_limit=<unlimited|bytes|-> ms= pages= pages_from=   (a measurement)
+    SOFFICE-CORPUS-REFUSAL doc=<name> stages=<comma joined stages|-> check=<zip|xml|image|-> verdict=<word>
+        limit=<entries|member|total|ratio|manifest|part|type|frame|package|walk|->
+        (diagnostics of tests/refusal.py for a docx or odt refused before converting, never the product)
     SOFFICE-CAP-PROBE run=<control|capped> cap=<bytes> result= reason= soffice= as_limit= zombies= leftovers=
         (a gate: control review with as_limit=cap, capped failed with a reason, no zombie, nothing left)
     JAIL-ZOMBIES after=corpus n=<n>                                                    (a gate: 0)
@@ -57,6 +65,7 @@ from pii_redaction_backend.sandbox.reaper import become_subreaper
 from pii_redaction_backend.workers import child, soffice
 from tests import product_path
 from tests.conftest import record_measurement
+from tests.refusal import Refusal, first_refusal
 from tests.test_jail_container import settled_zombies, vm_values
 
 pytestmark = [pytest.mark.container, pytest.mark.linux]
@@ -84,8 +93,17 @@ PRODUCT_COMMAND: Final = soffice.command
 RESULTS: Final = frozenset({"review", "failed", "confirm"})
 # Quick 261128-st4: the conversions of the pixel bomb and of BuFI.
 BOMB_DERIVED: Final = ("1800107_pdf.odt", "1800107_pdf.docx")
-BUFI_DERIVED: Final = ("BMBF_BuFI-2024_Hauptband_pdf.odt", "BMBF_BuFI-2024_Hauptband_pdf.docx")
+# Quick 261129-aq1: only the BuFI odt reaches soffice (and ends too_many_pages, 451 pages). The
+# BuFI docx and 1913500_pdf.docx end failed/too_large in the pre-check, before converting, on both
+# arches (runs 46167327129 and 46230000839).
+BUFI_DERIVED: Final = ("BMBF_BuFI-2024_Hauptband_pdf.odt",)
+TOO_LARGE_DERIVED: Final = ("BMBF_BuFI-2024_Hauptband_pdf.docx", "1913500_pdf.docx")
+# No TOO_LARGE_REFUSAL is asserted: the local evidence (LibreOffice 26.2.4.2: zip check, limit
+# member, word/document.xml over 64 MiB in both) does not reproduce the CI byte sizes (33,633,857
+# against 35,009,737 and 3,998,943 against 4,127,216, far over 1 KiB), so the check and limit of
+# the CI files are logged in SOFFICE-CORPUS-REFUSAL only.
 DASH: Final = "-"
+REFUSAL_FORMATS: Final = frozenset({"docx", "odt"})
 
 
 # -- the mounted set ---------------------------------------------------------------------
@@ -310,6 +328,14 @@ def convert_line(entry: Mapping[str, Any]) -> str:
     )
 
 
+def refusal_line(name: str, stages: list[str], refusal: Refusal) -> str:
+    """Which pre-check piece refused a package before converting, from tests/refusal.py (test side only)."""
+    return (
+        f"SOFFICE-CORPUS-REFUSAL doc={name} stages={','.join(stages) or DASH} check={refusal.check} "
+        f"verdict={refusal.verdict} limit={refusal.limit}"
+    )
+
+
 def leftovers(job_id: int) -> list[str]:
     """A job profile or a single-instance socket of this uid that is still in /tmp."""
     root = Path(soffice.PROFILE_ROOT)
@@ -358,6 +384,8 @@ async def test_the_real_corpus_goes_through_the_product_path_and_soffice_is_meas
             run = await product_path.run_product(path, job_id, tmp_path / f"job-{index}", watched)
         entries[path.name] = corpus_entry(path, origin, run, watched, sampler)
         lines.append(corpus_line(path.name, entries[path.name]))
+        if entries[path.name]["format"] in REFUSAL_FORMATS and "converting" not in entries[path.name]["stufen"]:
+            lines.append(refusal_line(path.name, entries[path.name]["stufen"], first_refusal(path)))
         if watched.tail:
             lines.append(f"SOFFICE-CORPUS-TAIL doc={path.name} tail={watched.tail.replace(chr(10), ' | ')[:600]}")
         jail_marks += run.jail_marks
@@ -391,13 +419,23 @@ async def test_the_real_corpus_goes_through_the_product_path_and_soffice_is_meas
             assert entry["soffice_vmpeak_kb"] > 0, (name, report)
             assert entry["as_limit"] == str(PROFILES["soffice"].address_space), (name, report)
     assert any(entry["soffice_ende"] is not None for entry in entries.values()), report
-    # Quick 261128-st4: the pixel bomb never reaches soffice, BuFI still does.
+    # Quick 261128-st4: the pixel pre-check refuses the pixel bomb before soffice. Quick 261129-aq1:
+    # the pre-check refuses the BuFI docx and 1913500_pdf.docx with too_large before converting
+    # (the check and limit are logged in SOFFICE-CORPUS-REFUSAL, see TOO_LARGE_DERIVED); the BuFI
+    # odt reaches soffice and ends too_many_pages.
     for name in BOMB_DERIVED:
         bomb = entries[name]
         assert (bomb["ergebnis"], bomb["grund"], bomb["soffice_ende"]) == ("failed", "too_large", None), (
             name,
             report,
         )
+    for name in TOO_LARGE_DERIVED:
+        refused = entries[name]
+        assert (refused["ergebnis"], refused["grund"], refused["soffice_ende"]) == ("failed", "too_large", None), (
+            name,
+            report,
+        )
+        assert "converting" not in refused["stufen"], (name, report)
     for name in BUFI_DERIVED:
         assert entries[name]["soffice_ende"] is not None, (name, report)
     assert jail_marks == 0, report
