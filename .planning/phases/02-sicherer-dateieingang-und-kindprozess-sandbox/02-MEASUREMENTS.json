@@ -2032,5 +2032,79 @@
     }
   },
   "run": "https://github.com/street1983nk/nextcloud-pii-redaction/actions/runs/46253756805",
-  "sha": "201b483d26c7923cb5ffab7b2cdae8560a4a98c2"
+  "sha": "201b483d26c7923cb5ffab7b2cdae8560a4a98c2",
+  "ar_measure_794f015": {
+    "amd64": {
+      "ar_02_01": [
+        {"profile": "detect", "limit": 1000, "forked": 1000, "peak": 1001, "error": null, "reaped": true, "left": 0, "zombies": 0, "elapsed_ms": 20149, "heartbeat_ms": 10},
+        {"profile": "soffice", "limit": 1000, "forked": 1000, "peak": 1001, "error": null, "reaped": true, "left": 0, "zombies": 0, "elapsed_ms": 20158, "heartbeat_ms": 5},
+        {"variant": "setsid", "profile": "detect", "children": 3, "escaped": 3, "ended_by_test": 3, "left": 0, "zombies": 0},
+        {"variant": "setsid", "profile": "soffice", "children": 3, "escaped": 3, "ended_by_test": 3, "left": 0, "zombies": 0}
+      ],
+      "ar_02_03": [
+        {"profile": "detect", "target": "server", "signal": 0, "errno": "EPERM", "abi": 8},
+        {"profile": "detect", "target": "frpc", "signal": 0, "errno": "EPERM", "abi": 8},
+        {"profile": "detect", "target": "decoy", "signal": 15, "errno": "EPERM", "abi": 8},
+        {"profile": "ocr", "target": "server", "signal": 0, "errno": "EPERM", "abi": 8},
+        {"profile": "ocr", "target": "frpc", "signal": 0, "errno": "EPERM", "abi": 8},
+        {"profile": "ocr", "target": "decoy", "signal": 15, "errno": "EPERM", "abi": 8},
+        {"profile": "precheck", "target": "server", "signal": 0, "errno": "EPERM", "abi": 8},
+        {"profile": "precheck", "target": "frpc", "signal": 0, "errno": "EPERM", "abi": 8},
+        {"profile": "precheck", "target": "decoy", "signal": 15, "errno": "EPERM", "abi": 8},
+        {"profile": "render", "target": "server", "signal": 0, "errno": "EPERM", "abi": 8},
+        {"profile": "render", "target": "frpc", "signal": 0, "errno": "EPERM", "abi": 8},
+        {"profile": "render", "target": "decoy", "signal": 15, "errno": "EPERM", "abi": 8},
+        {"profile": "sanitize", "target": "server", "signal": 0, "errno": "EPERM", "abi": 8},
+        {"profile": "sanitize", "target": "frpc", "signal": 0, "errno": "EPERM", "abi": 8},
+        {"profile": "sanitize", "target": "decoy", "signal": 15, "errno": "EPERM", "abi": 8},
+        {"profile": "soffice", "target": "server", "signal": 0, "errno": "EPERM", "abi": 8},
+        {"profile": "soffice", "target": "frpc", "signal": 0, "errno": "EPERM", "abi": 8},
+        {"profile": "soffice", "target": "decoy", "signal": 15, "errno": "EPERM", "abi": 8}
+      ],
+      "ar_02_09": [
+        {"exit": 71, "status": "failed", "job": "failed/render_failed", "marks": 1, "log": 1, "server_jail": "ok"}
+      ],
+      "ar_02_17": [
+        {"cap_mib": 256, "state": "render_failed", "result": "failed", "elapsed_s": 1.2, "exit": "exit=134_signal=None", "cpu_s": 0.3, "threads_peak": 3, "running_peak": 1, "vmpeak_kb": 246080, "samples": 5, "left": 0, "zombies": 0},
+        {"cap_mib": 352, "state": "render_failed", "result": "failed", "elapsed_s": 1.2, "exit": "exit=134_signal=None", "cpu_s": 0.4, "threads_peak": 3, "running_peak": 1, "vmpeak_kb": 303352, "samples": 7, "left": 0, "zombies": 0}
+      ]
+    },
+    "arm64": {
+      "ar_02_01": [
+        {"profile": "detect", "limit": 1000, "forked": 1000, "peak": 1001, "error": null, "reaped": true, "left": 0, "zombies": 0, "elapsed_ms": 20168, "heartbeat_ms": 11},
+        {"profile": "soffice", "limit": 1000, "forked": 1000, "peak": 1001, "error": null, "reaped": true, "left": 0, "zombies": 0, "elapsed_ms": 20187, "heartbeat_ms": 7},
+        {"variant": "setsid", "profile": "detect", "children": 3, "escaped": 3, "ended_by_test": 3, "left": 0, "zombies": 0},
+        {"variant": "setsid", "profile": "soffice", "children": 3, "escaped": 3, "ended_by_test": 3, "left": 0, "zombies": 0}
+      ],
+      "ar_02_03": [
+        {"profile": "detect", "target": "server", "signal": 0, "errno": "EPERM", "abi": 8},
+        {"profile": "detect", "target": "frpc", "signal": 0, "errno": "EPERM", "abi": 8},
+        {"profile": "detect", "target": "decoy", "signal": 15, "errno": "EPERM", "abi": 8},
+        {"profile": "ocr", "target": "server", "signal": 0, "errno": "EPERM", "abi": 8},
+        {"profile": "ocr", "target": "frpc", "signal": 0, "errno": "EPERM", "abi": 8},
+        {"profile": "ocr", "target": "decoy", "signal": 15, "errno": "EPERM", "abi": 8},
+        {"profile": "precheck", "target": "server", "signal": 0, "errno": "EPERM", "abi": 8},
+        {"profile": "precheck", "target": "frpc", "signal": 0, "errno": "EPERM", "abi": 8},
+        {"profile": "precheck", "target": "decoy", "signal": 15, "errno": "EPERM", "abi": 8},
+        {"profile": "render", "target": "server", "signal": 0, "errno": "EPERM", "abi": 8},
+        {"profile": "render", "target": "frpc", "signal": 0, "errno": "EPERM", "abi": 8},
+        {"profile": "render", "target": "decoy", "signal": 15, "errno": "EPERM", "abi": 8},
+        {"profile": "sanitize", "target": "server", "signal": 0, "errno": "EPERM", "abi": 8},
+        {"profile": "sanitize", "target": "frpc", "signal": 0, "errno": "EPERM", "abi": 8},
+        {"profile": "sanitize", "target": "decoy", "signal": 15, "errno": "EPERM", "abi": 8},
+        {"profile": "soffice", "target": "server", "signal": 0, "errno": "EPERM", "abi": 8},
+        {"profile": "soffice", "target": "frpc", "signal": 0, "errno": "EPERM", "abi": 8},
+        {"profile": "soffice", "target": "decoy", "signal": 15, "errno": "EPERM", "abi": 8}
+      ],
+      "ar_02_09": [
+        {"exit": 71, "status": "failed", "job": "failed/render_failed", "marks": 1, "log": 1, "server_jail": "ok"}
+      ],
+      "ar_02_17": [
+        {"cap_mib": 256, "state": "render_failed", "result": "failed", "elapsed_s": 1.7, "exit": "exit=134_signal=None", "cpu_s": 0.4, "threads_peak": 2, "running_peak": 1, "vmpeak_kb": 250756, "samples": 10, "left": 0, "zombies": 0},
+        {"cap_mib": 352, "state": "render_failed", "result": "failed", "elapsed_s": 1.6, "exit": "exit=134_signal=None", "cpu_s": 0.5, "threads_peak": 3, "running_peak": 1, "vmpeak_kb": 308028, "samples": 8, "left": 0, "zombies": 0}
+      ]
+    },
+    "run": "https://github.com/street1983nk/nextcloud-pii-redaction/actions/runs/46288391893",
+    "sha": "794f015e383b3a104d051d9fb6a53917afdf8426"
+  }
 }
