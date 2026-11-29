@@ -59,7 +59,7 @@ OC.L10N.register(
     "The file could not be displayed": "The file could not be displayed",
     "It may be damaged. Save it as PDF and analyse that.": "It may be damaged. Save it as PDF and analyse that.",
     "The document is too complex to convert": "The document is too complex to convert",
-    "Upload it as PDF and analyse that.": "Upload it as PDF and analyse that.",
+    "Save it as PDF, upload it and check again.": "Save it as PDF, upload it and check again.",
     "Not enough memory": "Not enough memory",
     "The analysis was stopped. Start it again later.": "The analysis was stopped. Start it again later.",
     "The analysis got stuck": "The analysis got stuck",

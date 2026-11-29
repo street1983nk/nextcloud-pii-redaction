@@ -524,18 +524,21 @@ export async function publish(who: User, jobId: number): Promise<JobView> {
 
 /**
  * A job in review that a test may show in any forged state: one per project
- * user, on a PDF in its own folder. Starting again on the same file and etag
- * returns the open job (200), so every test of the project shares it.
+ * user and fixture, each in its own folder (the PDF in pw-base-<user>, any
+ * other fixture in pw-base-<user>-<extension>, so the fresh folder of one
+ * never deletes the base of another). Starting again on the same file and
+ * etag returns the open job (200), so every test of the project shares it.
  */
-export async function baseJob(who: User, testInfo: TestInfo): Promise<number> {
-	const folder = `pw-base-${who.name}`;
+export async function baseJob(who: User, testInfo: TestInfo, name: string = PDF): Promise<number> {
+	const extension = name.slice(name.lastIndexOf('.') + 1).toLowerCase();
+	const folder = name === PDF ? `pw-base-${who.name}` : `pw-base-${who.name}-${extension}`;
 	// Asked over the folder listing: a probe of the missing file would leave
 	// its name in nextcloud.log (see davFind).
-	let stat = await davFind(who, folder, PDF);
+	let stat = await davFind(who, folder, name);
 	if (stat === null) {
 		await davFreshFolder(who, folder);
-		await upload(who, folder, PDF);
-		stat = await davStat(who, `${folder}/${PDF}`);
+		await upload(who, folder, name);
+		stat = await davStat(who, `${folder}/${name}`);
 	}
 	expect(stat, `base file of ${testInfo.project.name}`).not.toBeNull();
 	return jobInReview(who, (stat as { fileId: number }).fileId);

@@ -9,7 +9,9 @@
 // available" (stranger, group folder ACL, share taken back). The queue, run,
 // failure, expired and polling states are forged on a real job with values of
 // the closed lists only (helpers.forgeState); their real path is ci/flow.sh
-// and plan 17.
+// and plan 17. The forged states run on the PDF base job, except
+// render_timeout, which only arises in the soffice step and runs on the DOCX
+// (FAILURE_FILES, owner 29.11.2026).
 //
 // Mandatory assertions: no file name in DOM, title and start state for "not
 // available" and "deleted"; no-store on image and status, nosniff on the
@@ -132,7 +134,7 @@ async function expectCardText(page: Page): Promise<void> {
 
 // -- forged states (closed lists) ---------------------------------------------
 
-type ForgedShot = { state: string; forged: Forged; check?: (page: Page) => Promise<void> };
+type ForgedShot = { state: string; forged: Forged; file?: string; check?: (page: Page) => Promise<void> };
 
 // One picture per reason of the UI-SPEC table; check_error stands for
 // "any other reason" (it has no sentence of its own).
@@ -145,6 +147,11 @@ const FAILURE_REASONS = [
 	'check_error',
 	'render_timeout',
 ] as const;
+
+// render_timeout only arises in the soffice step (DOCX/ODT), and its card asks
+// for a PDF, so its state runs on the DOCX fixture (owner 29.11.2026); every
+// other reason stays on the PDF base job.
+const FAILURE_FILES: Partial<Record<(typeof FAILURE_REASONS)[number], string>> = { render_timeout: DOCX };
 
 const FORGED: ForgedShot[] = [
 	{ state: 'warteschlange-als-naechstes', forged: { status: 'queued', stage: 'waiting', ahead: 0 } },
@@ -172,6 +179,7 @@ const FORGED: ForgedShot[] = [
 	...FAILURE_REASONS.map((reason) => ({
 		state: `fehlgeschlagen-${reason}`,
 		forged: { status: 'failed', reason } as Forged,
+		file: FAILURE_FILES[reason],
 		check: expectCardText,
 	})),
 	{ state: 'abgelaufen', forged: { status: 'expired', reason: null }, check: expectCardText },
@@ -188,10 +196,15 @@ const FORGED: ForgedShot[] = [
 
 test('Prüfseite: Warteschlange, Lauf, Fehlgründe und Abgelaufen (geschlossene Liste)', async ({ page }, testInfo) => {
 	const who = projectUser(testInfo);
-	const jobId = await baseJob(who, testInfo);
+	const jobs = new Map<string, number>([[PDF, await baseJob(who, testInfo)]]);
 	await login(page, who);
 
 	for (const shot of FORGED) {
+		const file = shot.file ?? PDF;
+		if (!jobs.has(file)) {
+			jobs.set(file, await baseJob(who, testInfo, file));
+		}
+		const jobId = jobs.get(file) as number;
 		await page.unrouteAll({ behavior: 'wait' });
 		await forgeState(page, jobId, shot.forged);
 		expect(await openReview(page, jobId)).toBe(200);
@@ -204,6 +217,16 @@ test('Prüfseite: Warteschlange, Lauf, Fehlgründe und Abgelaufen (geschlossene 
 			await expect(page.locator(STATE)).not.toBeEmpty();
 		}
 		await shot.check?.(page);
+		if (shot.file !== undefined) {
+			// The heading names the file: proves the state runs on that job.
+			await expect(page.locator('#pii-review h2')).toHaveText(shot.file);
+		}
+		if (shot.state === 'fehlgeschlagen-render_timeout' && language(testInfo) === 'fr') {
+			// The deployed catalogue keeps U+2011 in Enregistrez‑le and téléversez‑le.
+			const note = page.locator('#pii-review .pii-note__text').filter({ visible: true });
+			await expect(note).toContainText('‑');
+			await expect(note).not.toContainText('z-le');
+		}
 		await expectNoCanary(page);
 		await screenshot(page, 'pruefseite', shot.state, testInfo);
 	}
