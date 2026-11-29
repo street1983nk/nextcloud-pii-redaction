@@ -25,6 +25,10 @@ from PIL import Image
 
 from pii_redaction_backend.intake.verdict import Rejected
 from tests.intake_builders import (
+    JPEG_EMPTY_COM,
+    JPEG_PROBE_APP0,
+    JPEG_SCAN,
+    apng,
     bmp_header,
     bomb_images,
     bufi_images,
@@ -38,12 +42,17 @@ from tests.intake_builders import (
     gif_short_sub_blocks,
     gif_tiny_frames,
     gzip_member,
+    jpeg_frame,
     jpeg_header,
+    jpeg_with_junk,
     odt_package,
+    os2_array,
+    patch_central,
     png_header,
     png_with_chunks,
     scramble_near_the_end,
     svg_with_uri,
+    tiff_ifd,
     tiff_ifd_chain,
     wmf_with_dib,
     write_zip,
@@ -64,27 +73,47 @@ def ic() -> ModuleType:
     return imagecheck
 
 
-def refused(ic: ModuleType, data: bytes) -> bool:
-    """True when the member is refused; a refusal is always too_large, never another word."""
+def rejected_word(ic: ModuleType, data: bytes) -> str | None:
+    """The word of a refused member, None when it passes."""
     try:
         ic.member_pixels(data)
     except Rejected as rejected:
-        word = rejected.verdict
-    else:
-        return False
-    assert word == "too_large"
-    return True
+        return rejected.verdict
+    return None
 
 
-def refused_package(ic: ModuleType, path: Path) -> bool:
+def rejected_package_word(ic: ModuleType, path: Path) -> str | None:
     try:
         ic.check_images(path)
     except Rejected as rejected:
-        word = rejected.verdict
-    else:
+        return rejected.verdict
+    return None
+
+
+def _with_word(word: str | None, expected: str) -> bool:
+    """True when refused; a refusal must carry the expected word, never another one."""
+    if word is None:
         return False
-    assert word == "too_large"
+    assert word == expected
     return True
+
+
+def refused(ic: ModuleType, data: bytes) -> bool:
+    """True when the member is refused as too_large (a limit, a spent walk, a format without a parser)."""
+    return _with_word(rejected_word(ic, data), "too_large")
+
+
+def damaged(ic: ModuleType, data: bytes) -> bool:
+    """True when the member is refused as damaged (a strong signature with an unreadable header)."""
+    return _with_word(rejected_word(ic, data), "damaged")
+
+
+def refused_package(ic: ModuleType, path: Path) -> bool:
+    return _with_word(rejected_package_word(ic, path), "too_large")
+
+
+def damaged_package(ic: ModuleType, path: Path) -> bool:
+    return _with_word(rejected_package_word(ic, path), "damaged")
 
 
 def _pymupdf(width: int, height: int, kind: str) -> bytes:
@@ -182,7 +211,8 @@ def test_sniff_names_the_kind_by_the_first_bytes(ic: ModuleType) -> None:
     assert ic.sniff(svg_with_uri(png_header(1, 1))) == "other"
 
 
-# Decision 2: strong signatures refuse an unreadable header, weak ones count it 0.
+# Decision 2 of quick 261128-v47, words of quick 261129-74c: a strong signature with an unreadable
+# header is damaged, a weak one counts 0; limits and spent walks stay too_large.
 
 
 @pytest.mark.parametrize(
@@ -199,12 +229,9 @@ def test_sniff_names_the_kind_by_the_first_bytes(ic: ModuleType) -> None:
         "gif_zero_frame",
         "webp_broken_vp8_start_code",
         "tiff_ifd_cycle",
-        "tiff_over_4096_ifds",
-        "bigtiff_le",
-        "bigtiff_be",
     ],
 )
-def test_a_strong_signature_with_an_unreadable_header_is_refused(ic: ModuleType, case: str) -> None:
+def test_a_strong_signature_with_an_unreadable_header_is_damaged(ic: ModuleType, case: str) -> None:
     cycle = b"II*\x00\x08\x00\x00\x00" + struct.pack("<H", 2) + struct.pack("<HHII", 256, 4, 1, 8)
     cycle += struct.pack("<HHII", 257, 4, 1, 8) + struct.pack("<I", 8)
     png = png_header(10, 10)
@@ -224,11 +251,25 @@ def test_a_strong_signature_with_an_unreadable_header_is_refused(ic: ModuleType,
         "gif_zero_frame": gif_header(4, 4, [(0, 4)]),
         "webp_broken_vp8_start_code": bytes(webp),
         "tiff_ifd_cycle": cycle,
-        "tiff_over_4096_ifds": tiff_ifd_chain(4097, 2) + TIFF_PADDING,
-        "bigtiff_le": b"II+\x00\x08\x00\x00\x00\x10\x00\x00\x00\x00\x00\x00\x00",
-        "bigtiff_be": b"MM\x00+\x00\x08\x00\x00\x00\x00\x00\x00\x00\x10",
     }[case]
-    assert refused(ic, data)
+    assert damaged(ic, data)
+
+
+def test_a_package_with_a_cut_png_is_damaged_and_the_bomb_stays_too_large(ic: ModuleType, tmp_path: Path) -> None:
+    assert damaged_package(ic, docx_package(tmp_path / "cut.docx", [png_header(10, 10)[:20]]))
+    assert damaged_package(ic, odt_package(tmp_path / "cut.odt", [png_header(10, 10)[:20]]))
+    assert refused_package(ic, docx_package(tmp_path / "bomb.docx", bomb_images()))
+
+
+def test_a_duplicate_tiff_size_tag_is_damaged(ic: ModuleType) -> None:
+    # libtiff TIFFReadDirectory keeps the first of a duplicate tag; the review probe declares
+    # 40000 x 40000 first and 1 x 1 second.
+    for kind, order in ((4, "<"), (3, "<"), (4, ">"), (3, ">")):
+        duplicate = [(256, kind, 1, 40_000), (257, kind, 1, 40_000), (256, kind, 1, 1), (257, kind, 1, 1)]
+        assert damaged(ic, tiff_ifd(duplicate, order)), (kind, order)
+        assert damaged(ic, tiff_ifd([(256, kind, 1, 1), (257, kind, 1, 1), (257, kind, 1, 40_000)], order))
+        assert ic.member_pixels(tiff_ifd([(256, kind, 1, 40), (257, kind, 1, 30)], order)) == 1200
+    assert ic.member_pixels(tiff_ifd([(257, 4, 1, 30), (0x8000, 3, 1, 0), (256, 3, 1, 40)])) == 1200
 
 
 def test_4096_tiff_ifds_still_count(ic: ModuleType) -> None:
@@ -244,7 +285,6 @@ def test_4096_tiff_ifds_still_count(ic: ModuleType) -> None:
         "jpeg_segment_past_the_end",
         "jpeg_zero_height",
         "ff_d8_00_is_no_jpeg",
-        "bmp_dib_size_41",
         "bmp_dib_size_0",
         "bmp_shorter_than_its_header",
         "bmp_zero_width",
@@ -257,7 +297,6 @@ def test_a_weak_signature_with_an_unreadable_header_counts_zero(ic: ModuleType, 
         "jpeg_segment_past_the_end": b"\xff\xd8\xff\xe0\x40\x00JFIF",
         "jpeg_zero_height": jpeg_header(10, 0),
         "ff_d8_00_is_no_jpeg": b"\xff\xd8\x00" + jpeg_header(10_000, 10_001)[2:],
-        "bmp_dib_size_41": bmp_header(20_000, 20_000, 41),
         "bmp_dib_size_0": bmp_header(20_000, 20_000, 0),
         "bmp_shorter_than_its_header": bmp_header(20_000, 20_000, 40)[:30],
         "bmp_zero_width": bmp_header(0, 10, 40),
@@ -272,32 +311,71 @@ def test_a_weak_header_that_parses_counts_and_is_refused_over_a_limit(ic: Module
         assert refused(ic, bmp_header(20_000, 20_000, size))
 
 
-@pytest.mark.parametrize("size", [12, 40, 52, 56, 64, 108, 124])
-def test_bmp_needs_a_valid_dib_header_size(ic: ModuleType, size: int) -> None:
+@pytest.mark.parametrize("size", [12, 16, 20, 40, 41, 52, 56, 64, 108, 124])
+def test_bmp_reads_every_dib_header_size(ic: ModuleType, size: int) -> None:
+    # LibreOffice dibtools reads BITMAPCOREHEADER (12) and every info header of 16 to 124 bytes by its
+    # size field; the OS/2 2.x header may stop after 16 bytes.
     assert ic.member_pixels(bmp_header(64, 64, size)) == 4096
-    assert ic.member_pixels(bmp_header(64, 64, size + 1)) == 0
     if size != 12:  # BITMAPCOREHEADER holds u16 sizes; the others a signed height (top down)
         assert ic.member_pixels(bmp_header(64, -64, size)) == 4096
 
 
-# Decision 3: raster formats without a parser, by the strength of their signature.
+def test_the_review_bmp_with_a_16_byte_header_is_too_large(ic: ModuleType) -> None:
+    probe = b"BM" + b"\x00" * 12 + struct.pack("<IiiHH", 16, 60_000, 60_000, 1, 24)
+    assert refused(ic, probe)
+    assert refused(ic, bmp_header(60_000, 60_000, 16))
+    assert ic.member_pixels(_pillow(_colours((9, 6), 1), "BMP")) == 54
+
+
+@pytest.mark.parametrize("case", ["size_0", "size_11", "size_13", "size_15", "size_125", "planes_2", "bits_3",
+                                  "core_planes_0", "core_bits_5"])  # fmt: skip
+def test_bmp_needs_a_plausible_dib_header(ic: ModuleType, case: str) -> None:
+    data = {
+        "size_0": bmp_header(64, 64, 0),
+        "size_11": bmp_header(64, 64, 11),
+        "size_13": bmp_header(64, 64, 13),
+        "size_15": bmp_header(64, 64, 15),
+        "size_125": bmp_header(64, 64, 125),
+        "planes_2": bmp_header(64, 64, 40, planes=2),
+        "bits_3": bmp_header(64, 64, 40, bits=3),
+        "core_planes_0": bmp_header(64, 64, 12, planes=0),
+        "core_bits_5": bmp_header(64, 64, 12, bits=5),
+    }[case]
+    assert ic.member_pixels(data) == 0
+    for bits in (0, 1, 2, 4, 8, 16, 24, 32):
+        assert ic.member_pixels(bmp_header(64, 64, 40, bits=bits)) == 4096
+
+
+def test_an_os2_bitmap_array_counts_its_first_bitmap(ic: ModuleType) -> None:
+    assert ic.sniff(os2_array(bmp_header(64, 64))) == "bmp"
+    assert refused(ic, os2_array(bmp_header(20_000, 20_000, 40)))
+    assert ic.member_pixels(os2_array(bmp_header(64, 64, 40))) == 4096
+    assert ic.member_pixels(os2_array(bmp_header(64, 64, 12))) == 4096
+    assert ic.member_pixels(b"BA" + bytes(12) + b"XX" + bmp_header(20_000, 20_000)[2:]) == 0
+    assert ic.member_pixels(b"BA" + bytes(12)) == 0
+
+
+# Decision 3 of quick 261128-v47: raster formats without a parser, by the strength of their
+# signature; with BigTIFF and more than TIFF_MAX_IFDS IFDs they stay too_large (quick 261129-74c).
 
 
 @pytest.mark.parametrize(
     "fmt",
-    ["photoshop", "jp2_box", "j2k_codestream", "jxl_box", "heic", "heix", "mif1", "avif", "qoi", "sun_raster",
-     "xpm", "xpm2", "jxl_codestream", "pnm_p1", "pnm_p6", "xbm"],
+    ["photoshop", "jp2_box", "j2k_codestream", "jxl_box", "heic", "heix", "heim", "heis", "hevc", "hevx", "mif1",
+     "mif2", "msf1", "avif", "avis", "qoi", "sun_raster", "xpm", "xpm2", "bigtiff_le", "bigtiff_be",
+     "tiff_over_4096_ifds", "jxl_codestream", "pnm_p1", "pnm_p6", "xbm"],
 )  # fmt: skip
 def test_raster_formats_without_a_parser_by_signature_strength(ic: ModuleType, fmt: str) -> None:
+    brands = ("heic", "heix", "heim", "heis", "hevc", "hevx", "mif1", "mif2", "msf1", "avif", "avis")
     data = {
         "photoshop": b"8BPS\x00\x01" + b"\x00" * 20,
         "jp2_box": b"\x00\x00\x00\x0cjP  \r\n\x87\n" + b"\x00" * 20,
         "j2k_codestream": b"\xff\x4f\xff\x51" + b"\x00" * 20,
         "jxl_box": b"\x00\x00\x00\x0cJXL \r\n\x87\n" + b"\x00" * 20,
-        "heic": b"\x00\x00\x00\x18ftypheic" + b"\x00" * 16,
-        "heix": b"\x00\x00\x00\x18ftypheix" + b"\x00" * 16,
-        "mif1": b"\x00\x00\x00\x18ftypmif1" + b"\x00" * 16,
-        "avif": b"\x00\x00\x00\x18ftypavif" + b"\x00" * 16,
+        **{brand: b"\x00\x00\x00\x18ftyp" + brand.encode() + b"\x00" * 16 for brand in brands},
+        "bigtiff_le": b"II+\x00\x08\x00\x00\x00\x10\x00\x00\x00\x00\x00\x00\x00",
+        "bigtiff_be": b"MM\x00+\x00\x08\x00\x00\x00\x00\x00\x00\x00\x10",
+        "tiff_over_4096_ifds": tiff_ifd_chain(4097, 2) + TIFF_PADDING,
         "qoi": b"qoif" + struct.pack(">II", 10, 10) + b"\x04\x00",
         "sun_raster": b"\x59\xa6\x6a\x95" + b"\x00" * 28,
         "xpm": b'/* XPM */\nstatic char *x[] = {"1 1 1 1", ". c None", "."};\n',
@@ -324,6 +402,96 @@ def test_jpeg_fill_bytes_cost_no_steps(ic: ModuleType) -> None:
     started = time.process_time()
     assert ic.member_pixels(flood) == 0
     assert time.process_time() - started < 5.0
+
+
+# Quick 261129-74c, H-2: the JPEG walk searches markers like libjpeg next_marker.
+
+
+def test_jpeg_markers_are_found_past_stray_bytes(ic: ModuleType) -> None:
+    probe = b"\xff\xd8" + JPEG_PROBE_APP0 + b"\x00" + jpeg_frame(65_500, 65_500) + b"\xff\xda"
+    assert refused(ic, probe)
+    assert refused(ic, b"\xff\xd8" + JPEG_PROBE_APP0 + jpeg_frame(65_500, 65_500) + b"\xff\xda")
+    assert refused(ic, jpeg_with_junk(65_500, 65_500, 1, b"\xff\x00"))
+    assert refused(ic, jpeg_with_junk(65_500, 65_500, 1, b"\x00\xff\xff\x00\x13"))
+    # LibreOffice jpegc.cxx ends the import after more than 1000 libjpeg warnings.
+    assert ic.JPEG_MAX_SKIPS == 1000
+    assert refused(ic, jpeg_with_junk(65_500, 65_500, 1000))
+    assert ic.member_pixels(jpeg_with_junk(65_500, 65_500, 1001)) == 0
+    assert ic.member_pixels(jpeg_with_junk(100, 50, 1)) == 5000
+    assert ic.member_pixels(jpeg_with_junk(100, 50, 0)) == 5000
+    assert ic.member_pixels(b"\xff\xd8" + b"stray" + jpeg_header(100, 50)[2:]) == 5000
+
+
+def test_a_jpeg_step_flood_is_too_large(ic: ModuleType) -> None:
+    flood = b"\xff\xd8" + JPEG_PROBE_APP0 + JPEG_EMPTY_COM * 1_200_000 + jpeg_frame(65_500, 65_500) + JPEG_SCAN
+    started = time.process_time()
+    assert refused(ic, flood)
+    spent = time.process_time() - started
+    print(f"jpeg_com_flood: {len(flood)} bytes, {spent:.3f} s process_time")  # measured for SUMMARY.md
+    assert spent < 5.0
+
+
+@pytest.mark.parametrize(("length", "components"), [(12, 1), (8, 0), (41, 11), (10, 1), (7, 1)])
+def test_a_jpeg_frame_header_must_be_valid_for_libjpeg(ic: ModuleType, length: int, components: int) -> None:
+    # libjpeg get_sof: length == 8 + 3 x Nf (JERR_BAD_LENGTH), 1 <= Nf <= MAX_COMPONENTS (10).
+    frame = jpeg_frame(100, 50, length=length, components=components)
+    assert ic.member_pixels(b"\xff\xd8" + frame + JPEG_SCAN) == 0
+    valid = jpeg_frame(100, 50, length=8 + 3 * 10, components=10)
+    assert ic.member_pixels(b"\xff\xd8" + valid + JPEG_SCAN) == 5000
+
+
+def test_ordinary_jpegs_count_their_frame(ic: ModuleType) -> None:
+    exif = Image.Exif()
+    exif[0x010F] = "positive control"
+    image = _colours((31, 19), 1)
+    for options in ({}, {"progressive": True}, {"optimize": True}, {"exif": exif.tobytes()},
+                    {"quality": 95, "subsampling": 0}):  # fmt: skip
+        assert ic.member_pixels(_pillow(image, "JPEG", **options)) == 31 * 19, options
+    assert ic.member_pixels(_pillow([Image.new("L", (40, 3))], "JPEG")) == 120
+    assert ic.member_pixels(_pillow([Image.new("CMYK", (5, 8))], "JPEG")) == 40
+    assert ic.member_pixels(_pymupdf(301, 7, "jpg")) == 2107
+
+
+# Quick 261129-74c, M-2 and L-1: the APNG default image, a 0x0 GIF frame after counted frames.
+
+
+def test_an_apng_counts_its_default_image(ic: ModuleType) -> None:
+    assert ic.member_pixels(apng(10_000, 10_000, 3, fctl_first=False)) == 400_000_000
+    assert ic.member_pixels(apng(10_000, 10_000, 3, fctl_first=True)) == 300_000_000
+    assert ic.member_pixels(apng(10, 10, 1000, fctl_first=True, extra_actl=1)) == 100_000
+    assert ic.member_pixels(apng(10, 10, 1, fctl_first=True, extra_actl=1000)) == 100_000
+    assert ic.member_pixels(apng(10, 10, 0, fctl_first=True)) == 100
+    assert refused(ic, apng(10_000, 10_000, 4, fctl_first=False))
+    frames = _colours((4, 4), 3)
+    # Pillow writes fcTL before IDAT (default image is frame 1, acTL 3) unless default_image=True:
+    # then IDAT comes first, outside the animation, and acTL holds the 2 other frames.
+    assert ic.member_pixels(_pillow(frames, "PNG")) == 3 * 16
+    assert ic.member_pixels(_pillow(frames, "PNG", default_image=True)) == (2 + 1) * 16
+
+
+def test_a_zero_gif_frame_after_counted_frames_keeps_them(ic: ModuleType) -> None:
+    gif = b"GIF89a" + struct.pack("<HHB", 10, 10, 0) + b"\x00\x00"
+    gif += b"\x2c" + struct.pack("<HHHHB", 0, 0, 10, 10, 0) + b"\x02\x01\x00\x00"
+    gif += b"\x2c" + struct.pack("<HHHHB", 0, 0, 0, 0, 0) + b"\x02\x01\x00\x00" + b"\x3b"
+    assert ic.member_pixels(gif) == 100
+    assert ic.member_pixels(gif_header(4, 4, [(4, 4), (2, 2), (0, 3), (4, 4)])) == 32
+    assert damaged(ic, gif_header(4, 4, [(0, 4)]))
+
+
+# Quick 261129-74c, L-5: zipfile never hands more than the declared size of a member.
+
+
+def test_a_member_is_never_read_past_its_declared_size(ic: ModuleType, tmp_path: Path) -> None:
+    image = png_header(10, 10) * 50
+    package = docx_package(tmp_path / "short.docx", [image])
+    assert ic.check_images(package).pixels == 100  # positive control
+    with zipfile.ZipFile(package) as archive:
+        assert archive.infolist()[2].filename == "word/media/image1.bin"
+    for size in (len(image) - 1, 40, 8):
+        patch_central(package, 2, file_size=size)
+        assert damaged_package(ic, package), size
+    patch_central(package, 2, file_size=len(image))
+    assert ic.check_images(package).pixels == 100
 
 
 def test_a_gif_keeps_its_frames_before_trailing_bytes(ic: ModuleType) -> None:
@@ -373,7 +541,8 @@ def test_adversarial_64_mib_members_are_judged_in_bounded_time(ic: ModuleType, c
     spent = time.process_time() - started
     print(f"{case}: {len(data)} bytes, {spent:.3f} s process_time, {answer}")  # measured for SUMMARY.md
     assert spent < 5.0
-    assert answer == (0 if case.startswith("jpeg") else "too_large")
+    # A spent walk is too_large for every kind (quick 261129-74c); a fill flood finds no marker: 0.
+    assert answer == (0 if case == "jpeg_fill_flood" else "too_large")
 
 
 # Pinned: what is left to the cap counts 0 (owner 29.11.2026).
@@ -520,6 +689,20 @@ def test_obfuscated_docx_fonts_pass(ic: ModuleType, tmp_path: Path) -> None:
     otf = b"OTTO" + noise.randbytes(4096)
     package = odt_package(tmp_path / "fonts.odt", [], [("Fonts/a.ttf", ttf), ("Fonts/b.otf", otf)])
     assert ic.check_images(package).pixels == 0
+
+
+def test_200_random_jpeg_and_bmp_like_fonts_count_zero(ic: ModuleType, tmp_path: Path) -> None:
+    # Quick 261129-74c: the marker search walks further than the old walk, and BMP reads more header
+    # sizes and the BA prefix; random bytes behind the weak signatures must still count 0.
+    fonts = []
+    for seed in range(200):
+        noise = random.Random(seed)  # noqa: S311 - fixed test noise, no secret
+        for head in (b"\xff\xd8\xff", b"BM", b"BA"):
+            font = head + noise.randbytes(64 * 1024)
+            assert ic.member_pixels(font) == 0, (seed, head)
+            fonts.append(font)
+    report = ic.check_images(docx_with_fonts(tmp_path / "fonts.docx", fonts[:30]))
+    assert (report.images, report.pixels) == (0, 0)
 
 
 def test_a_broken_non_raster_member_passes_the_image_check(ic: ModuleType, tmp_path: Path) -> None:

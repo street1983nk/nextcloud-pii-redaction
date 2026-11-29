@@ -287,14 +287,14 @@ def gzip_member(data: bytes) -> bytes:
 # Quick 261128-v47: hand built from the specifications, header only, nothing decoded.
 
 
-def bmp_header(width: int, height: int, dib_size: int = 40) -> bytes:
+def bmp_header(width: int, height: int, dib_size: int = 40, *, planes: int = 1, bits: int = 24) -> bytes:
     """BMP file header (14 bytes, "BM") and a DIB header of dib_size bytes: BITMAPCOREHEADER (12, u16
-    width and height) or BITMAPINFOHEADER and its successors (40 and more, i32 width and height),
-    24 bit, no pixel data. Any other dib_size writes the i32 layout with that size field."""
+    width and height) or BITMAPINFOHEADER, the OS/2 2.x header (16 to 64) and their successors (i32
+    width and height), no pixel data. Any other dib_size writes the i32 layout with that size field."""
     if dib_size == 12:
-        dib = struct.pack("<IHHHH", 12, width, height, 1, 24)
+        dib = struct.pack("<IHHHH", 12, width, height, planes, bits)
     else:
-        dib = struct.pack("<IiiHH", dib_size, width, height, 1, 24).ljust(max(dib_size, 16), b"\x00")
+        dib = struct.pack("<IiiHH", dib_size, width, height, planes, bits).ljust(max(dib_size, 16), b"\x00")
     return b"BM" + struct.pack("<IHHI", 14 + len(dib), 0, 0, 14 + len(dib)) + dib
 
 
@@ -411,3 +411,54 @@ def bomb_images() -> list[bytes]:
     """The image set of 1800107_pdf.odt/.docx (run 46177278034): 144 PNG, the largest 12080x672,
     together 945,648,640 pixels (measured 945,375,721)."""
     return [png_header(12080, 672)] + [png_header(2560, 2561) for _ in range(143)]
+
+
+# Quick 261129-74c: hand built from the specifications, header only, nothing decoded.
+
+
+def tiff_ifd(entries: list[tuple[int, int, int, int]], order: str = "<") -> bytes:
+    """A TIFF (TIFF 6.0, section 2) with one IFD of these (tag, type, count, value) entries in this
+    order, values stored in the entry (SHORT left justified), little ("<") or big (">") endian."""
+    out = struct.pack(order + "H", len(entries))
+    for tag, kind, count, value in entries:
+        field = struct.pack(order + "H", value) + b"\x00\x00" if kind == 3 else struct.pack(order + "I", value)
+        out += struct.pack(order + "HHI", tag, kind, count) + field
+    head = b"II*\x00" if order == "<" else b"MM\x00*"
+    return head + struct.pack(order + "I", 8) + out + struct.pack(order + "I", 0)
+
+
+# The APP0 segment of the review probe (JFIF 1.01, ITU T.871): 16 bytes with its length field.
+JPEG_PROBE_APP0 = b"\xff\xe0" + struct.pack(">H", 16) + b"JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
+JPEG_EMPTY_COM = b"\xff\xfe\x00\x02"  # COM (ITU T.81 B.2.4.5) with no comment bytes
+JPEG_SCAN = b"\xff\xda" + struct.pack(">H", 8) + b"\x01\x01\x00\x00\x3f\x00"  # SOS (B.2.3), one component
+
+
+def jpeg_frame(width: int, height: int, *, length: int = 11, components: int = 1) -> bytes:
+    """SOF0 (ITU T.81 B.2.2): length, precision 8, height, width, Nf, then 3 bytes per component,
+    cut or zero padded to the declared length."""
+    body = struct.pack(">BHHB", 8, height, width, components) + b"\x01\x11\x00" * components
+    return b"\xff\xc0" + struct.pack(">H", length) + body[: length - 2].ljust(length - 2, b"\x00")
+
+
+def jpeg_with_junk(width: int, height: int, runs: int, junk: bytes = b"\x00") -> bytes:
+    """SOI, the probe APP0, runs times (junk, an empty COM marker), SOF0 of width x height, SOS: each
+    run is extraneous data that libjpeg next_marker skips with one JWRN_EXTRANEOUS_DATA warning."""
+    return b"\xff\xd8" + JPEG_PROBE_APP0 + (junk + JPEG_EMPTY_COM) * runs + jpeg_frame(width, height) + JPEG_SCAN
+
+
+def os2_array(bitmap: bytes) -> bytes:
+    """An OS/2 bitmap array: "BA", size (u32), offset of the next array header (u32, 0 = last),
+    screen width and height (u16 each), 14 bytes, then the first bitmap file ("BM")."""
+    return b"BA" + struct.pack("<IIHH", 14 + len(bitmap), 0, 0, 0) + bitmap
+
+
+def apng(width: int, height: int, frames: int, *, fctl_first: bool, extra_actl: int | None = None) -> bytes:
+    """APNG 1.0: IHDR, acTL with num_frames (a second acTL when extra_actl is given), an fcTL before
+    the first IDAT when fctl_first (the default image is frame 1), one byte of IDAT, IEND."""
+    out = PNG_SIGNATURE + _png_chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+    out += _png_chunk(b"acTL", struct.pack(">II", frames, 0))
+    if extra_actl is not None:
+        out += _png_chunk(b"acTL", struct.pack(">II", extra_actl, 0))
+    if fctl_first:
+        out += _png_chunk(b"fcTL", struct.pack(">IIIIIHHBB", 0, width, height, 0, 0, 1, 10, 0, 0))
+    return out + _png_chunk(b"IDAT", b"\x00") + _png_chunk(b"IEND", b"")
