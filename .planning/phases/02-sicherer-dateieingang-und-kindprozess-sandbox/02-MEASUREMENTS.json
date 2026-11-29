@@ -8,7 +8,7 @@
     "corpus_jail": {
       "refused": 34,
       "slow": [],
-      "total_s": 22.3,
+      "total_s": 23.5,
       "words": {
         "cfb_encrypted.docx": "encrypted_document",
         "dup_case.docx": "unsafe_content",
@@ -69,7 +69,7 @@
           "cpu_count": "4",
           "cpuinfo": "EACCES",
           "interop": "2",
-          "ms_extract": "219",
+          "ms_extract": "229",
           "omp_num_threads": "2",
           "omp_thread_limit": "1",
           "online": "EACCES",
@@ -80,7 +80,7 @@
         "ok": true,
         "result": "result=ok events=socket.__new__",
         "tail": "Error in cpuinfo: failed to parse processor information from <path> | [transformers] You are using a model of type <q> to instantiate a model of type <q>. This may be expected if you are loading a checkpoint that shares a subset o | <path> | warnings.warn(",
-        "trace": "marks=t=0.0s step=start torch=nein rss=- ; t=0.3s step=offline_configured torch=nein rss=- ; t=1.2s step=threads_set torch=ja rss=- ; t=3.1s step=presidio_imported torch=ja rss=- ; t=4.3s step=spacy_loaded torch=ja rss=- ; t=4.5s step=presidio_analyzed torch=ja rss=- ; t=4.7s step=gliner_imported torch=ja rss=- ; t=11.2s step=gliner_loaded torch=ja rss=- ; t=11.5s step=gliner_extracted torch=ja rss=- ; t=11.7s step=done torch=ja rss=- dumps=0 last_dump=-"
+        "trace": "marks=t=0.0s step=start torch=nein rss=- ; t=0.3s step=offline_configured torch=nein rss=- ; t=1.2s step=threads_set torch=ja rss=- ; t=3.3s step=presidio_imported torch=ja rss=- ; t=4.6s step=spacy_loaded torch=ja rss=- ; t=4.9s step=presidio_analyzed torch=ja rss=- ; t=5.1s step=gliner_imported torch=ja rss=- ; t=11.9s step=gliner_loaded torch=ja rss=- ; t=12.1s step=gliner_extracted torch=ja rss=- ; t=12.3s step=done torch=ja rss=- dumps=0 last_dump=-"
       },
       "jailed-product": {
         "exit": 0,
@@ -90,7 +90,7 @@
           "cpu_count": "4",
           "cpuinfo": "EACCES",
           "interop": "2",
-          "ms_extract": "145",
+          "ms_extract": "147",
           "omp_num_threads": "2",
           "omp_thread_limit": "-",
           "online": "EACCES",
@@ -101,7 +101,7 @@
         "ok": true,
         "result": "result=ok events=socket.__new__",
         "tail": "Error in cpuinfo: failed to parse processor information from <path> | [transformers] You are using a model of type <q> to instantiate a model of type <q>. This may be expected if you are loading a checkpoint that shares a subset o | <path> | warnings.warn(",
-        "trace": "marks=t=0.0s step=start torch=nein rss=- ; t=0.3s step=offline_configured torch=nein rss=- ; t=1.2s step=threads_set torch=ja rss=- ; t=3.2s step=presidio_imported torch=ja rss=- ; t=4.4s step=spacy_loaded torch=ja rss=- ; t=4.6s step=presidio_analyzed torch=ja rss=- ; t=4.8s step=gliner_imported torch=ja rss=- ; t=11.3s step=gliner_loaded torch=ja rss=- ; t=11.4s step=gliner_extracted torch=ja rss=- ; t=11.6s step=done torch=ja rss=- dumps=0 last_dump=-"
+        "trace": "marks=t=0.0s step=start torch=nein rss=- ; t=0.3s step=offline_configured torch=nein rss=- ; t=1.2s step=threads_set torch=ja rss=- ; t=3.3s step=presidio_imported torch=ja rss=- ; t=4.6s step=spacy_loaded torch=ja rss=- ; t=4.9s step=presidio_analyzed torch=ja rss=- ; t=5.0s step=gliner_imported torch=ja rss=- ; t=11.8s step=gliner_loaded torch=ja rss=- ; t=11.9s step=gliner_extracted torch=ja rss=- ; t=12.2s step=done torch=ja rss=- dumps=0 last_dump=-"
       },
       "unjailed": {
         "exit": 0,
@@ -111,7 +111,7 @@
           "cpu_count": "4",
           "cpuinfo": "ok",
           "interop": "2",
-          "ms_extract": "139",
+          "ms_extract": "147",
           "omp_num_threads": "2",
           "omp_thread_limit": "-",
           "online": "0-3",
@@ -122,7 +122,7 @@
         "ok": true,
         "result": "result=ok events=socket.__new__,socket.bind",
         "tail": "[transformers] You are using a model of type <q> to instantiate a model of type <q>. This may be expected if you are loading a checkpoint that shares a subset o | <path> | warnings.warn(",
-        "trace": "marks=t=0.0s step=start torch=nein rss=21208kB ; t=0.3s step=offline_configured torch=nein rss=42796kB ; t=1.2s step=threads_set torch=ja rss=241856kB ; t=3.1s step=presidio_imported torch=ja rss=408020kB ; t=4.3s step=spacy_loaded torch=ja rss=1311204kB ; t=4.5s step=presidio_analyzed torch=ja rss=1315856kB ; t=4.7s step=gliner_imported torch=ja rss=1315924kB ; t=8.4s step=gliner_loaded torch=ja rss=2761364kB ; t=8.5s step=gliner_extracted torch=ja rss=2796264kB ; t=8.7s step=done torch=ja rss=1168768kB dumps=0 last_dump=-"
+        "trace": "marks=t=0.0s step=start torch=nein rss=21272kB ; t=0.3s step=offline_configured torch=nein rss=42540kB ; t=1.2s step=threads_set torch=ja rss=237180kB ; t=3.3s step=presidio_imported torch=ja rss=403464kB ; t=4.6s step=spacy_loaded torch=ja rss=1306592kB ; t=4.9s step=presidio_analyzed torch=ja rss=1311392kB ; t=5.1s step=gliner_imported torch=ja rss=1311448kB ; t=9.2s step=gliner_loaded torch=ja rss=2756508kB ; t=9.3s step=gliner_extracted torch=ja rss=2788120kB ; t=9.5s step=done torch=ja rss=1159616kB dumps=0 last_dump=-"
       }
     },
     "dumpable_server_environ": "denied",
@@ -282,7 +282,7 @@
       },
       "zombies": 0
     },
-    "lo_network_bridge_s": 1.6,
+    "lo_network_bridge_s": 1.7,
     "lo_network_c": {
       "ext_altchunk.docx": {
         "connections": 0,
@@ -362,7 +362,7 @@
         "socket.getaddrinfo"
       ],
       "exit": 0,
-      "ms": 494,
+      "ms": 531,
       "net_events": 2,
       "person": false
     },
@@ -371,7 +371,7 @@
       "error": "-",
       "event_names": [],
       "exit": 0,
-      "ms": 12112,
+      "ms": 12970,
       "net_events": 0,
       "person": true
     },
@@ -380,7 +380,7 @@
       "error": "-",
       "event_names": [],
       "exit": 0,
-      "ms": 11980,
+      "ms": 13120,
       "net_events": 0,
       "person": true
     },
@@ -389,7 +389,7 @@
       "error": "-",
       "event_names": [],
       "exit": 0,
-      "ms": 9159,
+      "ms": 10232,
       "net_events": 0,
       "person": true
     },
@@ -404,19 +404,12 @@
     "positive_control_macro": "absent",
     "profile_deny_connect": {
       "detect/detect": {
-        "deny": {
-          "exit": 0,
-          "ok": true,
-          "result": "result=ok events=socket.__new__",
-          "tail": "Error in cpuinfo: failed to parse processor information from <path> | [transformers] You are using a model of type <q> to instantiate a model of type <q>. This may be expected if you are loading a checkpoint that shares a subset o | <path> | warnings.warn(",
-          "trace": "marks=t=0.0s step=start torch=nein rss=- ; t=0.3s step=offline_configured torch=nein rss=- ; t=1.2s step=threads_set torch=ja rss=- ; t=3.2s step=presidio_imported torch=ja rss=- ; t=4.4s step=spacy_loaded torch=ja rss=- ; t=4.7s step=presidio_analyzed torch=ja rss=- ; t=4.8s step=gliner_imported torch=ja rss=- ; t=11.4s step=gliner_loaded torch=ja rss=- ; t=11.5s step=gliner_extracted torch=ja rss=- ; t=11.7s step=done torch=ja rss=- dumps=0 last_dump=-"
-        },
         "product": {
           "exit": 0,
           "ok": true,
           "result": "result=ok events=socket.__new__",
           "tail": "Error in cpuinfo: failed to parse processor information from <path> | [transformers] You are using a model of type <q> to instantiate a model of type <q>. This may be expected if you are loading a checkpoint that shares a subset o | <path> | warnings.warn(",
-          "trace": "marks=t=0.0s step=start torch=nein rss=- ; t=0.3s step=offline_configured torch=nein rss=- ; t=1.2s step=threads_set torch=ja rss=- ; t=3.1s step=presidio_imported torch=ja rss=- ; t=4.5s step=spacy_loaded torch=ja rss=- ; t=4.8s step=presidio_analyzed torch=ja rss=- ; t=5.0s step=gliner_imported torch=ja rss=- ; t=11.5s step=gliner_loaded torch=ja rss=- ; t=11.6s step=gliner_extracted torch=ja rss=- ; t=11.8s step=done torch=ja rss=- dumps=0 last_dump=-"
+          "trace": "marks=t=0.0s step=start torch=nein rss=- ; t=0.3s step=offline_configured torch=nein rss=- ; t=1.5s step=threads_set torch=ja rss=- ; t=4.1s step=presidio_imported torch=ja rss=- ; t=5.4s step=spacy_loaded torch=ja rss=- ; t=5.7s step=presidio_analyzed torch=ja rss=- ; t=5.9s step=gliner_imported torch=ja rss=- ; t=13.1s step=gliner_loaded torch=ja rss=- ; t=13.3s step=gliner_extracted torch=ja rss=- ; t=13.5s step=done torch=ja rss=- dumps=0 last_dump=-"
         }
       },
       "precheck/precheck": {
@@ -461,8 +454,8 @@
     "sandbox_landlock_abi": 8,
     "sandbox_seccomp": "active",
     "socket_connect": {
-      "detect": "ok",
-      "ocr": "ok",
+      "detect": "refused EACCES",
+      "ocr": "refused EACCES",
       "precheck": "refused EACCES",
       "render": "refused EACCES",
       "sanitize": "refused EACCES",
@@ -477,10 +470,429 @@
       "sanitize": "refused EACCES",
       "soffice": "refused EACCES"
     },
-    "soffice_docx_ms": 751,
+    "soffice_cap_probe": {
+      "capped": {
+        "as_limit": "268435456",
+        "cap": 268435456,
+        "jail_marks": 0,
+        "leftovers": [],
+        "reason": "render_failed",
+        "result": "failed",
+        "soffice": "exit=134 signal=None",
+        "vmpeak_kb": 246052,
+        "zombies": 0
+      },
+      "control": {
+        "as_limit": "2415919104",
+        "cap": 2415919104,
+        "jail_marks": 0,
+        "leftovers": [],
+        "reason": null,
+        "result": "review",
+        "soffice": "pdf",
+        "vmpeak_kb": 368924,
+        "zombies": 0
+      },
+      "doc": "sh-1.docx"
+    },
+    "soffice_corpus": {
+      "1800107.pdf": {
+        "as_limit": "-",
+        "bytes": 24991580,
+        "ergebnis": "review",
+        "format": "pdf",
+        "grund": null,
+        "herkunft": "original",
+        "ms": 1080,
+        "samples": 0,
+        "seiten": 112,
+        "seiten_herkunft": "product",
+        "soffice_ende": null,
+        "soffice_vmhwm_kb": null,
+        "soffice_vmpeak_kb": null,
+        "stufen": [
+          "fetching",
+          "checking",
+          "rendering",
+          "rendering"
+        ]
+      },
+      "1800107_pdf.docx": {
+        "as_limit": "-",
+        "bytes": 11717907,
+        "ergebnis": "failed",
+        "format": "docx",
+        "grund": "too_large",
+        "herkunft": "1800107.pdf",
+        "ms": 1514,
+        "samples": 0,
+        "seiten": null,
+        "seiten_herkunft": "-",
+        "soffice_ende": null,
+        "soffice_vmhwm_kb": null,
+        "soffice_vmpeak_kb": null,
+        "stufen": [
+          "fetching",
+          "checking"
+        ]
+      },
+      "1800107_pdf.odt": {
+        "as_limit": "-",
+        "bytes": 21739229,
+        "ergebnis": "failed",
+        "format": "odt",
+        "grund": "too_large",
+        "herkunft": "1800107.pdf",
+        "ms": 585,
+        "samples": 0,
+        "seiten": null,
+        "seiten_herkunft": "-",
+        "soffice_ende": null,
+        "soffice_vmhwm_kb": null,
+        "soffice_vmpeak_kb": null,
+        "stufen": [
+          "fetching",
+          "checking"
+        ]
+      },
+      "1913500.pdf": {
+        "as_limit": "-",
+        "bytes": 3890344,
+        "ergebnis": "review",
+        "format": "pdf",
+        "grund": null,
+        "herkunft": "original",
+        "ms": 1057,
+        "samples": 0,
+        "seiten": 126,
+        "seiten_herkunft": "product",
+        "soffice_ende": null,
+        "soffice_vmhwm_kb": null,
+        "soffice_vmpeak_kb": null,
+        "stufen": [
+          "fetching",
+          "checking",
+          "rendering",
+          "rendering"
+        ]
+      },
+      "1913500_pdf.docx": {
+        "as_limit": "-",
+        "bytes": 4127216,
+        "ergebnis": "failed",
+        "format": "docx",
+        "grund": "too_large",
+        "herkunft": "1913500.pdf",
+        "ms": 374,
+        "samples": 0,
+        "seiten": null,
+        "seiten_herkunft": "-",
+        "soffice_ende": null,
+        "soffice_vmhwm_kb": null,
+        "soffice_vmpeak_kb": null,
+        "stufen": [
+          "fetching",
+          "checking"
+        ]
+      },
+      "1913500_pdf.odt": {
+        "as_limit": "2415919104",
+        "bytes": 1383272,
+        "ergebnis": "review",
+        "format": "odt",
+        "grund": null,
+        "herkunft": "1913500.pdf",
+        "ms": 19114,
+        "samples": 334,
+        "seiten": 126,
+        "seiten_herkunft": "product",
+        "soffice_ende": "pdf",
+        "soffice_vmhwm_kb": 609080,
+        "soffice_vmpeak_kb": 782072,
+        "stufen": [
+          "fetching",
+          "checking",
+          "converting",
+          "rendering",
+          "rendering"
+        ]
+      },
+      "BMBF_BuFI-2024_Hauptband.pdf": {
+        "as_limit": "-",
+        "bytes": 42379911,
+        "ergebnis": "failed",
+        "format": "pdf",
+        "grund": "too_many_pages",
+        "herkunft": "original",
+        "ms": 1215,
+        "samples": 0,
+        "seiten": 451,
+        "seiten_herkunft": "source",
+        "soffice_ende": null,
+        "soffice_vmhwm_kb": null,
+        "soffice_vmpeak_kb": null,
+        "stufen": [
+          "fetching",
+          "checking"
+        ]
+      },
+      "BMBF_BuFI-2024_Hauptband_pdf.docx": {
+        "as_limit": "-",
+        "bytes": 35009737,
+        "ergebnis": "failed",
+        "format": "docx",
+        "grund": "too_large",
+        "herkunft": "BMBF_BuFI-2024_Hauptband.pdf",
+        "ms": 426,
+        "samples": 0,
+        "seiten": null,
+        "seiten_herkunft": "-",
+        "soffice_ende": null,
+        "soffice_vmhwm_kb": null,
+        "soffice_vmpeak_kb": null,
+        "stufen": [
+          "fetching",
+          "checking"
+        ]
+      },
+      "BMBF_BuFI-2024_Hauptband_pdf.odt": {
+        "as_limit": "2415919104",
+        "bytes": 33436863,
+        "ergebnis": "failed",
+        "format": "odt",
+        "grund": "too_many_pages",
+        "herkunft": "BMBF_BuFI-2024_Hauptband.pdf",
+        "ms": 60958,
+        "samples": 1132,
+        "seiten": 451,
+        "seiten_herkunft": "soffice_pdf",
+        "soffice_ende": "pdf",
+        "soffice_vmhwm_kb": 1248556,
+        "soffice_vmpeak_kb": 1425428,
+        "stufen": [
+          "fetching",
+          "checking",
+          "converting",
+          "converting",
+          "converting",
+          "rendering"
+        ]
+      },
+      "sh-1.docx": {
+        "as_limit": "2415919104",
+        "bytes": 46088,
+        "ergebnis": "review",
+        "format": "docx",
+        "grund": null,
+        "herkunft": "original",
+        "ms": 2339,
+        "samples": 17,
+        "seiten": 9,
+        "seiten_herkunft": "product",
+        "soffice_ende": "pdf",
+        "soffice_vmhwm_kb": 220812,
+        "soffice_vmpeak_kb": 368928,
+        "stufen": [
+          "fetching",
+          "checking",
+          "converting",
+          "rendering",
+          "rendering"
+        ]
+      },
+      "sh-2.docx": {
+        "as_limit": "2415919104",
+        "bytes": 53862,
+        "ergebnis": "review",
+        "format": "docx",
+        "grund": null,
+        "herkunft": "original",
+        "ms": 2440,
+        "samples": 19,
+        "seiten": 13,
+        "seiten_herkunft": "product",
+        "soffice_ende": "pdf",
+        "soffice_vmhwm_kb": 221060,
+        "soffice_vmpeak_kb": 368928,
+        "stufen": [
+          "fetching",
+          "checking",
+          "converting",
+          "rendering",
+          "rendering"
+        ]
+      },
+      "sh-3.docx": {
+        "as_limit": "2415919104",
+        "bytes": 29612,
+        "ergebnis": "review",
+        "format": "docx",
+        "grund": null,
+        "herkunft": "original",
+        "ms": 2231,
+        "samples": 15,
+        "seiten": 9,
+        "seiten_herkunft": "product",
+        "soffice_ende": "pdf",
+        "soffice_vmhwm_kb": 221468,
+        "soffice_vmpeak_kb": 368924,
+        "stufen": [
+          "fetching",
+          "checking",
+          "converting",
+          "rendering",
+          "rendering"
+        ]
+      },
+      "sh-4.docx": {
+        "as_limit": "2415919104",
+        "bytes": 28530,
+        "ergebnis": "review",
+        "format": "docx",
+        "grund": null,
+        "herkunft": "original",
+        "ms": 2184,
+        "samples": 14,
+        "seiten": 6,
+        "seiten_herkunft": "product",
+        "soffice_ende": "pdf",
+        "soffice_vmhwm_kb": 221260,
+        "soffice_vmpeak_kb": 368924,
+        "stufen": [
+          "fetching",
+          "checking",
+          "converting",
+          "rendering",
+          "rendering"
+        ]
+      },
+      "sh-5.docx": {
+        "as_limit": "2415919104",
+        "bytes": 29240,
+        "ergebnis": "review",
+        "format": "docx",
+        "grund": null,
+        "herkunft": "original",
+        "ms": 2202,
+        "samples": 15,
+        "seiten": 5,
+        "seiten_herkunft": "product",
+        "soffice_ende": "pdf",
+        "soffice_vmhwm_kb": 221204,
+        "soffice_vmpeak_kb": 368920,
+        "stufen": [
+          "fetching",
+          "checking",
+          "converting",
+          "rendering",
+          "rendering"
+        ]
+      },
+      "sh-6.docx": {
+        "as_limit": "2415919104",
+        "bytes": 44166,
+        "ergebnis": "review",
+        "format": "docx",
+        "grund": null,
+        "herkunft": "original",
+        "ms": 2277,
+        "samples": 16,
+        "seiten": 17,
+        "seiten_herkunft": "product",
+        "soffice_ende": "pdf",
+        "soffice_vmhwm_kb": 220716,
+        "soffice_vmpeak_kb": 368920,
+        "stufen": [
+          "fetching",
+          "checking",
+          "converting",
+          "rendering",
+          "rendering"
+        ]
+      },
+      "sh-7.docx": {
+        "as_limit": "2415919104",
+        "bytes": 37201,
+        "ergebnis": "review",
+        "format": "docx",
+        "grund": null,
+        "herkunft": "original",
+        "ms": 2235,
+        "samples": 16,
+        "seiten": 12,
+        "seiten_herkunft": "product",
+        "soffice_ende": "pdf",
+        "soffice_vmhwm_kb": 221340,
+        "soffice_vmpeak_kb": 368920,
+        "stufen": [
+          "fetching",
+          "checking",
+          "converting",
+          "rendering",
+          "rendering"
+        ]
+      }
+    },
+    "soffice_corpus_convert": [
+      {
+        "bytes": 35009737,
+        "format": "docx",
+        "images": 267,
+        "ms": 411076,
+        "name": "BMBF_BuFI-2024_Hauptband_pdf.docx",
+        "result": "ok",
+        "source": "BMBF_BuFI-2024_Hauptband.pdf"
+      },
+      {
+        "bytes": 33436863,
+        "format": "odt",
+        "images": 267,
+        "ms": 422126,
+        "name": "BMBF_BuFI-2024_Hauptband_pdf.odt",
+        "result": "ok",
+        "source": "BMBF_BuFI-2024_Hauptband.pdf"
+      },
+      {
+        "bytes": 4127216,
+        "format": "docx",
+        "images": 0,
+        "ms": 113315,
+        "name": "1913500_pdf.docx",
+        "result": "ok",
+        "source": "1913500.pdf"
+      },
+      {
+        "bytes": 1383272,
+        "format": "odt",
+        "images": 0,
+        "ms": 116634,
+        "name": "1913500_pdf.odt",
+        "result": "ok",
+        "source": "1913500.pdf"
+      },
+      {
+        "bytes": 11717907,
+        "format": "docx",
+        "images": 144,
+        "ms": 174821,
+        "name": "1800107_pdf.docx",
+        "result": "ok",
+        "source": "1800107.pdf"
+      },
+      {
+        "bytes": 21739229,
+        "format": "odt",
+        "images": 144,
+        "ms": 187281,
+        "name": "1800107_pdf.odt",
+        "result": "ok",
+        "source": "1800107.pdf"
+      }
+    ],
+    "soffice_docx_ms": 910,
     "soffice_product": {
       "exit": 0,
-      "ms": 751,
+      "ms": 910,
       "pdf": true,
       "signal": null,
       "template": "ok"
@@ -514,11 +926,11 @@
       "shared": "1"
     },
     "soffice_vmhwm_kb": {
-      "docx_300_pages": 221008,
-      "harmless_docx": 221120
+      "docx_300_pages": 221368,
+      "harmless_docx": 220680
     },
     "soffice_vmpeak_kb": {
-      "docx_300_pages": 368924,
+      "docx_300_pages": 368920,
       "harmless_docx": 368924
     },
     "torch_facts": {
@@ -533,7 +945,7 @@
           "ftz": "ja",
           "hw_concurrency": "4",
           "interop": "2",
-          "matmul": "15.4",
+          "matmul": "26.9",
           "mkl": "ja",
           "mkl_max_threads": "2",
           "mkldnn": "ja",
@@ -544,10 +956,10 @@
           "omp_num_threads": "2",
           "omp_thread_limit": "-",
           "openmp": "201511",
-          "score_queries": "57.2",
-          "score_queries_first_ms": "4.5",
-          "score_queries_ftz": "55.3",
-          "score_queries_ftz_first_ms": "4.8",
+          "score_queries": "57.1",
+          "score_queries_first_ms": "4.9",
+          "score_queries_ftz": "58.7",
+          "score_queries_ftz_first_ms": "5.6",
           "torch": "2.15.0+cpu"
         },
         "exit": 0,
@@ -567,7 +979,7 @@
           "ftz": "ja",
           "hw_concurrency": "4",
           "interop": "2",
-          "matmul": "13.8",
+          "matmul": "14.1",
           "mkl": "ja",
           "mkl_max_threads": "2",
           "mkldnn": "ja",
@@ -578,10 +990,10 @@
           "omp_num_threads": "2",
           "omp_thread_limit": "-",
           "openmp": "201511",
-          "score_queries": "45.5",
-          "score_queries_first_ms": "3.6",
-          "score_queries_ftz": "46.8",
-          "score_queries_ftz_first_ms": "4.3",
+          "score_queries": "48.2",
+          "score_queries_first_ms": "4.1",
+          "score_queries_ftz": "49.6",
+          "score_queries_ftz_first_ms": "5.0",
           "torch": "2.15.0+cpu"
         },
         "exit": 0,
@@ -612,7 +1024,7 @@
     "corpus_jail": {
       "refused": 34,
       "slow": [],
-      "total_s": 26.4,
+      "total_s": 26.9,
       "words": {
         "cfb_encrypted.docx": "encrypted_document",
         "dup_case.docx": "unsafe_content",
@@ -683,8 +1095,8 @@
         },
         "ok": false,
         "result": "result=fail:timeout events=-",
-        "tail": "state=R_(running) vmhwm=4067352_kB vmrss=2912456_kB threads=8 cpu_s=45.1 wchan=0 top_threads=python:R:45.0s:0,python:S:0.1s:futex_do_wait,python:S:0.0s:futex_do_wait,python:S:0.0s:futex_do_wait,python:S:0.0s:futex_do_wait,python:S:0.0s:futex_do_wait,python:S:0.0s:futex_do_wait,python:S:0.0s:futex_do_wait stderr=Error in cpuinfo: failed to parse the list of present processors in <path> | Error in cpuinfo: failed to parse both lists of possible and present processors | [transformers] You are using a model of type <q> to instantiate a model of type <q>. This may be expected if you are loading a checkpoint that shares a subset o | <path> | warnings.warn( trace=marks=t=0.0s step=start torch=nein rss=- ; t=0.4s step=offline_configured torch=nein rss=- ; t=1.4s step=threads_set torch=ja rss=- ; t=3.8s step=presidio_imported torch=ja rss=- ; t=5.1s step=spacy_loaded torch=ja rss=- ; t=5.3s step=presidio_analyzed torch=ja rss=- ; t=5.6s step=gliner_imported torch=ja rss=- ; t=11.3s step=gliner_loaded torch=ja rss=- dumps=4 last_dump=Thread 0x0000fff493ed24e0 < gliner2/layers.py:487 score_queries < gliner2/layers.py:557 score_queries < gliner2/models/span/model.py:621 _compute_span_scores_core < gliner2/models/span/model.py:605 compute_span_scores_batched < gliner2/inference/runtime.py:774 _compute_direct_span_logits_batched < gliner2/inference/runtime.py:465 _extract_from_batch < gliner2/inference/runtime.py:351 batch_extract < torch/utils/_contextlib.py:158 inference_mode < gliner2/inference/runtime.py:1621 extract < gliner2/inference/runtime.py:1765 extract_entities < tests/profile_work.py:339 _detect",
-        "trace": "marks=t=0.0s step=start torch=nein rss=- ; t=0.4s step=offline_configured torch=nein rss=- ; t=1.4s step=threads_set torch=ja rss=- ; t=3.8s step=presidio_imported torch=ja rss=- ; t=5.1s step=spacy_loaded torch=ja rss=- ; t=5.3s step=presidio_analyzed torch=ja rss=- ; t=5.6s step=gliner_imported torch=ja rss=- ; t=11.3s step=gliner_loaded torch=ja rss=- dumps=4 last_dump=Thread 0x0000fff493ed24e0 < gliner2/layers.py:487 score_queries < gliner2/layers.py:557 score_queries < gliner2/models/span/model.py:621 _compute_span_scores_core < gliner2/models/span/model.py:605 compute_span_scores_batched < gliner2/inference/runtime.py:774 _compute_direct_span_logits_batched < gliner2/inference/runtime.py:465 _extract_from_batch < gliner2/inference/runtime.py:351 batch_extract < torch/utils/_contextlib.py:158 inference_mode < gliner2/inference/runtime.py:1621 extract < gliner2/inference/runtime.py:1765 extract_entities < tests/profile_work.py:339 _detect"
+        "tail": "state=R_(running) vmhwm=4068336_kB vmrss=2913432_kB threads=8 cpu_s=45.1 wchan=0 top_threads=python:R:45.0s:0,python:S:0.1s:futex_do_wait,python:S:0.0s:futex_do_wait,python:S:0.0s:futex_do_wait,python:S:0.0s:futex_do_wait,python:S:0.0s:futex_do_wait,python:S:0.0s:futex_do_wait,python:S:0.0s:futex_do_wait stderr=Error in cpuinfo: failed to parse the list of present processors in <path> | Error in cpuinfo: failed to parse both lists of possible and present processors | [transformers] You are using a model of type <q> to instantiate a model of type <q>. This may be expected if you are loading a checkpoint that shares a subset o | <path> | warnings.warn( trace=marks=t=0.0s step=start torch=nein rss=- ; t=0.4s step=offline_configured torch=nein rss=- ; t=1.5s step=threads_set torch=ja rss=- ; t=4.0s step=presidio_imported torch=ja rss=- ; t=5.3s step=spacy_loaded torch=ja rss=- ; t=5.7s step=presidio_analyzed torch=ja rss=- ; t=5.9s step=gliner_imported torch=ja rss=- ; t=11.9s step=gliner_loaded torch=ja rss=- dumps=4 last_dump=Thread 0x0000ff5a963154e0 < gliner2/layers.py:487 score_queries < gliner2/layers.py:557 score_queries < gliner2/models/span/model.py:621 _compute_span_scores_core < gliner2/models/span/model.py:605 compute_span_scores_batched < gliner2/inference/runtime.py:774 _compute_direct_span_logits_batched < gliner2/inference/runtime.py:465 _extract_from_batch < gliner2/inference/runtime.py:351 batch_extract < torch/utils/_contextlib.py:158 inference_mode < gliner2/inference/runtime.py:1621 extract < gliner2/inference/runtime.py:1765 extract_entities < tests/profile_work.py:339 _detect",
+        "trace": "marks=t=0.0s step=start torch=nein rss=- ; t=0.4s step=offline_configured torch=nein rss=- ; t=1.5s step=threads_set torch=ja rss=- ; t=4.0s step=presidio_imported torch=ja rss=- ; t=5.3s step=spacy_loaded torch=ja rss=- ; t=5.7s step=presidio_analyzed torch=ja rss=- ; t=5.9s step=gliner_imported torch=ja rss=- ; t=11.9s step=gliner_loaded torch=ja rss=- dumps=4 last_dump=Thread 0x0000ff5a963154e0 < gliner2/layers.py:487 score_queries < gliner2/layers.py:557 score_queries < gliner2/models/span/model.py:621 _compute_span_scores_core < gliner2/models/span/model.py:605 compute_span_scores_batched < gliner2/inference/runtime.py:774 _compute_direct_span_logits_batched < gliner2/inference/runtime.py:465 _extract_from_batch < gliner2/inference/runtime.py:351 batch_extract < torch/utils/_contextlib.py:158 inference_mode < gliner2/inference/runtime.py:1621 extract < gliner2/inference/runtime.py:1765 extract_entities < tests/profile_work.py:339 _detect"
       },
       "jailed-product": {
         "exit": 0,
@@ -694,7 +1106,7 @@
           "cpu_count": "4",
           "cpuinfo": "EACCES",
           "interop": "2",
-          "ms_extract": "357",
+          "ms_extract": "372",
           "omp_num_threads": "2",
           "omp_thread_limit": "-",
           "online": "EACCES",
@@ -705,7 +1117,7 @@
         "ok": true,
         "result": "result=ok events=socket.__new__",
         "tail": "Error in cpuinfo: failed to parse the list of present processors in <path> | Error in cpuinfo: failed to parse both lists of possible and present processors | [transformers] You are using a model of type <q> to instantiate a model of type <q>. This may be expected if you are loading a checkpoint that shares a subset o | <path> | warnings.warn(",
-        "trace": "marks=t=0.0s step=start torch=nein rss=- ; t=0.4s step=offline_configured torch=nein rss=- ; t=1.4s step=threads_set torch=ja rss=- ; t=3.8s step=presidio_imported torch=ja rss=- ; t=5.0s step=spacy_loaded torch=ja rss=- ; t=5.3s step=presidio_analyzed torch=ja rss=- ; t=5.5s step=gliner_imported torch=ja rss=- ; t=11.3s step=gliner_loaded torch=ja rss=- ; t=11.6s step=gliner_extracted torch=ja rss=- ; t=11.8s step=done torch=ja rss=- dumps=0 last_dump=-"
+        "trace": "marks=t=0.0s step=start torch=nein rss=- ; t=0.4s step=offline_configured torch=nein rss=- ; t=1.5s step=threads_set torch=ja rss=- ; t=3.9s step=presidio_imported torch=ja rss=- ; t=5.2s step=spacy_loaded torch=ja rss=- ; t=5.5s step=presidio_analyzed torch=ja rss=- ; t=5.7s step=gliner_imported torch=ja rss=- ; t=11.6s step=gliner_loaded torch=ja rss=- ; t=11.9s step=gliner_extracted torch=ja rss=- ; t=12.1s step=done torch=ja rss=- dumps=0 last_dump=-"
       },
       "unjailed": {
         "exit": 0,
@@ -715,7 +1127,7 @@
           "cpu_count": "4",
           "cpuinfo": "ok",
           "interop": "2",
-          "ms_extract": "362",
+          "ms_extract": "337",
           "omp_num_threads": "2",
           "omp_thread_limit": "-",
           "online": "0-3",
@@ -726,7 +1138,7 @@
         "ok": true,
         "result": "result=ok events=socket.__new__,socket.bind",
         "tail": "[transformers] You are using a model of type <q> to instantiate a model of type <q>. This may be expected if you are loading a checkpoint that shares a subset o | <path> | warnings.warn(",
-        "trace": "marks=t=0.0s step=start torch=nein rss=20492kB ; t=0.4s step=offline_configured torch=nein rss=42052kB ; t=1.4s step=threads_set torch=ja rss=246152kB ; t=3.8s step=presidio_imported torch=ja rss=410876kB ; t=5.0s step=spacy_loaded torch=ja rss=1313932kB ; t=5.3s step=presidio_analyzed torch=ja rss=1318316kB ; t=5.6s step=gliner_imported torch=ja rss=1318368kB ; t=11.3s step=gliner_loaded torch=ja rss=2865956kB ; t=11.7s step=gliner_extracted torch=ja rss=2907108kB ; t=11.9s step=done torch=ja rss=1974764kB dumps=0 last_dump=-"
+        "trace": "marks=t=0.0s step=start torch=nein rss=20496kB ; t=0.4s step=offline_configured torch=nein rss=42128kB ; t=1.4s step=threads_set torch=ja rss=246276kB ; t=3.8s step=presidio_imported torch=ja rss=410984kB ; t=5.0s step=spacy_loaded torch=ja rss=1314020kB ; t=5.3s step=presidio_analyzed torch=ja rss=1318400kB ; t=5.5s step=gliner_imported torch=ja rss=1318452kB ; t=11.4s step=gliner_loaded torch=ja rss=2868960kB ; t=11.7s step=gliner_extracted torch=ja rss=2914056kB ; t=11.9s step=done torch=ja rss=1979988kB dumps=0 last_dump=-"
       }
     },
     "dumpable_server_environ": "denied",
@@ -886,7 +1298,7 @@
       },
       "zombies": 0
     },
-    "lo_network_bridge_s": 1.8,
+    "lo_network_bridge_s": 1.9,
     "lo_network_c": {
       "ext_altchunk.docx": {
         "connections": 0,
@@ -966,7 +1378,7 @@
         "socket.getaddrinfo"
       ],
       "exit": 0,
-      "ms": 593,
+      "ms": 603,
       "net_events": 2,
       "person": false
     },
@@ -975,7 +1387,7 @@
       "error": "-",
       "event_names": [],
       "exit": 0,
-      "ms": 12712,
+      "ms": 13374,
       "net_events": 0,
       "person": true
     },
@@ -984,7 +1396,7 @@
       "error": "-",
       "event_names": [],
       "exit": 0,
-      "ms": 12714,
+      "ms": 13436,
       "net_events": 0,
       "person": true
     },
@@ -993,7 +1405,7 @@
       "error": "-",
       "event_names": [],
       "exit": 0,
-      "ms": 12419,
+      "ms": 13137,
       "net_events": 0,
       "person": true
     },
@@ -1008,19 +1420,12 @@
     "positive_control_macro": "absent",
     "profile_deny_connect": {
       "detect/detect": {
-        "deny": {
-          "exit": 0,
-          "ok": true,
-          "result": "result=ok events=socket.__new__",
-          "tail": "Error in cpuinfo: failed to parse the list of present processors in <path> | Error in cpuinfo: failed to parse both lists of possible and present processors | [transformers] You are using a model of type <q> to instantiate a model of type <q>. This may be expected if you are loading a checkpoint that shares a subset o | <path> | warnings.warn(",
-          "trace": "marks=t=0.0s step=start torch=nein rss=- ; t=0.4s step=offline_configured torch=nein rss=- ; t=1.5s step=threads_set torch=ja rss=- ; t=4.0s step=presidio_imported torch=ja rss=- ; t=5.2s step=spacy_loaded torch=ja rss=- ; t=5.5s step=presidio_analyzed torch=ja rss=- ; t=5.7s step=gliner_imported torch=ja rss=- ; t=11.6s step=gliner_loaded torch=ja rss=- ; t=12.0s step=gliner_extracted torch=ja rss=- ; t=12.2s step=done torch=ja rss=- dumps=0 last_dump=-"
-        },
         "product": {
           "exit": 0,
           "ok": true,
           "result": "result=ok events=socket.__new__",
           "tail": "Error in cpuinfo: failed to parse the list of present processors in <path> | Error in cpuinfo: failed to parse both lists of possible and present processors | [transformers] You are using a model of type <q> to instantiate a model of type <q>. This may be expected if you are loading a checkpoint that shares a subset o | <path> | warnings.warn(",
-          "trace": "marks=t=0.0s step=start torch=nein rss=- ; t=0.4s step=offline_configured torch=nein rss=- ; t=1.5s step=threads_set torch=ja rss=- ; t=3.9s step=presidio_imported torch=ja rss=- ; t=5.3s step=spacy_loaded torch=ja rss=- ; t=5.5s step=presidio_analyzed torch=ja rss=- ; t=5.8s step=gliner_imported torch=ja rss=- ; t=12.0s step=gliner_loaded torch=ja rss=- ; t=12.4s step=gliner_extracted torch=ja rss=- ; t=12.6s step=done torch=ja rss=- dumps=0 last_dump=-"
+          "trace": "marks=t=0.0s step=start torch=nein rss=- ; t=0.4s step=offline_configured torch=nein rss=- ; t=1.5s step=threads_set torch=ja rss=- ; t=3.9s step=presidio_imported torch=ja rss=- ; t=5.2s step=spacy_loaded torch=ja rss=- ; t=5.5s step=presidio_analyzed torch=ja rss=- ; t=5.7s step=gliner_imported torch=ja rss=- ; t=12.5s step=gliner_loaded torch=ja rss=- ; t=12.9s step=gliner_extracted torch=ja rss=- ; t=13.1s step=done torch=ja rss=- dumps=0 last_dump=-"
         }
       },
       "precheck/precheck": {
@@ -1065,8 +1470,8 @@
     "sandbox_landlock_abi": 8,
     "sandbox_seccomp": "active",
     "socket_connect": {
-      "detect": "ok",
-      "ocr": "ok",
+      "detect": "refused EACCES",
+      "ocr": "refused EACCES",
       "precheck": "refused EACCES",
       "render": "refused EACCES",
       "sanitize": "refused EACCES",
@@ -1081,10 +1486,429 @@
       "sanitize": "refused EACCES",
       "soffice": "refused EACCES"
     },
-    "soffice_docx_ms": 1336,
+    "soffice_cap_probe": {
+      "capped": {
+        "as_limit": "268435456",
+        "cap": 268435456,
+        "jail_marks": 0,
+        "leftovers": [],
+        "reason": "render_failed",
+        "result": "failed",
+        "soffice": "exit=134 signal=None",
+        "vmpeak_kb": 250752,
+        "zombies": 0
+      },
+      "control": {
+        "as_limit": "2415919104",
+        "cap": 2415919104,
+        "jail_marks": 0,
+        "leftovers": [],
+        "reason": null,
+        "result": "review",
+        "soffice": "pdf",
+        "vmpeak_kb": 373604,
+        "zombies": 0
+      },
+      "doc": "sh-1.docx"
+    },
+    "soffice_corpus": {
+      "1800107.pdf": {
+        "as_limit": "-",
+        "bytes": 24991580,
+        "ergebnis": "review",
+        "format": "pdf",
+        "grund": null,
+        "herkunft": "original",
+        "ms": 1244,
+        "samples": 0,
+        "seiten": 112,
+        "seiten_herkunft": "product",
+        "soffice_ende": null,
+        "soffice_vmhwm_kb": null,
+        "soffice_vmpeak_kb": null,
+        "stufen": [
+          "fetching",
+          "checking",
+          "rendering",
+          "rendering"
+        ]
+      },
+      "1800107_pdf.docx": {
+        "as_limit": "-",
+        "bytes": 11717908,
+        "ergebnis": "failed",
+        "format": "docx",
+        "grund": "too_large",
+        "herkunft": "1800107.pdf",
+        "ms": 1480,
+        "samples": 0,
+        "seiten": null,
+        "seiten_herkunft": "-",
+        "soffice_ende": null,
+        "soffice_vmhwm_kb": null,
+        "soffice_vmpeak_kb": null,
+        "stufen": [
+          "fetching",
+          "checking"
+        ]
+      },
+      "1800107_pdf.odt": {
+        "as_limit": "-",
+        "bytes": 21739231,
+        "ergebnis": "failed",
+        "format": "odt",
+        "grund": "too_large",
+        "herkunft": "1800107.pdf",
+        "ms": 605,
+        "samples": 0,
+        "seiten": null,
+        "seiten_herkunft": "-",
+        "soffice_ende": null,
+        "soffice_vmhwm_kb": null,
+        "soffice_vmpeak_kb": null,
+        "stufen": [
+          "fetching",
+          "checking"
+        ]
+      },
+      "1913500.pdf": {
+        "as_limit": "-",
+        "bytes": 3890344,
+        "ergebnis": "review",
+        "format": "pdf",
+        "grund": null,
+        "herkunft": "original",
+        "ms": 1236,
+        "samples": 0,
+        "seiten": 126,
+        "seiten_herkunft": "product",
+        "soffice_ende": null,
+        "soffice_vmhwm_kb": null,
+        "soffice_vmpeak_kb": null,
+        "stufen": [
+          "fetching",
+          "checking",
+          "rendering",
+          "rendering"
+        ]
+      },
+      "1913500_pdf.docx": {
+        "as_limit": "-",
+        "bytes": 4127217,
+        "ergebnis": "failed",
+        "format": "docx",
+        "grund": "too_large",
+        "herkunft": "1913500.pdf",
+        "ms": 446,
+        "samples": 0,
+        "seiten": null,
+        "seiten_herkunft": "-",
+        "soffice_ende": null,
+        "soffice_vmhwm_kb": null,
+        "soffice_vmpeak_kb": null,
+        "stufen": [
+          "fetching",
+          "checking"
+        ]
+      },
+      "1913500_pdf.odt": {
+        "as_limit": "2415919104",
+        "bytes": 1383273,
+        "ergebnis": "review",
+        "format": "odt",
+        "grund": null,
+        "herkunft": "1913500.pdf",
+        "ms": 28677,
+        "samples": 518,
+        "seiten": 126,
+        "seiten_herkunft": "product",
+        "soffice_ende": "pdf",
+        "soffice_vmhwm_kb": 616012,
+        "soffice_vmpeak_kb": 787576,
+        "stufen": [
+          "fetching",
+          "checking",
+          "converting",
+          "rendering",
+          "rendering"
+        ]
+      },
+      "BMBF_BuFI-2024_Hauptband.pdf": {
+        "as_limit": "-",
+        "bytes": 42379911,
+        "ergebnis": "failed",
+        "format": "pdf",
+        "grund": "too_many_pages",
+        "herkunft": "original",
+        "ms": 1364,
+        "samples": 0,
+        "seiten": 451,
+        "seiten_herkunft": "source",
+        "soffice_ende": null,
+        "soffice_vmhwm_kb": null,
+        "soffice_vmpeak_kb": null,
+        "stufen": [
+          "fetching",
+          "checking"
+        ]
+      },
+      "BMBF_BuFI-2024_Hauptband_pdf.docx": {
+        "as_limit": "-",
+        "bytes": 35009755,
+        "ergebnis": "failed",
+        "format": "docx",
+        "grund": "too_large",
+        "herkunft": "BMBF_BuFI-2024_Hauptband.pdf",
+        "ms": 484,
+        "samples": 0,
+        "seiten": null,
+        "seiten_herkunft": "-",
+        "soffice_ende": null,
+        "soffice_vmhwm_kb": null,
+        "soffice_vmpeak_kb": null,
+        "stufen": [
+          "fetching",
+          "checking"
+        ]
+      },
+      "BMBF_BuFI-2024_Hauptband_pdf.odt": {
+        "as_limit": "2415919104",
+        "bytes": 33436855,
+        "ergebnis": "failed",
+        "format": "odt",
+        "grund": "too_many_pages",
+        "herkunft": "BMBF_BuFI-2024_Hauptband.pdf",
+        "ms": 84746,
+        "samples": 1590,
+        "seiten": 451,
+        "seiten_herkunft": "soffice_pdf",
+        "soffice_ende": "pdf",
+        "soffice_vmhwm_kb": 1257124,
+        "soffice_vmpeak_kb": 1432600,
+        "stufen": [
+          "fetching",
+          "checking",
+          "converting",
+          "converting",
+          "converting",
+          "rendering"
+        ]
+      },
+      "sh-1.docx": {
+        "as_limit": "2415919104",
+        "bytes": 46088,
+        "ergebnis": "review",
+        "format": "docx",
+        "grund": null,
+        "herkunft": "original",
+        "ms": 2721,
+        "samples": 20,
+        "seiten": 9,
+        "seiten_herkunft": "product",
+        "soffice_ende": "pdf",
+        "soffice_vmhwm_kb": 223068,
+        "soffice_vmpeak_kb": 373604,
+        "stufen": [
+          "fetching",
+          "checking",
+          "converting",
+          "rendering",
+          "rendering"
+        ]
+      },
+      "sh-2.docx": {
+        "as_limit": "2415919104",
+        "bytes": 53862,
+        "ergebnis": "review",
+        "format": "docx",
+        "grund": null,
+        "herkunft": "original",
+        "ms": 2969,
+        "samples": 24,
+        "seiten": 13,
+        "seiten_herkunft": "product",
+        "soffice_ende": "pdf",
+        "soffice_vmhwm_kb": 223076,
+        "soffice_vmpeak_kb": 373604,
+        "stufen": [
+          "fetching",
+          "checking",
+          "converting",
+          "rendering",
+          "rendering"
+        ]
+      },
+      "sh-3.docx": {
+        "as_limit": "2415919104",
+        "bytes": 29612,
+        "ergebnis": "review",
+        "format": "docx",
+        "grund": null,
+        "herkunft": "original",
+        "ms": 2556,
+        "samples": 17,
+        "seiten": 9,
+        "seiten_herkunft": "product",
+        "soffice_ende": "pdf",
+        "soffice_vmhwm_kb": 223264,
+        "soffice_vmpeak_kb": 373604,
+        "stufen": [
+          "fetching",
+          "checking",
+          "converting",
+          "rendering",
+          "rendering"
+        ]
+      },
+      "sh-4.docx": {
+        "as_limit": "2415919104",
+        "bytes": 28530,
+        "ergebnis": "review",
+        "format": "docx",
+        "grund": null,
+        "herkunft": "original",
+        "ms": 2531,
+        "samples": 16,
+        "seiten": 6,
+        "seiten_herkunft": "product",
+        "soffice_ende": "pdf",
+        "soffice_vmhwm_kb": 223084,
+        "soffice_vmpeak_kb": 373604,
+        "stufen": [
+          "fetching",
+          "checking",
+          "converting",
+          "rendering",
+          "rendering"
+        ]
+      },
+      "sh-5.docx": {
+        "as_limit": "2415919104",
+        "bytes": 29240,
+        "ergebnis": "review",
+        "format": "docx",
+        "grund": null,
+        "herkunft": "original",
+        "ms": 2484,
+        "samples": 17,
+        "seiten": 5,
+        "seiten_herkunft": "product",
+        "soffice_ende": "pdf",
+        "soffice_vmhwm_kb": 222880,
+        "soffice_vmpeak_kb": 373608,
+        "stufen": [
+          "fetching",
+          "checking",
+          "converting",
+          "rendering",
+          "rendering"
+        ]
+      },
+      "sh-6.docx": {
+        "as_limit": "2415919104",
+        "bytes": 44166,
+        "ergebnis": "review",
+        "format": "docx",
+        "grund": null,
+        "herkunft": "original",
+        "ms": 2740,
+        "samples": 20,
+        "seiten": 17,
+        "seiten_herkunft": "product",
+        "soffice_ende": "pdf",
+        "soffice_vmhwm_kb": 223080,
+        "soffice_vmpeak_kb": 373608,
+        "stufen": [
+          "fetching",
+          "checking",
+          "converting",
+          "rendering",
+          "rendering"
+        ]
+      },
+      "sh-7.docx": {
+        "as_limit": "2415919104",
+        "bytes": 37201,
+        "ergebnis": "review",
+        "format": "docx",
+        "grund": null,
+        "herkunft": "original",
+        "ms": 2744,
+        "samples": 21,
+        "seiten": 12,
+        "seiten_herkunft": "product",
+        "soffice_ende": "pdf",
+        "soffice_vmhwm_kb": 223528,
+        "soffice_vmpeak_kb": 373604,
+        "stufen": [
+          "fetching",
+          "checking",
+          "converting",
+          "rendering",
+          "rendering"
+        ]
+      }
+    },
+    "soffice_corpus_convert": [
+      {
+        "bytes": 35009755,
+        "format": "docx",
+        "images": 267,
+        "ms": 597428,
+        "name": "BMBF_BuFI-2024_Hauptband_pdf.docx",
+        "result": "ok",
+        "source": "BMBF_BuFI-2024_Hauptband.pdf"
+      },
+      {
+        "bytes": 33436855,
+        "format": "odt",
+        "images": 267,
+        "ms": 492416,
+        "name": "BMBF_BuFI-2024_Hauptband_pdf.odt",
+        "result": "ok",
+        "source": "BMBF_BuFI-2024_Hauptband.pdf"
+      },
+      {
+        "bytes": 4127217,
+        "format": "docx",
+        "images": 0,
+        "ms": 142527,
+        "name": "1913500_pdf.docx",
+        "result": "ok",
+        "source": "1913500.pdf"
+      },
+      {
+        "bytes": 1383273,
+        "format": "odt",
+        "images": 0,
+        "ms": 191191,
+        "name": "1913500_pdf.odt",
+        "result": "ok",
+        "source": "1913500.pdf"
+      },
+      {
+        "bytes": 11717908,
+        "format": "docx",
+        "images": 144,
+        "ms": 288819,
+        "name": "1800107_pdf.docx",
+        "result": "ok",
+        "source": "1800107.pdf"
+      },
+      {
+        "bytes": 21739231,
+        "format": "odt",
+        "images": 144,
+        "ms": 303166,
+        "name": "1800107_pdf.odt",
+        "result": "ok",
+        "source": "1800107.pdf"
+      }
+    ],
+    "soffice_docx_ms": 897,
     "soffice_product": {
       "exit": 0,
-      "ms": 1336,
+      "ms": 897,
       "pdf": true,
       "signal": null,
       "template": "ok"
@@ -1118,11 +1942,11 @@
       "shared": "1"
     },
     "soffice_vmhwm_kb": {
-      "docx_300_pages": 223380,
-      "harmless_docx": 223368
+      "docx_300_pages": 223096,
+      "harmless_docx": 223548
     },
     "soffice_vmpeak_kb": {
-      "docx_300_pages": 373608,
+      "docx_300_pages": 373604,
       "harmless_docx": 373608
     },
     "torch_facts": {
@@ -1137,7 +1961,7 @@
           "ftz": "ja",
           "hw_concurrency": "4",
           "interop": "2",
-          "matmul": "59.7",
+          "matmul": "61.9",
           "mkl": "nein",
           "mkl_max_threads": "-",
           "mkldnn": "ja",
@@ -1148,10 +1972,10 @@
           "omp_num_threads": "2",
           "omp_thread_limit": "-",
           "openmp": "201511",
-          "score_queries": "166.9",
-          "score_queries_first_ms": "10.5",
-          "score_queries_ftz": "164.8",
-          "score_queries_ftz_first_ms": "9.6",
+          "score_queries": "189.3",
+          "score_queries_first_ms": "11.6",
+          "score_queries_ftz": "190.6",
+          "score_queries_ftz_first_ms": "10.8",
           "torch": "2.15.0+cpu"
         },
         "exit": 0,
@@ -1171,7 +1995,7 @@
           "ftz": "ja",
           "hw_concurrency": "4",
           "interop": "2",
-          "matmul": "59.3",
+          "matmul": "61.3",
           "mkl": "nein",
           "mkl_max_threads": "-",
           "mkldnn": "ja",
@@ -1182,10 +2006,10 @@
           "omp_num_threads": "2",
           "omp_thread_limit": "-",
           "openmp": "201511",
-          "score_queries": "160.9",
-          "score_queries_first_ms": "10.4",
-          "score_queries_ftz": "160.3",
-          "score_queries_ftz_first_ms": "8.9",
+          "score_queries": "196.2",
+          "score_queries_first_ms": "11.6",
+          "score_queries_ftz": "191.9",
+          "score_queries_ftz_first_ms": "11.0",
           "torch": "2.15.0+cpu"
         },
         "exit": 0,
@@ -1207,6 +2031,6 @@
       "facts": "TMP-FACTS uid=10001 tmp=0:0:1777 sticky=ja exapp=10001:10001:0666:sock access_w=/tmp:ok,/var/tmp:ok"
     }
   },
-  "run": "https://github.com/street1983nk/nextcloud-pii-redaction/actions/runs/46123496042",
-  "sha": "4fd4b05da277ab5d1cde3ee13e3f5cd0bb033685"
+  "run": "https://github.com/street1983nk/nextcloud-pii-redaction/actions/runs/46253756805",
+  "sha": "201b483d26c7923cb5ffab7b2cdae8560a4a98c2"
 }
