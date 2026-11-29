@@ -172,3 +172,4 @@ Resume file: None
 | 261128-qaa | 2026-11-28 | soffice diagnosis: why 1800107_pdf.odt needs 4.4 GB and how long 1800107_pdf.docx needs (measurement only) | done, push pending |
 | 261128-st4 | 2026-11-28 | pixel pre-check, render_timeout and soffice address space 2304 MiB | done, push pending |
 | 261128-v47 | 2026-11-29 | st4 review fixes, narrow image check: raster members only, the rest left to the cap | done, push pending |
+| 261129-74c | 2026-11-29 | v47 review fixes: TIFF duplicate tags, JPEG marker search, BMP headers, APNG default image, damaged for unreadable headers | done, push pending |
