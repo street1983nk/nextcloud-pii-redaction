@@ -9,6 +9,7 @@ imported from the module; an AST check below holds that.
 import ast
 import re
 import zipfile
+import zlib
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -437,7 +438,9 @@ def test_an_unexpected_failure_propagates_unchanged_and_leaves_no_output(
     assert not out.exists()
 
 
-@pytest.mark.parametrize(("word", "mapped"), [("too_large", "too_large"), ("unsafe_content", "damaged")])
+@pytest.mark.parametrize(
+    ("word", "mapped"), [("too_large", "too_large"), ("unsafe_content", "damaged"), ("damaged", "damaged")]
+)
 def test_a_rejected_from_the_image_check_still_maps_as_before(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, word: str, mapped: str
 ) -> None:
@@ -468,4 +471,26 @@ def test_a_broken_member_the_image_check_skips_is_damaged_in_the_cleaner(tmp_pat
     scramble_near_the_end(source, "word/fonts/font1.odttf")
     with pytest.raises(Rejected, match="damaged"):
         sanitize(source, out, "docx")
+    assert not out.exists()
+
+
+# -- quick 261129-74c: a deflate error that is no CRC error ------------------------------------
+
+
+def test_a_deflate_error_is_damaged_in_the_cleaner(tmp_path: Path) -> None:
+    from tests.intake_builders import break_deflate_start, docx_with_fonts
+
+    font = b"\x00\x01\x00\x00" + bytes(range(256)) * 800
+    source = docx_with_fonts(tmp_path / "broken.docx", [font])
+    out = tmp_path / "out.docx"
+    # Positive control: unbroken, the same package is cleaned.
+    sanitize(source, out, "docx")
+    assert _parts(out)["word/fonts/font1.odttf"] == font
+    out.unlink()
+    break_deflate_start(source, "word/fonts/font1.odttf")
+    with zipfile.ZipFile(source) as archive, pytest.raises(zlib.error):
+        archive.read("word/fonts/font1.odttf")  # positive control: zlib, not BadZipFile
+    with pytest.raises(Rejected) as caught:
+        sanitize(source, out, "docx")
+    assert caught.value.verdict == "damaged"
     assert not out.exists()

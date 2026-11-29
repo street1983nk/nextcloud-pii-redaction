@@ -91,6 +91,16 @@ def test_the_runner_names_the_dead_sigxcpu_branch_and_the_wall_clock() -> None:
         assert "ChildTimeout" in doc, function.__name__
 
 
+def test_the_runner_names_the_multi_core_oom_corner_of_cpu_s() -> None:
+    # Quick 261129-74c, L-3: the RUSAGE_CHILDREN delta and the rare OOM kill read as render_timeout.
+    from pii_redaction_backend.runner import runner
+
+    doc = runner._soffice_out_of_time.__doc__ or ""
+    for words in ("oosplash", "the shell", "more than one core", "render_timeout"):
+        assert words in doc, words
+    assert "more than one core" in (runner._child_failure_reason.__doc__ or "")
+
+
 def test_the_file_size_limits() -> None:
     assert PROFILES["precheck"].file_size == MIB
     assert PROFILES["sanitize"].file_size == 288 * MIB

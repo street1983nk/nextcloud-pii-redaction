@@ -372,6 +372,17 @@ def scramble_near_the_end(path: Path, name: str, back: int = 64) -> None:
     path.write_bytes(bytes(data))
 
 
+def break_deflate_start(path: Path, name: str, value: int = 0xFF) -> None:
+    """Set the first stored data byte of one member (found through its local header): 0xFF is
+    BFINAL 1 with the reserved BTYPE 11 (RFC 1951, 3.2.3), zlib answers "invalid block type"."""
+    data = bytearray(path.read_bytes())
+    with zipfile.ZipFile(path) as archive:
+        info = archive.getinfo(name)
+    name_length, extra_length = struct.unpack_from("<HH", data, info.header_offset + 26)
+    data[info.header_offset + 30 + name_length + extra_length] = value
+    path.write_bytes(bytes(data))
+
+
 def docx_package(path: Path, media: list[bytes], extra: list[tuple[str, bytes]] | None = None) -> Path:
     """A DOCX with [Content_Types].xml, word/document.xml and the images under word/media/."""
     members = [(f"word/media/image{number}.bin", data) for number, data in enumerate(media, start=1)]
