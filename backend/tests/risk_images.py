@@ -9,6 +9,14 @@ below. Solid colours, real pixel data everywhere: a header-only image would let 
 missing data after allocating untouched memory, which VmHWM does not show. This module never
 imports the image check; CASES is the case table of the plan, with the predictions in SUMMARY.md.
 No tests live here (tests/test_risk_images.py checks the builders with independent readers).
+
+Quick 261129-aq1 (measurement risk 7 of 261129-7ze: the uncompressed BMP members are 192 MB, so a
+VmHWM delta may be LibreOffice reading the stream, not decoding): compact members whose body is far
+below the decoded size, hand built from BMP/DIB with BI_RLE8 and BI_RLE4 (bmp_rle, about 528 KB for
+8000 x 8000, every pixel a non-zero palette index), the OS/2 bitmap array with an RLE8 second
+bitmap, a stream twin of the uncompressed size behind an unreadable DIB header (bmp_stream_twin),
+and a TIFF 6.0 control with deflate compression from Pillow (tiff_deflate). The RLE cases form the
+family "bmp_rle" with their own baseline and control (Case.family, Case.key).
 """
 
 import io
@@ -293,16 +301,103 @@ def bmp_dib(side: int, size: int, planes: int = 1, bits: int = 24) -> bytes:
     return _bmp_file(side, size, planes, bits, 0)
 
 
+def _bitmap_array(second: Callable[[int], bytes]) -> bytes:
+    """Hand built OS/2 bitmap array: "BA" header (u32 size, u32 offset of the next header, u16 0,
+    u16 0), BM 16 x 16 24 bit, a second "BA" header (next 0), then second(base), base the offset
+    of that second bitmap in the file (dibtools reads bfOffBits from the start of the file)."""
+    first = _bmp_file(BASE_SIDE, 40, 1, 24, 14)
+    second_at = 14 + len(first)
+    return (
+        b"BA"
+        + struct.pack("<IIHH", 14, second_at, 0, 0)
+        + first
+        + b"BA"
+        + struct.pack("<IIHH", 14, 0, 0, 0)
+        + second(second_at + 14)
+    )
+
+
 def bmp_ba_small_first(side: int) -> bytes:
     """Hand built OS/2 bitmap array: "BA" header (u32 size, u32 offset of the next header, u16 0,
     u16 0), BM 16 x 16, a second "BA" header (next 0), BM side x side; DIB 40, offsets from the
     start of the file as dibtools reads them (bfOffBits - 28 for the first bitmap)."""
-    first = _bmp_file(BASE_SIDE, 40, 1, 24, 14)
-    second_at = 14 + len(first)
-    second = _bmp_file(side, 40, 1, 24, second_at + 14)
+    return _bitmap_array(lambda base: _bmp_file(side, 40, 1, 24, base))
+
+
+# BMP/DIB run length encoding (BITMAPINFOHEADER biCompression BI_RLE8 = 1, BI_RLE4 = 2): encoded
+# runs of (count, index) pairs, 00 00 end of line, 00 01 end of bitmap; bottom-up only (height
+# positive). A row of 8000 pixels is 31 runs of 255 and one of 95, 66 bytes with its end of line.
+_BI_RLE8: Final = 1
+_BI_RLE4: Final = 2
+_RLE_MAX_RUN: Final = 255
+_RLE_END_OF_LINE: Final = b"\x00\x00"
+_RLE_END_OF_BITMAP: Final = b"\x00\x01"
+_PPM: Final = 2835
+# BGRA palette entries: index 0 black, 1 and 2 two colours, the rest grey.
+_RLE_PALETTE_HEAD: Final = (b"\x00\x00\x00\x00", bytes((40, 40, 200, 0)), bytes((200, 40, 40, 0)))
+_RLE_GREY: Final = bytes((128, 128, 128, 0))
+# The value byte of a run per row parity: RLE8 one index, RLE4 a nibble pair (1, 2 resp. 2, 1).
+_RLE_VALUES: Final = {8: (1, 2), 4: (0x12, 0x21)}
+
+
+def _rle_row(side: int, value: int) -> bytes:
+    full, rest = divmod(side, _RLE_MAX_RUN)
+    runs = bytes((_RLE_MAX_RUN, value)) * full
+    return runs + (bytes((rest, value)) if rest else b"")
+
+
+def rle_body(side: int, bits: int = 8) -> bytes:
+    """The hand built RLE8 (bits 8) or RLE4 (bits 4) body of side rows of side pixels: index 1 on
+    even rows and 2 on odd rows (RLE4: the nibble pairs 0x12 and 0x21), every pixel non-zero."""
+    even, odd = (_rle_row(side, value) for value in _RLE_VALUES[bits])
+    rows = [even if row % 2 == 0 else odd for row in range(side)]
+    return _RLE_END_OF_LINE.join(rows) + _RLE_END_OF_BITMAP
+
+
+def bmp_rle(side: int, bits: int = 8, planes: int = 1, bit_count: int | None = None, base: int = 0) -> bytes:
+    """Hand built BMP: BITMAPFILEHEADER, 40 byte BITMAPINFOHEADER (side x side, height positive,
+    planes, bit count bit_count or bits, compression BI_RLE8 for bits 8 and BI_RLE4 for bits 4,
+    biSizeImage the body length, 2835 ppm, biClrUsed the palette entries), a palette of
+    2 ** bit count entries (at most 256), the RLE body of rle_body. bfOffBits is counted from base
+    (0 for a BMP file, the start of the file in an OS/2 bitmap array)."""
+    count = bits if bit_count is None else bit_count
+    entries = min(2**count, 256)
+    palette = b"".join(_RLE_PALETTE_HEAD[:entries]) + _RLE_GREY * max(entries - len(_RLE_PALETTE_HEAD), 0)
+    body = rle_body(side, bits)
+    compression = _BI_RLE8 if bits == 8 else _BI_RLE4
+    offset = _BMP_FILE_HEADER + 40 + len(palette)
+    header = b"BM" + struct.pack("<IHHI", offset + len(body), 0, 0, base + offset)
+    dib = struct.pack("<IiiHHIIiiII", 40, side, side, planes, count, compression, len(body), _PPM, _PPM, entries, 0)
+    return header + dib + palette + body
+
+
+def bmp_ba_rle8_large_second(side: int) -> bytes:
+    """Hand built OS/2 bitmap array as bmp_ba_small_first, the second bitmap bmp_rle(side) (RLE8)."""
+    return _bitmap_array(lambda base: bmp_rle(side, base=base))
+
+
+# A DIB size field no LibreOffice importer reads: the header would end 2 GiB behind the member.
+_STREAM_TWIN_DIB: Final = 0x7FFFFFF0
+
+
+def bmp_stream_twin(side: int) -> bytes:
+    """Hand built "BM" file header (bfOffBits 18), a DIB size field of 0x7FFFFFF0 and nothing else
+    of a DIB, then the 24 bit body of side x side zeros (rows padded as _row): the size of the
+    uncompressed BMP cases without a readable header (measurement risk 7 of quick 261129-7ze)."""
+    pixels = _row(side) * side
+    offset = _BMP_FILE_HEADER + 4
     return (
-        b"BA" + struct.pack("<IIHH", 14, second_at, 0, 0) + first + b"BA" + struct.pack("<IIHH", 14, 0, 0, 0) + second
+        b"BM"
+        + struct.pack("<IHHI", offset + pixels, 0, 0, offset)
+        + struct.pack("<I", _STREAM_TWIN_DIB)
+        + bytes(pixels)
     )
+
+
+def tiff_deflate(side: int, colour: tuple[int, int, int] = (200, 40, 40)) -> bytes:
+    """A Pillow TIFF of side x side, solid RGB, compression tiff_deflate (TIFF 6.0 tag 259 value 8):
+    the compact TIFF control."""
+    return _save(Image.new("RGB", (side, side), colour), "tiff", compression="tiff_deflate")
 
 
 # -- APNG 1.0, Pillow with a hand patched acTL -------------------------------------------
@@ -384,7 +479,9 @@ def gif_zero_then_large(side: int) -> bytes:
 @dataclass(frozen=True, slots=True)
 class Case:
     """One run of the proof: width and height of the largest frame (an int, or a callable of the
-    side) for the threshold, bytes per decoded pixel, the package kind and the member bytes."""
+    side) for the threshold, bytes per decoded pixel, the package kind and the member bytes.
+    family (quick 261129-aq1) groups cases under their own baseline and control (the RLE BMPs under
+    "bmp_rle"); empty, the format is the family."""
 
     name: str
     fmt: str
@@ -394,11 +491,17 @@ class Case:
     bpp: int
     container: str
     make: Callable[[int], bytes]
+    family: str = ""
 
     def size(self, side: int) -> tuple[int, int]:
         width = self.width(side) if callable(self.width) else self.width
         height = self.height(side) if callable(self.height) else self.height
         return width, height
+
+    @property
+    def key(self) -> tuple[str, str]:
+        """The baseline and control this case is measured against: (family or format, container)."""
+        return self.family or self.fmt, self.container
 
 
 def _side(side: int) -> int:
@@ -445,11 +548,26 @@ def _dib_case(size: int) -> Callable[[int], bytes]:
     return lambda side: bmp_dib(side, size)
 
 
+# Quick 261129-aq1: the compact RLE BMPs (body about 528 KB at 8000 x 8000) with their own baseline
+# and control, one byte per decoded pixel (palette bitmap; the control delta shows the real value).
+RLE_FAMILY: Final = "bmp_rle"
+RLE_BPP: Final = 1
+
+
+def _rle(name: str, role: str, make: Callable[[int], bytes]) -> Case:
+    if role == "baseline":
+        return Case(name, "bmp", role, BASE_SIDE, BASE_SIDE, RLE_BPP, "docx", make, RLE_FAMILY)
+    return Case(name, "bmp", role, _side, _side, RLE_BPP, "docx", make, RLE_FAMILY)
+
+
 CASES: Final = (
     *(_baseline(fmt) for fmt in _FORMATS),
     _baseline("png", "odt", "base_odt_png"),
+    _rle("base_bmp_rle8", "baseline", lambda _side: bmp_rle(BASE_SIDE)),
     *(_control(fmt) for fmt in _FORMATS),
     _control("png", "odt", "ctl_odt_png"),
+    _rle("ctl_bmp_rle8", "control", bmp_rle),
+    Case("ctl_tiff_deflate", "tiff", "control", _side, _side, 3, "docx", tiff_deflate),
     _case("tiff_dup_small_first", "tiff", lambda side: tiff_dup(side, small_first=True)),
     _case("tiff_dup_large_first", "tiff", lambda side: tiff_dup(side, small_first=False)),
     *(_case(f"jpeg_junk_{runs}", "jpeg", _junk(runs)) for runs in _JUNK_RUNS),
@@ -469,4 +587,10 @@ CASES: Final = (
     _case("apng_actl1", "png", lambda side: apng(side, default_image=False, actl=1)),
     _case("gif_zero_after_large", "gif", gif_zero_after_large),
     _case("gif_zero_then_large", "gif", gif_zero_then_large),
+    _rle("bmp_rle4_valid", "case", lambda side: bmp_rle(side, bits=4)),
+    _rle("bmp_rle8_planes_0", "case", lambda side: bmp_rle(side, planes=0)),
+    _rle("bmp_rle8_planes_7", "case", lambda side: bmp_rle(side, planes=7)),
+    _rle("bmp_rle8_bits_3", "case", lambda side: bmp_rle(side, bit_count=3)),
+    _rle("bmp_ba_rle8_large_second", "case", bmp_ba_rle8_large_second),
+    _case("bmp_stream_twin", "bmp", bmp_stream_twin),
 )

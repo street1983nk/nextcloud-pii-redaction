@@ -5,6 +5,7 @@ from the builder), the image bytes with Pillow; the image check (intake/imageche
 imported: it has its own tests, and the proof pairs its count with what LibreOffice did.
 """
 
+import hashlib
 import io
 import struct
 import zipfile
@@ -15,6 +16,10 @@ import pytest
 from lxml import etree  # pyright: ignore[reportAttributeAccessIssue] - compiled module, no stubs pinned
 from PIL import Image
 
+# The zip check is imported for the compact members only (quick 261129-aq1): it is not the subject
+# of the proof, it shows that the product would let them through to the image check.
+from pii_redaction_backend.intake import zipcheck
+from pii_redaction_backend.intake.limits import ZIP_RATIO_MIN_BYTES
 from tests import risk_images
 from tests.risk_images import CASES
 
@@ -103,6 +108,10 @@ def test_the_pillow_images_decode_to_the_declared_size(fmt: str) -> None:
     assert image.mode == ("P" if fmt == "gif" else "RGB")
 
 
+def _palette(case: risk_images.Case) -> bool:
+    return case.fmt == "gif" or case.family == risk_images.RLE_FAMILY
+
+
 def test_every_baseline_and_control_builder_decodes() -> None:
     for case in CASES:
         if case.role == "case":
@@ -110,7 +119,7 @@ def test_every_baseline_and_control_builder_decodes() -> None:
         image = _decoded(case.make(SIDE))
         side = 16 if case.role == "baseline" else SIDE
         assert image.size == (side, side), case.name
-        assert image.mode == ("P" if case.fmt == "gif" else "RGB"), case.name
+        assert image.mode == ("P" if _palette(case) else "RGB"), case.name
 
 
 # -- TIFF --------------------------------------------------------------------------------
@@ -235,6 +244,138 @@ def test_the_bitmap_array_chains_two_headers() -> None:
         assert struct.unpack_from("<I", data, header + 10)[0] < len(data)
 
 
+# Quick 261129-aq1: the output of bmp_ba_small_first at side 64 before its refactor onto
+# _bitmap_array (sha256 and length taken with the builder of commit 31a8049).
+BA_SMALL_FIRST_64_SHA256 = "69cf2d097591cae0a669d51f690748ba3232032a6636c0d25ae11f8e3ad562f2"
+BA_SMALL_FIRST_64_BYTES = 13_192
+
+
+def test_the_bitmap_array_stays_byte_identical() -> None:
+    data = risk_images.bmp_ba_small_first(SIDE)
+    assert len(data) == BA_SMALL_FIRST_64_BYTES
+    assert hashlib.sha256(data).hexdigest() == BA_SMALL_FIRST_64_SHA256
+
+
+# -- compact BMP (RLE), stream twin and deflate TIFF (quick 261129-aq1) --------------------
+
+RISK_SIDE = 8000
+DIB = 14
+COMPACT = (
+    "base_bmp_rle8",
+    "ctl_bmp_rle8",
+    "bmp_rle4_valid",
+    "bmp_rle8_planes_0",
+    "bmp_rle8_planes_7",
+    "bmp_rle8_bits_3",
+    "bmp_ba_rle8_large_second",
+    "ctl_tiff_deflate",
+)
+
+
+def _dib_fields(data: bytes, at: int = 0) -> tuple[int, ...]:
+    """(width, height, planes, bit count, compression, size image, colours used) of the DIB at at."""
+    return struct.unpack_from("<iiHHII8xI", data, at + DIB + 4)
+
+
+def _rle_rows(body: bytes) -> list[int]:
+    """Pixels per row of an RLE8/RLE4 body by its own walk: (count, value) pairs, 00 00 end of line,
+    00 01 end of bitmap; absolute and delta escapes are not expected and fail the walk."""
+    rows, pixels, position = [], 0, 0
+    while True:
+        count, value = body[position], body[position + 1]
+        position += 2
+        if count:
+            pixels += count
+            continue
+        assert value in (0, 1), f"escape {value} at {position}"
+        rows.append(pixels)
+        pixels = 0
+        if value == 1:
+            assert position == len(body)
+            return rows
+
+
+@pytest.mark.parametrize(("bits", "compression"), [(8, 1), (4, 2)])
+def test_the_rle_bmp_decodes_with_pillow(bits: int, compression: int) -> None:
+    data = risk_images.bmp_rle(SIDE, bits=bits)
+    image = _decoded(data)
+    assert image.size == (SIDE, SIDE)
+    assert image.mode == "P"
+    assert image.getpixel((0, SIDE - 1)) != 0
+    entries = 2**bits
+    width, height, planes, count, got_compression, size_image, used = _dib_fields(data)
+    assert (width, height, planes, count, got_compression, used) == (SIDE, SIDE, 1, bits, compression, entries)
+    offset = struct.unpack_from("<I", data, 10)[0]
+    assert offset == 14 + 40 + 4 * entries
+    assert size_image == len(data) - offset
+
+
+@pytest.mark.parametrize("bits", [8, 4])
+def test_the_rle_body_at_8000_is_compact_and_every_row_is_whole(bits: int) -> None:
+    data = risk_images.bmp_rle(RISK_SIDE, bits=bits)
+    body = data[struct.unpack_from("<I", data, 10)[0] :]
+    assert len(body) < ZIP_RATIO_MIN_BYTES
+    assert body.endswith(b"\x00\x01")
+    assert _rle_rows(body) == [RISK_SIDE] * RISK_SIDE
+
+
+@pytest.mark.parametrize(
+    ("options", "planes", "count", "entries"),
+    [({"planes": 0}, 0, 8, 256), ({"planes": 7}, 7, 8, 256), ({"bit_count": 3}, 1, 3, 8)],
+)
+def test_the_implausible_rle_fields_are_set(options: dict[str, int], planes: int, count: int, entries: int) -> None:
+    data = risk_images.bmp_rle(SIDE, **options)
+    assert struct.unpack_from("<HH", data, DIB + 12) == (planes, count)
+    _w, _h, _p, _c, compression, _size, used = _dib_fields(data)
+    assert (compression, used) == (1, entries)
+    assert struct.unpack_from("<I", data, 10)[0] == 14 + 40 + 4 * entries
+
+
+def test_the_rle_bitmap_array_chains_to_an_rle_second() -> None:
+    data = risk_images.bmp_ba_rle8_large_second(SIDE)
+    assert data[:2] == b"BA"
+    (next_header,) = struct.unpack_from("<I", data, 6)
+    assert data[next_header : next_header + 2] == b"BA"
+    assert struct.unpack_from("<I", data, next_header + 6)[0] == 0
+    assert data.count(b"BA", 0, next_header + 2) == 2
+    assert _dib_fields(data, 14)[:5] == (16, 16, 1, 24, 0)
+    second = next_header + 14
+    assert data[second : second + 2] == b"BM"
+    assert _dib_fields(data, second)[:5] == (SIDE, SIDE, 1, 8, 1)
+    # bfOffBits from the start of the file: the RLE body of the second bitmap ends the member.
+    offset = struct.unpack_from("<I", data, second + 10)[0]
+    assert _rle_rows(data[offset:]) == [SIDE] * SIDE
+
+
+def test_the_stream_twin_has_the_size_without_a_readable_header() -> None:
+    data = risk_images.bmp_stream_twin(SIDE)
+    assert data[:2] == b"BM"
+    assert struct.unpack_from("<I", data, 14)[0] == 0x7FFFFFF0
+    row = (SIDE * 3 + 3) // 4 * 4
+    assert len(data) == 14 + 4 + row * SIDE
+    assert struct.unpack_from("<I", data, 10)[0] == 18
+    assert data[18:] == bytes(row * SIDE)
+
+
+def test_the_deflate_tiff_decodes_with_pillow() -> None:
+    image = _decoded(risk_images.tiff_deflate(SIDE))
+    assert image.size == (SIDE, SIDE)
+    assert image.mode == "RGB"
+    assert image.info.get("compression") in {"tiff_adobe_deflate", "tiff_deflate"}
+    assert image.getpixel((0, 0)) == (200, 40, 40)
+
+
+def test_the_compact_members_pass_the_zip_check(tmp_path: Path) -> None:
+    by_name = {case.name: case for case in CASES}
+    for name in COMPACT:
+        case = by_name[name]
+        data = case.make(RISK_SIDE)
+        assert len(data) < ZIP_RATIO_MIN_BYTES, name
+        path = risk_images.docx_with_image(tmp_path / f"{name}.docx", data, risk_images.EXTENSIONS[case.fmt])
+        # The product would reach the image check: the zip check refuses nothing here.
+        assert zipcheck.check_zip(path).entries == 5, name
+
+
 # -- APNG --------------------------------------------------------------------------------
 
 
@@ -309,20 +450,32 @@ def test_the_zero_then_large_gif_has_its_frames_in_order() -> None:
 
 def test_the_case_table() -> None:
     names = [case.name for case in CASES]
-    assert len(names) == 44
-    assert len(set(names)) == 44
+    assert len(names) == 53
+    assert len(set(names)) == 53
     assert {case.role for case in CASES} == {"baseline", "control", "case"}
     assert {case.container for case in CASES} == {"docx", "odt"}
+    formats = ("png", "jpeg", "bmp", "tiff", "gif")
+    extra = {"baseline": ["base_bmp_rle8"], "control": ["ctl_bmp_rle8", "ctl_tiff_deflate"]}
+    extra_keys = {"baseline": [("bmp_rle", "docx")], "control": [("bmp_rle", "docx"), ("tiff", "docx")]}
     for role, prefix in (("baseline", "base_"), ("control", "ctl_")):
         chosen = [case for case in CASES if case.role == role]
         assert sorted(case.name for case in chosen) == sorted(
-            [f"{prefix}{fmt}" for fmt in ("png", "jpeg", "bmp", "tiff", "gif")] + [f"{prefix}odt_png"]
+            [f"{prefix}{fmt}" for fmt in formats] + [f"{prefix}odt_png"] + extra[role]
         )
-        assert sorted((case.fmt, case.container) for case in chosen) == sorted(
-            [(fmt, "docx") for fmt in ("png", "jpeg", "bmp", "tiff", "gif")] + [("png", "odt")]
+        assert sorted(case.key for case in chosen) == sorted(
+            [(fmt, "docx") for fmt in formats] + [("png", "odt")] + extra_keys[role]
         )
+    # Every case and control is measured against a baseline of its key that ran before it.
+    seen: set[tuple[str, str]] = set()
     for case in CASES:
-        assert case.bpp == (1 if case.fmt == "gif" else 3), case.name
+        if case.role == "baseline":
+            seen.add(case.key)
+        else:
+            assert case.key in seen, case.name
+    for case in CASES:
+        assert case.key == (case.family or case.fmt, case.container), case.name
+        assert case.family in {"", "bmp_rle"}, case.name
+        assert case.bpp == (1 if _palette(case) else 3), case.name
         assert case.size(8000) == ((16, 16) if case.role == "baseline" else (8000, 8000)), case.name
 
 

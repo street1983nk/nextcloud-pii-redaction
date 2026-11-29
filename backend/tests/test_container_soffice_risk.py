@@ -22,6 +22,14 @@ files are unchanged, every refutation becomes a follow-up quick (SUMMARY.md of 2
 4. amd64 only: decoding is the same Debian source on arm64, and the arm64 job has no room. Each
    run has a wall of RISK_WALL_S; after RISK_BUDGET_S the remaining cases are skipped with a
    SOFFICE-RISK-SKIP line and the test fails as an incomplete measurement.
+5. Quick 261129-aq1, measurement risk 7: the uncompressed BMP members are 192 MB, so a delta may be
+   LibreOffice reading the stream, not decoding. Compact rows separate the two: RLE8/RLE4 BMPs of
+   about 528 KB for 8000 x 8000 (family bmp_rle, measured against their own baseline base_bmp_rle8
+   and control ctl_bmp_rle8 at one byte per pixel), bmp_stream_twin (the 192 MB body behind an
+   unreadable DIB header, against the bmp baseline: the stream read alone) and ctl_tiff_deflate
+   (the compact TIFF control, against the tiff baseline). Baselines and controls are looked up by
+   Case.key, (family or format, container). 53 runs; the compact members pass zipcheck, so a
+   compact implausible BMP read decoded=yes would be an undercount of the product.
 
 Lines in the job log:
 
@@ -146,7 +154,7 @@ async def test_libreoffice_decodes_the_crafted_images_as_the_image_check_assumes
         shutil.rmtree(outdir, ignore_errors=True)
         left[case.name] = leftovers(job_id)
 
-        key = (case.fmt, case.container)
+        key = case.key
         threshold, decoded, frames_est = DASH, DASH, DASH
         if case.role == "baseline":
             base[key] = sampler.vmhwm_kb
