@@ -1,12 +1,16 @@
-"""The header-only pixel count of DOCX and ODT packages (owner 28.11.2026, quick 261128-st4).
+"""The header-only pixel count of the raster members of DOCX and ODT packages.
 
+Quick 261128-st4 (owner 28.11.2026), narrowed by quick 261128-v47 (owner 29.11.2026): only raster
+images stored as package members are measured; text, SVG, data URIs, office:binary-data, gzip,
+metafiles, PDF and nested archives count 0 and are left to the RLIMIT_AS of soffice.
 Run 46177278034: 1800107_pdf.odt holds 144 PNG with 945,375,721 pixels (VmPeak of soffice 4.58 GB);
 BMBF_BuFI-2024 holds 267 images with 158,065,325 pixels and converts under 1.5 GB.
-Security model: the RLIMIT_AS of soffice is the boundary, this count is the first line before it.
 Independent encoders: pymupdf writes the PNG and JPEG, Pillow the GIF, APNG, BMP, TIFF and WebP;
 the limit tests use hand written headers with large declared sizes, nothing is ever decoded.
+New names of the module are reached through the fixture only, so collection stays clean.
 """
 
+import base64
 import io
 import random
 import struct
@@ -21,27 +25,33 @@ from PIL import Image
 
 from pii_redaction_backend.intake.verdict import Rejected
 from tests.intake_builders import (
+    bmp_header,
     bomb_images,
     bufi_images,
-    dib_header,
     docx_package,
+    docx_with_fonts,
     emf,
-    emf_bitmap_record,
     emf_plus_bitmap,
     emf_record,
     emf_with_dib,
     gif_header,
+    gif_short_sub_blocks,
+    gif_tiny_frames,
     gzip_member,
     jpeg_header,
     odt_package,
     png_header,
+    png_with_chunks,
+    scramble_near_the_end,
     svg_with_uri,
-    wmf_record,
+    tiff_ifd_chain,
     wmf_with_dib,
     write_zip,
 )
 
 PACKAGE_LIMIT = 400_000_000
+MIB = 1024 * 1024
+OFFICE_NS = 'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"'
 
 
 @pytest.fixture
@@ -102,6 +112,17 @@ def _replace_marker(data: bytes, old: int, new: int) -> bytes:
     return data[: position + 1] + bytes((new,)) + data[position + 2 :]
 
 
+def _binary_data(image: bytes) -> bytes:
+    head = f"<office:document-content {OFFICE_NS}><draw:image><office:binary-data>\n".encode()
+    return head + base64.encodebytes(image) + b"</office:binary-data></draw:image></office:document-content>"
+
+
+def _pdf_with_a_large_page() -> bytes:
+    document = pymupdf.open()
+    document.new_page(width=14_400, height=14_400)
+    return document.tobytes()
+
+
 # Frames from independent encoders.
 
 
@@ -147,46 +168,276 @@ def test_a_gif_frame_counts_as_the_larger_of_screen_and_descriptor(ic: ModuleTyp
     assert refused(ic, gif_header(1, 1, [(30_000, 30_000)]))
 
 
-# Unreadable headers of measured raster formats.
+def test_sniff_names_the_kind_by_the_first_bytes(ic: ModuleType) -> None:
+    assert ic.sniff(png_header(1, 1)) == "png"
+    assert ic.sniff(jpeg_header(1, 1)) == "jpeg"
+    assert ic.sniff(gif_header(1, 1, [])) == "gif"
+    assert ic.sniff(bmp_header(1, 1)) == "bmp"
+    assert ic.sniff(tiff_ifd_chain(1, 2)) == "tiff"
+    assert ic.sniff(_pillow(_colours((2, 2), 1), "WEBP")) == "webp"
+    assert ic.sniff(b"8BPS\x00\x01") == "refused"
+    assert ic.sniff(svg_with_uri(png_header(1, 1))) == "other"
+
+
+# Decision 2: strong signatures refuse an unreadable header, weak ones count it 0.
 
 
 @pytest.mark.parametrize(
     "case",
     [
-        "bigtiff_le",
-        "bigtiff_be",
-        "tiff_ifd_loop",
         "png_cut_after_20_bytes",
         "png_without_idat",
+        "png_iend_first",
+        "png_zero_width",
+        "gif_walk_past_the_end_before_any_frame",
+        "gif_descriptor_cut_before_any_frame",
+        "gif_unknown_block_before_the_first_frame",
+        "gif_zero_screen",
+        "gif_zero_frame",
+        "webp_broken_vp8_start_code",
+        "tiff_ifd_cycle",
+        "tiff_over_4096_ifds",
+        "bigtiff_le",
+        "bigtiff_be",
+    ],
+)
+def test_a_strong_signature_with_an_unreadable_header_is_refused(ic: ModuleType, case: str) -> None:
+    cycle = b"II*\x00\x08\x00\x00\x00" + struct.pack("<H", 2) + struct.pack("<HHII", 256, 4, 1, 8)
+    cycle += struct.pack("<HHII", 257, 4, 1, 8) + struct.pack("<I", 8)
+    png = png_header(10, 10)
+    gif = b"GIF89a" + struct.pack("<HHBBB", 4, 4, 0, 0, 0)
+    webp = bytearray(_pillow(_colours((16, 10), 1), "WEBP"))
+    assert bytes(webp[12:16]) == b"VP8 "
+    webp[23:26] = b"\x00\x00\x00"
+    data = {
+        "png_cut_after_20_bytes": png[:20],
+        "png_without_idat": png_header(10, 10, idat=False),
+        "png_iend_first": png[:33] + png[-12:] + png[33:-12],
+        "png_zero_width": png_header(0, 10),
+        "gif_walk_past_the_end_before_any_frame": gif + b"\x21\xf9\x04\x00\x00",
+        "gif_descriptor_cut_before_any_frame": gif_header(4, 4, [(4, 4)])[:-4],
+        "gif_unknown_block_before_the_first_frame": gif + b"\x99" + gif_header(4, 4, [(4, 4)])[13:],
+        "gif_zero_screen": gif_header(0, 0, []),
+        "gif_zero_frame": gif_header(4, 4, [(0, 4)]),
+        "webp_broken_vp8_start_code": bytes(webp),
+        "tiff_ifd_cycle": cycle,
+        "tiff_over_4096_ifds": tiff_ifd_chain(4097, 2),
+        "bigtiff_le": b"II+\x00\x08\x00\x00\x00\x10\x00\x00\x00\x00\x00\x00\x00",
+        "bigtiff_be": b"MM\x00+\x00\x08\x00\x00\x00\x00\x00\x00\x00\x10",
+    }[case]
+    assert refused(ic, data)
+
+
+def test_4096_tiff_ifds_still_count(ic: ModuleType) -> None:
+    assert ic.member_pixels(tiff_ifd_chain(4096, 2)) == 4096
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "jpeg_soi_then_garbage",
         "jpeg_soi_eoi",
         "jpeg_segment_past_the_end",
-        "gif_walk_past_the_end",
-        "png_zero_width",
         "jpeg_zero_height",
-        "gif_zero_screen",
+        "ff_d8_00_is_no_jpeg",
+        "bmp_dib_size_41",
+        "bmp_dib_size_0",
+        "bmp_shorter_than_its_header",
         "bmp_zero_width",
     ],
 )
-def test_unreadable_or_zero_sized_headers_are_refused(ic: ModuleType, case: str) -> None:
-    loop = b"II*\x00\x08\x00\x00\x00" + struct.pack("<H", 2) + struct.pack("<HHII", 256, 4, 1, 8)
-    loop += struct.pack("<HHII", 257, 4, 1, 8) + struct.pack("<I", 8)
-    bmp = bytearray(_pillow(_colours((9, 6), 1), "BMP"))
-    struct.pack_into("<i", bmp, 18, 0)
+def test_a_weak_signature_with_an_unreadable_header_counts_zero(ic: ModuleType, case: str) -> None:
     data = {
-        "bigtiff_le": b"II+\x00\x08\x00\x00\x00\x10\x00\x00\x00\x00\x00\x00\x00",
-        "bigtiff_be": b"MM\x00+\x00\x08\x00\x00\x00\x00\x00\x00\x00\x10",
-        "tiff_ifd_loop": loop,
-        "png_cut_after_20_bytes": png_header(10, 10)[:20],
-        "png_without_idat": png_header(10, 10, idat=False),
+        "jpeg_soi_then_garbage": b"\xff\xd8\xff\xe0\x00\x04ab" + b"garbage, no marker" * 100,
         "jpeg_soi_eoi": b"\xff\xd8\xff\xd9",
         "jpeg_segment_past_the_end": b"\xff\xd8\xff\xe0\x40\x00JFIF",
-        "gif_walk_past_the_end": gif_header(4, 4, [(4, 4)])[:-4],
-        "png_zero_width": png_header(0, 10),
         "jpeg_zero_height": jpeg_header(10, 0),
-        "gif_zero_screen": gif_header(0, 0, []),
-        "bmp_zero_width": bytes(bmp),
+        "ff_d8_00_is_no_jpeg": b"\xff\xd8\x00" + jpeg_header(10_000, 10_001)[2:],
+        "bmp_dib_size_41": bmp_header(20_000, 20_000, 41),
+        "bmp_dib_size_0": bmp_header(20_000, 20_000, 0),
+        "bmp_shorter_than_its_header": bmp_header(20_000, 20_000, 40)[:30],
+        "bmp_zero_width": bmp_header(0, 10, 40),
     }[case]
-    assert refused(ic, data)
+    assert ic.member_pixels(data) == 0
+
+
+def test_a_weak_header_that_parses_counts_and_is_refused_over_a_limit(ic: ModuleType) -> None:
+    assert ic.member_pixels(jpeg_header(100, 50)) == 5000
+    assert refused(ic, jpeg_header(10_000, 10_001))
+    for size in (40, 108, 124):
+        assert refused(ic, bmp_header(20_000, 20_000, size))
+
+
+@pytest.mark.parametrize("size", [12, 40, 52, 56, 64, 108, 124])
+def test_bmp_needs_a_valid_dib_header_size(ic: ModuleType, size: int) -> None:
+    assert ic.member_pixels(bmp_header(64, 64, size)) == 4096
+    assert ic.member_pixels(bmp_header(64, 64, size + 1)) == 0
+    if size != 12:  # BITMAPCOREHEADER holds u16 sizes; the others a signed height (top down)
+        assert ic.member_pixels(bmp_header(64, -64, size)) == 4096
+
+
+# Decision 3: raster formats without a parser, by the strength of their signature.
+
+
+@pytest.mark.parametrize(
+    "fmt",
+    ["photoshop", "jp2_box", "j2k_codestream", "jxl_box", "heic", "heix", "mif1", "avif", "qoi", "sun_raster",
+     "xpm", "xpm2", "jxl_codestream", "pnm_p1", "pnm_p6", "xbm"],
+)  # fmt: skip
+def test_raster_formats_without_a_parser_by_signature_strength(ic: ModuleType, fmt: str) -> None:
+    data = {
+        "photoshop": b"8BPS\x00\x01" + b"\x00" * 20,
+        "jp2_box": b"\x00\x00\x00\x0cjP  \r\n\x87\n" + b"\x00" * 20,
+        "j2k_codestream": b"\xff\x4f\xff\x51" + b"\x00" * 20,
+        "jxl_box": b"\x00\x00\x00\x0cJXL \r\n\x87\n" + b"\x00" * 20,
+        "heic": b"\x00\x00\x00\x18ftypheic" + b"\x00" * 16,
+        "heix": b"\x00\x00\x00\x18ftypheix" + b"\x00" * 16,
+        "mif1": b"\x00\x00\x00\x18ftypmif1" + b"\x00" * 16,
+        "avif": b"\x00\x00\x00\x18ftypavif" + b"\x00" * 16,
+        "qoi": b"qoif" + struct.pack(">II", 10, 10) + b"\x04\x00",
+        "sun_raster": b"\x59\xa6\x6a\x95" + b"\x00" * 28,
+        "xpm": b'/* XPM */\nstatic char *x[] = {"1 1 1 1", ". c None", "."};\n',
+        "xpm2": b"! XPM2\n1 1 1 1\n. c None\n.\n",
+        "jxl_codestream": b"\xff\x0a" + b"\x00" * 20,
+        "pnm_p1": b"P1\n2 2\n0 1 1 0\n",
+        "pnm_p6": b"P6\n1 1\n255\n\x00\x00\x00",
+        "xbm": b"#define x_width 8\n#define x_height 1\nstatic char x_bits[] = {0x00};\n",
+    }[fmt]
+    weak = fmt in ("jxl_codestream", "pnm_p1", "pnm_p6", "xbm")
+    if weak:
+        assert ic.member_pixels(data) == 0
+    else:
+        assert refused(ic, data)
+
+
+# WR-06: fill bytes, WR-07: GIF trailing bytes, the GIF accounting.
+
+
+def test_jpeg_fill_bytes_cost_no_steps(ic: ModuleType) -> None:
+    jpeg = jpeg_header(30, 17)
+    assert ic.member_pixels(jpeg[:2] + b"\xff" * 5000 + jpeg[2:]) == 510
+    flood = b"\xff\xd8\xff" + b"\xff" * (64 * MIB - 3)
+    started = time.process_time()
+    assert ic.member_pixels(flood) == 0
+    assert time.process_time() - started < 5.0
+
+
+def test_a_gif_keeps_its_frames_before_trailing_bytes(ic: ModuleType) -> None:
+    gif = _pillow(_colours((5, 7), 3), "GIF", duration=100)
+    assert gif.endswith(b"\x3b")
+    assert ic.member_pixels(gif + b"trailing garbage") == 3 * 35
+    assert ic.member_pixels(gif[:-1]) == 3 * 35
+    assert ic.member_pixels(gif[:-1] + b"junk after the last frame") == 3 * 35
+    assert ic.member_pixels(gif_header(4, 4, [(4, 4)])[:-1] + b"\x99") == 16
+
+
+def test_a_gif_of_many_tiny_frames_passes(ic: ModuleType) -> None:
+    canvas = Image.new("L", (64, 64), 0)
+    frames = []
+    for number in range(3000):
+        canvas = canvas.copy()
+        canvas.putpixel((number % 64, (number // 64) % 64), 255 - (number // 4096))
+        frames.append(canvas)
+    gif = _pillow(frames, "GIF", duration=20)
+    assert ic.member_pixels(gif) == 3000 * 64 * 64
+    assert refused(ic, gif_header(1, 1, [(1, 1)] * 65_537))
+    assert ic.member_pixels(gif_header(1, 1, [(1, 1)] * 65_536)) == 65_536
+    assert refused(ic, gif_short_sub_blocks(64 * 1024))
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["jpeg_fill_flood", "jpeg_empty_segments", "gif_tiny_frames", "gif_short_sub_blocks", "tiff_ifd_chain",
+     "png_small_chunks"],
+)  # fmt: skip
+def test_adversarial_64_mib_members_are_judged_in_bounded_time(ic: ModuleType, case: str) -> None:
+    build = {
+        "jpeg_fill_flood": lambda: b"\xff\xd8\xff" + b"\xff" * (64 * MIB - 3),
+        "jpeg_empty_segments": lambda: b"\xff\xd8" + b"\xff\xe0\x00\x02" * (16 * MIB - 1),
+        "gif_tiny_frames": lambda: gif_tiny_frames(64 * MIB),
+        "gif_short_sub_blocks": lambda: gif_short_sub_blocks(64 * MIB),
+        "tiff_ifd_chain": lambda: tiff_ifd_chain(4000, 1390),
+        "png_small_chunks": lambda: png_with_chunks(64 * MIB),
+    }[case]
+    data = build()
+    assert 60 * MIB < len(data) <= 64 * MIB
+    started = time.process_time()
+    try:
+        answer: object = ic.member_pixels(data)
+    except Rejected as rejected:
+        answer = rejected.verdict
+    spent = time.process_time() - started
+    print(f"{case}: {len(data)} bytes, {spent:.3f} s process_time, {answer}")  # measured for SUMMARY.md
+    assert spent < 5.0
+    assert answer == (0 if case.startswith("jpeg") else "too_large")
+
+
+# Pinned: what is left to the cap counts 0 (owner 29.11.2026).
+
+
+def _left_to_the_cap() -> dict[str, bytes]:
+    bomb = png_header(30_000, 30_000)
+    nested = io.BytesIO()
+    with zipfile.ZipFile(nested, "w") as archive:
+        for number in range(5):
+            archive.writestr(f"bomb{number}.png", png_header(20_000, 20_000))
+    return {
+        "svg_data_uri": svg_with_uri(bomb),
+        "svgz": gzip_member(svg_with_uri(bomb)),
+        "office_binary_data": _binary_data(bomb),
+        "emf_rle8_dib": emf_with_dib(50_000, 50_000),
+        "wmf_rle8_dib": wmf_with_dib(50_000, 50_000),
+        "emf_plus_bitmap": emf([emf_plus_bitmap(20_000, 20_000)]),
+        "svm_with_a_png_bomb": b"VCLMTF" + b"\x00" * 40 + bomb,
+        "gzip_member": gzip_member(bomb),
+        "pdf_with_a_14400_pt_page": _pdf_with_a_large_page(),
+        "nested_zip_with_bombs": nested.getvalue(),
+    }
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["svg_data_uri", "svgz", "office_binary_data", "emf_rle8_dib", "wmf_rle8_dib", "emf_plus_bitmap",
+     "svm_with_a_png_bomb", "gzip_member", "pdf_with_a_14400_pt_page", "nested_zip_with_bombs"],
+)  # fmt: skip
+def test_members_left_to_the_cap_count_zero(ic: ModuleType, tmp_path: Path, case: str) -> None:
+    data = _left_to_the_cap()[case]
+    assert ic.sniff(data) == "other"
+    assert ic.member_pixels(data) == 0
+    report = ic.check_images(docx_package(tmp_path / "left.docx", [data]))
+    assert (report.images, report.pixels) == (0, 0)
+
+
+def _review_probes() -> dict[str, bytes]:
+    """The inputs of REVIEW.md (quick 261128-st4) CR-01 to CR-05 and WR-01, rebuilt here."""
+    big = base64.b64encode(png_header(20_000, 20_000)).decode()
+    svg = '<svg xmlns="http://www.w3.org/2000/svg"><image href="{}"/></svg>'
+    chain = png_header(1, 1)
+    for _ in range(600):
+        chain = gzip_member(f"<r {OFFICE_NS}><office:binary-data>{base64.b64encode(chain).decode()}"
+                            "</office:binary-data></r>".encode())  # fmt: skip
+    bmi = struct.pack("<IiiHHIIiiII", 40, 20_000, 20_000, 1, 8, 1, 0, 0, 0, 0, 0)
+    brush = emf_record(0x5E, struct.pack("<IIIIII", 1, 0, 32, len(bmi), 32 + len(bmi), 0) + bmi)
+    latin = f'<?xml version="1.0" encoding="ISO-8859-1"?><r {OFFICE_NS}><p>\xe9</p>'
+    return {
+        "cr01_svg_tag_in_content": f'<r {OFFICE_NS} xmlns:x="urn:x"><x:svg/><office:binary-data>{big}'
+        "</office:binary-data></r>".encode(),
+        "cr02_comment": f"<r {OFFICE_NS}><office:binary-data><!-- -->{big}</office:binary-data></r>".encode(),
+        "cr02_cdata": f"<r {OFFICE_NS}><office:binary-data><![CDATA[{big}]]></office:binary-data></r>".encode(),
+        "cr03_latin_1": (latin + f"<office:binary-data>{big}</office:binary-data></r>").encode("latin-1"),
+        "cr04_char_ref": svg.format("&#100;ata:image/png;base64," + big).encode(),
+        "cr04_space": svg.format("data: image/png;base64," + big).encode(),
+        "cr05_600_levels": chain,
+        "wr01_pattern_brush": emf([brush]),
+    }
+
+
+def test_the_review_probes_count_zero_and_raise_nothing(ic: ModuleType) -> None:
+    probes = _review_probes()
+    started = time.process_time()
+    counts = {name: ic.member_pixels(data) for name, data in probes.items()}
+    assert time.process_time() - started < 1.0
+    assert counts == dict.fromkeys(probes, 0)
 
 
 # The limits.
@@ -206,12 +457,13 @@ def test_exactly_the_package_limit_passes_and_one_pixel_more_is_refused(ic: Modu
 
 
 def test_the_package_limit_lives_in_limits(ic: ModuleType) -> None:
-    from pii_redaction_backend.intake.limits import MAX_EMBEDDED_HITS, MAX_IMAGE_NESTING, MAX_PACKAGE_PIXELS
+    from pii_redaction_backend.intake import limits
 
-    assert MAX_PACKAGE_PIXELS == PACKAGE_LIMIT
-    assert MAX_EMBEDDED_HITS == 4096
-    assert MAX_IMAGE_NESTING == 3
+    assert limits.MAX_PACKAGE_PIXELS == PACKAGE_LIMIT
+    assert limits.MAX_IMAGE_PIXELS == 100_000_000
     assert ic.MAX_PACKAGE_PIXELS == PACKAGE_LIMIT
+    assert not hasattr(limits, "MAX_EMBEDDED_HITS")
+    assert not hasattr(limits, "MAX_IMAGE_NESTING")
 
 
 # By bytes, not by name.
@@ -239,166 +491,7 @@ def test_a_nested_zip_is_not_opened(ic: ModuleType, tmp_path: Path) -> None:
     assert ic.check_images(package).pixels == 0
 
 
-@pytest.mark.parametrize(
-    "fmt",
-    ["photoshop", "jp2_box", "j2k_codestream", "jxl_codestream", "jxl_box", "heic", "heix", "mif1", "avif",
-     "qoi", "pnm_p1", "pnm_p4", "pnm_p6", "pnm_p7", "sun_raster", "xpm", "xbm"],
-)  # fmt: skip
-def test_unparsed_raster_formats_are_refused(ic: ModuleType, fmt: str) -> None:
-    data = {
-        "photoshop": b"8BPS\x00\x01" + b"\x00" * 20,
-        "jp2_box": b"\x00\x00\x00\x0cjP  \r\n\x87\n" + b"\x00" * 20,
-        "j2k_codestream": b"\xff\x4f\xff\x51" + b"\x00" * 20,
-        "jxl_codestream": b"\xff\x0a" + b"\x00" * 20,
-        "jxl_box": b"\x00\x00\x00\x0cJXL \r\n\x87\n" + b"\x00" * 20,
-        "heic": b"\x00\x00\x00\x18ftypheic" + b"\x00" * 16,
-        "heix": b"\x00\x00\x00\x18ftypheix" + b"\x00" * 16,
-        "mif1": b"\x00\x00\x00\x18ftypmif1" + b"\x00" * 16,
-        "avif": b"\x00\x00\x00\x18ftypavif" + b"\x00" * 16,
-        "qoi": b"qoif" + struct.pack(">II", 10, 10) + b"\x04\x00",
-        "pnm_p1": b"P1\n2 2\n0 1 1 0\n",
-        "pnm_p4": b"P4 8 1\n\x00",
-        "pnm_p6": b"P6\n1 1\n255\n\x00\x00\x00",
-        "pnm_p7": b"P7\nWIDTH 1\nHEIGHT 1\n",
-        "sun_raster": b"\x59\xa6\x6a\x95" + b"\x00" * 28,
-        "xpm": b'/* XPM */\nstatic char *x[] = {"1 1 1 1", ". c None", "."};\n',
-        "xbm": b"#define x_width 8\n#define x_height 1\nstatic char x_bits[] = {0x00};\n",
-    }[fmt]
-    assert refused(ic, data)
-
-
-# EMF, WMF and EMF+.
-
-
-@pytest.mark.parametrize("record", ["bitblt", "stretchblt", "maskblt", "plgblt", "setdibits", "stretchdibits",
-                                    "alphablend", "transparentblt"])  # fmt: skip
-def test_an_emf_declaring_a_huge_rle8_dib_in_a_bitmap_record_is_refused(ic: ModuleType, record: str) -> None:
-    kind = {"bitblt": 0x4C, "stretchblt": 0x4D, "maskblt": 0x4E, "plgblt": 0x4F, "setdibits": 0x50,
-            "stretchdibits": 0x51, "alphablend": 0x72, "transparentblt": 0x74}[record]  # fmt: skip
-    assert refused(ic, emf_with_dib(50_000, 50_000, kind=kind))
-    assert ic.member_pixels(emf_with_dib(64, 64, kind=kind)) >= 4096
-
-
-@pytest.mark.parametrize("record", ["stretchdib", "dibstretchblt", "dibbitblt", "setdibtodev"])
-def test_a_wmf_declaring_a_huge_rle8_dib_is_refused(ic: ModuleType, record: str) -> None:
-    function = {"stretchdib": 0x0F43, "dibstretchblt": 0x0B41, "dibbitblt": 0x0940, "setdibtodev": 0x0D33}[record]
-    assert refused(ic, wmf_with_dib(50_000, 50_000, function=function))
-    assert ic.member_pixels(wmf_with_dib(64, 64, function=function)) == 4096
-    assert ic.member_pixels(wmf_with_dib(64, 64, function=function, placeable=False)) == 4096
-
-
-def test_a_legit_emf_with_a_small_dib_passes_and_counts_it(ic: ModuleType) -> None:
-    assert ic.member_pixels(emf_with_dib(64, 64)) == 4096
-    core = emf([emf_bitmap_record(0x51, dib_header(64, 64, core=True) + b"\x00" * 8)])
-    assert ic.member_pixels(core) == 4096
-    assert ic.member_pixels(emf([])) == 0
-
-
-def test_an_emf_with_a_broken_record_after_a_small_dib_passes(ic: ModuleType) -> None:
-    broken = struct.pack("<II", 0x51, 6)  # Size 6: not a multiple of 4
-    assert ic.member_pixels(emf_with_dib(64, 64, after=broken)) == 4096
-    beyond = struct.pack("<II", 0x51, 0x7FFF_FFF0)
-    assert ic.member_pixels(emf_with_dib(64, 64, after=beyond)) == 4096
-
-
-def test_a_wmf_record_of_size_zero_ends_the_walk_at_once(ic: ModuleType) -> None:
-    zero = struct.pack("<IH", 0, 0x0F43) + b"\x00" * 64
-    started = time.monotonic()
-    assert ic.member_pixels(wmf_with_dib(64, 64, after=zero)) == 4096
-    assert time.monotonic() - started < 1.0
-
-
-def test_a_wmf_bitblt_without_a_bitmap_counts_nothing(ic: ModuleType) -> None:
-    plain = wmf_record(0x0940, b"\x00" * 18)  # 12 words: the variant without a bitmap
-    assert ic.member_pixels(wmf_with_dib(64, 64, after=plain)) == 4096
-
-
-def test_an_emf_plus_bitmap_header_counts(ic: ModuleType) -> None:
-    assert refused(ic, emf([emf_plus_bitmap(20_000, 20_000)]))
-    assert ic.member_pixels(emf([emf_plus_bitmap(100, 50)])) == 5000
-    # A continuation object is left to the cap (T-261128-st4-05).
-    assert ic.member_pixels(emf([emf_plus_bitmap(20_000, 20_000, continued=True)])) == 0
-
-
-# Embedded signatures in metafiles.
-
-
-def test_png_inside_a_metafile_counts_and_too_many_hits_are_refused(ic: ModuleType) -> None:
-    comment = emf_record(0x46, struct.pack("<I", 0) + png_header(100, 100))
-    assert ic.member_pixels(emf([comment])) == 10_000
-    assert refused(ic, emf([emf_record(0x46, png_header(10_000, 10_001))]))
-    harmless = emf_record(0x46, b"\x89PNG\r\n\x1a\n" * 4096)
-    assert ic.member_pixels(emf([harmless])) == 0
-    assert refused(ic, emf([emf_record(0x46, b"\x89PNG\r\n\x1a\n" * 4097)]))
-
-
-def test_random_bytes_with_a_jpeg_soi_inside_an_emf_are_ignored(ic: ModuleType) -> None:
-    noise = random.Random(261128).randbytes(4000)  # noqa: S311 - fixed test noise, no secret
-    noise = noise[:1000] + b"\xff\xd8\xff" + noise[1000:2000] + b"GIF89a" + noise[2000:]
-    assert ic.member_pixels(emf([emf_record(0x46, noise)])) == 0
-
-
-def test_an_svm_member_is_scanned_for_embedded_images(ic: ModuleType) -> None:
-    svm = b"VCLMTF" + b"\x00" * 40 + png_header(10_000, 10_001)
-    assert refused(ic, svm)
-    assert ic.member_pixels(b"VCLMTF" + b"\x00" * 40 + png_header(10, 10)) == 100
-
-
-# gzip members.
-
-
-def test_svgz_with_a_bomb_inside_is_refused(ic: ModuleType) -> None:
-    assert refused(ic, gzip_member(svg_with_uri(png_header(10_000, 10_001))))
-    assert ic.member_pixels(gzip_member(svg_with_uri(png_header(10, 10)))) == 100
-    assert ic.member_pixels(gzip_member(emf_with_dib(64, 64))) == 4096
-
-
-def test_gzip_over_its_cap_inside_gzip_or_with_trailing_data_is_refused(ic: ModuleType) -> None:
-    assert refused(ic, gzip_member(b"\x00" * (10 * 1024 * 1024)))
-    assert refused(ic, gzip_member(gzip_member(png_header(1, 1))))
-    assert refused(ic, gzip_member(png_header(1, 1)) + b"trailing")
-    assert refused(ic, gzip_member(png_header(1, 1))[:-6])
-
-
-# SVG and XML.
-
-
-def test_svg_is_found_after_a_long_comment_and_in_utf16(ic: ModuleType) -> None:
-    bomb = svg_with_uri(png_header(10_000, 10_001))
-    assert refused(ic, b"<?xml version='1.0'?><!--" + b"x" * 200_000 + b"-->" + bomb)
-    assert refused(ic, b"\xff\xfe" + bomb.decode().encode("utf-16-le"))
-    assert refused(ic, b"\xfe\xff" + bomb.decode().encode("utf-16-be"))
-    prefixed = bomb.replace(b"<svg ", b"<s:svg xmlns:s='x' ").replace(b"</svg>", b"</s:svg>")
-    assert refused(ic, prefixed)
-
-
-def test_base64_and_percent_encoded_data_uris_are_measured(ic: ModuleType) -> None:
-    assert ic.member_pixels(svg_with_uri(png_header(10, 20))) == 200
-    assert ic.member_pixels(svg_with_uri(png_header(10, 20), encoding="percent")) == 200
-    assert refused(ic, svg_with_uri(png_header(10_000, 10_001), encoding="percent"))
-    spaced = svg_with_uri(png_header(10, 20)).replace(b"base64,", b"base64,\n ")
-    assert ic.member_pixels(spaced) == 200
-
-
-def test_nested_svg_data_uris_pass_to_depth_three_and_deeper_is_refused(ic: ModuleType) -> None:
-    def nested(levels: int) -> bytes:
-        inner = svg_with_uri(png_header(10, 10))
-        for _ in range(levels):
-            inner = svg_with_uri(inner, "image/svg+xml")
-        return inner
-
-    assert ic.member_pixels(nested(3)) == 100
-    assert refused(ic, nested(3 + 1))
-
-
-def test_an_unparsable_data_uri_payload_is_refused(ic: ModuleType) -> None:
-    assert refused(ic, b'<svg><image href="data:image/png;base64,!!!notbase64"/></svg>')
-    assert refused(ic, svg_with_uri(b"not an image at all"))
-    assert refused(ic, svg_with_uri(b"no svg tag here", "image/svg+xml"))
-
-
-def test_an_svg_without_data_uris_counts_zero(ic: ModuleType) -> None:
-    assert ic.member_pixels(b'<svg xmlns="http://www.w3.org/2000/svg"><rect width="9" height="9"/></svg>') == 0
+# Positive controls: fonts and the shapes of the real corpus.
 
 
 def test_fonts_count_zero_even_with_an_svg_table_and_a_bomb_inside(ic: ModuleType, tmp_path: Path) -> None:
@@ -411,19 +504,28 @@ def test_fonts_count_zero_even_with_an_svg_table_and_a_bomb_inside(ic: ModuleTyp
     assert ic.check_images(package).pixels == 0
 
 
-def test_office_binary_data_is_measured(ic: ModuleType) -> None:
-    import base64
+def test_obfuscated_docx_fonts_pass(ic: ModuleType, tmp_path: Path) -> None:
+    noise = random.Random(26112847)  # noqa: S311 - fixed test noise, no secret
+    jpeg_like = b"\xff\xd8\xff" + noise.randbytes(64 * 1024)
+    bmp_like = b"BM" + noise.randbytes(64 * 1024)
+    assert ic.sniff(jpeg_like) == "jpeg"
+    assert ic.sniff(bmp_like) == "bmp"
+    report = ic.check_images(docx_with_fonts(tmp_path / "fonts.docx", [jpeg_like, bmp_like]))
+    assert report.pixels == 0
+    ttf = b"\x00\x01\x00\x00" + noise.randbytes(4096)
+    otf = b"OTTO" + noise.randbytes(4096)
+    package = odt_package(tmp_path / "fonts.odt", [], [("Fonts/a.ttf", ttf), ("Fonts/b.otf", otf)])
+    assert ic.check_images(package).pixels == 0
 
-    def part(image: bytes) -> bytes:
-        head = b'<office:document-content xmlns:office="o"><draw:image><office:binary-data>\n'
-        return head + base64.encodebytes(image) + b"</office:binary-data></draw:image></office:document-content>"
 
-    assert refused(ic, part(png_header(10_000, 10_001)))
-    assert ic.member_pixels(part(png_header(10, 10))) == 100
-    assert refused(ic, b"<office:document-content><office:binary-data>@@@</office:binary-data>")
-
-
-# Positive control: shapes of the real corpus.
+def test_a_broken_non_raster_member_passes_the_image_check(ic: ModuleType, tmp_path: Path) -> None:
+    font = b"\x00\x01\x00\x00" + bytes(range(256)) * 800
+    package = docx_with_fonts(tmp_path / "broken.docx", [font])
+    scramble_near_the_end(package, "word/fonts/font1.odttf")
+    with zipfile.ZipFile(package) as archive:
+        assert archive.testzip() == "word/fonts/font1.odttf"  # positive control: the member is broken
+    report = ic.check_images(package)
+    assert (report.images, report.pixels) == (0, 0)
 
 
 def test_bufi_shaped_packages_pass(ic: ModuleType, tmp_path: Path) -> None:

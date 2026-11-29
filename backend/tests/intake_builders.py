@@ -284,6 +284,94 @@ def gzip_member(data: bytes) -> bytes:
     return gzip.compress(data, mtime=0)
 
 
+# Quick 261128-v47: hand built from the specifications, header only, nothing decoded.
+
+
+def bmp_header(width: int, height: int, dib_size: int = 40) -> bytes:
+    """BMP file header (14 bytes, "BM") and a DIB header of dib_size bytes: BITMAPCOREHEADER (12, u16
+    width and height) or BITMAPINFOHEADER and its successors (40 and more, i32 width and height),
+    24 bit, no pixel data. Any other dib_size writes the i32 layout with that size field."""
+    if dib_size == 12:
+        dib = struct.pack("<IHHHH", 12, width, height, 1, 24)
+    else:
+        dib = struct.pack("<IiiHH", dib_size, width, height, 1, 24).ljust(max(dib_size, 16), b"\x00")
+    return b"BM" + struct.pack("<IHHI", 14 + len(dib), 0, 0, 14 + len(dib)) + dib
+
+
+def tiff_ifd_chain(count: int, entries: int) -> bytes:
+    """A little endian TIFF (TIFF 6.0, section 2) of count chained IFDs, each with entries entries:
+    ImageWidth 1 and ImageLength 1 (LONG), then private SHORT tags; every IFD a 1x1 image."""
+    size = 2 + 12 * entries + 4
+    body = struct.pack("<HHII", 256, 4, 1, 1) + struct.pack("<HHII", 257, 4, 1, 1)
+    body += struct.pack("<HHII", 0x8000, 3, 1, 0) * (entries - 2)
+    ifds = []
+    for number in range(count):
+        following = 8 + (number + 1) * size if number + 1 < count else 0
+        ifds.append(struct.pack("<H", entries) + body + struct.pack("<I", following))
+    return b"II*\x00" + struct.pack("<I", 8) + b"".join(ifds)
+
+
+def gif_tiny_frames(size_bytes: int) -> bytes:
+    """GIF89a with a 1x1 screen and as many 1x1 frames as fit into size_bytes (GIF 89a, 20 and 22):
+    descriptor, LZW minimum code size, one 1 byte data sub-block, terminator; then the trailer."""
+    frame = b"\x2c" + struct.pack("<HHHHB", 0, 0, 1, 1, 0) + b"\x02\x01\x00\x00"
+    head = b"GIF89a" + struct.pack("<HHBBB", 1, 1, 0, 0, 0)
+    return head + frame * ((size_bytes - len(head) - 1) // len(frame)) + b"\x3b"
+
+
+def gif_short_sub_blocks(size_bytes: int) -> bytes:
+    """GIF89a with one 1x1 frame whose data chain is a flood of 1 byte sub-blocks up to size_bytes."""
+    head = b"GIF89a" + struct.pack("<HHBBB", 1, 1, 0, 0, 0) + b"\x2c" + struct.pack("<HHHHB", 0, 0, 1, 1, 0) + b"\x02"
+    return head + b"\x01\x00" * ((size_bytes - len(head) - 2) // 2) + b"\x00\x3b"
+
+
+def png_with_chunks(size_bytes: int) -> bytes:
+    """PNG with a 1x1 IHDR, then empty tEXt chunks (12 bytes each, PNG 1.2, 5.3) up to size_bytes in
+    front of one IDAT and IEND."""
+    head = PNG_SIGNATURE + _png_chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+    tail = _png_chunk(b"IDAT", b"\x00") + _png_chunk(b"IEND", b"")
+    text = _png_chunk(b"tEXt", b"")
+    return head + text * ((size_bytes - len(head) - len(tail)) // len(text)) + tail
+
+
+FONT_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/font"
+
+
+def docx_with_fonts(path: Path, fonts: list[bytes]) -> Path:
+    """A DOCX with embedded obfuscated fonts as Word writes them (ECMA-376 Part 1, 17.8.1):
+    word/fonts/fontN.odttf, Default odttf of type obfuscatedFont in [Content_Types].xml,
+    word/fontTable.xml and the font relationships in word/_rels/fontTable.xml.rels."""
+    content_types = (
+        b'<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        b'<Default Extension="odttf" ContentType="application/vnd.openxmlformats-officedocument.obfuscatedFont"/>'
+        b'<Default Extension="xml" ContentType="application/xml"/></Types>'
+    )
+    relationships = "".join(
+        f'<Relationship Id="rId{number}" Type="{FONT_TYPE}" Target="fonts/font{number}.odttf"/>'
+        for number in range(1, len(fonts) + 1)
+    )
+    rels = (
+        '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        f"{relationships}</Relationships>"
+    ).encode()
+    font_table = b'<?xml version="1.0"?><w:fonts xmlns:w="urn:w"/>'
+    members = [("[Content_Types].xml", content_types), ("word/document.xml", DOCUMENT_XML),
+               ("word/fontTable.xml", font_table), ("word/_rels/fontTable.xml.rels", rels)]  # fmt: skip
+    members += [(f"word/fonts/font{number}.odttf", data) for number, data in enumerate(fonts, start=1)]
+    return write_zip(path, members)
+
+
+def scramble_near_the_end(path: Path, name: str, back: int = 64) -> None:
+    """Flip 8 bytes of the stored (compressed) data of one member, back bytes before its end."""
+    data = bytearray(path.read_bytes())
+    with zipfile.ZipFile(path) as archive:
+        info = archive.getinfo(name)
+    name_length, extra_length = struct.unpack_from("<HH", data, info.header_offset + 26)
+    end = info.header_offset + 30 + name_length + extra_length + info.compress_size
+    data[end - back : end - back + 8] = bytes(byte ^ 0x5A for byte in data[end - back : end - back + 8])
+    path.write_bytes(bytes(data))
+
+
 def docx_package(path: Path, media: list[bytes], extra: list[tuple[str, bytes]] | None = None) -> Path:
     """A DOCX with [Content_Types].xml, word/document.xml and the images under word/media/."""
     members = [(f"word/media/image{number}.bin", data) for number, data in enumerate(media, start=1)]

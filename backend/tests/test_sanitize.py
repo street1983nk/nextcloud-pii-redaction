@@ -410,3 +410,22 @@ def test_a_pixel_bomb_is_too_large_on_the_cleaned_copy_and_leaves_no_output(tmp_
     with pytest.raises(Rejected, match="too_large"):
         sanitize(source, out, "docx")
     assert not out.exists()
+
+
+# -- quick 261128-v47: a broken member the image check no longer reads whole ----------------
+
+
+def test_a_broken_member_the_image_check_skips_is_damaged_in_the_cleaner(tmp_path: Path) -> None:
+    from tests.intake_builders import docx_with_fonts, scramble_near_the_end
+
+    font = b"\x00\x01\x00\x00" + bytes(range(256)) * 800
+    source = docx_with_fonts(tmp_path / "broken.docx", [font])
+    out = tmp_path / "out.docx"
+    # Positive control: unbroken, the same package is cleaned.
+    sanitize(source, out, "docx")
+    assert _parts(out)["word/fonts/font1.odttf"] == font
+    out.unlink()
+    scramble_near_the_end(source, "word/fonts/font1.odttf")
+    with pytest.raises(Rejected, match="damaged"):
+        sanitize(source, out, "docx")
+    assert not out.exists()
