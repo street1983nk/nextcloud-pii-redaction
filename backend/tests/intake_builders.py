@@ -536,3 +536,74 @@ def apng_with_chunks(size_bytes: int) -> bytes:
     tail = _png_chunk(b"IEND", b"")
     text = _png_chunk(b"tEXt", b"")
     return head + text * ((size_bytes - len(head) - len(tail)) // len(text)) + tail
+
+
+# The members of an ODT in front of a lying member: mimetype first, all stored.
+ODT_MEMBERS = [("mimetype", ODT_MIMETYPE), ("META-INF/manifest.xml", ODT_MANIFEST), ("content.xml", ODT_CONTENT)]
+_MIB = 1024 * 1024
+_DOS_DATE = 0x0021  # 1980-01-01 (APPNOTE 4.4.6)
+
+
+def _local_header(name: bytes, method: int, crc: int, packed: int, size: int) -> bytes:
+    """APPNOTE 4.3.7 local file header, version 2.0, no flags, no extra field."""
+    return struct.pack("<IHHHHHIIIHH", 0x04034B50, 20, 0, method, 0, _DOS_DATE, crc, packed, size, len(name), 0) + name
+
+
+def _central_header(name: bytes, method: int, crc: int, packed: int, size: int, offset: int) -> bytes:
+    """APPNOTE 4.3.12 central directory header for the local header at offset."""
+    fields = (0x02014B50, 20, 20, 0, method, 0, _DOS_DATE, crc, packed, size, len(name), 0, 0, 0, 0, 0, offset)
+    return struct.pack("<IHHHHHHIIIHHHHHII", *fields) + name
+
+
+def lying_member_zip(
+    path: Path,
+    members: list[tuple[str, bytes]],
+    name: str,
+    head: bytes,
+    zeros: int,
+    declared: int,
+    *,
+    crc_ok: bool = True,
+) -> Path:
+    """A ZIP written by hand (APPNOTE 4.3): the members stored, then name deflated from head and
+    zeros zero bytes behind it, declaring file_size declared and the CRC-32 over the first declared
+    bytes (one bit flipped unless crc_ok). The deflate stream is written while it is made: one
+    compressobj, 1 MiB zero blocks each closed with Z_FULL_FLUSH; once two consecutive flushed
+    pieces are byte equal, that piece is repeated. Never more than 1 MiB of zeros in memory."""
+    assert len(head) <= declared <= len(head) + zeros
+    block = bytes(_MIB)
+    crc = zlib.crc32(head[:declared])
+    left = declared - len(head)
+    while left > 0:
+        crc = zlib.crc32(block[: min(left, _MIB)], crc)
+        left -= _MIB
+    crc = crc if crc_ok else crc ^ 1
+    directory = b""
+    with path.open("wb") as out:
+        for member_name, data in members:
+            encoded, offset, member_crc = member_name.encode(), out.tell(), zlib.crc32(data)
+            out.write(_local_header(encoded, 0, member_crc, len(data), len(data)) + data)
+            directory += _central_header(encoded, 0, member_crc, len(data), len(data), offset)
+        encoded, offset = name.encode(), out.tell()
+        out.write(_local_header(encoded, 8, crc, 0, declared))  # compressed size patched below
+        start = out.tell()
+        compressor = zlib.compressobj(9, zlib.DEFLATED, -15)
+        first = min(zeros, _MIB)
+        out.write(compressor.compress(head + block[:first]) + compressor.flush(zlib.Z_FULL_FLUSH))
+        remaining, previous, repeating = zeros - first, b"", False
+        while remaining >= _MIB:
+            if not repeating:
+                piece = compressor.compress(block) + compressor.flush(zlib.Z_FULL_FLUSH)
+                repeating, previous = piece == previous, piece
+            out.write(previous)
+            remaining -= _MIB
+        out.write(compressor.compress(block[:remaining]) + compressor.flush())
+        packed = out.tell() - start
+        directory += _central_header(encoded, 8, crc, packed, declared, offset)
+        directory_at = out.tell()
+        out.seek(offset + 18)
+        out.write(struct.pack("<I", packed))
+        out.seek(directory_at)
+        count = len(members) + 1
+        out.write(directory + struct.pack("<IHHHHIIH", 0x06054B50, 0, 0, count, count, len(directory), directory_at, 0))
+    return path

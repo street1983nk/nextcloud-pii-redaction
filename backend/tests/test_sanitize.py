@@ -8,6 +8,7 @@ imported from the module; an AST check below holds that.
 
 import ast
 import re
+import tracemalloc
 import zipfile
 import zlib
 from pathlib import Path
@@ -494,3 +495,37 @@ def test_a_deflate_error_is_damaged_in_the_cleaner(tmp_path: Path) -> None:
         sanitize(source, out, "docx")
     assert caught.value.verdict == "damaged"
     assert not out.exists()
+
+
+# -- quick 261129-82f: the copy of a lying member (review 261129-74c MEDIUM-1, measured risk) --------
+
+
+def test_the_copy_of_a_lying_member_holds_only_its_declared_bytes(tmp_path: Path) -> None:
+    from tests.intake_builders import ODT_MEMBERS, lying_member_zip, png_header
+
+    mib = 1024 * 1024
+    head = png_header(10, 10)
+    declared = head + bytes(8192 - len(head))
+    honest = lying_member_zip(tmp_path / "honest.odt", ODT_MEMBERS, "Pictures/a.png", head, 8192 - len(head), 8192)
+    out = tmp_path / "honest_out.odt"
+    sanitize(honest, out, "odt")  # positive control: the honest variant is cleaned
+    assert _parts(out)["Pictures/a.png"] == declared
+    lying = lying_member_zip(tmp_path / "lying.odt", ODT_MEMBERS, "Pictures/a.png", head, 1536 * mib, 8192)
+    with zipfile.ZipFile(lying) as archive:
+        assert archive.getinfo("Pictures/a.png").compress_size > mib  # the zeros are behind the declared size
+    copy = tmp_path / "lying_out.odt"
+    tracemalloc.start()
+    try:
+        sanitize(lying, copy, "odt")
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    print(f"lying_member sanitize: peak {peak / mib:.2f} MiB, copy {copy.stat().st_size} bytes")  # for SUMMARY.md
+    with zipfile.ZipFile(copy) as archive:
+        info = archive.getinfo("Pictures/a.png")
+        data = archive.read("Pictures/a.png")  # zipfile checks the CRC of the copy
+        assert archive.testzip() is None
+    assert info.file_size == len(data) == 8192
+    assert zlib.crc32(data) == info.CRC
+    assert data == declared
+    assert peak < 128 * mib

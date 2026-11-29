@@ -15,6 +15,7 @@ import io
 import random
 import struct
 import time
+import tracemalloc
 import zipfile
 from pathlib import Path
 from types import ModuleType
@@ -28,6 +29,7 @@ from tests.intake_builders import (
     JPEG_EMPTY_COM,
     JPEG_PROBE_APP0,
     JPEG_SCAN,
+    ODT_MEMBERS,
     apng,
     apng_frames,
     apng_with_chunks,
@@ -50,6 +52,7 @@ from tests.intake_builders import (
     jpeg_header,
     jpeg_with_junk,
     jpeg_with_short_segment,
+    lying_member_zip,
     odt_package,
     os2_array,
     patch_central,
@@ -575,6 +578,50 @@ def test_a_member_is_never_read_past_its_declared_size(ic: ModuleType, tmp_path:
         assert damaged_package(ic, package), size
     patch_central(package, 2, file_size=len(image))
     assert ic.check_images(package).pixels == 100
+
+
+# Quick 261129-82f, review 261129-74c MEDIUM-1: a member declaring 8192 bytes with 1.5 GiB of
+# deflated zeros behind; an unbounded read() inflated all of it (reviewer peak 3082 MiB).
+LYING_ZEROS = 1536 * MIB
+LYING_DECLARED = 8192
+
+
+def test_a_lying_member_size_is_read_in_bounded_blocks(ic: ModuleType, tmp_path: Path) -> None:
+    from pii_redaction_backend.intake import zipcheck
+
+    head = png_header(10, 10)
+    package = lying_member_zip(tmp_path / "lying.odt", ODT_MEMBERS, "Pictures/a.png", head, LYING_ZEROS, LYING_DECLARED)
+    assert package.stat().st_size < 4 * MIB
+    zipcheck.check_zip(package)  # positive control: the structure check passes it
+    with zipfile.ZipFile(package) as archive:
+        info = archive.getinfo("Pictures/a.png")
+    assert info.file_size == LYING_DECLARED
+    assert info.compress_size > MIB  # far more deflate stream than 8192 bytes could need
+    tracemalloc.start()
+    try:
+        started = time.process_time()
+        report = ic.check_images(package)
+        spent = time.process_time() - started
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    print(f"lying_member check_images: peak {peak / MIB:.2f} MiB, {spent:.3f} s process_time, "
+          f"file {package.stat().st_size} bytes")  # fmt: skip
+    assert report == ic.ImageReport(images=1, pixels=100)  # the declared bytes count (decision 3)
+    assert peak < 128 * MIB
+    assert spent < 5.0
+
+
+def test_a_lying_member_with_a_wrong_crc_is_damaged_and_the_honest_one_counts(ic: ModuleType, tmp_path: Path) -> None:
+    head = png_header(10, 10)
+    wrong = lying_member_zip(tmp_path / "wrong.odt", ODT_MEMBERS, "Pictures/a.png", head, LYING_ZEROS, LYING_DECLARED,
+                             crc_ok=False)  # fmt: skip
+    assert damaged_package(ic, wrong)
+    honest = lying_member_zip(tmp_path / "honest.odt", ODT_MEMBERS, "Pictures/a.png", head,
+                              LYING_DECLARED - len(head), LYING_DECLARED)  # fmt: skip
+    with zipfile.ZipFile(honest) as archive:
+        assert archive.read("Pictures/a.png") == head + bytes(LYING_DECLARED - len(head))  # positive control
+    assert ic.check_images(honest) == ic.ImageReport(images=1, pixels=100)
 
 
 def test_a_gif_keeps_its_frames_before_trailing_bytes(ic: ModuleType) -> None:
