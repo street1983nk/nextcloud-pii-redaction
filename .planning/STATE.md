@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: "02-23 abgeschlossen; Quick-Task 261118-hs4 setzt Owner-Entscheid A zu D-02-02 um (lokal, ungepusht: a2a5d59, bb328c5); nächster Schritt 02-24"
+stopped_at: "02-24 abgeschlossen (CI 201b483 grün, Messwerte gesichert); nächster Schritt 02-25"
 last_updated: "2026-11-18T11:27:54.750Z"
 last_activity: 2026-11-18 -- Quick-Task 261118-k0t: ci/refusals.sh sendet beim Formular-Login den Origin-Kopf, CSRF-Ablehnung 412 beim Namen (CI-Lauf offen)
 progress:
   total_phases: 15
   completed_phases: 1
   total_plans: 46
-  completed_plans: 44
+  completed_plans: 45
   percent: 7
 ---
 
@@ -26,7 +26,7 @@ See: .planning/PROJECT.md (updated 2026-11-07)
 ## Current Position
 
 Phase: 2 of 15 (Sicherer Dateieingang und Kindprozess-Sandbox)
-Plan: 23 of 25 in current phase (02-01 bis 02-23 abgeschlossen; origin/phase-02 bei 5a1edd2, 02-19 bis 02-23 lokal ungepusht; Container-Läufe von 02-21 und 02-22 und der deploy-harp-Lauf von 02-23 offen bis zum nächsten Push; Owner-Entscheid A zu D-02-02 vom 18.11. umgesetzt in Quick-Task 261118-hs4; nächster Schritt 02-24)
+Plan: 24 of 25 in current phase (02-01 bis 02-24 abgeschlossen; origin/phase-02 bei 201b483, alle fünf Workflows grün; 02-24 Messwerte in 02-MEASUREMENTS.json, A1 denied, soffice 2304 MiB; offen: Image-Größe der Teststufe im Log; nächster Schritt 02-25)
 Status: Ready to execute
 Last activity: 2026-11-18 -- 02-23 abgeschlossen
 
