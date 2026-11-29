@@ -29,7 +29,10 @@ from tests.intake_builders import (
     JPEG_PROBE_APP0,
     JPEG_SCAN,
     apng,
+    apng_frames,
+    apng_with_chunks,
     bmp_header,
+    bmp_with_dib_size,
     bomb_images,
     bufi_images,
     docx_package,
@@ -42,9 +45,11 @@ from tests.intake_builders import (
     gif_short_sub_blocks,
     gif_tiny_frames,
     gzip_member,
+    jpeg_after_soi,
     jpeg_frame,
     jpeg_header,
     jpeg_with_junk,
+    jpeg_with_short_segment,
     odt_package,
     os2_array,
     patch_central,
@@ -311,10 +316,11 @@ def test_a_weak_header_that_parses_counts_and_is_refused_over_a_limit(ic: Module
         assert refused(ic, bmp_header(20_000, 20_000, size))
 
 
-@pytest.mark.parametrize("size", [12, 16, 20, 40, 41, 52, 56, 64, 108, 124])
+@pytest.mark.parametrize("size", [12, 16, 20, 40, 41, 52, 56, 64, 108, 124, 125, 128, 200])
 def test_bmp_reads_every_dib_header_size(ic: ModuleType, size: int) -> None:
-    # LibreOffice dibtools reads BITMAPCOREHEADER (12) and every info header of 16 to 124 bytes by its
-    # size field; the OS/2 2.x header may stop after 16 bytes.
+    # LibreOffice dibtools reads BITMAPCOREHEADER (12) and every info header of 16 bytes or more by its
+    # size field (no upper bound, it seeks to start + size; review 261129-74c HIGH-2); the OS/2 2.x
+    # header may stop after 16 bytes.
     assert ic.member_pixels(bmp_header(64, 64, size)) == 4096
     if size != 12:  # BITMAPCOREHEADER holds u16 sizes; the others a signed height (top down)
         assert ic.member_pixels(bmp_header(64, -64, size)) == 4096
@@ -327,15 +333,17 @@ def test_the_review_bmp_with_a_16_byte_header_is_too_large(ic: ModuleType) -> No
     assert ic.member_pixels(_pillow(_colours((9, 6), 1), "BMP")) == 54
 
 
-@pytest.mark.parametrize("case", ["size_0", "size_11", "size_13", "size_15", "size_125", "planes_2", "bits_3",
-                                  "core_planes_0", "core_bits_5"])  # fmt: skip
+@pytest.mark.parametrize("case", ["size_0", "size_11", "size_13", "size_15", "size_past_the_member",
+                                  "size_2_pow_32_minus_1", "planes_2", "bits_3", "core_planes_0",
+                                  "core_bits_5"])  # fmt: skip
 def test_bmp_needs_a_plausible_dib_header(ic: ModuleType, case: str) -> None:
     data = {
         "size_0": bmp_header(64, 64, 0),
         "size_11": bmp_header(64, 64, 11),
         "size_13": bmp_header(64, 64, 13),
         "size_15": bmp_header(64, 64, 15),
-        "size_125": bmp_header(64, 64, 125),
+        "size_past_the_member": _bmp_size_field(bmp_header(64, 64, 40), 4096),
+        "size_2_pow_32_minus_1": _bmp_size_field(bmp_header(64, 64, 40), 2**32 - 1),
         "planes_2": bmp_header(64, 64, 40, planes=2),
         "bits_3": bmp_header(64, 64, 40, bits=3),
         "core_planes_0": bmp_header(64, 64, 12, planes=0),
@@ -344,6 +352,24 @@ def test_bmp_needs_a_plausible_dib_header(ic: ModuleType, case: str) -> None:
     assert ic.member_pixels(data) == 0
     for bits in (0, 1, 2, 4, 8, 16, 24, 32):
         assert ic.member_pixels(bmp_header(64, 64, 40, bits=bits)) == 4096
+
+
+def _bmp_size_field(bmp: bytes, size: int) -> bytes:
+    """The DIB header size field of a BMP set to size, the member left as it is."""
+    patched = bytearray(bmp)
+    struct.pack_into("<I", patched, 14, size)
+    return bytes(patched)
+
+
+def test_a_large_dib_header_is_measured(ic: ModuleType) -> None:
+    # Review 261129-74c HIGH-2: LibreOffice 26.2.4.2 loads the 300x200 probes with DIB 128 and 200.
+    assert refused(ic, bmp_header(20_000, 20_000, 128))
+    assert refused(ic, os2_array(bmp_header(20_000, 20_000, 200)))
+    bmp = _pillow(_colours((300, 200), 1), "BMP")
+    assert ic.member_pixels(bmp) == 60_000  # positive control: the Pillow BMP with its 40 byte header
+    for size in (128, 200):
+        assert ic.member_pixels(bmp_with_dib_size(bmp, size)) == 60_000, size
+    assert ic.member_pixels(_bmp_size_field(bmp_header(64, 64, 128), 129)) == 0  # one byte past the member
 
 
 def test_an_os2_bitmap_array_counts_its_first_bitmap(ic: ModuleType) -> None:
@@ -431,6 +457,32 @@ def test_a_jpeg_step_flood_is_too_large(ic: ModuleType) -> None:
     assert spent < 5.0
 
 
+# Quick 261129-82f, review 261129-74c HIGH-1: libjpeg skip_variable passes over APPn and COM with a
+# bogus length below 2 (the 2 length bytes); every other marker ends with JERR_BAD_LENGTH.
+
+
+@pytest.mark.parametrize(("marker", "length"), [(0xFE, 0), (0xFE, 1), (0xE0, 0), (0xE1, 1), (0xEF, 0)])
+def test_a_jpeg_app_or_com_segment_with_length_below_2_is_passed_over(ic: ModuleType, marker: int, length: int) -> None:
+    assert refused(ic, jpeg_with_short_segment(marker, length, 65_500, 65_500))
+    assert ic.member_pixels(jpeg_with_short_segment(marker, length, 300, 200)) == 60_000
+    jpeg = _pillow(_colours((300, 200), 1), "JPEG")
+    assert ic.member_pixels(jpeg) == 60_000  # positive control
+    assert ic.member_pixels(jpeg_after_soi(jpeg, b"\xff\xfe\x00\x00")) == 60_000  # review probe jpeg_com_len0
+    assert ic.member_pixels(jpeg_after_soi(jpeg, b"\xff\xe1\x00\x01")) == 60_000  # review probe jpeg_app1_len1
+    assert marker in ic.JPEG_VARIABLE
+    assert frozenset({*range(0xE0, 0xF0), 0xFE}) == ic.JPEG_VARIABLE
+
+
+@pytest.mark.parametrize(("marker", "length"), [(0xDB, 0), (0xC4, 0), (0xDD, 1), (0xDA, 0)])
+def test_a_short_length_on_other_markers_is_no_frame(ic: ModuleType, marker: int, length: int) -> None:
+    assert ic.member_pixels(jpeg_with_short_segment(marker, length, 65_500, 65_500)) == 0
+    assert ic.member_pixels(jpeg_with_short_segment(marker, length, 300, 200)) == 0
+    jpeg = _pillow(_colours((300, 200), 1), "JPEG")
+    assert ic.member_pixels(jpeg_after_soi(jpeg, b"\xff\xdb\x00\x00")) == 0  # review probe jpeg_dqt_len0
+    # Positive control: with a valid length (an empty segment) the frame behind counts.
+    assert ic.member_pixels(jpeg_with_short_segment(0xFE, 2, 300, 200)) == 60_000
+
+
 @pytest.mark.parametrize(("length", "components"), [(12, 1), (8, 0), (41, 11), (10, 1), (7, 1)])
 def test_a_jpeg_frame_header_must_be_valid_for_libjpeg(ic: ModuleType, length: int, components: int) -> None:
     # libjpeg get_sof: length == 8 + 3 x Nf (JERR_BAD_LENGTH), 1 <= Nf <= MAX_COMPONENTS (10).
@@ -474,8 +526,39 @@ def test_a_zero_gif_frame_after_counted_frames_keeps_them(ic: ModuleType) -> Non
     gif += b"\x2c" + struct.pack("<HHHHB", 0, 0, 10, 10, 0) + b"\x02\x01\x00\x00"
     gif += b"\x2c" + struct.pack("<HHHHB", 0, 0, 0, 0, 0) + b"\x02\x01\x00\x00" + b"\x3b"
     assert ic.member_pixels(gif) == 100
-    assert ic.member_pixels(gif_header(4, 4, [(4, 4), (2, 2), (0, 3), (4, 4)])) == 32
+    assert ic.member_pixels(gif_header(4, 4, [(4, 4), (2, 2), (0, 3), (4, 4)])) == 48
     assert damaged(ic, gif_header(4, 4, [(0, 4)]))
+
+
+# Quick 261129-82f, review 261129-74c LOW-1 and LOW-2: the frames behind a 0x0 GIF frame and the
+# APNG frames the file holds.
+
+
+def test_a_zero_gif_frame_is_skipped_and_counting_goes_on(ic: ModuleType) -> None:
+    large = [(10_000, 10_000)]
+    assert ic.member_pixels(gif_header(1, 1, [(1, 1), (0, 0), *large * 3])) == 300_000_001
+    assert refused(ic, gif_header(1, 1, [(1, 1), (0, 0), *large * 5]))
+    assert ic.member_pixels(gif_header(1, 1, [(1, 1), *large * 3])) == 300_000_001  # positive control
+    assert damaged(ic, gif_header(4, 4, [(0, 4)]))
+    assert damaged(ic, gif_header(1, 1, [(0, 0), *large * 3]))
+    # A 0x0 flood counts toward GIF_MAX_FRAMES.
+    assert refused(ic, gif_header(1, 1, [(1, 1), *[(0, 0)] * 70_000]))
+    assert ic.member_pixels(gif_header(1, 1, [(1, 1), *[(0, 0)] * 1000])) == 1
+
+
+def test_an_apng_counts_the_frames_it_holds(ic: ModuleType) -> None:
+    # acTL 1 and no fcTL before IDAT: the default image and 4 frames of 10000 x 10000.
+    assert refused(ic, apng_frames(10_000, 10_000, 1, 4, fctl_first=False))
+    assert ic.member_pixels(apng_frames(10_000, 10_000, 1, 3, fctl_first=False)) == 400_000_000
+    assert ic.member_pixels(apng_frames(10, 10, 1, 3, fctl_first=True)) == 400
+    assert ic.member_pixels(apng_frames(10, 10, 1000, 2, fctl_first=True)) == 100_000  # acTL wins
+    cut = apng_frames(10, 10, 1, 3, fctl_first=True, iend=False)
+    assert ic.member_pixels(cut) == 400
+    assert ic.member_pixels(cut + b"\x00\x00\x01\x00fdAT") == 400  # a chunk past the end
+    assert ic.member_pixels(apng_frames(10, 10, 1, 0, fctl_first=True)) == 100
+    # A non animated PNG still stops at the first IDAT.
+    assert ic.member_pixels(png_header(10, 10) + bytes(100)) == 100
+    assert ic.APNG_BYTES_PER_STEP == 32
 
 
 # Quick 261129-74c, L-5: zipfile never hands more than the declared size of a member.
@@ -517,10 +600,20 @@ def test_a_gif_of_many_tiny_frames_passes(ic: ModuleType) -> None:
     assert refused(ic, gif_short_sub_blocks(64 * 1024))
 
 
+# 1x1 frames of 66 bytes (fcTL 38, fdAT 28) that fill about 64 MiB.
+APNG_TINY_FRAMES = 1_016_000
+
+
+def _jpeg_bogus_length_flood() -> bytes:
+    frame = jpeg_frame(65_500, 65_500) + JPEG_SCAN
+    head = b"\xff\xd8" + JPEG_PROBE_APP0
+    return head + b"\xff\xfe\x00\x00" * ((64 * MIB - len(head) - len(frame)) // 4) + frame
+
+
 @pytest.mark.parametrize(
     "case",
     ["jpeg_fill_flood", "jpeg_empty_segments", "gif_tiny_frames", "gif_short_sub_blocks", "tiff_ifd_chain",
-     "png_small_chunks"],
+     "png_small_chunks", "jpeg_bogus_length_flood", "apng_tiny_frames", "apng_chunk_flood"],
 )  # fmt: skip
 def test_adversarial_64_mib_members_are_judged_in_bounded_time(ic: ModuleType, case: str) -> None:
     build = {
@@ -530,6 +623,9 @@ def test_adversarial_64_mib_members_are_judged_in_bounded_time(ic: ModuleType, c
         "gif_short_sub_blocks": lambda: gif_short_sub_blocks(64 * MIB),
         "tiff_ifd_chain": lambda: tiff_ifd_chain(4000, 1390),
         "png_small_chunks": lambda: png_with_chunks(64 * MIB),
+        "jpeg_bogus_length_flood": _jpeg_bogus_length_flood,
+        "apng_tiny_frames": lambda: apng_frames(1, 1, 1, APNG_TINY_FRAMES, fctl_first=True),
+        "apng_chunk_flood": lambda: apng_with_chunks(64 * MIB),
     }[case]
     data = build()
     assert 60 * MIB < len(data) <= 64 * MIB
@@ -541,8 +637,10 @@ def test_adversarial_64_mib_members_are_judged_in_bounded_time(ic: ModuleType, c
     spent = time.process_time() - started
     print(f"{case}: {len(data)} bytes, {spent:.3f} s process_time, {answer}")  # measured for SUMMARY.md
     assert spent < 5.0
-    # A spent walk is too_large for every kind (quick 261129-74c); a fill flood finds no marker: 0.
-    assert answer == (0 if case == "jpeg_fill_flood" else "too_large")
+    # A spent walk is too_large for every kind (quick 261129-74c); a fill flood finds no marker: 0;
+    # an honest APNG of tiny frames counts its default image (frame 1) and every frame behind it.
+    expected = {"jpeg_fill_flood": 0, "apng_tiny_frames": APNG_TINY_FRAMES + 1}
+    assert answer == expected.get(case, "too_large")
 
 
 # Pinned: what is left to the cap counts 0 (owner 29.11.2026).

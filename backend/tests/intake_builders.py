@@ -473,3 +473,66 @@ def apng(width: int, height: int, frames: int, *, fctl_first: bool, extra_actl: 
     if fctl_first:
         out += _png_chunk(b"fcTL", struct.pack(">IIIIIHHBB", 0, width, height, 0, 0, 1, 10, 0, 0))
     return out + _png_chunk(b"IDAT", b"\x00") + _png_chunk(b"IEND", b"")
+
+
+# Quick 261129-82f: hand built from the specifications, header only, nothing decoded.
+
+
+def jpeg_with_short_segment(marker: int, length: int, width: int, height: int) -> bytes:
+    """SOI, one segment FF marker with only its 2 length bytes (ITU T.81 B.1.1.4; a length below 2
+    is bogus), SOF0 of width x height, SOS."""
+    return b"\xff\xd8" + bytes((0xFF, marker)) + struct.pack(">H", length) + jpeg_frame(width, height) + JPEG_SCAN
+
+
+def jpeg_after_soi(jpeg: bytes, segment: bytes) -> bytes:
+    """A JPEG with segment inserted right after its SOI (as the review probe jpeg_com_len0)."""
+    assert jpeg.startswith(b"\xff\xd8")
+    return jpeg[:2] + segment + jpeg[2:]
+
+
+def bmp_with_dib_size(bmp: bytes, size: int) -> bytes:
+    """A BMP (file header 14, BITMAPINFOHEADER and pixels, e.g. from Pillow) rewritten with a DIB
+    header of size bytes (zero padded or cut, size field set), the offset to the pixels moved along,
+    as the review probe make_probes.bmp_with."""
+    (dib,) = struct.unpack_from("<I", bmp, 14)
+    pixels = bmp[14 + dib :]
+    header = bytearray(bmp[14 : 14 + dib].ljust(size, b"\x00")[:size])
+    struct.pack_into("<I", header, 0, size)
+    offset = 14 + size
+    return b"BM" + struct.pack("<IHHI", offset + len(pixels), 0, 0, offset) + bytes(header) + pixels
+
+
+def _fctl(sequence: int, width: int, height: int) -> bytes:
+    """APNG 1.0 fcTL: sequence, width, height, x and y offset, delay 1/10 s, dispose and blend 0."""
+    return _png_chunk(b"fcTL", struct.pack(">IIIIIHHBB", sequence, width, height, 0, 0, 1, 10, 0, 0))
+
+
+def apng_frames(width: int, height: int, actl: int, frames: int, *, fctl_first: bool, iend: bool = True) -> bytes:
+    """APNG 1.0: IHDR, acTL with num_frames actl, an fcTL before the first IDAT when fctl_first, an
+    IDAT with a zlib stream of one row (filter byte, RGB), then frames times (fcTL, fdAT with its 4
+    byte sequence number and the same stream), IEND unless iend is False."""
+    row = zlib.compress(bytes(1 + 3 * width))
+    out = [PNG_SIGNATURE + _png_chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))]
+    out.append(_png_chunk(b"acTL", struct.pack(">II", actl, 0)))
+    sequence = 0
+    if fctl_first:
+        out.append(_fctl(sequence, width, height))
+        sequence += 1
+    out.append(_png_chunk(b"IDAT", row))
+    for _ in range(frames):
+        out.append(_fctl(sequence, width, height))
+        out.append(_png_chunk(b"fdAT", struct.pack(">I", sequence + 1) + row))
+        sequence += 2
+    if iend:
+        out.append(_png_chunk(b"IEND", b""))
+    return b"".join(out)
+
+
+def apng_with_chunks(size_bytes: int) -> bytes:
+    """APNG with a 1x1 IHDR, acTL 1, one IDAT, then empty tEXt chunks (12 bytes each) up to size_bytes
+    in front of IEND: a chunk flood behind the first IDAT."""
+    head = PNG_SIGNATURE + _png_chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+    head += _png_chunk(b"acTL", struct.pack(">II", 1, 0)) + _png_chunk(b"IDAT", zlib.compress(bytes(4)))
+    tail = _png_chunk(b"IEND", b"")
+    text = _png_chunk(b"tEXt", b"")
+    return head + text * ((size_bytes - len(head) - len(tail)) // len(text)) + tail
