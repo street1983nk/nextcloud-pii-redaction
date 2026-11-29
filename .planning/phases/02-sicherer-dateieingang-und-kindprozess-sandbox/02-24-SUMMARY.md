@@ -26,7 +26,7 @@ metrics:
 
 # Phase 2 Plan 24: Phasenbeweise in CI, Messwerte und Speichergrenze für LibreOffice Summary
 
-Alle fünf Workflows sind für den freigegebenen SHA 201b483 grün; A1 hält auf beiden Architekturen, alle Positivkontrollen lösen aus, der LibreOffice-Deckel 2304 MiB ist aus dem echten Behördenkorpus gemessen und gesetzt. Offen bleibt nur die Image-Größe der Teststufe, die die CI nicht protokolliert.
+Alle fünf Workflows sind für den freigegebenen SHA 201b483 grün; A1 hält auf beiden Architekturen, alle Positivkontrollen lösen aus, der LibreOffice-Deckel 2304 MiB ist aus dem echten Behördenkorpus gemessen und gesetzt. Die Image-Größe der Teststufe ist mit Quick 261129-j0a nachgetragen.
 
 ## Freigaben und Läufe
 
@@ -69,7 +69,7 @@ Fehler unterwegs wurden in Quick-Tasks behoben (omr, qaa, st4, v47, 74c, 82f, 7z
 | sh-1 bis sh-7.docx (5 bis 17 S., review) | 368.920 bis 368.928 / 220.716 bis 221.468 | 373.604 bis 373.608 / 222.880 bis 223.528 |
 | corpus_jail | 47/47, 34 abgelehnt, 0 falsch | gleich |
 | JAIL-ZOMBIES | n=0 überall | n=0 überall |
-| Image-Größe Teststufe | nicht protokolliert | nicht protokolliert |
+| Image-Größe Teststufe (Lauf 46283565640, 7bcf78d) | 3.939.143.118 Byte (3756 MiB) | 3.640.511.980 Byte (3471 MiB) |
 
 SOFFICE-CORPUS-REFUSAL (beide Architekturen gleich): BuFI- und 1913500-DOCX check=zip too_large limit=member; 1800107 DOCX und ODT check=image too_large limit=package. Keine Positivkontrolle steht auf not_triggered.
 
@@ -77,7 +77,7 @@ SOFFICE-CORPUS-REFUSAL (beide Architekturen gleich): BuFI- und 1913500-DOCX chec
 
 1. Task 3 lief vorab in Quick 261128-st4 nach Owner-Entscheid 28.11.2026 (Pixelbombe vor soffice abgelehnt, deshalb nicht im Höchstwert).
 2. `grep -c "bridge test absent"` liefert 2: beide Treffer sind die mitgeloggte Skriptzeile `echo "::notice::..."`; die ausgegebene Notice `##[notice]bridge test absent` kommt 0-mal vor, der Schritt führte test_lo_network.py aus. Kriterium erfüllt, Wortlaut im Plan unscharf.
-3. Die Image-Größe der Teststufe steht nicht im Log (nur Manifest-Größen 2455 und 3722 Byte). Offen; Nachweis folgt in einem eigenen Quick (Größe im sandbox.yml-Log protokollieren).
+3. Die Image-Größe der Teststufe stand nicht im Log (nur Manifest-Größen 2455 und 3722 Byte). Nachgeholt mit Quick 261129-j0a: Lauf 46283565640 für 7bcf78d meldet IMAGE-SIZE amd64 3.939.143.118 Byte und arm64 3.640.511.980 Byte.
 4. SUMMARY vom Orchestrator geschrieben (Werkzeugsperre des Ausführers).
 
 ## Commits
