@@ -17,6 +17,7 @@ was deleted cannot stay green.
 
 import json
 import re
+from collections.abc import Mapping
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -358,18 +359,55 @@ RENDER_TIMEOUT_TEXTS = {
 }
 TOO_LARGE_REMEDY = "It exceeds a safety limit. Split it into smaller files or reduce the images."
 # An ASCII hyphen-minus between a letter and a French clitic pronoun is a line break
-# opportunity in every browser; U+2011 is not.
-FRENCH_CLITICS = ("le", "la", "les", "lui", "leur", "moi", "toi", "nous", "vous", "en", "y", "ci", "là")
+# opportunity in every browser; U+2011 is not. Quick 261129-do6 added the inversion
+# clitics (il, elle, ils, elles, on, je, tu) and the euphonic t of "a-t-il"; longer
+# alternatives come first so findall reports the whole word.
+FRENCH_CLITICS = (
+    "leur",
+    "les",
+    "lui",
+    "le",
+    "la",
+    "moi",
+    "toi",
+    "nous",
+    "vous",
+    "en",
+    "y",
+    "ci",
+    "là",
+    "elles",
+    "elle",
+    "ils",
+    "il",
+    "on",
+    "je",
+    "tu",
+    "t",
+)
 _BREAKABLE_HYPHEN = re.compile(r"[^\W\d_]+-(?:" + "|".join(FRENCH_CLITICS) + r")\b")
+# Every word of the French catalogue that keeps a plain ASCII hyphen on purpose, with
+# the reason. Owner 29.11.2026 (quick 261129-do6).
+FRENCH_PLAIN_HYPHENS: dict[str, str] = {
+    # Lexical compound adverb, not verb plus pronoun: a break after its hyphen
+    # ("peut-" / "être") reads as one word split at its joint.
+    "peut-être": "compound adverb, a break after the hyphen reads normally",
+}
+_PLAIN_HYPHEN_WORD = re.compile(r"[^\W\d_]+(?:-[^\W\d_]+)+")
 
 
-def breakable_hyphen_findings(text: str) -> list[str]:
+def breakable_hyphen_findings(text: str, allowed: Mapping[str, str] = FRENCH_PLAIN_HYPHENS) -> list[str]:
     """Every word that joins a letter and a French clitic with a plain, breakable hyphen."""
-    return _BREAKABLE_HYPHEN.findall(text)
+    return [word for word in _BREAKABLE_HYPHEN.findall(text) if word not in allowed]
 
 
-def _js_catalogue(language: str) -> dict[str, Value]:
-    text = (PHP_L10N / f"{language}.js").read_text(encoding="utf-8")
+def plain_hyphen_words(text: str) -> list[str]:
+    """Every word of letters that an ASCII hyphen-minus joins (digits do not count)."""
+    return _PLAIN_HYPHEN_WORD.findall(text)
+
+
+def _js_catalogue(language: str, directory: Path = PHP_L10N) -> dict[str, Value]:
+    text = (directory / f"{language}.js").read_text(encoding="utf-8")
     body = text[text.index("{") : text.rindex("}") + 1]
     return json.loads(body)
 
@@ -411,6 +449,90 @@ def test_self_breakable_hyphen_check_fires_on_a_plain_hyphen() -> None:
     assert breakable_hyphen_findings("celui" + NB_HYPHEN + "ci") == []
     assert breakable_hyphen_findings(RENDER_TIMEOUT_FR_REMEDY) == []
     assert breakable_hyphen_findings("PDF/UA-1 et 2026-114") == []
+
+
+# -- quick 261129-do6: French pronoun hyphens -----------------------------------------------
+#
+# Owner decision 29.11.2026 (quick 261129-do6): every breakable pronoun or demonstrative
+# hyphen of the user-facing French catalogue is U+2011 NON-BREAKING HYPHEN, so no line
+# starts with a stranded pronoun. The apostrophe stays ASCII. A compound word keeps its
+# plain hyphen only when it is on FRENCH_PLAIN_HYPHENS with a reason.
+
+FRENCH_NB_HYPHEN_COUNT = 16
+
+
+def _french_sources() -> list[tuple[str, dict[str, Value]]]:
+    """The user-facing French catalogues: php fr.json and fr.js, backend fr.json and fr.js."""
+    backend = load_catalogues()
+    return [
+        ("php/l10n/fr.json", load_php_catalogues()["fr"]),
+        ("php/l10n/fr.js", _js_catalogue("fr")),
+        ("backend/l10n/fr.json", dict(backend["fr"])),
+        ("backend/l10n/fr.js", _js_catalogue("fr", L10N)),
+    ]
+
+
+def _french_texts(catalogue: dict[str, Value]) -> list[str]:
+    return [text for value in catalogue.values() for text in forms(value)]
+
+
+def test_the_french_catalogues_keep_every_pronoun_hyphen_together() -> None:
+    findings = []
+    for source, catalogue in _french_sources():
+        for key, value in catalogue.items():
+            for text in forms(value):
+                found = breakable_hyphen_findings(text)
+                if found:
+                    findings.append(f"{source}: {key!r} has {found}")
+    assert findings == []
+
+
+def test_every_plain_french_hyphen_is_on_the_allow_list() -> None:
+    for source, catalogue in _french_sources()[:2]:
+        words = {word for text in _french_texts(catalogue) for word in plain_hyphen_words(text)}
+        assert words == set(FRENCH_PLAIN_HYPHENS), source
+    assert set(FRENCH_PLAIN_HYPHENS) == {"peut-être"}
+
+
+def test_the_french_catalogue_protects_sixteen_hyphens_in_sync() -> None:
+    catalogue = load_php_catalogues()["fr"]
+    assert _js_catalogue("fr") == catalogue
+    for source, table in (("fr.json", catalogue), ("fr.js", _js_catalogue("fr"))):
+        count = sum(text.count(NB_HYPHEN) for text in _french_texts(table))
+        assert count == FRENCH_NB_HYPHEN_COUNT, source
+    for name in ("fr.json", "fr.js"):
+        raw = (PHP_L10N / name).read_bytes()
+        assert not raw.startswith(b"\xef\xbb\xbf"), name
+        text = raw.decode("utf-8")
+        assert "\r" not in text, name
+        assert chr(0x2019) not in text, name
+
+
+def test_self_pronoun_hyphen_check_covers_every_clitic_and_the_allow_list() -> None:
+    plain = (
+        "Rechargez-la.",
+        "Relancez-la plus tard",
+        "alignez-les à",
+        "Ouvrez-le dans",
+        "Divisez-le en",
+        "celui-ci",
+        "celle-là",
+        "allez-y",
+        "prenez-en",
+        "dites-moi",
+        "Voulez-vous",
+        "a-t-il",
+    )
+    for text in plain:
+        assert breakable_hyphen_findings(text) != [], text
+        assert breakable_hyphen_findings(text.replace("-", NB_HYPHEN)) == [], text
+    assert breakable_hyphen_findings("alignez-les à") == ["alignez-les"]
+    assert breakable_hyphen_findings("Il est peut-être endommagé") == []
+    assert breakable_hyphen_findings("PDF/UA-1 et 2026-114") == []
+    assert breakable_hyphen_findings("Rechargez-la", allowed={"Rechargez-la": "test"}) == []
+    assert plain_hyphen_words("Il est peut-être endommagé, Enregistrez-le") == ["peut-être", "Enregistrez-le"]
+    assert plain_hyphen_words("Enregistrez" + NB_HYPHEN + "le") == []
+    assert plain_hyphen_words("PDF/UA-1 et 2026-114") == []
 
 
 def test_the_too_large_card_keeps_its_text_for_the_pixel_check() -> None:
