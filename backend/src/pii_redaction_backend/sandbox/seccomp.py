@@ -8,7 +8,9 @@ architecture, which kills the process.
 Default action ALLOW; ERRNO(EACCES) for socket() in the IPv4, IPv6, packet and
 netlink domains and for ten calls a parser never needs but an attacker would
 (reading other processes, io_uring, BPF, kernel keys). AF_UNIX stays open,
-LibreOffice talks to itself through a Unix socket.
+LibreOffice talks to itself through a Unix socket. ERRNO(EPERM) for setsid()
+and setpgid() in every filter, so no child leaves the process group that the
+group kill of run_child ends (AR-02-01, quick 261129-rgg).
 
 A profile may also refuse connect() itself with EACCES, for every address
 family (deny_connect). LibreOffice gets this (owner decision 17.11., secure-phase
@@ -60,6 +62,17 @@ DENIED_SYSCALLS: Final[tuple[str, ...]] = (
     "add_key",
     "request_key",
 )
+
+# Refused with EPERM without any argument condition, in every filter: the two
+# calls that take a process out of the process group of its job. A child that
+# called setsid() outlived the group kill of run_child (AR-02-01, run
+# 46288391893: escaped=3 of 3 in detect and soffice, amd64 and arm64; quick
+# 261129-rgg). The group itself is made before the filter exists: run_child
+# starts the jail with start_new_session, so setsid() runs in the forked child
+# before the jail program is executed; the jail has no session call of its own.
+# Both names are system calls on amd64 and arm64. setpgrp is none on either
+# (glibc maps it to setpgid(0, 0)), getpgrp only reads.
+DENIED_GROUP_SYSCALLS: Final[tuple[str, ...]] = ("setsid", "setpgid")
 
 
 class ScmpArgCmp(ctypes.Structure):
@@ -138,7 +151,8 @@ def install_network_denylist(lib: Any = None, *, deny_connect: bool = False) -> 
     """Load the filter into this process; it holds for every later exec. Raises on any failure.
 
     deny_connect adds connect() -> EACCES without any argument condition, so
-    every address family (Unix, IPv4, IPv6, ...) is refused.
+    every address family (Unix, IPv4, IPv6, ...) is refused. setsid() and
+    setpgid() are refused with EPERM always, whatever the profile.
     """
     if lib is None:
         lib = _load()
@@ -157,6 +171,9 @@ def install_network_denylist(lib: Any = None, *, deny_connect: bool = False) -> 
             _check(lib.seccomp_rule_add_exact_array(context, refuse, _resolve(lib, name), 0, None))
         if deny_connect:
             _check(lib.seccomp_rule_add_exact_array(context, refuse, _resolve(lib, "connect"), 0, None))
+        stay = errno_action(errno.EPERM)
+        for name in DENIED_GROUP_SYSCALLS:
+            _check(lib.seccomp_rule_add_exact_array(context, stay, _resolve(lib, name), 0, None))
         _check(lib.seccomp_load(context))
     finally:
         lib.seccomp_release(context)

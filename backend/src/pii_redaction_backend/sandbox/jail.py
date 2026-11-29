@@ -17,7 +17,12 @@ replaces itself with the command through os.execv:
    paths of the profile (LibreOffice: /tmp, nothing else);
 4. seccomp: no INET, INET6, PACKET or NETLINK socket, no ptrace and friends;
    for a profile with deny_connect (every profile since 28.11.) also no
-   connect() at all.
+   connect() at all; in every profile setsid() and setpgid() fail with EPERM,
+   so no descendant leaves the group the server kills (AR-02-01, quick
+   261129-rgg). The session and group of the child are made before any of
+   this: run_child starts the jail with start_new_session, setsid() runs in
+   the forked child before this program is executed, and the jail itself
+   never calls setsid() or setpgid().
 
 Why not preexec_fn: the server runs asyncio plus worker threads, and CPython
 documents preexec_fn as unsafe in the presence of threads. A ctypes call into

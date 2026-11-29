@@ -22,10 +22,13 @@ wall clock FLOOD_TIMEOUT_S of run_child ends it with the group kill. Measured:
 the peak of the group from /proc (independent of the probe's own count), the
 heartbeat of the server during the flood, the time to the end. Asserted: the
 flood ran, the group is empty, no zombie, the heartbeat answered. Variant
-setsid: ESCAPE_CHILDREN children leave the group with setsid() before they
-sleep; whether they outlive the group kill is measured, never asserted, and
-the test ends them itself (SIGKILL only to a pid that is its own child and
-leads its own group, then waitpid), so no later test sees them.
+setsid: ESCAPE_CHILDREN children try setsid() before they sleep. In run
+46288391893 (794f015) all three of each profile outlived the group kill on
+amd64 and arm64; since quick 261129-rgg the seccomp filter of every profile
+refuses setsid() and setpgid() with EPERM. Asserted: a check child of the probe
+got EPERM for both, no child outlived the group kill (escaped=0). The test
+still ends any survivor itself (SIGKILL only to a pid that is its own child and
+leads its own group, then waitpid), so no later test sees one.
 
 AR-02-09, exit 71. Landlock is offered (ABI > 0) and the rule for a read path
 cannot be built: the path lies below a folder of mode 000, so open(O_PATH) in
@@ -55,6 +58,7 @@ Lines in the job log:
     AR-MEASURE ar=AR-02-01 profile=<p> limit=<n> forked=<n> peak=<n> error=<errno|-> reaped=<true|false>
         left=<n> zombies=<n> elapsed_ms=<n> heartbeat_ms=<n>
     AR-MEASURE ar=AR-02-01 variant=setsid profile=<p> children=<n> escaped=<n> ended_by_test=<n> left=<n> zombies=<n>
+        setsid_errno=<ok|EPERM|...> setpgid_errno=<ok|EPERM|...>
     AR-MEASURE ar=AR-02-09 exit=<n> status=<jail word> job=<result/reason> marks=<n> log=<n> server_jail=<word>
     AR-MEASURE ar=AR-02-17 cap_mib=<n> state=<reason> result=<word> elapsed_s=<s> exit=<end word> cpu_s=<s|->
         threads_peak=<n> running_peak=<n> vmpeak_kb=<n> samples=<n> left=<n> zombies=<n>
@@ -588,7 +592,7 @@ async def test_ar_02_01_a_fork_flood_in_the_jail_ends_at_the_group_kill(
 
 
 @pytest.mark.parametrize("profile", FLOOD_PROFILES)
-async def test_ar_02_01_children_that_leave_the_group_are_measured_and_ended(
+async def test_ar_02_01_children_cannot_leave_the_group_and_end_with_it(
     profile: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert become_subreaper()
@@ -618,20 +622,34 @@ async def test_ar_02_01_children_that_leave_the_group_are_measured_and_ended(
             "ended_by_test": ended,
             "left": len(left),
             "zombies": len(found),
+            "setsid_errno": answer["setsid_errno"],
+            "setpgid_errno": answer["setpgid_errno"],
         },
     )
     _say(capsys, line)
     record_measurement(
         f"ar_02_01_setsid_{profile}",
-        {"children": answer["forked"], "escaped": len(escaped), "ended_by_test": ended, "left": len(left)},
+        {
+            "children": answer["forked"],
+            "escaped": len(escaped),
+            "ended_by_test": ended,
+            "left": len(left),
+            "setsid_errno": answer["setsid_errno"],
+            "setpgid_errno": answer["setpgid_errno"],
+        },
     )
 
-    # The measurement ran: the probe ended at the wall clock after its children left the group.
+    # The measurement ran: the probe ended at the wall clock with all its children forked.
     assert timed_out, line
     assert answer["done"] is True, line
     assert answer["setsid"] is True, line
     assert answer["forked"] == ESCAPE_CHILDREN, line
-    # Never the escaped count: only that nothing of the measurement is left for later tests.
+    # quick 261129-rgg: the filter of every profile refuses both ways out of the group,
+    # so the group kill of run_child ended every child (run 46288391893: escaped=3 of 3).
+    assert answer["setsid_errno"] == "EPERM", line
+    assert answer["setpgid_errno"] == "EPERM", line
+    assert escaped == [], line
+    assert ended == 0, line
     assert left == [], line
     assert found == [], line
 

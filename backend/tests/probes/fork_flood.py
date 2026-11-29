@@ -9,17 +9,24 @@ forks <limit> children, never more than HARD_LIMIT, and writes the result:
     forked     children started; less than <limit> only when fork() failed
     error      errno name of the failed fork(), or null
     children   their pids
-    setsid     whether each child left the group with setsid() first
+    setsid     whether each child tried to leave the group with setsid() first
+    setsid_errno, setpgid_errno
+               with setsid only, else null: what setsid() and setpgid(0, 0) gave
+               in a check child forked before the flood, "ok" or the errno name
+               (the jail refuses both with EPERM since quick 261129-rgg)
     done       false in the first answer, true in the last
 
 Each child sleeps <hold_s> seconds (at most HOLD_LIMIT_S) and ends, the probe
 too: nothing of it outlives the hold even if no group kill came. With setsid
-the children lead sessions of their own, which a kill of the probe's group does
-not reach; the test measures whether they survive and ends them itself.
+each child tries setsid() first: where it works the child leads a session of
+its own, which a kill of the probe's group does not reach; where it is refused
+the child sleeps on in the group, so the group kill is what ends it. The test
+measures whether any survives and ends them itself.
 Every answer is written as <out.json>.tmp and renamed. Exit 2 on wrong
 arguments or off Linux, otherwise 0.
 """
 
+import contextlib
 import errno
 import json
 import os
@@ -60,10 +67,32 @@ def _child(hold: float, setsid: bool) -> None:
         return
     try:
         if setsid:
-            os.setsid()
+            # Refused: the child stays in the group and sleeps like a plain one.
+            with contextlib.suppress(OSError):
+                os.setsid()
         time.sleep(hold)
     finally:
         os._exit(0)
+
+
+def _check(call: str) -> str:
+    """What the call gives in a forked child that is no group leader: "ok" or the errno name."""
+    if sys.platform == "win32":
+        return "unsupported"
+    pid = os.fork()
+    if pid == 0:
+        code = 0
+        try:
+            if call == SETSID:
+                os.setsid()
+            else:
+                os.setpgid(0, 0)
+        except OSError as exc:
+            code = exc.errno or 255
+        os._exit(code)
+    _, status = os.waitpid(pid, 0)
+    code = os.waitstatus_to_exitcode(status)
+    return "ok" if code == 0 else errno.errorcode.get(code, f"errno {code}")
 
 
 def main(argv: list[str]) -> int:
@@ -78,9 +107,14 @@ def main(argv: list[str]) -> int:
         "error": None,
         "children": [],
         "setsid": setsid,
+        "setsid_errno": None,
+        "setpgid_errno": None,
         "done": False,
     }
     _write(out, answer)
+    if setsid:
+        answer = {**answer, "setsid_errno": _check(SETSID), "setpgid_errno": _check("setpgid")}
+        _write(out, answer)
     children: list[int] = []
     error = None
     for _ in range(limit):
