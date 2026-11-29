@@ -52,6 +52,9 @@ from tests.intake_builders import (
 PACKAGE_LIMIT = 400_000_000
 MIB = 1024 * 1024
 OFFICE_NS = 'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"'
+# Trailing bytes behind hand built IFDs: with 300 KB the step cap (about 10,960) stays above the
+# 8194 entries of 4097 IFDs, so the IFD limit is what the TIFF tests meet.
+TIFF_PADDING = bytes(300_000)
 
 
 @pytest.fixture
@@ -221,7 +224,7 @@ def test_a_strong_signature_with_an_unreadable_header_is_refused(ic: ModuleType,
         "gif_zero_frame": gif_header(4, 4, [(0, 4)]),
         "webp_broken_vp8_start_code": bytes(webp),
         "tiff_ifd_cycle": cycle,
-        "tiff_over_4096_ifds": tiff_ifd_chain(4097, 2),
+        "tiff_over_4096_ifds": tiff_ifd_chain(4097, 2) + TIFF_PADDING,
         "bigtiff_le": b"II+\x00\x08\x00\x00\x00\x10\x00\x00\x00\x00\x00\x00\x00",
         "bigtiff_be": b"MM\x00+\x00\x08\x00\x00\x00\x00\x00\x00\x00\x10",
     }[case]
@@ -229,7 +232,8 @@ def test_a_strong_signature_with_an_unreadable_header_is_refused(ic: ModuleType,
 
 
 def test_4096_tiff_ifds_still_count(ic: ModuleType) -> None:
-    assert ic.member_pixels(tiff_ifd_chain(4096, 2)) == 4096
+    # Padding stands for the strip data of a real TIFF, so the step cap is not what ends the walk.
+    assert ic.member_pixels(tiff_ifd_chain(4096, 2) + TIFF_PADDING) == 4096
 
 
 @pytest.mark.parametrize(
