@@ -180,3 +180,4 @@ Resume file: None
 | 261129-do6 | 2026-11-29 | French pronoun hyphens protected with U+2011 in the whole catalogue | done, push pending |
 | 261129-fh2 | 2026-11-29 | French render_timeout check scoped to the paragraph with PDF, count before text (strict mode violation, HaRP run 46244508319) | done, push pending |
 | 261129-j0a | 2026-11-29 | sandbox.yml logs the size of the test stage image pii-sandbox:test per architecture (IMAGE-SIZE line, plan 02-24; run 46253756805 had only manifest sizes) | done, push pending |
+| 261129-j4u | 2026-11-29 | soffice cap test reads the committed 02-MEASUREMENTS.json (run 46253756805): exit 0, max VmPeak 1432600 kB arm64 BuFI odt, cap 2304 MiB equals PROFILES["soffice"]; stale no-corpus test replaced, negative kept on a tmp copy | done, push pending |
