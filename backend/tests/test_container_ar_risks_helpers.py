@@ -174,6 +174,11 @@ def test_positive_control_the_flood_probe_forks_exactly_its_limit(tmp_path: Path
     assert answer["forked"] == 3
     assert answer["error"] is None
     assert answer["setsid"] is setsid
+    # Unjailed here: the check children leave the group (positive control of the
+    # errno field the container test asserts EPERM for); without setsid no check runs.
+    expected = "ok" if setsid else None
+    assert answer["setsid_errno"] == expected
+    assert answer["setpgid_errno"] == expected
     assert len(set(answer["children"])) == 3
     assert answer["pgid"] == answer["pid"]
     assert not out.with_name("flood.json.tmp").exists()

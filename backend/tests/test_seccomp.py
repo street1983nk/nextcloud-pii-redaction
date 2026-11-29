@@ -23,7 +23,12 @@ from pii_redaction_backend.sandbox.seccomp import (
 
 LINUX_ONLY = [pytest.mark.linux, pytest.mark.skipif(not sys.platform.startswith("linux"), reason="needs Linux")]
 CONTEXT = 0xC0FFEE
-NUMBERS = {name: index + 100 for index, name in enumerate(("socket", "connect", *DENIED_SYSCALLS))}
+# Spelled out here, not taken from the module: the two calls that leave the
+# process group of the job (quick 261129-rgg). Both exist under these names on
+# amd64 and arm64; setpgrp is no system call on either (glibc maps it to
+# setpgid(0, 0)), so it cannot be a rule of its own.
+GROUP_CALLS = ("setsid", "setpgid")
+NUMBERS = {name: index + 100 for index, name in enumerate(("socket", "connect", *DENIED_SYSCALLS, *GROUP_CALLS))}
 
 
 class FakeSeccomp:
@@ -85,9 +90,39 @@ def test_the_denylist_refuses_four_socket_domains_and_ten_calls() -> None:
         (refuse, NUMBERS["socket"], 1, [(0, SCMP_CMP_EQ, domain)])
         for domain in (AF_INET, AF_INET6, AF_PACKET, AF_NETLINK)
     ]
-    plain = [rule for rule in fake.rules if rule[1] != NUMBERS["socket"]]
+    group = {NUMBERS[name] for name in GROUP_CALLS}
+    plain = [rule for rule in fake.rules if rule[1] != NUMBERS["socket"] and rule[1] not in group]
     assert plain == [(refuse, NUMBERS[name], 0, []) for name in DENIED_SYSCALLS]
     assert fake.calls[-2:] == [f"load:{CONTEXT:#x}", f"release:{CONTEXT:#x}"]
+
+
+@pytest.mark.parametrize("deny_connect", [False, True])
+def test_the_filter_refuses_leaving_the_process_group_with_eperm(deny_connect: bool) -> None:
+    # AR-02-01, run 46288391893: a jailed child that called setsid() outlived
+    # the group kill (escaped=3 of 3 on amd64 and arm64). Refused in every
+    # filter, without any argument condition, with or without deny_connect.
+    fake = FakeSeccomp()
+    install_network_denylist(fake, deny_connect=deny_connect)
+    refuse = errno_action(errno.EPERM)
+    for name in GROUP_CALLS:
+        assert [rule for rule in fake.rules if rule[1] == NUMBERS[name]] == [(refuse, NUMBERS[name], 0, [])], name
+    assert fake.calls[-2:] == [f"load:{CONTEXT:#x}", f"release:{CONTEXT:#x}"]
+
+
+def test_negative_the_group_calls_are_not_refused_with_eacces() -> None:
+    fake = FakeSeccomp()
+    install_network_denylist(fake)
+    group = {NUMBERS[name] for name in GROUP_CALLS}
+    assert all(rule[0] == errno_action(errno.EPERM) for rule in fake.rules if rule[1] in group)
+    assert errno_action(errno.EPERM) != errno_action(errno.EACCES)
+
+
+def test_a_failing_group_rule_raises_and_loads_nothing() -> None:
+    fake = FakeSeccomp(fail_rule=4 + len(DENIED_SYSCALLS) + 1)
+    with pytest.raises(OSError, match="Bad address"):
+        install_network_denylist(fake)
+    assert fake.rules[-1][1] in {NUMBERS[name] for name in GROUP_CALLS}
+    assert not any(call.startswith("load") for call in fake.calls)
 
 
 def test_without_deny_connect_connect_is_not_touched() -> None:
@@ -241,3 +276,52 @@ def test_the_real_filter_with_deny_connect_refuses_unix_connect_and_keeps_bind(t
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.split() == ["unix-connect-before-ok", "unix-connect-denied", "unix-bind-ok"]
+
+
+GROUP_CHILD = """
+import errno, os
+from pii_redaction_backend.sandbox import seccomp
+
+
+def attempt(call):
+    pid = os.fork()
+    if pid == 0:
+        try:
+            call()
+        except OSError as error:
+            os._exit(error.errno or 255)
+        os._exit(0)
+    _, status = os.waitpid(pid, 0)
+    code = os.waitstatus_to_exitcode(status)
+    return "ok" if code == 0 else errno.errorcode.get(code, str(code))
+
+
+def own_group():
+    os.setpgid(0, 0)
+
+
+print("before", attempt(os.setsid), attempt(own_group))
+seccomp.install_network_denylist()
+print("after", attempt(os.setsid), attempt(own_group))
+"""
+
+
+@pytest.mark.linux
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="needs Linux")
+def test_the_real_filter_keeps_a_child_in_its_group(tmp_path: Path) -> None:
+    if not available():
+        pytest.skip("libseccomp not available on this host")
+    script = tmp_path / "child.py"
+    script.write_text(GROUP_CHILD, encoding="utf-8")
+    # Its own session, as run_child starts every child: the forked children are
+    # no group leaders, so before the filter both calls succeed (positive control).
+    result = subprocess.run(  # noqa: S603 - fixed interpreter, script written by this test
+        [sys.executable, "-I", str(script)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+        start_new_session=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.split() == ["before", "ok", "ok", "after", "EPERM", "EPERM"]

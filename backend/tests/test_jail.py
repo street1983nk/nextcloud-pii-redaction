@@ -1,6 +1,7 @@
 """The jail start program: argument rules, the order of the layers, fail closed, and on Linux the real limits."""
 
 import ast
+import errno
 import json
 import socket
 import sys
@@ -11,7 +12,9 @@ import pytest
 
 from pii_redaction_backend.sandbox import jail
 from pii_redaction_backend.sandbox.profiles import PROFILES
+from pii_redaction_backend.sandbox.seccomp import errno_action
 from tests.conftest import BACKEND_ROOT
+from tests.test_seccomp import CONTEXT, GROUP_CALLS, NUMBERS, FakeSeccomp
 
 LINUX_ONLY = [pytest.mark.linux, pytest.mark.skipif(not sys.platform.startswith("linux"), reason="needs Linux")]
 SOCKET_ROOT = "/tmp"  # noqa: S108 - the path under test, nothing is written there
@@ -260,6 +263,31 @@ def test_the_system_ops_hand_deny_connect_to_the_filter(monkeypatch: pytest.Monk
     jail.system_ops().seccomp_install(True)
     jail.system_ops().seccomp_install(False)
     assert seen == [True, False]
+
+
+@pytest.mark.parametrize("name", sorted(PROFILES))
+def test_the_filter_of_every_profile_keeps_the_child_in_its_group(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    # AR-02-01, run 46288391893: setsid() let three children of detect and of
+    # soffice outlive the group kill. The real system op of the jail, with
+    # libseccomp replaced by the recorder: setsid and setpgid refused with EPERM.
+    fake = FakeSeccomp()
+    monkeypatch.setattr(jail.seccomp, "_load", lambda: fake)
+    jail.system_ops().seccomp_install(PROFILES[name].deny_connect)
+    refuse = errno_action(errno.EPERM)
+    for call in GROUP_CALLS:
+        assert (refuse, NUMBERS[call], 0, []) in fake.rules, call
+    assert f"load:{CONTEXT:#x}" in fake.calls
+
+
+def test_the_jail_itself_never_changes_its_session_or_group() -> None:
+    # The session comes from run_child (start_new_session: setsid() in the
+    # forked child before the jail program starts), so the filter that refuses
+    # setsid and setpgid is always loaded after it. The jail has no such call.
+    tree = ast.parse(JAIL_SOURCE.read_text(encoding="utf-8"))
+    names = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
+    names |= {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
+    names |= {kw.arg for node in ast.walk(tree) if isinstance(node, ast.Call) for kw in node.keywords if kw.arg}
+    assert not names & {"setsid", "setpgid", "setpgrp", "start_new_session", "process_group"}
 
 
 def test_without_seccomp_the_child_still_starts() -> None:

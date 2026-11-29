@@ -72,6 +72,27 @@ async def test_every_child_starts_through_the_jail_of_its_profile(
     assert list(argv[5:]) == ["--read", "/in", "--write", "/out", "--", "/bin/true"]
 
 
+async def test_the_session_of_a_child_is_made_before_the_jail_starts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # start_new_session: setsid() runs in the forked child before the jail
+    # program is executed, so the seccomp filter that refuses setsid and setpgid
+    # (quick 261129-rgg) is loaded after it. No preexec_fn and no process_group.
+    seen: list[dict[str, object]] = []
+
+    async def fake_exec(*_args: str, **kwargs: object) -> None:
+        seen.append(kwargs)
+        raise _Started
+
+    monkeypatch.setattr(child.asyncio, "create_subprocess_exec", fake_exec)
+    with pytest.raises(_Started):
+        await child.run_child(["/bin/true"], profile="detect", cwd=tmp_path)
+    (kwargs,) = seen
+    assert kwargs["start_new_session"] is True
+    assert "preexec_fn" not in kwargs
+    assert "process_group" not in kwargs
+
+
 async def test_an_unknown_profile_starts_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     started = _record_start(monkeypatch)
     with pytest.raises(ValueError, match="unknown sandbox profile"):
