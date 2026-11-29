@@ -223,8 +223,12 @@ test('Prüfseite: Warteschlange, Lauf, Fehlgründe und Abgelaufen (geschlossene 
 		}
 		if (shot.state === 'fehlgeschlagen-render_timeout' && language(testInfo) === 'fr') {
 			// The deployed catalogue keeps U+2011 in Enregistrez‑le and téléversez‑le.
-			const note = page.locator('#pii-review .pii-note__text').filter({ visible: true });
-			await expect(note).toContainText('‑');
+			// The card has a text paragraph and a link paragraph with the same class,
+			// so the locator keeps the one with "PDF" and counts it first.
+			const note = page.locator('#pii-review .pii-note__text').filter({ visible: true }).filter({ hasText: 'PDF' });
+			await expect(note).toHaveCount(1);
+			await expect(note).toContainText('Enregistrez‑le');
+			await expect(note).toContainText('téléversez‑le');
 			await expect(note).not.toContainText('z-le');
 		}
 		await expectNoCanary(page);
