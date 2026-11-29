@@ -28,6 +28,7 @@ Nothing is logged.
 import posixpath
 import re
 import zipfile
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, Literal
@@ -120,7 +121,16 @@ MANIFEST: Final = "META-INF/manifest.xml"
 
 # A URL scheme (http:, file:, smb:, vnd.sun.star.script:, C: on Windows) means outside the package.
 _SCHEME: Final = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
-_UNREADABLE: Final = (zipfile.BadZipFile, zipfile.LargeZipFile, EOFError, OSError, ValueError, NotImplementedError)
+# zlib.error: a broken deflate stream that is no CRC error (quick 261129-74c).
+_UNREADABLE: Final = (
+    zipfile.BadZipFile,
+    zipfile.LargeZipFile,
+    zlib.error,
+    EOFError,
+    OSError,
+    ValueError,
+    NotImplementedError,
+)
 
 
 @dataclass(frozen=True, slots=True)

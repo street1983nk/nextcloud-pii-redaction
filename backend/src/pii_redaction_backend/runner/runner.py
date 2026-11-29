@@ -179,6 +179,10 @@ def _child_failure_reason(kind: str, exc: Exception) -> Reason:
     never SIGXCPU); it stays as defence should the limits ever part.
     ChildTimeout is the wall clock: it cannot tell a hang from work, so both
     are too_large in precheck and sanitize and render_timeout in soffice.
+
+    Quick 261129-74c (L-3): an OOM SIGKILL of soffice reads render_timeout in
+    the rare case that it used more than one core within its wall clock (see
+    _soffice_out_of_time); both words leave nothing behind.
     """
     if isinstance(exc, child.ChildFailed) and exc.exit_code == _EXIT_LAYER_FAILED:
         return Reason.RENDER_FAILED
@@ -200,6 +204,13 @@ def _soffice_out_of_time(exc: Exception) -> bool:
     render_timeout. The SIGXCPU and exit 152 test is dead while jail.py sets
     RLIMIT_CPU with soft == hard (SIGKILL at the limit), kept as defence; the
     SIGKILL test with the measured cpu_s is the one that fires.
+
+    Quick 261129-74c (L-3): the measured exc.cpu_s is the RUSAGE_CHILDREN
+    delta of the run, so it covers every reaped descendant of the soffice run,
+    oosplash and the shell included. An OOM SIGKILL reads render_timeout only
+    when the run spent at least the profile's cpu_s minus _CPU_SLACK_S of CPU
+    within the 120 s wall, which is possible only with more than one core
+    busy; rare, and both words leave nothing behind. No behaviour change.
     """
     if isinstance(exc, child.ChildTimeout):
         return True
