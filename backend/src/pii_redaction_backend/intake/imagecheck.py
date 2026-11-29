@@ -7,13 +7,16 @@ an outage. This module is a narrow first line in front of it: a clear too_large 
 exact and cheap, for raster images stored as package members, the carrier of the measured bomb
 (1800107_pdf.odt: 144 PNG members, 945,375,721 pixels). It never crashes, never hangs, never
 decodes pixel data and never descends into a member; it inflates the first SNIFF_BYTES of every
-member and raster members whole (at most ZIP_MAX_MEMBER_BYTES).
+member and raster members up to their declared size (at most ZIP_MAX_MEMBER_BYTES).
 
 1. Runs after zipcheck.check_zip and xmlcheck.check_parts (sizes, count, ratios, names and
    encryption hold before a member is read). Each member is opened and its first SNIFF_BYTES bytes
-   are sniffed; only a raster signature leads to reading the whole member (zipfile stops at the
-   declared file_size, which check_images bounds by ZIP_MAX_MEMBER_BYTES first). Every other member
-   is closed after those bytes and counts 0.
+   are sniffed; only a raster signature leads to reading the member in blocks of READ_BLOCK up to
+   its declared file_size (bounded by ZIP_MAX_MEMBER_BYTES first), so inflating stops there too;
+   zipfile checks the CRC over those bytes: a member shorter than declared or with a wrong CRC is
+   damaged, a CRC forged over the declared bytes passes with those bytes, and the copy sanitize
+   writes holds only them (quick 261129-82f). Every other member is closed after those bytes and
+   counts 0.
 2. By bytes, not by name: at any path, with any extension; equal members count twice.
 3. Measured: PNG and APNG (an animated PNG is walked past the first IDAT to IEND and counts its
    area x (the larger of the largest acTL num_frames and the fcTL count, plus the default image when
@@ -87,8 +90,11 @@ __all__ = ["MAX_PACKAGE_PIXELS", "ImageReport", "check_images", "member_pixels",
 # What zipfile raises on a member it cannot read (the tuple of zipcheck, copied).
 _UNREADABLE: Final = (BadZipFile, NotImplementedError, UnicodeDecodeError, ValueError, EOFError, zlib.error, OSError)
 
-# The first bytes of a member that decide whether it is read whole.
+# The first bytes of a member that decide whether it is read up to its declared size.
 SNIFF_BYTES: Final = 64
+# The most a raster member is inflated by one read (the value of sanitize.READ_BLOCK; sanitize
+# imports this module, so it is not imported from there).
+READ_BLOCK: Final = 64 * 1024
 
 PNG_SIGNATURE: Final = b"\x89PNG\r\n\x1a\n"
 JPEG_SOI: Final = b"\xff\xd8"
@@ -585,8 +591,17 @@ def check_images(path: Path) -> ImageReport:
                     head = stream.read(SNIFF_BYTES)
                     if sniff(head) == "other":
                         continue
-                    # ZipExtFile stops at file_size (bounded above); a short member is a CRC error.
-                    data = head + stream.read()
+                    # Bounded blocks up to file_size: an unbounded read() would inflate everything
+                    # behind a lying size (review 261129-74c MEDIUM-1). ZipExtFile raises EOFError or
+                    # a CRC BadZipFile itself on a short member, both damaged.
+                    blocks, left = [head], info.file_size - len(head)
+                    while left > 0:
+                        block = stream.read(min(READ_BLOCK, left))
+                        if not block:
+                            break
+                        blocks.append(block)
+                        left -= len(block)
+                data = b"".join(blocks)
                 _measure(data, tally)
     except _UNREADABLE:
         raise Rejected("damaged") from None
