@@ -227,6 +227,52 @@ def failure_file_problems(spec: str, helpers: str) -> list[str]:
     return problems
 
 
+# The card of the review page has a text paragraph and a link paragraph with the same
+# class, so the French render_timeout check scopes to the one with "PDF" and counts it
+# before any text assertion (HaRP run 46244508319: strict mode violation, 2 failures).
+RENDER_TIMEOUT_FR_GUARD = "shot.state === 'fehlgeschlagen-render_timeout' && language(testInfo) === 'fr'"
+# U+2011 NON-BREAKING HYPHEN, written as the literal character like in the spec.
+NB_HYPHEN = "‑"  # noqa: RUF001
+RENDER_TIMEOUT_FR_TEXTS = (f"Enregistrez{NB_HYPHEN}le", f"téléversez{NB_HYPHEN}le")
+
+
+def guarded_block(spec: str, guard: str) -> str | None:
+    start = spec.find(guard)
+    if start == -1:
+        return None
+    opening = spec.find("{", start + len(guard))
+    if opening == -1:
+        return None
+    depth = 0
+    for index in range(opening, len(spec)):
+        if spec[index] == "{":
+            depth += 1
+        elif spec[index] == "}":
+            depth -= 1
+            if depth == 0:
+                return spec[opening + 1 : index]
+    return None
+
+
+def render_timeout_fr_check_problems(spec: str) -> list[str]:
+    block = guarded_block(spec, RENDER_TIMEOUT_FR_GUARD)
+    if block is None:
+        return ["review.spec.ts has no French render_timeout check"]
+    problems = []
+    if not re.search(r"\.pii-note__text'\)[^;]*\.filter\(\{ hasText: 'PDF' \}\)", block):
+        problems.append("the .pii-note__text locator is not scoped to the paragraph with PDF")
+    count = block.find("toHaveCount(1)")
+    first_text = block.find("toContainText(")
+    if count == -1 or (first_text != -1 and count > first_text):
+        problems.append("no toHaveCount(1) before the first toContainText")
+    for text in RENDER_TIMEOUT_FR_TEXTS:
+        if f"expect(note).toContainText('{text}')" not in block:
+            problems.append(f"no toContainText('{text}') with U+2011")
+    if "expect(note).not.toContainText('z-le')" not in block:
+        problems.append("no not.toContainText('z-le')")
+    return problems
+
+
 def hygiene_problems(texts: dict[str, str]) -> list[str]:
     problems = []
     for name, text in texts.items():
@@ -265,6 +311,10 @@ def test_the_forged_values_come_from_the_closed_lists_of_the_server() -> None:
 
 def test_the_render_timeout_state_runs_on_a_docx() -> None:
     assert failure_file_problems(read("review.spec.ts"), read("helpers.ts")) == []
+
+
+def test_the_french_render_timeout_check_selects_one_paragraph() -> None:
+    assert render_timeout_fr_check_problems(read("review.spec.ts")) == []
 
 
 def test_no_fixed_waits_and_no_only() -> None:
@@ -346,6 +396,52 @@ def test_self_failure_file_check_finds_a_pdf_and_a_second_reason() -> None:
     ]
     assert failure_file_problems(good, helpers.replace(", name: string = PDF", "")) == [
         "helpers.ts baseJob takes no file name defaulting to PDF"
+    ]
+
+
+def test_self_render_timeout_fr_check_finds_the_strict_mode_form() -> None:
+    guard = f"if ({RENDER_TIMEOUT_FR_GUARD}) {{\n"
+    good = (
+        guard + "const note = page.locator('#pii-review .pii-note__text').filter({ visible: true })"
+        ".filter({ hasText: 'PDF' });\n"
+        "await expect(note).toHaveCount(1);\n"
+        f"await expect(note).toContainText('Enregistrez{NB_HYPHEN}le');\n"
+        f"await expect(note).toContainText('téléversez{NB_HYPHEN}le');\n"
+        "await expect(note).not.toContainText('z-le');\n"
+        "}\nawait expectNoCanary(page);\n"
+    )
+    assert render_timeout_fr_check_problems(good) == []
+    # The form that failed in HaRP run 46244508319.
+    failing = (
+        guard + "const note = page.locator('#pii-review .pii-note__text').filter({ visible: true });\n"
+        f"await expect(note).toContainText('{NB_HYPHEN}');\n"
+        "await expect(note).not.toContainText('z-le');\n"
+        "}\n"
+    )
+    assert render_timeout_fr_check_problems(failing) == [
+        "the .pii-note__text locator is not scoped to the paragraph with PDF",
+        "no toHaveCount(1) before the first toContainText",
+        f"no toContainText('Enregistrez{NB_HYPHEN}le') with U+2011",
+        f"no toContainText('téléversez{NB_HYPHEN}le') with U+2011",
+    ]
+    late_count = good.replace("await expect(note).toHaveCount(1);\n", "").replace(
+        "await expect(note).not.toContainText('z-le');\n",
+        "await expect(note).not.toContainText('z-le');\nawait expect(note).toHaveCount(1);\n",
+    )
+    assert render_timeout_fr_check_problems(late_count) == ["no toHaveCount(1) before the first toContainText"]
+    assert render_timeout_fr_check_problems(good.replace(f"Enregistrez{NB_HYPHEN}le", "Enregistrez-le")) == [
+        f"no toContainText('Enregistrez{NB_HYPHEN}le') with U+2011"
+    ]
+    assert render_timeout_fr_check_problems(good.replace("await expect(note).not.toContainText('z-le');\n", "")) == [
+        "no not.toContainText('z-le')"
+    ]
+    # Code after the block does not count for it.
+    outside = good.replace(
+        "await expect(note).not.toContainText('z-le');\n}", "}\nawait expect(note).not.toContainText('z-le');\n"
+    )
+    assert render_timeout_fr_check_problems(outside) == ["no not.toContainText('z-le')"]
+    assert render_timeout_fr_check_problems("await expectNoCanary(page);") == [
+        "review.spec.ts has no French render_timeout check"
     ]
 
 
