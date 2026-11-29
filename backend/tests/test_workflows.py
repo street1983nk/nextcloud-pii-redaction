@@ -1080,3 +1080,75 @@ def test_self_the_diag_rules_fire() -> None:
     assert real_diag_problems(missing) == ["the inventory does not run exactly once in a container without network"]
     early = source.replace(REAL_DIAG_RUN, "true").replace(REAL_FETCH, f"{REAL_FETCH}\n          # {REAL_DIAG_RUN}")
     assert "the diag steps run out of order" in real_diag_problems(early)
+
+
+# -- sandbox.yml: the image size of the test stage (plan 02-24, quick 261129-j0a) ---------
+
+IMAGE_SIZE_NAME = "Log the test stage image size"
+IMAGE_SIZE_BUILD = "Build the test stage locally"
+IMAGE_SIZE_INSPECT = "docker image inspect --format '{{.Size}}' pii-sandbox:test"
+IMAGE_SIZE_LINE = "IMAGE-SIZE stage=test arch=${ARCH} bytes=${bytes} mib=${mib}"
+IMAGE_SIZE_ARCH = "ARCH: ${{ matrix.arch }}"
+IMAGE_SIZE_NUMERIC = "''|*[!0-9]*)"
+IMAGE_SIZE_POSITIVE = 'test "${bytes}" -gt 0'
+IMAGE_SIZE_SUMMARY = 'echo "${line}" >> "${GITHUB_STEP_SUMMARY}"'
+
+
+def image_size_problems(source: str) -> list[str]:
+    """One step right after the build: the size of pii-sandbox:test, checked and logged as one IMAGE-SIZE line."""
+    found: list[str] = []
+    steps = _steps(source)
+    named = [index for index, step in enumerate(steps) if step.startswith(f"{IMAGE_SIZE_NAME}\n")]
+    if len(named) != 1:
+        return ["the image size step is not there exactly once"]
+    index = named[0]
+    step = steps[index]
+    if index == 0 or not steps[index - 1].startswith(f"{IMAGE_SIZE_BUILD}\n"):
+        found.append("the image size step does not follow the build of the test stage")
+    if re.search(r"(?m)^ {8}if:", step):
+        found.append("the image size step is skipped on some runs")
+    if IMAGE_SIZE_INSPECT not in step:
+        found.append("the image size step does not inspect pii-sandbox:test")
+    if "set -euo pipefail" not in step:
+        found.append("the image size step does not stop on a failing command")
+    if IMAGE_SIZE_NUMERIC not in step or IMAGE_SIZE_POSITIVE not in step:
+        found.append("the image size step accepts a size that is not a positive integer")
+    if IMAGE_SIZE_ARCH not in step or IMAGE_SIZE_LINE not in step:
+        found.append("the image size step does not log the IMAGE-SIZE line with the architecture")
+    if IMAGE_SIZE_SUMMARY not in step:
+        found.append("the image size step does not write the step summary")
+    return found
+
+
+def test_the_test_stage_image_size_is_logged_after_the_build() -> None:
+    assert image_size_problems(SANDBOX.read_text(encoding="utf-8")) == []
+
+
+def test_self_the_image_size_rules_fire() -> None:
+    source = SANDBOX.read_text(encoding="utf-8")
+    heading = f"      - name: {IMAGE_SIZE_NAME}\n"
+    assert source.count(heading) == 1
+    assert image_size_problems(source.replace(heading, "      - name: Something else\n")) == [
+        "the image size step is not there exactly once"
+    ]
+    build = f"      - name: {IMAGE_SIZE_BUILD}\n"
+    assert image_size_problems(source.replace(build, "      - name: Build it\n")) == [
+        "the image size step does not follow the build of the test stage"
+    ]
+    skipped = source.replace(heading, f"{heading}        if: matrix.arch == 'amd64'\n")
+    assert image_size_problems(skipped) == ["the image size step is skipped on some runs"]
+    other = source.replace(IMAGE_SIZE_INSPECT, "docker image inspect --format '{{.Size}}' python:3.13")
+    assert image_size_problems(other) == ["the image size step does not inspect pii-sandbox:test"]
+    loose = source.replace("          set -euo pipefail\n          bytes=", "          bytes=")
+    assert image_size_problems(loose) == ["the image size step does not stop on a failing command"]
+    for weakened in (IMAGE_SIZE_NUMERIC, IMAGE_SIZE_POSITIVE):
+        assert image_size_problems(source.replace(weakened, "true")) == [
+            "the image size step accepts a size that is not a positive integer"
+        ]
+    no_arch = source.replace(IMAGE_SIZE_LINE, "IMAGE-SIZE stage=test bytes=${bytes} mib=${mib}")
+    assert image_size_problems(no_arch) == [
+        "the image size step does not log the IMAGE-SIZE line with the architecture"
+    ]
+    assert image_size_problems(source.replace(IMAGE_SIZE_SUMMARY, 'echo "${line}"')) == [
+        "the image size step does not write the step summary"
+    ]
