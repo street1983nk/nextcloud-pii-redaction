@@ -5,6 +5,7 @@ the behavioural tests run on Linux only (python.yml on Ubuntu); the
 environment, argument and profile rules are checked everywhere.
 """
 
+import asyncio
 import json
 import os
 import sys
@@ -229,6 +230,72 @@ async def test_a_failed_child_carries_the_cpu_seconds_it_burnt(tmp_path: Path) -
     assert failure.value.exit_code == 3
     assert failure.value.cpu_s is not None
     assert failure.value.cpu_s >= 0.5
+
+
+# -- IN-01 of quick 261128-st4: cpu seconds only for a child that ran alone (quick 261128-v47) ----
+
+
+class _FakeProcess:
+    """A process that ends with exit 1 once its event is set; nothing really runs."""
+
+    def __init__(self, pid: int, release: asyncio.Event) -> None:
+        self.pid = pid
+        self.stderr = None
+        self._release = release
+
+    async def wait(self) -> int:
+        await self._release.wait()
+        return 1
+
+
+class _FakeStarts:
+    """Fakes for run_child: start number n hands out a process released by release[n] and sets
+    started[n]; the cpu counter of the children grows by 1.5 s per reading."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, count: int) -> None:
+        self.started = [asyncio.Event() for _ in range(count)]
+        self.release = [asyncio.Event() for _ in range(count)]
+        self._next = 0
+        readings = iter(range(1, 1000))
+        monkeypatch.setattr(child, "jail_argv", lambda _profile, args, **_paths: args)
+        monkeypatch.setattr(child.asyncio, "create_subprocess_exec", self._exec)
+        monkeypatch.setattr(child, "reap_group", lambda _pid: None)
+        monkeypatch.setattr(child, "_children_cpu_s", lambda: 1.5 * next(readings))
+
+    async def _exec(self, *_args: str, **_kwargs: object) -> _FakeProcess:
+        number, self._next = self._next, self._next + 1
+        self.started[number].set()
+        return _FakeProcess(4000 + number, self.release[number])
+
+
+async def _failure(run: asyncio.Future[None]) -> child.ChildFailed:
+    with pytest.raises(child.ChildFailed) as failure:
+        await run
+    return failure.value
+
+
+async def test_overlapping_children_report_no_cpu_seconds(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = _FakeStarts(monkeypatch, 2)
+    first = asyncio.ensure_future(child.run_child(["a"], profile="render", cwd=tmp_path))
+    second = asyncio.ensure_future(child.run_child(["b"], profile="render", cwd=tmp_path))
+    for started in fake.started:
+        await started.wait()
+    for release in fake.release:
+        release.set()
+    failures = [await _failure(first), await _failure(second)]
+    assert [(failure.exit_code, failure.cpu_s) for failure in failures] == [(1, None), (1, None)]
+
+
+async def test_children_one_after_the_other_carry_their_cpu_delta(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = _FakeStarts(monkeypatch, 2)
+    for number, name in enumerate(("a", "b")):
+        run = asyncio.ensure_future(child.run_child([name], profile="render", cwd=tmp_path))
+        await fake.started[number].wait()
+        fake.release[number].set()
+        failure = await _failure(run)
+        assert (failure.exit_code, failure.cpu_s) == (1, 1.5)
 
 
 TMP = "/tmp"  # noqa: S108 - the soffice profile root under test, nothing is written there

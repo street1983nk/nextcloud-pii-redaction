@@ -72,6 +72,25 @@ def test_the_soffice_cap_is_the_measured_value_without_the_pixel_bomb() -> None:
         assert needle in text, needle
 
 
+@pytest.mark.parametrize("name", sorted(PROFILES))
+def test_the_cpu_limit_is_hard_at_once(name: str) -> None:
+    # IN-02 of quick 261128-st4 (quick 261128-v47): soft == hard, so the kernel sends SIGKILL at
+    # the limit and never SIGXCPU; the runner's SIGXCPU branch is dead and kept as defence.
+    from pii_redaction_backend.sandbox import jail
+
+    soft, hard = dict(jail.limits(PROFILES[name]))["RLIMIT_CPU"]
+    assert soft == hard == PROFILES[name].cpu_s
+
+
+def test_the_runner_names_the_dead_sigxcpu_branch_and_the_wall_clock() -> None:
+    from pii_redaction_backend.runner import runner
+
+    for function in (runner._child_failure_reason, runner._soffice_out_of_time):
+        doc = function.__doc__ or ""
+        assert "soft == hard" in doc, function.__name__
+        assert "ChildTimeout" in doc, function.__name__
+
+
 def test_the_file_size_limits() -> None:
     assert PROFILES["precheck"].file_size == MIB
     assert PROFILES["sanitize"].file_size == 288 * MIB

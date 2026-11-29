@@ -412,6 +412,46 @@ def test_a_pixel_bomb_is_too_large_on_the_cleaned_copy_and_leaves_no_output(tmp_
     assert not out.exists()
 
 
+# -- quick 261128-v47: no copy is left behind, whatever the failure (IN-03) ------------------
+
+
+def _harmless_docx(tmp_path: Path) -> Path:
+    return _docx_with({"[Content_Types].xml": CT, "word/document.xml": _document("<w:p/>")}, tmp_path)
+
+
+@pytest.mark.parametrize("error", [RecursionError, MemoryError, KeyboardInterrupt])
+def test_an_unexpected_failure_propagates_unchanged_and_leaves_no_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: type[BaseException]
+) -> None:
+    def fail(_path: Path) -> None:
+        raise error
+
+    source = _harmless_docx(tmp_path)
+    out = tmp_path / "out.docx"
+    sanitize(source, out, "docx")  # positive control: the copy is written
+    assert out.exists()
+    out.unlink()
+    monkeypatch.setattr("pii_redaction_backend.intake.sanitize.check_images", fail)
+    with pytest.raises(error):
+        sanitize(source, out, "docx")
+    assert not out.exists()
+
+
+@pytest.mark.parametrize(("word", "mapped"), [("too_large", "too_large"), ("unsafe_content", "damaged")])
+def test_a_rejected_from_the_image_check_still_maps_as_before(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, word: str, mapped: str
+) -> None:
+    def refuse(_path: Path) -> None:
+        raise Rejected(word)
+
+    monkeypatch.setattr("pii_redaction_backend.intake.sanitize.check_images", refuse)
+    out = tmp_path / "out.docx"
+    with pytest.raises(Rejected) as caught:
+        sanitize(_harmless_docx(tmp_path), out, "docx")
+    assert caught.value.verdict == mapped
+    assert not out.exists()
+
+
 # -- quick 261128-v47: a broken member the image check no longer reads whole ----------------
 
 
