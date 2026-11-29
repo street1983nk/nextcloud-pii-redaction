@@ -72,6 +72,28 @@ jobs:
           load: true
           tags: pii-sandbox:test
 
+      # Plan 02-24 asks for the image size of the test stage; the build log
+      # names only manifest sizes. The size of the loaded image on this
+      # architecture, one line in the log and in the step summary; a missing
+      # image or a size that is not a positive integer fails the run.
+      - name: Log the test stage image size
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          bytes=$(docker image inspect --format '{{.Size}}' pii-sandbox:test)
+          case "${bytes}" in
+            ''|*[!0-9]*)
+              echo "::error::pii-sandbox:test has no size: '${bytes}'"
+              exit 1
+              ;;
+          esac
+          test "${bytes}" -gt 0
+          mib=$((bytes / 1048576))
+          line="IMAGE-SIZE stage=test arch=${ARCH} bytes=${bytes} mib=${mib}"
+          echo "${line}"
+          echo "${line}" >> "${GITHUB_STEP_SUMMARY}"
+
       - name: Restore the models
         id: models
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
