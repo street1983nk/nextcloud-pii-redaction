@@ -6,24 +6,38 @@ decode bombs; whatever passes this module ends as render_failed with nothing lef
 an outage. This module is a narrow first line in front of it: a clear too_large where the count is
 exact and cheap, for raster images stored as package members, the carrier of the measured bomb
 (1800107_pdf.odt: 144 PNG members, 945,375,721 pixels). It never crashes, never hangs, never
-decodes or inflates anything and never descends into a member.
+decodes pixel data and never descends into a member; it inflates the first SNIFF_BYTES of every
+member and raster members whole (at most ZIP_MAX_MEMBER_BYTES).
 
 1. Runs after zipcheck.check_zip and xmlcheck.check_parts (sizes, count, ratios, names and
    encryption hold before a member is read). Each member is opened and its first SNIFF_BYTES bytes
-   are sniffed; only a raster signature leads to reading the whole member (at most
-   ZIP_MAX_MEMBER_BYTES). Every other member is closed after those bytes and counts 0.
+   are sniffed; only a raster signature leads to reading the whole member (zipfile stops at the
+   declared file_size, which check_images bounds by ZIP_MAX_MEMBER_BYTES first). Every other member
+   is closed after those bytes and counts 0.
 2. By bytes, not by name: at any path, with any extension; equal members count twice.
-3. Measured: PNG and APNG (acTL frames), JPEG (the first frame header before SOS, any SOF
-   variant), GIF (each frame as the larger of screen and descriptor), BMP (DIB header size 12, 40,
-   52, 56, 64, 108 or 124), TIFF (every IFD), WebP (ANMF frames).
-4. Strong signatures (PNG 8 bytes, GIF87a/GIF89a, RIFF....WEBP, TIFF II*\\0 / MM\\0*): an
-   unreadable header is too_large; random bytes hit them with at most 2^-32, so only a real or a
-   crafted image gets there. Weak signatures (JPEG FF D8 FF, BMP "BM"): an unreadable header counts
-   0; an obfuscated DOCX font (.odttf, first 32 bytes XORed) hits FF D8 FF with 2^-24 and BM with
-   2^-16. A weak header that parses counts, and the limits apply.
+3. Measured: PNG and APNG (the largest acTL num_frames, plus the default image when no fcTL comes
+   before the first IDAT), JPEG (the first frame header libjpeg get_sof accepts, any SOF variant,
+   markers found like libjpeg next_marker), GIF (each frame as the larger of screen and descriptor),
+   BMP (DIB header size 12 or 16 to 124 with planes 1 and a known bit count; an OS/2 "BA" bitmap
+   array by its first bitmap), TIFF (every IFD; a second ImageWidth or ImageLength in one IFD is
+   unreadable, libtiff keeps the first), WebP (ANMF frames).
+4. Words (quick 261129-74c). Damaged: a strong signature (PNG 8 bytes, GIF87a/GIF89a,
+   RIFF....WEBP, TIFF II*\\0 / MM\\0*) whose header cannot be read (cut, no IDAT, IEND first, zero
+   size, IFD cycle, duplicate size tag, unknown size type, broken VP8 start code, a 0x0 frame or an
+   unknown block before the first GIF frame): the image is broken, not big. Random bytes hit a
+   strong signature with at most 2^-32, so only a real or a crafted image gets there. Too_large:
+   the pixel limits, a member over ZIP_MAX_MEMBER_BYTES, a spent step budget, more than
+   GIF_MAX_FRAMES frames or extensions, more than TIFF_MAX_IFDS IFDs; work limits with the meaning
+   the runner gives the pre-check wall clock and RLIMIT_CPU. Weak signatures (JPEG FF D8 FF, BMP "BM"
+   and "BA") never say damaged: an unreadable header counts 0, since an obfuscated DOCX font (.odttf,
+   first 32 bytes XORed) hits FF D8 FF with 2^-24 and BM or BA with 2^-16 and must pass; a header
+   that parses counts with the limits, and a spent budget is too_large (it needs thousands of well
+   formed segments, which random bytes do not build: a random marker ends the walk within a few).
 5. Refused as too_large: BigTIFF, and raster formats without a parser here whose signature has 4
-   bytes or more (PSD, JPEG 2000 box and codestream, JPEG XL box, QOI, Sun raster, HEIF and AVIF,
-   XPM); their pixels cannot be bounded without decoding and they are rare in office documents.
+   bytes or more (PSD, JPEG 2000 box and codestream, JPEG XL box, QOI, Sun raster, HEIF and AVIF
+   by every brand, XPM, XPM2). They are not broken, so damaged would be false; their pixels cannot
+   be bounded without decoding, the too_large meaning of point 4; unsupported_format names the type
+   of the whole file and would mislead on a DOCX. They are rare in office documents.
 6. Left to the cap (count 0; RLIMIT_AS ends them as render_failed at worst): SVG and SVGZ (data
    URIs), office:binary-data and any other text member, gzip members, EMF, WMF, EMF+, SVM, EPS,
    PICT, MET, TGA, PCX, PDF members, OLE objects and nested ZIPs, the raster formats without a
@@ -34,11 +48,14 @@ decodes or inflates anything and never descends into a member.
    does not inflate members, xmlcheck reads every .xml and .rels part whole, and sanitize reads
    every member whole to write the copy, so such a package ends damaged in the sanitize child.
 8. Linear walks, header only: PNG chunks, JPEG segments, TIFF entries and WebP chunks are one step
-   each, at most STEP_FLOOR + len(member) // BYTES_PER_STEP; spent, the parse answers None (strong:
-   too_large, weak: 0). JPEG fill bytes are skipped by one regex search, no step. GIF counts its
-   frames and extension blocks (each at most GIF_MAX_FRAMES) and bounds its short sub-blocks.
-   TIFF reads at most TIFF_MAX_IFDS IFDs and detects cycles. Pixels are int products; nothing is
-   allocated by a declared size.
+   each, at most STEP_FLOOR + len(member) // BYTES_PER_STEP; spent, the member is too_large for
+   every kind. The JPEG walk finds the next marker (an FF followed by a byte other than 00 and FF)
+   with one regex search and checks the bytes it passed with a second one; both only move forward,
+   so fill and junk cost no step. More than JPEG_MAX_SKIPS runs of passed junk end the walk with
+   None, as LibreOffice jpegc.cxx gives up after more than 1000 libjpeg warnings. GIF counts its
+   frames and extension blocks (each at most GIF_MAX_FRAMES) and bounds its short sub-blocks; a
+   0x0 frame after counted frames ends the walk and keeps them. TIFF reads at most TIFF_MAX_IFDS
+   IFDs and detects cycles. Pixels are int products; nothing is allocated by a declared size.
 9. Limits: MAX_PACKAGE_PIXELS per package, MAX_IMAGE_PIXELS per frame; the sum stops at the first
    image over the total.
 
@@ -71,6 +88,7 @@ JPEG_SOI: Final = b"\xff\xd8"
 JPEG_SIGNATURE: Final = b"\xff\xd8\xff"  # as GraphicFormatDetector checkJPG
 GIF_SIGNATURES: Final = (b"GIF87a", b"GIF89a")
 BMP_SIGNATURE: Final = b"BM"
+OS2_ARRAY: Final = b"BA"  # OS/2 bitmap array; LibreOffice dibtools reads its first bitmap
 TIFF_SIGNATURES: Final = (b"II*\x00", b"MM\x00*")
 BIGTIFF_SIGNATURES: Final = (b"II+\x00", b"MM\x00+")
 RIFF: Final = b"RIFF"
@@ -86,9 +104,11 @@ REFUSED_SIGNATURES: Final = (
     b"/* XPM */",
     b"! XPM2",
 )
-HEIF_BRANDS: Final = frozenset({b"heic", b"heix", b"mif1", b"avif"})
+HEIF_BRANDS: Final = frozenset(
+    {b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"mif1", b"mif2", b"msf1", b"avif", b"avis"}
+)
 
-# Strong signatures refuse an unreadable header, weak ones count it 0 (decision 2 of quick 261128-v47).
+# Strong signatures: an unreadable header is damaged; weak ones count it 0 (quick 261129-74c).
 STRONG: Final = frozenset({"png", "gif", "tiff", "webp"})
 
 # JPEG (ITU T.81 B.1.1.3): frame headers SOF0 to SOF15 without DHT (C4), JPG (C8), DAC (CC);
@@ -97,7 +117,16 @@ JPEG_SOF: Final = frozenset(range(0xC0, 0xD0)) - {0xC4, 0xC8, 0xCC}
 JPEG_STANDALONE: Final = frozenset({0x01, *range(0xD0, 0xDA)})
 JPEG_SOS: Final = 0xDA
 JPEG_EOI: Final = 0xD9
-_JPEG_AFTER_FILL: Final = re.compile(rb"[^\xff]")
+# libjpeg get_sof: length 8 + 3 x Nf (JERR_BAD_LENGTH), 1 <= Nf <= MAX_COMPONENTS (JERR_COMPONENT_COUNT).
+JPEG_SOF_FIXED: Final = 8
+JPEG_MAX_COMPONENTS: Final = 10
+# LibreOffice jpegc.cxx ends the import after more than 1000 libjpeg warnings; next_marker warns once
+# (JWRN_EXTRANEOUS_DATA) per marker with passed junk.
+JPEG_MAX_SKIPS: Final = 1000
+# libjpeg next_marker: a marker is an FF followed by a byte other than 00 (stuffing) and FF (fill).
+# The lookbehind tests one byte per position, so a long fill run stays linear.
+_JPEG_MARKER: Final = re.compile(rb"(?<=\xff)[^\x00\xff]")
+_JPEG_NOT_FF: Final = re.compile(rb"[^\xff]")
 
 GIF_EXTENSION: Final = 0x21
 GIF_DESCRIPTOR: Final = 0x2C
@@ -106,10 +135,15 @@ GIF_FULL_SUB_BLOCK: Final = 255
 # LibreOffice composes a bitmap per frame; a GIF with more frames is not an office image.
 GIF_MAX_FRAMES: Final = 65_536
 
-# BITMAPCOREHEADER (12) and the BITMAPINFOHEADER family, as GraphicFormatDetector and wmfreader accept.
-DIB_HEADER_SIZES: Final = frozenset({12, 40, 52, 56, 64, 108, 124})
+# BITMAPCOREHEADER (12, u16 sizes) and every info header of 16 to 124 bytes (i32 sizes; OS/2 2.x
+# may stop after 16), read by their size field as LibreOffice dibtools does. Planes 1 and a known
+# bit count make the header plausible: random "BM" or "BA" bytes in a font pass it with about 2^-54.
 DIB_CORE: Final = 12
+DIB_MIN: Final = 16
+DIB_MAX: Final = 124
+DIB_BIT_COUNTS: Final = frozenset({0, 1, 2, 4, 8, 16, 24, 32})
 BMP_FILE_HEADER: Final = 14
+OS2_ARRAY_HEADER: Final = 14
 
 TIFF_WIDTH: Final = 256
 TIFF_LENGTH: Final = 257
@@ -141,11 +175,12 @@ def _too_large() -> Rejected:
 
 
 class _Spent(Exception):
-    """The step cap of a walk is spent; the parser answers None. Never leaves the module."""
+    """A work limit of a walk is reached (steps, GIF frames or extensions, TIFF IFDs); _parse turns
+    it into too_large. Never leaves the module."""
 
 
 # What a parser may hit on a crafted header; caught inside, the parser answers None.
-_BROKEN: Final = (struct.error, IndexError, ValueError, OverflowError, _Spent)
+_BROKEN: Final = (struct.error, IndexError, ValueError, OverflowError)
 
 
 class _Tally:
@@ -167,7 +202,7 @@ class _Tally:
 
 
 class _Steps:
-    """Structure steps a member's walk may take; spent, the walk ends with None."""
+    """Structure steps a member's walk may take; spent, the member is too_large."""
 
     __slots__ = ("left",)
 
@@ -186,7 +221,7 @@ _KINDS: Final = (
     ("tiff", TIFF_SIGNATURES),
     ("refused", (*BIGTIFF_SIGNATURES, *REFUSED_SIGNATURES)),
     ("jpeg", (JPEG_SIGNATURE,)),
-    ("bmp", (BMP_SIGNATURE,)),
+    ("bmp", (BMP_SIGNATURE, OS2_ARRAY)),
 )
 
 
@@ -219,17 +254,23 @@ def _png(data: bytes, steps: _Steps) -> Frames | None:
     area = _area(width, height)
     if length != 13 or area is None:
         return None
-    position, frames = 33, 1
+    position, frames, animated, default_is_frame = 33, 1, False, False
     while position + 8 <= len(data):
         steps.take()
         (length,) = struct.unpack_from(">I", data, position)
         kind = data[position + 4 : position + 8]
         if kind == b"IDAT":
-            return area, area * frames
+            # APNG 1.0: without an fcTL before the first IDAT the default image is decoded besides
+            # the num_frames frames of the animation.
+            extra = 1 if animated and not default_is_frame else 0
+            return area, area * (frames + extra)
         if kind == b"IEND":
             return None
         if kind == b"acTL" and length >= 8 and position + 16 <= len(data):
-            frames = max(struct.unpack_from(">I", data, position + 8)[0], 1)
+            # libpng keeps the first acTL; the largest of all never lowers the count.
+            frames, animated = max(frames, struct.unpack_from(">I", data, position + 8)[0]), True
+        if kind == b"fcTL" and animated:
+            default_is_frame = True
         position += 12 + length
     return None
 
@@ -237,18 +278,22 @@ def _png(data: bytes, steps: _Steps) -> Frames | None:
 def _jpeg(data: bytes, steps: _Steps) -> Frames | None:
     if not data.startswith(JPEG_SOI):
         return None
-    position = 2
+    position, skips = 2, 0
     while position < len(data):
         steps.take()
-        if data[position] != 0xFF:
+        # libjpeg next_marker: bytes up to an FF are discarded, then FF fill, then the marker; FF 00
+        # is discarded too. The marker byte sits at position + 1 or later, so the lookbehind never
+        # looks in front of the walk.
+        found = _JPEG_MARKER.search(data, position + 1)
+        if found is None:
             return None
-        # Fill bytes: any number of 0xFF in front of a marker, skipped at C speed without a step.
-        after = _JPEG_AFTER_FILL.search(data, position)
-        if after is None:
-            return None
-        position = after.start()
-        marker = data[position]
-        position += 1
+        marker_at = found.start()
+        if _JPEG_NOT_FF.search(data, position, marker_at - 1) is not None:
+            skips += 1
+            if skips > JPEG_MAX_SKIPS:
+                return None
+        marker = data[marker_at]
+        position = marker_at + 1
         if marker in JPEG_STANDALONE:
             if marker == JPEG_EOI:
                 return None
@@ -259,16 +304,23 @@ def _jpeg(data: bytes, steps: _Steps) -> Frames | None:
         if length < 2 or position + length > len(data):
             return None
         if marker in JPEG_SOF:
-            # Length (2), precision (1), height (2), width (2): the first frame header counts.
-            if length < 7:
-                return None
-            height, width = struct.unpack_from(">HH", data, position + 3)
-            area = _area(width, height)
-            return None if area is None else (area, area)
+            return _jpeg_frame(data, position, length)
         if marker == JPEG_SOS:
             return None
         position += length
     return None
+
+
+def _jpeg_frame(data: bytes, position: int, length: int) -> Frames | None:
+    """The first frame header counts when libjpeg get_sof takes it: length (2), precision (1),
+    height (2), width (2), Nf (1), 3 bytes per component; width and height positive."""
+    if length < JPEG_SOF_FIXED:
+        return None
+    height, width, components = struct.unpack_from(">HHB", data, position + 3)
+    if not 1 <= components <= JPEG_MAX_COMPONENTS or length != JPEG_SOF_FIXED + 3 * components:
+        return None
+    area = _area(width, height)
+    return None if area is None else (area, area)
 
 
 class _GifWalk:
@@ -321,7 +373,9 @@ def _gif_block(data: bytes, position: int, screen: int, walk: _GifWalk) -> int |
     width, height, flags = struct.unpack_from("<HHB", data, position + 5)
     area = _area(width, height)
     if area is None:
-        raise ValueError  # a frame without pixels is a broken header, not trailing bytes
+        if walk.frames:
+            return None  # after counted frames the walk ends here and keeps them
+        raise ValueError  # before the first frame, a frame without pixels is a broken header
     # LibreOffice composes every frame onto a canvas that holds the frame.
     walk.frame(max(screen, area))
     position += 10 + (3 << ((flags & 7) + 1) if flags & 0x80 else 0)
@@ -346,17 +400,24 @@ def _gif(data: bytes, _steps: _Steps) -> Frames | None:
 
 
 def _bmp(data: bytes, _steps: _Steps) -> Frames | None:
-    # File header (14), DIB header size (4), then width and height.
-    if not data.startswith(BMP_SIGNATURE) or len(data) < BMP_FILE_HEADER + 4:
+    # An OS/2 bitmap array (14 byte header) counts its first bitmap file. File header (14), DIB
+    # header size (4), width, height, planes, bit count.
+    base = OS2_ARRAY_HEADER if data.startswith(OS2_ARRAY) else 0
+    if data[base : base + 2] != BMP_SIGNATURE:
         return None
-    (size,) = struct.unpack_from("<I", data, BMP_FILE_HEADER)
-    if size not in DIB_HEADER_SIZES or len(data) < BMP_FILE_HEADER + size:
+    start = base + BMP_FILE_HEADER
+    if len(data) < start + 4:
+        return None
+    (size,) = struct.unpack_from("<I", data, start)
+    if not (size == DIB_CORE or DIB_MIN <= size <= DIB_MAX) or len(data) < start + size:
         return None
     if size == DIB_CORE:
-        width, height = struct.unpack_from("<HH", data, BMP_FILE_HEADER + 4)
+        width, height, planes, bits = struct.unpack_from("<HHHH", data, start + 4)
     else:
-        width, height = struct.unpack_from("<ii", data, BMP_FILE_HEADER + 4)
+        width, height, planes, bits = struct.unpack_from("<iiHH", data, start + 4)
         height = abs(height)
+    if planes != 1 or bits not in DIB_BIT_COUNTS:
+        return None
     area = _area(width, height)
     return None if area is None else (area, area)
 
@@ -369,25 +430,30 @@ def _tiff(data: bytes, steps: _Steps) -> Frames | None:
     seen: set[int] = set()
     largest = total = 0
     while offset:
-        if offset in seen or len(seen) >= TIFF_MAX_IFDS or offset + 2 > len(data):
+        if offset in seen or offset + 2 > len(data):
             return None
+        if len(seen) >= TIFF_MAX_IFDS:
+            raise _Spent
         seen.add(offset)
         (count,) = struct.unpack_from(order + "H", data, offset)
         end = offset + 2 + 12 * count
         if end + 4 > len(data):
             return None
-        size = {TIFF_WIDTH: 0, TIFF_LENGTH: 0}
+        size: dict[int, int] = {}
         for entry in range(offset + 2, end, 12):
             steps.take()
             tag, kind = struct.unpack_from(order + "HH", data, entry)
+            if tag not in (TIFF_WIDTH, TIFF_LENGTH):
+                continue
             if tag in size:
-                if kind == TIFF_SHORT:
-                    size[tag] = struct.unpack_from(order + "H", data, entry + 8)[0]
-                elif kind == TIFF_LONG:
-                    size[tag] = struct.unpack_from(order + "I", data, entry + 8)[0]
-                else:
-                    return None
-        area = _area(size[TIFF_WIDTH], size[TIFF_LENGTH])
+                return None  # libtiff keeps the first of a duplicate tag, a count of the last would lie
+            if kind == TIFF_SHORT:
+                size[tag] = struct.unpack_from(order + "H", data, entry + 8)[0]
+            elif kind == TIFF_LONG:
+                size[tag] = struct.unpack_from(order + "I", data, entry + 8)[0]
+            else:
+                return None
+        area = _area(size.get(TIFF_WIDTH, 0), size.get(TIFF_LENGTH, 0))
         if area is None:
             return None
         largest, total = max(largest, area), total + area
@@ -441,8 +507,11 @@ _RASTER_PARSERS: Final[dict[str, Callable[[bytes, _Steps], Frames | None]]] = {
 
 
 def _parse(kind: str, data: bytes) -> Frames | None:
+    """The frames of a raster member, None for an unreadable header; a spent walk is too_large."""
     try:
         return _RASTER_PARSERS[kind](data, _Steps(len(data)))
+    except _Spent:
+        raise _too_large() from None
     except _BROKEN:
         return None
 
@@ -458,11 +527,12 @@ def _measure(data: bytes, tally: _Tally) -> None:
     if frames is not None:
         tally.add(*frames)
     elif kind in STRONG:
-        raise _too_large()
+        raise Rejected("damaged")  # a real or crafted image whose header cannot be read
 
 
 def member_pixels(data: bytes) -> int:
-    """The pixels of one member; raises Rejected("too_large") over a limit or on an unreadable image."""
+    """The pixels of one member; raises Rejected("too_large") over a limit, on a spent walk or a
+    format without a parser, Rejected("damaged") on a strong signature with an unreadable header."""
     tally = _Tally()
     _measure(data, tally)
     return tally.pixels
@@ -483,9 +553,8 @@ def check_images(path: Path) -> ImageReport:
                     head = stream.read(SNIFF_BYTES)
                     if sniff(head) == "other":
                         continue
-                    data = head + stream.read(ZIP_MAX_MEMBER_BYTES + 1 - len(head))
-                if len(data) > ZIP_MAX_MEMBER_BYTES:
-                    raise _too_large()
+                    # ZipExtFile stops at file_size (bounded above); a short member is a CRC error.
+                    data = head + stream.read()
                 _measure(data, tally)
     except _UNREADABLE:
         raise Rejected("damaged") from None
