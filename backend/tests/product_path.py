@@ -52,6 +52,8 @@ class Nextcloud:
     stages: list[str] = field(default_factory=list)
     acks: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
     jail_marks: int = 0
+    # The real probe.mark_jail_failed where a test wants /status to see it (quick 261129-ocx).
+    on_jail_failed: Callable[[], None] | None = None
 
     async def claim(self, _client: object) -> nc.Claim | None:
         return self.claims.pop(0) if self.claims else None
@@ -83,6 +85,8 @@ class Nextcloud:
 
     def mark_jail_failed(self) -> None:
         self.jail_marks += 1
+        if self.on_jail_failed is not None:
+            self.on_jail_failed()
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,13 +116,20 @@ Convert = Callable[..., Awaitable[Path]]
 
 
 async def run_product(
-    source: Path, job_id: int, root: Path, convert: Convert, run_child: Callable[..., Awaitable[None]] = child.run_child
+    source: Path,
+    job_id: int,
+    root: Path,
+    convert: Convert,
+    run_child: Callable[..., Awaitable[None]] = child.run_child,
+    mark_jail_failed: Callable[[], None] | None = None,
 ) -> ProductRun:
     """The analyze task of source as job job_id, its work folder and state below root.
 
-    run_child is the real one in the container; only the tests of the harness itself replace it.
+    run_child is the real one in the container; only the tests of the harness itself replace it,
+    and the exit 71 proof of test_container_ar_risks.py, which adds a read path to it.
+    mark_jail_failed is called besides the count on exit 71 (the real probe.mark_jail_failed there).
     """
-    world = Nextcloud(source)
+    world = Nextcloud(source, on_jail_failed=mark_jail_failed)
     world.claims.append(
         nc.Claim(
             job_id=job_id,

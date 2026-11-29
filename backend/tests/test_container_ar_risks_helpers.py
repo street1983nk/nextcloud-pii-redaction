@@ -166,7 +166,8 @@ def test_the_flood_probe_takes_a_bounded_limit_and_the_setsid_word() -> None:
 def test_positive_control_the_flood_probe_forks_exactly_its_limit(tmp_path: Path, setsid: bool) -> None:
     out = tmp_path / "flood.json"
     argv = [sys.executable, "-I", str(FLOOD), "3", "0", str(out), *(["setsid"] if setsid else [])]
-    result = subprocess.run(argv, check=False, timeout=60)  # noqa: S603 - the probe of this repository
+    # Its own session, as run_child starts every child: the probe leads its group.
+    result = subprocess.run(argv, check=False, timeout=60, start_new_session=True)  # noqa: S603 - the probe here
     assert result.returncode == 0
     answer = json.loads(out.read_text(encoding="utf-8"))
     assert answer["done"] is True
@@ -193,7 +194,8 @@ def test_the_flood_probe_writes_its_group_before_it_forks(tmp_path: Path) -> Non
         import os
         import signal
 
-        os.killpg(process.pid, signal.SIGKILL)
+        if sys.platform != "win32":
+            os.killpg(process.pid, signal.SIGKILL)
         process.wait(timeout=10)
 
 
