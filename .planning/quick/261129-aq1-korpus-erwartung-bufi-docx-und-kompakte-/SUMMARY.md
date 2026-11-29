@@ -96,3 +96,14 @@ ruff check and format (148 files) green; pyright latest 0 errors; vulture clean.
 4. bmp_dib_14 has no compact variant; the stream twin answers it.
 
 Push pending (owner).
+
+## CI result (run 46238932211, commit 0a0e9ff, 29.11.2026)
+
+All workflows green; Container suite amd64 41 passed (11:33), arm64 40 passed, 1 skipped.
+
+- SOFFICE-CORPUS-REFUSAL on both arches: BMBF_BuFI-2024_Hauptband_pdf.docx and 1913500_pdf.docx check=zip verdict=too_large limit=member; 1800107_pdf.docx and .odt check=image verdict=too_large limit=package. The local reading holds for CI: proven.
+- bmp_stream_twin (192 MB stream, unreadable header, no decode possible): VmHWM delta 149,276 KiB, the same as the five ambiguous 7ze rows (bmp_dib_14, bmp_planes_0, bmp_planes_7, bmp_bits_3, bmp_ba_small_first: 148,372 to 150,116 KiB). Those deltas are the stream read, not decoding: measurement risk 7 confirmed, the rows read as not decoded.
+- Compact RLE rows against ctl_bmp_rle8 (delta 40,452 KiB, decoded=yes) and bmp_rle4_valid (decoded=yes): bmp_rle8_planes_0, bmp_rle8_planes_7, bmp_rle8_bits_3 and bmp_ba_rle8_large_second all decoded=no (delta under 100 KiB). LibreOffice refuses implausible BMP headers and reads only the first bitmap of a BA array: the image check's rules are confirmed, no code change.
+- ctl_tiff_deflate delta 524,592 KiB against ctl_tiff 711,080 KiB: 186,488 KiB less, about the 187,500 KiB of the uncompressed stream; the uncompressed controls held the stream as well.
+
+Every open risk of 261129-7ze and 261129-aq1 is closed by measurement; no follow-up code change.
