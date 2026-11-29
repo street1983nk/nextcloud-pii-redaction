@@ -419,7 +419,7 @@ def test_jpeg_markers_are_found_past_stray_bytes(ic: ModuleType) -> None:
     assert ic.member_pixels(jpeg_with_junk(65_500, 65_500, 1001)) == 0
     assert ic.member_pixels(jpeg_with_junk(100, 50, 1)) == 5000
     assert ic.member_pixels(jpeg_with_junk(100, 50, 0)) == 5000
-    assert ic.member_pixels(b"\xff\xd8" + b"stray" + jpeg_header(100, 50)[2:]) == 5000
+    assert ic.member_pixels(b"\xff\xd8" + JPEG_EMPTY_COM + b"stray" + jpeg_header(100, 50)[2:]) == 5000
 
 
 def test_a_jpeg_step_flood_is_too_large(ic: ModuleType) -> None:
