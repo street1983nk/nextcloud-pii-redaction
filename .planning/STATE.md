@@ -178,3 +178,4 @@ Resume file: None
 | 261129-aq1 | 2026-11-29 | corpus expectation of the BuFI docx and compact BMP/TIFF risk cases | done, push pending |
 | 261129-daj | 2026-11-29 | render_timeout card: owner text, docx fixture, French non-breaking hyphen | done, push pending |
 | 261129-do6 | 2026-11-29 | French pronoun hyphens protected with U+2011 in the whole catalogue | done, push pending |
+| 261129-fh2 | 2026-11-29 | French render_timeout check scoped to the paragraph with PDF, count before text (strict mode violation, HaRP run 46244508319) | done, push pending |
