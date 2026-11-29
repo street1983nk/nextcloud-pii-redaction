@@ -143,6 +143,7 @@ PHP_ROOT = REPO_ROOT / "php"
 PHP_L10N = PHP_ROOT / "l10n"
 PHP_LANGUAGES = ("de", "de_DE", "en", "fr")
 NBSP = chr(0x00A0)
+NB_HYPHEN = chr(0x2011)
 NARROW_NBSP = chr(0x202F)
 ELLIPSIS = chr(0x2026)
 GUILLEMET_OPEN = chr(0x00AB)
@@ -340,15 +341,31 @@ def test_self_the_text_extraction_finds_t_and_n_calls() -> None:
 
 # -- quick 261128-st4: the card of render_timeout -------------------------------------------
 
+#
+# Owner acceptance 29.11.2026 (quick 261129-daj): new second line, German byte exact as
+# approved. The French line broke at the hyphen of "celui-ci" at 375 px, so the new French
+# text joins both pronoun hyphens with U+2011 NON-BREAKING HYPHEN.
+
 RENDER_TIMEOUT_TITLE = "The document is too complex to convert"
-RENDER_TIMEOUT_REMEDY = "Upload it as PDF and analyse that."
+RENDER_TIMEOUT_REMEDY = "Save it as PDF, upload it and check again."
+OLD_RENDER_TIMEOUT_REMEDY = "Upload it as PDF and analyse that."
+RENDER_TIMEOUT_FR_REMEDY = "Enregistrez" + NB_HYPHEN + "le en PDF, téléversez" + NB_HYPHEN + "le et relancez l'analyse."
 RENDER_TIMEOUT_TEXTS = {
-    "de": ("Das Dokument ist zu aufwendig für die Umwandlung", "Als PDF hochladen und diese analysieren."),
-    "de_DE": ("Das Dokument ist zu aufwendig für die Umwandlung", "Als PDF hochladen und diese analysieren."),
+    "de": ("Das Dokument ist zu aufwendig für die Umwandlung", "Als PDF speichern, hochladen und erneut prüfen."),
+    "de_DE": ("Das Dokument ist zu aufwendig für die Umwandlung", "Als PDF speichern, hochladen und erneut prüfen."),
     "en": (RENDER_TIMEOUT_TITLE, RENDER_TIMEOUT_REMEDY),
-    "fr": ("Le document est trop complexe pour la conversion", "Téléversez-le en PDF et analysez celui-ci."),
+    "fr": ("Le document est trop complexe pour la conversion", RENDER_TIMEOUT_FR_REMEDY),
 }
 TOO_LARGE_REMEDY = "It exceeds a safety limit. Split it into smaller files or reduce the images."
+# An ASCII hyphen-minus between a letter and a French clitic pronoun is a line break
+# opportunity in every browser; U+2011 is not.
+FRENCH_CLITICS = ("le", "la", "les", "lui", "leur", "moi", "toi", "nous", "vous", "en", "y", "ci", "là")
+_BREAKABLE_HYPHEN = re.compile(r"[^\W\d_]+-(?:" + "|".join(FRENCH_CLITICS) + r")\b")
+
+
+def breakable_hyphen_findings(text: str) -> list[str]:
+    """Every word that joins a letter and a French clitic with a plain, breakable hyphen."""
+    return _BREAKABLE_HYPHEN.findall(text)
 
 
 def _js_catalogue(language: str) -> dict[str, Value]:
@@ -364,6 +381,7 @@ def test_the_render_timeout_card_is_in_every_language() -> None:
     case = case[: case.index("case '", len("case 'render_timeout':"))]
     assert f"'{RENDER_TIMEOUT_TITLE}'" in case
     assert f"'{RENDER_TIMEOUT_REMEDY}'" in case
+    assert OLD_RENDER_TIMEOUT_REMEDY not in vue
     catalogues = load_php_catalogues()
     for language, (title, remedy) in RENDER_TIMEOUT_TEXTS.items():
         for source, catalogue in (
@@ -372,8 +390,27 @@ def test_the_render_timeout_card_is_in_every_language() -> None:
         ):
             assert catalogue.get(RENDER_TIMEOUT_TITLE) == title, source
             assert catalogue.get(RENDER_TIMEOUT_REMEDY) == remedy, source
+            assert OLD_RENDER_TIMEOUT_REMEDY not in catalogue, source
     assert "für" in RENDER_TIMEOUT_TEXTS["de"][0]
+    assert "prüfen" in RENDER_TIMEOUT_TEXTS["de"][1]
     assert catalogues["de"] == catalogues["de_DE"]
+
+
+def test_the_render_timeout_remedy_keeps_its_pronoun_hyphens_together() -> None:
+    for source, catalogue in (("fr.json", load_php_catalogues()["fr"]), ("fr.js", _js_catalogue("fr"))):
+        remedy = catalogue.get(RENDER_TIMEOUT_REMEDY, "")
+        assert isinstance(remedy, str), source
+        assert remedy.count(NB_HYPHEN) == 2, source
+        assert breakable_hyphen_findings(remedy) == [], source
+
+
+def test_self_breakable_hyphen_check_fires_on_a_plain_hyphen() -> None:
+    assert breakable_hyphen_findings("Enregistrez-le en PDF") == ["Enregistrez-le"]
+    assert breakable_hyphen_findings("analysez celui-ci.") == ["celui-ci"]
+    assert breakable_hyphen_findings("Enregistrez" + NB_HYPHEN + "le en PDF") == []
+    assert breakable_hyphen_findings("celui" + NB_HYPHEN + "ci") == []
+    assert breakable_hyphen_findings(RENDER_TIMEOUT_FR_REMEDY) == []
+    assert breakable_hyphen_findings("PDF/UA-1 et 2026-114") == []
 
 
 def test_the_too_large_card_keeps_its_text_for_the_pixel_check() -> None:

@@ -204,6 +204,29 @@ def closed_list_problems(helpers: str) -> list[str]:
     return problems
 
 
+# render_timeout only arises in the soffice step (DOCX/ODT), so its forged state runs on
+# the DOCX fixture; every other failure reason stays on the PDF (owner 29.11.2026).
+FAILURE_FILES_WANTED = {"render_timeout": "DOCX"}
+
+
+def failure_file_problems(spec: str, helpers: str) -> list[str]:
+    problems = []
+    match = re.search(r"const FAILURE_FILES\b[^=]*=\s*\{(.*?)\}", spec, re.DOTALL)
+    if match is None:
+        problems.append("review.spec.ts has no FAILURE_FILES")
+    else:
+        pairs = dict(re.findall(r"(\w+)\s*:\s*(\w+)", match.group(1)))
+        if pairs != FAILURE_FILES_WANTED:
+            problems.append(f"FAILURE_FILES is {pairs}, expected {FAILURE_FILES_WANTED}")
+    if not re.search(r"baseJob\(who, testInfo, ", spec):
+        problems.append("review.spec.ts does not pass the file to baseJob")
+    if "export const DOCX = 'Antrag.docx'" not in helpers:
+        problems.append("helpers.ts DOCX is not 'Antrag.docx'")
+    if not re.search(r"export async function baseJob\([^)]*name: string = PDF", helpers):
+        problems.append("helpers.ts baseJob takes no file name defaulting to PDF")
+    return problems
+
+
 def hygiene_problems(texts: dict[str, str]) -> list[str]:
     problems = []
     for name, text in texts.items():
@@ -238,6 +261,10 @@ def test_the_forged_values_come_from_the_closed_lists_of_the_server() -> None:
     # Positive control: the PHP enums were read at all.
     assert "review" in php_cases("Status.php")
     assert "render_failed" in php_cases("Reason.php")
+
+
+def test_the_render_timeout_state_runs_on_a_docx() -> None:
+    assert failure_file_problems(read("review.spec.ts"), read("helpers.ts")) == []
 
 
 def test_no_fixed_waits_and_no_only() -> None:
@@ -295,6 +322,31 @@ def test_self_tag_check_finds_a_missing_tag_and_a_wrong_invert() -> None:
 def test_self_closed_list_check_finds_an_extra_value() -> None:
     helpers = read("helpers.ts").replace("\t'confirm',\n] as const;", "\t'confirm',\n\t'invented',\n] as const;")
     assert closed_list_problems(helpers) == ["STATUSES in helpers.ts differs from php/lib/Model/Status.php"]
+
+
+def test_self_failure_file_check_finds_a_pdf_and_a_second_reason() -> None:
+    helpers = (
+        "export const DOCX = 'Antrag.docx';\n"
+        "export async function baseJob(who: User, testInfo: TestInfo, name: string = PDF): Promise<number> {"
+    )
+    good = "const FAILURE_FILES: Partial<Record<R, string>> = { render_timeout: DOCX };\nbaseJob(who, testInfo, file)"
+    assert failure_file_problems(good, helpers) == []
+    assert failure_file_problems(good.replace("render_timeout: DOCX", "render_timeout: PDF"), helpers) == [
+        "FAILURE_FILES is {'render_timeout': 'PDF'}, expected {'render_timeout': 'DOCX'}"
+    ]
+    assert failure_file_problems(good.replace("DOCX }", "DOCX, render_failed: DOCX }"), helpers) == [
+        "FAILURE_FILES is {'render_timeout': 'DOCX', 'render_failed': 'DOCX'}, expected {'render_timeout': 'DOCX'}"
+    ]
+    assert failure_file_problems("baseJob(who, testInfo);", helpers) == [
+        "review.spec.ts has no FAILURE_FILES",
+        "review.spec.ts does not pass the file to baseJob",
+    ]
+    assert failure_file_problems(good, helpers.replace("'Antrag.docx'", "'Other.docx'")) == [
+        "helpers.ts DOCX is not 'Antrag.docx'"
+    ]
+    assert failure_file_problems(good, helpers.replace(", name: string = PDF", "")) == [
+        "helpers.ts baseJob takes no file name defaulting to PDF"
+    ]
 
 
 def test_self_hygiene_check_finds_a_fixed_wait_and_only() -> None:
