@@ -177,3 +177,4 @@ Resume file: None
 | 261129-7ze | 2026-11-29 | risk proof: LibreOffice image decoding against the image check, in the container | done, push pending |
 | 261129-aq1 | 2026-11-29 | corpus expectation of the BuFI docx and compact BMP/TIFF risk cases | done, push pending |
 | 261129-daj | 2026-11-29 | render_timeout card: owner text, docx fixture, French non-breaking hyphen | done, push pending |
+| 261129-do6 | 2026-11-29 | French pronoun hyphens protected with U+2011 in the whole catalogue | done, push pending |

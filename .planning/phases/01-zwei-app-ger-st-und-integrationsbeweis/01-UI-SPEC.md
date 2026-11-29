@@ -401,7 +401,7 @@ Regeln:
 | Bildunterschrift bekannt | Seite 1 von %s | Page 1 of %s | Page 1 sur %s |
 | Bildunterschrift unbekannt | Seite 1 | Page 1 | Page 1 |
 | Seite nicht abrufbar, Titel | Seite 1 ist gerade nicht abrufbar | Page 1 cannot be loaded | La page 1 n'est pas disponible |
-| Seite nicht abrufbar, Satz | Erneut laden. Bleibt der Fehler, die Verwaltung informieren. | Load it again. If it persists, tell your administrators. | Rechargez-la. Si l'erreur persiste, prévenez l'administration. |
+| Seite nicht abrufbar, Satz | Erneut laden. Bleibt der Fehler, die Verwaltung informieren. | Load it again. If it persists, tell your administrators. | Rechargez‑la. Si l'erreur persiste, prévenez l'administration. |
 | Knopf Erneut laden | Erneut laden | Load again | Recharger |
 | Kopie wird angelegt, Titel | Kopie wird angelegt | Creating the copy | Création de la copie |
 | Kopie wird angelegt, Satz | Das Original bleibt unverändert. | The original stays unchanged. | L'original reste inchangé. |
@@ -429,8 +429,8 @@ Fehlgeschlagen je Grund (Fehlerkarte, Titel / Satz):
 
 | Grund | DE | EN | FR |
 |-------|----|----|----|
-| `render_failed` | Die Datei ließ sich nicht darstellen / Sie ist vielleicht beschädigt. Als PDF speichern und diese analysieren. | The file could not be displayed / It may be damaged. Save it as PDF and analyse that. | Le fichier n'a pas pu être affiché / Il est peut-être endommagé. Enregistrez-le en PDF et analysez celui-ci. |
-| `out_of_memory` | Zu wenig Arbeitsspeicher / Die Analyse wurde abgebrochen. Später neu starten. | Not enough memory / The analysis was stopped. Start it again later. | Mémoire insuffisante / L'analyse a été interrompue. Relancez-la plus tard. |
+| `render_failed` | Die Datei ließ sich nicht darstellen / Sie ist vielleicht beschädigt. Als PDF speichern und diese analysieren. | The file could not be displayed / It may be damaged. Save it as PDF and analyse that. | Le fichier n'a pas pu être affiché / Il est peut-être endommagé. Enregistrez‑le en PDF et analysez celui‑ci. |
+| `out_of_memory` | Zu wenig Arbeitsspeicher / Die Analyse wurde abgebrochen. Später neu starten. | Not enough memory / The analysis was stopped. Start it again later. | Mémoire insuffisante / L'analyse a été interrompue. Relancez‑la plus tard. |
 | `repeatedly_stuck` | Die Analyse kam nicht voran / Nach drei Versuchen beendet. Die Verwaltung informieren. | The analysis got stuck / Stopped after three attempts. Tell your administrators. | L'analyse s'est bloquée / Arrêtée après trois tentatives. Prévenez l'administration. |
 | `backend_state_lost` | Zwischendaten fehlen / Das Backend wurde zurückgesetzt. Die Datei neu analysieren. | Intermediate data missing / The backend was reset. Analyse the file again. | Données intermédiaires manquantes / Le backend a été réinitialisé. Relancez l'analyse. |
 | `target_not_writable` | Kopie nicht angelegt / Im Ordner des Originals fehlt das Schreibrecht. Danach neu analysieren. | Copy not created / The folder of the original is not writable. Analyse again afterwards. | Copie non créée / Le dossier de l'original n'est pas modifiable. Relancez ensuite l'analyse. |
@@ -457,7 +457,7 @@ Versionen stehen nur in der Versionszeile, nie im Banner.
 | Sektionsname | PII Redaction | PII Redaction | PII Redaction |
 | h2 | Verbindung zum Backend | Connection to the backend | Connexion au backend |
 | `ok` | Beide Apps sind verbunden. | Both apps are connected. | Les deux applications sont connectées. |
-| `version_patch_differs` | Kleiner Versionsunterschied. Analysen laufen, beim nächsten Update angleichen. | Minor version difference. Analyses run; align both apps at the next update. | Petite différence de version. Les analyses fonctionnent, alignez-les à la prochaine mise à jour. |
+| `version_patch_differs` | Kleiner Versionsunterschied. Analysen laufen, beim nächsten Update angleichen. | Minor version difference. Analyses run; align both apps at the next update. | Petite différence de version. Les analyses fonctionnent, alignez‑les à la prochaine mise à jour. |
 | `version_drift` | Die Versionen passen nicht zusammen. Bis beide gleich sind, startet keine Analyse. | The versions do not match. No analysis starts until both are the same. | Les versions ne correspondent pas. Aucune analyse ne démarre tant qu'elles diffèrent. |
 | `backend_missing` | Das Backend ist nicht installiert. Ohne es startet keine Analyse. | The backend is not installed. Without it, no analysis starts. | Le backend n'est pas installé. Sans lui, aucune analyse ne démarre. |
 | `backend_disabled` | Das Backend ist deaktiviert. Bis es wieder läuft, startet keine Analyse. | The backend is disabled. No analysis starts until it is enabled again. | Le backend est désactivé. Aucune analyse ne démarre tant qu'il n'est pas réactivé. |
