@@ -175,3 +175,4 @@ Resume file: None
 | 261129-74c | 2026-11-29 | v47 review fixes: TIFF duplicate tags, JPEG marker search, BMP headers, APNG default image, damaged for unreadable headers | done, push pending |
 | 261129-82f | 2026-11-29 | 74c review 2: JPEG length 0, BMP over 124, bounded member read, GIF 0x0, APNG frames | done, push pending |
 | 261129-7ze | 2026-11-29 | risk proof: LibreOffice image decoding against the image check, in the container | done, push pending |
+| 261129-aq1 | 2026-11-29 | corpus expectation of the BuFI docx and compact BMP/TIFF risk cases | done, push pending |
