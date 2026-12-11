@@ -263,9 +263,9 @@ async def _listening_side(target: Callable[[], tuple[str, int] | None]) -> dict[
     return {"bind_numeric": numeric, "bind_named_without": named_without, "bind_named_with": named_with}
 
 
-def _run(mode: str) -> dict[str, object]:
+def _run(mode: str, answer: dict[str, object]) -> None:
+    """Fill answer; the caller keeps whatever is in it when a step raises."""
     allowed_canary, foreign_canary = Canary(), Canary()
-    answer: dict[str, object] = {}
     try:
         os.environ["NEXTCLOUD_URL"] = f"http://127.0.0.1:{allowed_canary.port}"
         sys.addaudithook(_recorder)
@@ -287,7 +287,6 @@ def _run(mode: str) -> dict[str, object]:
         answer["canary_foreign"] = foreign_canary.connections
         allowed_canary.stop()
         foreign_canary.stop()
-    return answer
 
 
 def main(argv: list[str]) -> int:
@@ -296,7 +295,7 @@ def main(argv: list[str]) -> int:
     out, mode = argv
     answer: dict[str, object] = {"mode": mode, "error": ""}
     try:
-        answer.update(_run(mode))
+        _run(mode, answer)
     except Exception as exc:  # a broken probe says so in its answer, it never ends as a traceback
         answer["error"] = f"{type(exc).__name__}: {exc}"
     answer["blocked"] = len(BLOCKED)
