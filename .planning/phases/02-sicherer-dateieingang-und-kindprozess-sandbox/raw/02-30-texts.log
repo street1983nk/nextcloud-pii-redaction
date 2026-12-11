@@ -324,3 +324,182 @@ Der Plan nennt Zeilennummern für Task 3. Gegengeprüfte Lage am 12.12.2026
 
 Eine Abweichung zum Plan: der Plan nennt für die letzte Stelle in apply()
 "Zeile 437", sie liegt auf 442. Alle übrigen Zeilennummern des Plans stimmen.
+Der Orchestrator hat das am 12.12.2026 nachgeprüft und bestätigt: `apply()`
+beginnt auf 432, die Zuweisung steht auf 442.
+
+
+7. TASK 3: FELD, KARTE, KATALOGE UND TESTS, AM 12.12.2026
+---------------------------------------------------------
+Reihenfolge mit Absicht: erst das Tor, dann der Code. So ist belegt, dass das
+Tor ohne die Umsetzung rot ist, und nicht nur, dass es hinterher grün ist.
+
+7.1 Das neue Tor war rot, bevor es Code gab
+  Drei Tests in backend/tests/test_trilingual.py:
+    test_the_owner_protection_note_is_in_every_language
+    test_the_owner_protection_note_sits_behind_the_macro_note_on_the_review_page
+    test_self_the_owner_protection_check_fires_on_a_dropped_and_on_an_untranslated_note
+
+  cd backend && uv run pytest -q tests/test_trilingual.py -k "owner_protection"
+    2 failed, 1 passed, 29 deselected
+    EXIT=1
+  Die beiden Befunde, wörtlich:
+    AssertionError: assert ['de.json de:...r empty', ...] == []
+      Left contains 8 more items, first extra item:
+      'de.json de: the owner protection note is missing or empty'
+    ValueError: substring not found   (vue.index("job.ownerProtectionDropped"))
+  Acht Befunde sind genau die acht Katalogdateien, der zweite Befund die
+  fehlende Karte. Der Selbsttest war schon grün, weil er die Prüffunktion gegen
+  erfundene Kataloge hält und nicht das Repository liest.
+
+7.2 Erste Fassung des Reihenfolge-Tests war falsch, belegt
+  Der Test verglich mit dem ERSTEN `class="pii-review__actions"` der Datei.
+  Davon gibt es zwei: einen auf Zeile 52 (Fehlerzustand) und einen auf Zeile
+  130 (Bereit-Zustand). Der Test schlug deshalb nach der Umsetzung noch fehl:
+    assert macro < note < actions
+    E assert 3900 < 1373
+  Berichtigt: der Aktionsblock wird ab der Makro-Karte gesucht
+  (`vue.index('class="pii-review__actions"', macro)`). Nicht stillschweigend
+  geändert, sondern hier festgehalten.
+
+7.3 Gegenprobe der endgültigen Fassung, zweimal, mit byteweiser Rückkehr
+  Vorher gesichert und Prüfsummen genommen (backend/tests/out/backup/):
+    md5sum php/src/ReviewPlaceholder.vue php/l10n/*.json php/l10n/*.js
+
+  (a) Vue-Karte und en.json auf HEAD zurückgesetzt
+      git show HEAD:php/src/ReviewPlaceholder.vue > php/src/ReviewPlaceholder.vue
+      git show HEAD:php/l10n/en.json > php/l10n/en.json
+      cd backend && uv run pytest -q tests/test_trilingual.py -k "owner_protection"
+        2 failed, 1 passed, 29 deselected
+        EXIT=1
+        ValueError: substring not found  (v-if="job.ownerProtectionDropped")
+
+  (b) Nur eine einzige Datei zurückgesetzt, fr.js, alles andere eingebaut
+      git show HEAD:php/l10n/fr.js > php/l10n/fr.js
+      cd backend && uv run pytest -q tests/test_trilingual.py -k "owner_protection"
+        AssertionError: assert ['fr.js fr: t...ing or empty'] == []
+          Left contains one more item:
+          'fr.js fr: the owner protection note is missing or empty'
+        1 failed, 2 passed, 29 deselected
+        EXIT=1
+      Genau ein Befund, und er nennt die js-Hälfte des Paares. Damit ist belegt,
+      dass das Tor beide Dateien eines Sprachpaares prüft, nicht nur die json.
+
+  (c) Zurück aus der Sicherung, byteweise geprüft
+      cp backend/tests/out/backup/... php/...
+      md5sum -c backend/tests/out/backup/vorher.md5
+        alle neun Dateien: OK
+        MD5_EXIT=0
+
+7.4 Ein Fehler, den ich selbst eingebaut und behoben habe (Zeilenenden)
+  Das Einfügeskript nutzte zuerst `Path.write_text`. Auf Windows übersetzt das
+  "\n" nach "\r\n" und schrieb damit alle acht Katalogdateien von LF auf CRLF
+  um. Belegt durch den Fehlschlag von
+    tests/test_trilingual.py::test_the_french_catalogue_protects_sixteen_hyphens_in_sync
+      assert "\r" not in text, name
+      E AssertionError: fr.json
+      E assert '\r' not in '{\r\n    "t...);"\r\n}\r\n'
+  Behoben: `read_bytes().decode("utf-8")` und `write_bytes(...encode("utf-8"))`,
+  also ohne jede Zeilenende-Übersetzung. Danach die acht Dateien mit
+  `git checkout HEAD -- php/l10n` zurückgesetzt und neu eingefügt; `git diff`
+  meldet seither je Datei genau 1 Zeile mehr und keine CRLF-Warnung:
+    php/l10n/de.js      | 1 +
+    php/l10n/de.json    | 1 +
+    php/l10n/de_DE.js   | 1 +
+    php/l10n/de_DE.json | 1 +
+    php/l10n/en.js      | 1 +
+    php/l10n/en.json    | 1 +
+    php/l10n/fr.js      | 1 +
+    php/l10n/fr.json    | 1 +
+    8 files changed, 8 insertions(+)
+
+7.5 Abnahmekriterien des Plans, Befehl und Ausgabe
+  grep -c "ownerProtectionDropped" ...
+    php/lib/Service/JobService.php:4          (Plan verlangt mindestens 2)
+    php/lib/Controller/ReviewController.php:1
+    php/lib/Controller/JobController.php:2
+    php/src/ReviewPlaceholder.vue:4
+  grep -c "Set them again in the copy before handing it out" ...
+    en.json 1, de.json 1, de_DE.json 1, fr.json 1,
+    en.js 1, de.js 1, de_DE.js 1, fr.js 1
+  grep -n "ownerProtectionDropped" php/src/ReviewPlaceholder.vue
+    124: <NcNoteCard v-if="job.ownerProtectionDropped" type="info">
+    211: ownerProtectionDropped: boolean
+    263: ownerProtectionDropped: start.ownerProtectionDropped === true,
+    456: job.ownerProtectionDropped = data.ownerProtectionDropped === true
+  Die Karte steht damit zwischen der Makro-Karte (Zeile 114) und dem
+  Aktionsblock des Bereit-Zustands (Zeile 130), beides im isReady-Block.
+  de und de_DE sind byteweise gleich:
+    md5sum php/l10n/de.json php/l10n/de_DE.json
+      fd632a1302505264f28248f0baaac0c6  beide
+    md5sum php/l10n/de.js php/l10n/de_DE.js
+      6102d5028068c2c180bcf794f53edb36  beide
+
+7.6 Der Code-Kommentar bleibt im Quelltext, er geht nicht in den Browser
+  Die Vue trägt einen HTML-Kommentar mit dem Verweis `runner.py:478-486`. Der
+  Produktionsbau wirft ihn weg, geprüft am gebauten Bündel:
+    grep -c "runner.py" php/js/pii_redaction-review.mjs        -> 0
+    grep -c "Set them again in the copy" php/js/...-review.mjs -> 1
+  Der neue Text ist also drin, der interne Dateiverweis nicht.
+
+7.7 Gedankenstriche
+  LC_ALL=C.UTF-8 grep -rloP "\x{2014}|\x{2013}" php/src php/lib php/l10n php/tests
+    (keine Ausgabe)
+
+7.8 Tore nach Task 3
+  (a) Erster Gesamtlauf
+      cd backend && uv run pytest -q -rs > tests/out/pytest-02-30-task3.log 2>&1
+      PYTEST_EXIT=1
+      1 failed, 2042 passed, 97 skipped in 109.22s
+      Der einzige Fehlschlag:
+        tests/test_soffice_risks.py::test_the_trace_marks_steps_and_dumps_stacks
+        AssertionError: assert 'step=done' in 'marks=t=0.0s step=start
+          torch=nein rss=- dumps=1 last_dump=Thread ...'
+      Nicht von diesem Plan: Plan 02-30 fasst keine Python-Quelldatei des
+      Produkts an, nur backend/tests/test_trilingual.py. Derselbe Test ist in
+      deferred-items.md schon von 02-29 als flatternd vermerkt, mit genau
+      dieser Meldung. Einzeln sofort grün:
+        uv run pytest -q tests/test_soffice_risks.py::test_the_trace_marks_steps_and_dumps_stacks
+          1 passed in 0.89s
+          EXIT=0
+  (b) Zweiter Gesamtlauf, derselbe Baum, nichts geändert
+      cd backend && uv run pytest -q -rs > tests/out/pytest-02-30-task3-lauf2.log 2>&1
+      PYTEST_EXIT=0
+      2043 passed, 97 skipped in 109.48s
+      Skips: 97 gesamt, davon 56 "container only" (aus derselben Datei gezählt)
+      Warnungen: grep -ci "warning" -> 0
+      2043 = 2040 vor diesem Plan plus die drei neuen Tests.
+  (c) Die fünf Textschranken des Plans
+      136 passed in 3.43s, EXIT=0  (133 vorher plus die drei neuen)
+  (d) ruff check --no-cache .        All checks passed!      EXIT=0
+  (e) ruff format --check --no-cache .  144 files already formatted  EXIT=0
+  (f) PYRIGHT_PYTHON_FORCE_VERSION=latest uv run pyright
+        0 errors, 0 warnings, 0 informations   EXIT=0
+  (g) uv run vulture                 (keine Ausgabe)         EXIT=0
+  (h) cd php && npm run build        built in 3.19s          EXIT=0
+
+7.9 Was Task 3 lokal NICHT belegen kann
+  php -l: kein PHP auf dieser Maschine (Abschnitt 4.6). Task 3 ändert fünf
+    PHP-Dateien (JobService, ReviewController, JobController und drei
+    Testdateien), keine davon ist lokal geprüft. Statt einer Behauptung:
+    die Diffs sind von Hand gegen Tabs und Klammern geprüft
+    (`git diff php/tests | cat -A`: 67 neue Zeilen beginnen mit Tabulator,
+    0 mit Leerzeichen), und test_php_gates liest dieselben Dateien und ist
+    grün. Ein echter Parserlauf ist das nicht.
+  vendor/bin/phpunit: nicht lauffähig (Abschnitt 4.7). Die neuen und
+    geänderten PHPUnit-Tests sind hier NICHT gelaufen:
+      JobServiceTest::testTheOwnerProtectionNoticeFollowsItsEvent
+      JobServiceTest::testTheOwnerProtectionNoticeStaysOffForAForeignUser
+      JobServiceTest::testAckFlagsWriteOneEventPerSetFlag (eine Zeile mehr)
+      JobServiceTest::testAPlainJobShowsNeitherNotice (eine Zeile mehr)
+      ReviewControllerTest::testAJobInReviewCarriesTheOwnerProtectionFlag
+      ReviewControllerTest::testAJobInReviewCarriesTheImageSize (eine Zeile mehr)
+      ReviewControllerTest::testAJobInReviewCarriesTheMacroFlag (eine Zeile mehr)
+      JobControllerTest::testTheStatusCarriesTheOwnerProtectionFlagOfTheReview
+      JobControllerTest::testTheStatusOfTheOwnJobCarriesCodesOnly (Feldliste)
+      JobControllerTest::testTheStatusCarriesTheMacroFlagOfTheReview (eine Zeile)
+    Belegen kann sie nur der PHPUnit-Job von php.yml im Lauf nach dem vom
+    Owner freigegebenen Push. php.yml filtert auf `php/**`, dieser Plan ändert
+    PHP-Dateien, der Lauf startet also.
+  Die Karte im Browser, in allen Breiten und Farbschemata: Plan 02-39.
+  Das Erscheinen ohne Neuladen an einer echten Instanz: braucht
+    nextcloud/server, also CI oder eine Instanz.
