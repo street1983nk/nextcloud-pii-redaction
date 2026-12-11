@@ -63,6 +63,7 @@ CLOSED_LISTS = {
         "unsafe_content",
         "signature_declined",
         "render_timeout",
+        "protection_missing",
     ],
     "Stage": ["waiting", "fetching", "checking", "converting", "rendering", "done"],
     "Task": ["analyze", "apply", "purge"],

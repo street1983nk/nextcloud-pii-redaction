@@ -86,6 +86,8 @@ Bestätigung und Hinweis stehen im Protokoll (JOB-05); dort keine Nutzertexte, n
 
 ## Gruppe 6: Admin-Hinweis geminderter Schutz (D-02-11, Admin-Einstellungen)
 
+Die Tabelle zeigt den am 2026-11-16 freigegebenen Stand. Für die Zeilen `seccomp` und `landlock` gilt seit dem 2026-12-11 die Neufassung darunter (L-02-02, am 2026-12-11 freigegeben); die Zeile `jail` und die beiden Abhilfe-Zeilen bleiben unverändert. Der Stand von 2026-11-16 bleibt zum Vergleich stehen, er ist nicht mehr im Code.
+
 | Zeile (`data-layer`) | EN (Quelltext) | DE | de_DE | FR |
 |---|---|---|---|---|
 | `seccomp` | Network block for helper processes not available (seccomp). Analyses run with reduced protection. | Netzsperre für Hilfsprozesse nicht verfügbar (seccomp). Analysen laufen mit geminderter Schutzwirkung. | Netzsperre für Hilfsprozesse nicht verfügbar (seccomp). Analysen laufen mit geminderter Schutzwirkung. | Blocage réseau des processus auxiliaires indisponible (seccomp). Les analyses fonctionnent avec une protection réduite. |
@@ -95,6 +97,32 @@ Bestätigung und Hinweis stehen im Protokoll (JOB-05); dort keine Nutzertexte, n
 | Abhilfe zu `jail` | Restart the backend container and check its log. | Den Backend-Container neu starten und sein Protokoll prüfen. | Den Backend-Container neu starten und sein Protokoll prüfen. | Redémarrez le conteneur du backend et consultez son journal. |
 
 "Hilfsprozesse" steht für die Kindprozesse, in denen Prüfung, Umwandlung und Darstellung laufen.
+
+### Gruppe 6 neu gefasst (freigegeben 2026-12-11, L-02-02)
+
+Diese zwei Zeilen ersetzen die Zeilen `seccomp` und `landlock` der Tabelle oben; sie stehen seit Plan 02-29 so in `php/templates/admin.php` und in allen acht Katalogen. Der erste Satz bleibt wortgleich, nur der zweite Satz wechselt: er nennt die Folge des Fail-closed-Tors (Word und ODT werden nicht analysiert) statt der bisherigen allgemeinen Minderung.
+
+| Zeile (`data-layer`) | EN (Quelltext) | DE | de_DE | FR |
+|---|---|---|---|---|
+| `seccomp` | Network block for helper processes not available (seccomp). Word and ODT files are not analysed; PDF files run with reduced protection. | Netzsperre für Hilfsprozesse nicht verfügbar (seccomp). Word- und ODT-Dateien werden nicht analysiert, PDF-Dateien laufen mit geminderter Schutzwirkung. | Netzsperre für Hilfsprozesse nicht verfügbar (seccomp). Word- und ODT-Dateien werden nicht analysiert, PDF-Dateien laufen mit geminderter Schutzwirkung. | Blocage réseau des processus auxiliaires indisponible (seccomp). Les fichiers Word et ODT ne sont pas analysés, les PDF fonctionnent avec une protection réduite. |
+| `landlock` | File access restriction for helper processes not available (Landlock). Word and ODT files are not analysed; PDF files run with reduced protection. | Dateizugriffssperre für Hilfsprozesse nicht verfügbar (Landlock). Word- und ODT-Dateien werden nicht analysiert, PDF-Dateien laufen mit geminderter Schutzwirkung. | Dateizugriffssperre für Hilfsprozesse nicht verfügbar (Landlock). Word- und ODT-Dateien werden nicht analysiert, PDF-Dateien laufen mit geminderter Schutzwirkung. | Restriction d'accès aux fichiers des processus auxiliaires indisponible (Landlock). Les fichiers Word et ODT ne sont pas analysés, les PDF fonctionnent avec une protection réduite. |
+
+Die Abhilfe-Zeile zu `seccomp`/`landlock` bleibt unverändert: sie nennt weiter, wie der Admin die Schichten einschaltet.
+
+## Gruppe 7: Ablehnung bei fehlender Schutzschicht (L-02-02)
+
+Freigegeben am 2026-12-11 (Wortlaut unten unter "Freigabe"). Grund `protection_missing`. Die Karte erscheint, wenn eine DOCX- oder ODT-Datei auf einem Host ohne seccomp oder ohne Landlock abgelehnt wird (Owner-Entscheid 11.12.2026 zu AR-02-02, ersetzt D-02-11). Der Text nennt kein Kürzel und keinen Hostzustand (T-02-71); das Fachwort steht nur im Admin-Satz der Gruppe 6.
+
+| Zeile | EN (Quelltext) | DE | de_DE | FR |
+|---|---|---|---|---|
+| `protection_missing` T | Word and ODT files cannot be analysed on this server | Word- und ODT-Dateien lassen sich auf diesem Server nicht analysieren | Word- und ODT-Dateien lassen sich auf diesem Server nicht analysieren | Les fichiers Word et ODT ne peuvent pas être analysés sur ce serveur |
+| `protection_missing` A | A protection for the conversion is missing. Save the document as PDF and analyse that file, or tell your administrators. | Ein Schutz für die Umwandlung fehlt. Das Dokument als PDF speichern und diese Datei analysieren, oder die Verwaltung informieren. | Ein Schutz für die Umwandlung fehlt. Das Dokument als PDF speichern und diese Datei analysieren, oder die Verwaltung informieren. | Une protection pour la conversion est absente. Enregistrez le document en PDF et analysez ce fichier, ou informez votre administration. |
+
+Hinweise:
+
+- Die neuen französischen Sätze enthalten absichtlich keinen Bindestrich zwischen Verb und Pronomen, damit die U+2011-Regel vom 29.11.2026 hier nicht greift ("Enregistrez le document", nicht "Enregistrez‑le").
+- Der Abhilfe-Satz nennt zwei Wege, weil nur einer davon beim Nutzer liegt: die Datei als PDF speichern geht sofort, das Einschalten der Schutzschicht kann nur die Verwaltung.
+- Benachrichtigung: der Owner hat am 11.12.2026 `benachrichtigen` entschieden, abweichend vom Vorschlag des Plans und abweichend von D-02-02 (Wortlaut unten unter "Freigabe"). `protection_missing` ist damit kein Fall von `isPrecheckRefusal()`; der Auftrag sendet `job_failed` mit dem bestehenden, bereits freigegebenen Text "An analysis failed" / "The review page shows why.". Ein neuer Benachrichtigungstext entsteht dadurch nicht.
 
 ## Freigabe
 
@@ -110,3 +138,32 @@ Der Owner hat alle Texte wie entworfen freigegeben. Antworten auf die sechs Rüc
 6. "Das Original bleibt signiert." bleibt im Kartentext der Signatur-Bestätigung.
 
 Hinweis für Plan 02-18: Eine abgebrochene Analyse mit Grund `signature_declined` (Status `cancelled`) darf nicht den allgemeinen Abbruch-Text "Die Datei wurde gelöscht" zeigen, sondern die Texte aus Gruppe 1 (`signature_declined` T/A).
+
+### Freigabe der Gruppe 7 und der neuen Gruppe-6-Zeilen: erteilt am 2026-12-11
+
+Vorlage: Task 2 von Plan 02-29 (drei Fragen). Antwort des Owners vom 11.12.2026, im Wortlaut; nur
+die Umlaute sind normalisiert (der Owner schrieb sie als ae/oe/ue, der Wortlaut ist unverändert):
+
+1. **Texte: FREIGEGEBEN.** Der Wortlaut in `02-TEXTS.md` bleibt unverändert wie entworfen, in
+   allen drei Sprachen, Gruppe 7 (Dateikarte) und die zwei geänderten Admin-Sätze zu seccomp und
+   landlock in Gruppe 6. Keine Nachtextung.
+2. **PDF-Weg: `pdf-offen`.** Fehlt seccomp oder Landlock (oder ist der Schutzzustand unbekannt),
+   wird ein DOCX- oder ODT-Auftrag abgelehnt, bevor die Datei in den Container geladen wird. Ein
+   PDF-Auftrag läuft auf demselben Aufbau weiter. Die Torbedingung im Runner greift also nur für
+   `docx` und `odt`. Der Admin-Satz bleibt deshalb wie freigegeben ("PDF-Dateien laufen mit
+   geminderter Schutzwirkung"). Begründung für den Code-Kommentar: der PDF-Weg startet
+   LibreOffice nie (`runner.py:432` verzweigt `if job.expected == "pdf":`, nur der `else`-Zweig
+   ruft `_sanitize` und `_soffice`), und die verbleibende Restwirkung (precheck-Kind und
+   render-Kind lesen die Datei weiter ohne Netzsperre) ist die bewusst akzeptierte Restwirkung
+   AR-02-02 / T-02-72.
+3. **Benachrichtigung: `benachrichtigen`.** `protection_missing` benachrichtigt den Nutzer,
+   abweichend vom Vorschlag des Plans und abweichend von D-02-02. Begründung, die so in
+   `02-TEXTS.md` und in den Code-Kommentar gehört: D-02-02 schweigt, weil der Nutzer die Ursache
+   selbst beheben kann; hier liegt die Ursache am Host und nur die Verwaltung kann sie beheben,
+   deshalb darf der Auftrag nicht stumm liegen bleiben. Der Fall entsteht nur auf einem falsch
+   aufgesetzten Host, nicht im Normalbetrieb. Plan 02-31 entscheidet den verwandten Fall
+   `protection_broken` ebenso.
+
+Was das für den Text heißt: kein Wort der vier Zeilen hat sich geändert. Die Benachrichtigung
+braucht keinen neuen Text, weil `job_failed` seinen am 2026-11-16 freigegebenen Text behält
+("An analysis failed" / "The review page shows why."); der Grund steht an der Dateikarte.

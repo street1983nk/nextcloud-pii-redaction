@@ -35,7 +35,10 @@ child would make children of the other apps fail at random. A fork flood ends
 at the group kill and the wall clock in the server.
 
 A layer the kernel does not offer (no Landlock ABI, no libseccomp) is skipped
-(D-02-05, D-02-11; the probe of plan 02-14 makes that visible). A layer that
+(D-02-05; the probe of plan 02-14 makes that visible). That the jail skips it
+does not mean the task runs: since L-02-02 (owner 2026-12-11, which replaces
+D-02-11) the runner refuses a DOCX or ODT task on such a host before the
+download; only the PDF way still reaches this program. A layer that
 is offered but fails to load ends the jail with exit 71 and the command does
 not start: fail closed. Exit 2 is a call error. The jail prints nothing and
 logs nothing; the environment it hands on is the empty one run_child gave it.

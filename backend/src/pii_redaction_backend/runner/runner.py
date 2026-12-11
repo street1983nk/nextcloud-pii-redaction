@@ -13,7 +13,12 @@ instead of after the next five minute check (plan 18, PLAT-02).
 
 Tasks (01-SKELETON.md):
 
-- ``analyze``: source through the job bound gateway, then the pre-check in a
+- ``analyze``: a DOCX or ODT task is refused before anything is downloaded
+  when the host lacks seccomp or Landlock (``protection_missing``, L-02-02,
+  owner 2026-12-11; this replaces D-02-11, which kept them running with soft
+  isolation). A PDF task runs on, because the PDF way never starts
+  LibreOffice; the reasons stand at the gate in ``_analyze``.
+  Then: source through the job bound gateway, then the pre-check in a
   jailed child (stage ``checking``, SAFE-02). A refusal ends the job with its
   word; a signed PDF the initiator has not confirmed yet ends with
   ``ack(confirm)`` (D-02-04). DOCX/ODT go through the cleaner child first
@@ -121,6 +126,16 @@ def last_child() -> ChildRun | None:
 def next_delay(worked: bool, delay: float) -> float:
     """1 s after work, otherwise twice the last pause, at most 10 s."""
     return IDLE_MIN_SECONDS if worked else min(delay * 2, IDLE_MAX_SECONDS)
+
+
+def layers_complete(state: probe.SandboxState | None) -> bool:
+    """Both protection layers of the jail are active on this host (L-02-02).
+
+    An unknown state (None, before the first probe) counts as a missing layer:
+    the gate of _analyze is fail closed and never guesses. In operation None
+    cannot happen, because main.py awaits probe.run() before the runner starts.
+    """
+    return state is not None and state.seccomp == probe.ACTIVE and state.landlock == probe.ACTIVE
 
 
 class _Abort(Exception):
@@ -243,6 +258,7 @@ class Runner:
         run_child: Callable[..., Awaitable[None]] = child.run_child,
         convert: Callable[..., Awaitable[Path]] = soffice.convert,
         mark_jail_failed: Callable[[], None] = probe.mark_jail_failed,
+        sandbox_state: Callable[[], probe.SandboxState | None] = probe.current,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         clock: Callable[[], float] = time.monotonic,
         now: Callable[[], int] = lambda: int(time.time()),
@@ -261,6 +277,7 @@ class Runner:
         self._run_child = run_child
         self._convert = convert
         self._mark_jail_failed = mark_jail_failed
+        self._sandbox_state = sandbox_state
         self._sleep = sleep
         self._clock = clock
         self._now = now
@@ -397,6 +414,35 @@ class Runner:
                 # The PHP app names no format: the file is gone or no longer
                 # a PDF, DOCX or ODT (plan 02-15). Nothing to download.
                 raise _Fail(Reason.UNSUPPORTED_FORMAT)
+            if job.expected != "pdf" and not layers_complete(self._sandbox_state()):
+                # L-02-02, fail closed before the download (owner 2026-12-11,
+                # AR-02-02: "Nachbessern: fail closed"). This replaces D-02-11,
+                # which let DOCX and ODT run on through LibreOffice with soft
+                # isolation only. The file never enters the container now.
+                #
+                # Why PDF stays allowed on the same host (owner: "pdf-offen"):
+                # 1. The PDF way never starts LibreOffice. The branch below
+                #    ("if job.expected == 'pdf'") skips _sanitize and _soffice,
+                #    so there is no import filter for foreign formats, no
+                #    script machine and no oosplash process tree; the parsers
+                #    are the pinned Python libraries in a "python -I" child
+                #    with an emptied environment.
+                # 2. The measured remaining effect without seccomp is "a taken
+                #    over child can open network connections" (AR-02-02). That
+                #    surface is much larger in LibreOffice than in PyMuPDF and
+                #    pikepdf behind the narrow pre-check (a judgement, not a
+                #    measurement: see 02-29-SUMMARY.md).
+                # 3. Refusing PDF as well would make the app unusable on such a
+                #    host although its main way runs without LibreOffice. The
+                #    pre-check child and the render child do keep reading the
+                #    file without the network block; that part stays the
+                #    accepted remaining effect of AR-02-02 (T-02-72), and the
+                #    admin banner keeps naming it.
+                #
+                # Not checked here: jail != ok. A layer that is offered and
+                # fails to load is exit 71 of the child and gets its own word
+                # (L-02-09), not this one.
+                raise _Fail(Reason.PROTECTION_MISSING)
             await asyncio.to_thread(_fresh_folder, folder)
             await self._report(job, stage, Stage.FETCHING, None, None)
             fetched = await self._fetch(self._client, job, folder / SOURCE_STEM, max_bytes=config.MAX_SOURCE_BYTES)

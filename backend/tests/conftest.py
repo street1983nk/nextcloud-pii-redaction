@@ -1,5 +1,6 @@
 """Shared fixtures: the environment AppAPI would set, and signed request headers."""
 
+import asyncio
 import base64
 import functools
 import importlib.util
@@ -45,6 +46,32 @@ def appapi_environment(request: pytest.FixtureRequest, monkeypatch: pytest.Monke
 def keeps_real_environment(markers: frozenset[str]) -> bool:
     """A test with these markers runs against the real container environment."""
     return "container" in markers
+
+
+def needs_sandbox_probe(env: Mapping[str, str], probed: bool) -> bool:
+    """Only inside the image, and only while this process has no protection state yet (L-02-02)."""
+    return env.get("PII_IN_CONTAINER") == "1" and not probed
+
+
+def pytest_sessionstart(session: pytest.Session) -> None:
+    """Inside the container: the real protection state of this host, asked once per process.
+
+    Since L-02-02 (owner 2026-12-11, plan 02-29) the runner refuses a DOCX or
+    ODT task while seccomp or Landlock is missing, and an unknown state counts
+    as missing (fail closed, runner.layers_complete). The server runs as PID 1
+    and probed in its own process; a pytest process started by docker exec has
+    its own empty state, so without this a container run of a DOCX through
+    tests/product_path.py would end as protection_missing instead of measuring
+    its own subject. The probe is the real one: a container whose kernel really
+    lacks a layer is not papered over here. Outside the container nothing is
+    probed and no event loop is started (a test that needs a state there sets
+    it itself, as test_container_corpus_helpers.py does).
+    """
+    del session
+    from pii_redaction_backend.sandbox import probe
+
+    if needs_sandbox_probe(os.environ, probe.current() is not None):
+        asyncio.run(probe.run())
 
 
 def signed_headers(user: str = "admin", secret: str = SECRET, app_id: str = APP_ID) -> dict[str, str]:

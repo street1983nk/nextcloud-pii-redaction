@@ -535,6 +535,123 @@ def test_self_pronoun_hyphen_check_covers_every_clitic_and_the_allow_list() -> N
     assert plain_hyphen_words("PDF/UA-1 et 2026-114") == []
 
 
+# -- L-02-02: the card and the admin sentences of protection_missing ------------------------
+#
+# Owner approval 2026-12-11 (plan 02-29, task 2): the card of protection_missing in
+# three languages and the new second sentence of the seccomp and Landlock banners
+# ("Word and ODT files are not analysed"). The old second sentence ("Analyses run
+# with reduced protection") must be gone from every catalogue, otherwise the admin
+# would read the state from before the fail closed gate.
+
+PROTECTION_CARD_TITLE = "Word and ODT files cannot be analysed on this server"
+PROTECTION_CARD_REMEDY = (
+    "A protection for the conversion is missing. "
+    "Save the document as PDF and analyse that file, or tell your administrators."
+)
+PROTECTION_ADMIN_SECCOMP = (
+    "Network block for helper processes not available (seccomp). "
+    "Word and ODT files are not analysed; PDF files run with reduced protection."
+)
+PROTECTION_ADMIN_LANDLOCK = (
+    "File access restriction for helper processes not available (Landlock). "
+    "Word and ODT files are not analysed; PDF files run with reduced protection."
+)
+OLD_ADMIN_SECOND_SENTENCE = "Analyses run with reduced protection."
+PROTECTION_TEXTS: dict[str, tuple[str, str, str, str]] = {
+    "de": (
+        "Word- und ODT-Dateien lassen sich auf diesem Server nicht analysieren",
+        (
+            "Ein Schutz für die Umwandlung fehlt. Das Dokument als PDF speichern und diese Datei analysieren, "
+            "oder die Verwaltung informieren."
+        ),
+        (
+            "Netzsperre für Hilfsprozesse nicht verfügbar (seccomp). Word- und ODT-Dateien werden nicht analysiert, "
+            "PDF-Dateien laufen mit geminderter Schutzwirkung."
+        ),
+        (
+            "Dateizugriffssperre für Hilfsprozesse nicht verfügbar (Landlock). "
+            "Word- und ODT-Dateien werden nicht analysiert, PDF-Dateien laufen mit geminderter Schutzwirkung."
+        ),
+    ),
+    "en": (PROTECTION_CARD_TITLE, PROTECTION_CARD_REMEDY, PROTECTION_ADMIN_SECCOMP, PROTECTION_ADMIN_LANDLOCK),
+    "fr": (
+        "Les fichiers Word et ODT ne peuvent pas être analysés sur ce serveur",
+        (
+            "Une protection pour la conversion est absente. Enregistrez le document en PDF et analysez ce fichier, "
+            "ou informez votre administration."
+        ),
+        (
+            "Blocage réseau des processus auxiliaires indisponible (seccomp). "
+            "Les fichiers Word et ODT ne sont pas analysés, les PDF fonctionnent avec une protection réduite."
+        ),
+        (
+            "Restriction d'accès aux fichiers des processus auxiliaires indisponible (Landlock). "
+            "Les fichiers Word et ODT ne sont pas analysés, les PDF fonctionnent avec une protection réduite."
+        ),
+    ),
+}
+PROTECTION_TEXTS["de_DE"] = PROTECTION_TEXTS["de"]
+PROTECTION_KEYS = (
+    PROTECTION_CARD_TITLE,
+    PROTECTION_CARD_REMEDY,
+    PROTECTION_ADMIN_SECCOMP,
+    PROTECTION_ADMIN_LANDLOCK,
+)
+
+
+def protection_findings(catalogue: dict[str, Value], language: str) -> list[str]:
+    """Every one of the four keys missing, empty, or left in English where it must be translated."""
+    findings = []
+    for key, wanted in zip(PROTECTION_KEYS, PROTECTION_TEXTS[language], strict=True):
+        value = catalogue.get(key)
+        if not isinstance(value, str) or not value.strip():
+            findings.append(f"{language}: {key!r} is missing or empty")
+            continue
+        if value != wanted:
+            findings.append(f"{language}: {key!r} is {value!r}, expected {wanted!r}")
+        if language != "en" and value == key:
+            findings.append(f"{language}: {key!r} is still the English source text")
+    return findings
+
+
+def test_the_protection_missing_card_and_admin_lines_are_in_every_language() -> None:
+    vue = (PHP_ROOT / "src" / "ReviewPlaceholder.vue").read_text(encoding="utf-8")
+    assert "case 'protection_missing':" in vue
+    case = vue[vue.index("case 'protection_missing':") :]
+    case = case[: case.index("default:")]
+    assert f"'{PROTECTION_CARD_TITLE}'" in case
+    assert f"'{PROTECTION_CARD_REMEDY}'" in case
+    admin = (PHP_ROOT / "templates" / "admin.php").read_text(encoding="utf-8")
+    assert PROTECTION_ADMIN_SECCOMP in admin
+    assert PROTECTION_ADMIN_LANDLOCK in admin
+    assert OLD_ADMIN_SECOND_SENTENCE not in admin
+
+    catalogues = load_php_catalogues()
+    findings = []
+    for language in PHP_LANGUAGES:
+        for source, catalogue in (
+            (f"{language}.json", catalogues[language]),
+            (f"{language}.js", _js_catalogue(language)),
+        ):
+            findings += [f"{source} {finding}" for finding in protection_findings(catalogue, language)]
+            left = [key for key, value in catalogue.items() if OLD_ADMIN_SECOND_SENTENCE in " ".join(forms(value))]
+            findings += [f"{source}: {key!r} still carries the old second sentence" for key in left]
+    assert findings == []
+    assert catalogues["de"] == catalogues["de_DE"]
+
+
+def test_self_the_protection_check_fires_on_a_dropped_and_on_an_untranslated_key() -> None:
+    good: dict[str, Value] = dict(zip(PROTECTION_KEYS, PROTECTION_TEXTS["de"], strict=True))
+    assert protection_findings(good, "de") == []
+    dropped = {key: value for key, value in good.items() if key != PROTECTION_CARD_TITLE}
+    assert protection_findings(dropped, "de") == [f"de: {PROTECTION_CARD_TITLE!r} is missing or empty"]
+    empty: dict[str, Value] = {**good, PROTECTION_CARD_TITLE: "  "}
+    assert protection_findings(empty, "de") == [f"de: {PROTECTION_CARD_TITLE!r} is missing or empty"]
+    english: dict[str, Value] = {**good, PROTECTION_CARD_TITLE: PROTECTION_CARD_TITLE}
+    assert len(protection_findings(english, "de")) == 2
+    assert protection_findings(dict(zip(PROTECTION_KEYS, PROTECTION_TEXTS["en"], strict=True)), "en") == []
+
+
 def test_the_too_large_card_keeps_its_text_for_the_pixel_check() -> None:
     # Owner 28.11.2026: the pixel pre-check answers too_large with the existing text.
     vue = (PHP_ROOT / "src" / "ReviewPlaceholder.vue").read_text(encoding="utf-8")

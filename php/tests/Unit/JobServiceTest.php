@@ -222,6 +222,10 @@ final class JobServiceTest extends TestCase {
 
 	/**
 	 * The errors, written out as well: every one of them still notifies.
+	 * protection_missing belongs here since the owner decision of 2026-12-11
+	 * (L-02-02, plan 02-29): its verdict falls before the download like a
+	 * refusal, but only the administration can fix the cause, so the user is
+	 * told instead of finding the card by chance.
 	 *
 	 * @return iterable<string, array{string}>
 	 */
@@ -237,6 +241,7 @@ final class JobServiceTest extends TestCase {
 		yield 'leak_detected' => ['leak_detected'];
 		yield 'repeatedly_stuck' => ['repeatedly_stuck'];
 		yield 'render_timeout' => ['render_timeout'];
+		yield 'protection_missing' => ['protection_missing'];
 	}
 
 	#[DataProvider('errorReasons')]

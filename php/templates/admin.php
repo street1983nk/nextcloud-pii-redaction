@@ -143,8 +143,9 @@ $banners = [
 			<div class="pii-banner pii-banner--warning" data-sandbox="layers"<?php if (!$shows('seccomp') && !$shows('landlock')) { ?> hidden<?php } ?>>
 				<span class="pii-banner__icon"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path fill="currentColor" d="<?php p($icons['warning']); ?>"/></svg></span>
 				<div class="pii-banner__body">
-					<p class="pii-banner__text" data-layer="seccomp"<?php if (!$shows('seccomp')) { ?> hidden<?php } ?>><?php p($l->t('Network block for helper processes not available (seccomp). Analyses run with reduced protection.')); ?></p>
-					<p class="pii-banner__text" data-layer="landlock"<?php if (!$shows('landlock')) { ?> hidden<?php } ?>><?php p($l->t('File access restriction for helper processes not available (Landlock). Analyses run with reduced protection.')); ?></p>
+					<?php // L-02-02 (owner 2026-12-11, replaces D-02-11): the second sentence names the consequence of the fail closed gate. ?>
+					<p class="pii-banner__text" data-layer="seccomp"<?php if (!$shows('seccomp')) { ?> hidden<?php } ?>><?php p($l->t('Network block for helper processes not available (seccomp). Word and ODT files are not analysed; PDF files run with reduced protection.')); ?></p>
+					<p class="pii-banner__text" data-layer="landlock"<?php if (!$shows('landlock')) { ?> hidden<?php } ?>><?php p($l->t('File access restriction for helper processes not available (Landlock). Word and ODT files are not analysed; PDF files run with reduced protection.')); ?></p>
 					<p class="pii-banner__text pii-banner__remedy"><?php p($l->t('Run the container with seccomp and Landlock enabled (current Linux kernel, default security profile of the container runtime).')); ?></p>
 				</div>
 			</div>

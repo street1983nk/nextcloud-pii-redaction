@@ -116,8 +116,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Is the PHP app there? Asked now and every five minutes (companion.py);
     # the runner claims work only while the answer is ok.
     checker = start_background(companion.run_periodic(), "companion")
-    # A missing layer does not stop the start (D-02-05, D-02-11); it shows in
-    # /status and in this line.
+    # A missing layer does not stop the start (D-02-05); it shows in /status and
+    # in this line. What it does stop is a DOCX or ODT task: the runner refuses
+    # one with protection_missing while a layer is missing (L-02-02, owner
+    # 2026-12-11, which replaces D-02-11). The probe therefore runs before the
+    # runner, so its gate never has to judge an unknown state.
     state = await probe.run()
     LOGGER.info(
         "sandbox probed",

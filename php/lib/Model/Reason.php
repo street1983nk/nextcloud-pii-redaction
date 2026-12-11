@@ -35,6 +35,9 @@ enum Reason: string {
 	case SignatureDeclined = 'signature_declined';
 	// Quick 261128-st4: soffice stopped by its wall clock or RLIMIT_CPU; an error, it notifies.
 	case RenderTimeout = 'render_timeout';
+	// L-02-02: seccomp or Landlock is missing, DOCX and ODT are refused (replaces D-02-11).
+	// It notifies (owner 2026-12-11), see isPrecheckRefusal() below.
+	case ProtectionMissing = 'protection_missing';
 
 	/**
 	 * True for the words the pre-check of the container answers for a file
@@ -43,6 +46,16 @@ enum Reason: string {
 	 * notification: the file card names the reason (D-02-02, owner decision
 	 * of 2026-11-18). Every other reason is an error and notifies; a new
 	 * reason is an error until it is listed here.
+	 *
+	 * protection_missing (L-02-02) is deliberately NOT in this list, by the
+	 * owner decision of 2026-12-11 ("benachrichtigen", task 2 of plan 02-29),
+	 * although its verdict falls before the download like the ones above.
+	 * The reason the owner gave: D-02-02 stays silent because the user can
+	 * fix the cause himself; here the cause sits on the host and only the
+	 * administration can fix it, so the job must not lie around silently.
+	 * The case only happens on a wrongly set up host, not in normal
+	 * operation. It therefore notifies with the existing job_failed text;
+	 * plan 02-31 decides the related case protection_broken the same way.
 	 */
 	public function isPrecheckRefusal(): bool {
 		return match ($this) {

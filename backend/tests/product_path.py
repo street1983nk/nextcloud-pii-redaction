@@ -8,6 +8,15 @@ of the file), the progress reports and the ack, which are recorded. The
 outcome is therefore the product's own answer: review with the page count,
 or failed with a reason of the closed list, or confirm for a signed PDF.
 
+The Runner keeps one more real seam on purpose: ``sandbox_state`` stays
+``probe.current``, so a run through this harness reads the real protection
+state of the host it runs on. In the container that is what AR-02-02 measures
+(a DOCX is refused with ``protection_missing`` while a layer is missing,
+L-02-02). Outside the container no probe has run, and an unknown state counts
+as a missing layer, so a module that drives a DOCX through this harness on any
+machine has to set a state first (see the autouse fixture in
+test_container_corpus_helpers.py).
+
 Used by test_container_corpus.py; the pure parts are checked in
 test_container_corpus_helpers.py on every machine.
 """
