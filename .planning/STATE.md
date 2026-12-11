@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: "Lückenrunde geplant (11.12.2026): 15 neue Pläne 02-26 bis 02-40 in den Wellen 9 bis 18, alle strukturvalidiert und durch die Plan-Prüfung; nächster Schritt ist die Ausführung von Welle 9 (02-29 und 02-33). 02-25 Task 1 und 2 sind erledigt, Task 3 wartet auf 02-39"
-last_updated: "2026-12-11T13:00:00.000Z"
-last_activity: 2026-12-11 -- AR-Runde mit 17 Owner-Entscheiden, 15 Lückenpläne geschrieben und geprüft (8 Blocker gefunden und behoben), drei Quick-Tasks in CI belegt (setsid, Korpus, filelock)
+stopped_at: "Welle 9 der Lückenrunde zur Hälfte: 02-29 (L-02-02 fail closed ohne seccomp oder Landlock) ist abgeschlossen und in main zusammengeführt, nächster Schritt ist 02-33 (L-02-04 Netz-Stolperdraht im Serverprozess). 02-25 Task 3 wartet weiter auf die Bilder aus 02-39"
+last_updated: "2026-12-11T12:56:42.053Z"
+last_activity: 2026-12-11 -- 02-29 abgeschlossen (Tor in runner.py:417, Gegenprobe mit if False belegt, 1996 Tests nach dem Merge grün), Owner-Entscheide pdf-offen und benachrichtigen
 progress:
   total_phases: 15
   completed_phases: 1
   total_plans: 61
-  completed_plans: 45
+  completed_plans: 46
   percent: 7
 ---
 
@@ -26,9 +26,9 @@ See: .planning/PROJECT.md (updated 2026-11-07)
 ## Current Position
 
 Phase: 2 of 15 (Sicherer Dateieingang und Kindprozess-Sandbox)
-Plan: 25 of 40 in current phase (02-01 bis 02-24 abgeschlossen; origin/phase-02 bei 201b483, alle fünf Workflows grün; 02-24 Messwerte in 02-MEASUREMENTS.json, A1 denied, soffice 2304 MiB; offen: Image-Größe der Teststufe im Log; nächster Schritt 02-25)
-Status: Ready to execute
-Last activity: 2026-11-18 -- 02-23 abgeschlossen
+Plan: 25 of 40 in current phase (02-01 bis 02-24 und 02-29 abgeschlossen; 02-25 Task 1 und 2 erledigt, Task 3 wartet auf 02-39; nächster Schritt 02-33)
+Status: Executing, Welle 9 zur Hälfte
+Last activity: 2026-12-11 -- 02-29 abgeschlossen und zusammengeführt
 
 Progress: [██████████] 96%
 
