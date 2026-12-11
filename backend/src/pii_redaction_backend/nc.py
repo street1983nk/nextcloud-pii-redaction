@@ -23,6 +23,11 @@ empty user (the PHP app acts as the initiator of a job by itself):
   only while the etag is the one the job was started with (409 otherwise).
 - ``fetch_handshake``: is the PHP app there (companion.py)?
 
+One thing this module hands out that is not a call: ``nextcloud_target``, the
+host and the port of the configured address. It is the one gap in the network
+guard of the server process (offline.py, plan 02-33); splitting a URL belongs
+here because offline.py may not import urllib.
+
 Clients of nc_py_api live only inside ``nc_app()``: every AsyncNextcloudApp
 opens its own HTTP sessions and nc_py_api has no public close, so a client that
 is never closed leaks connections until the garbage collector finds it
@@ -45,6 +50,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, BinaryIO, Final, Literal
+from urllib.parse import urlsplit
 
 import httpx
 from nc_py_api import AsyncNextcloudApp, NextcloudException
@@ -67,6 +73,7 @@ __all__ = [
     "fetch_source",
     "nc_app",
     "new_client",
+    "nextcloud_target",
     "progress",
     "run_app",
     "set_handlers",
@@ -138,6 +145,31 @@ _USER_MAX: Final = 64
 def _base_url() -> str:
     """NEXTCLOUD_URL normalised the way nc_py_api does it."""
     return os.environ.get("NEXTCLOUD_URL", "").removesuffix("/").removesuffix("/index.php").removesuffix("/")
+
+
+# The port a scheme means when the address names none.
+_SCHEME_PORTS: Final[Mapping[str, int]] = {"http": 80, "https": 443}
+
+
+def nextcloud_target() -> tuple[str, int] | None:
+    """Host and port of the configured Nextcloud address, for the network guard of the server (offline.py).
+
+    None when NEXTCLOUD_URL names no host, no usable port or a scheme that is
+    neither http nor https; the guard then blocks every network step of the
+    server (fail closed), which costs nothing because no request would have
+    reached that address either.
+    """
+    try:
+        parts = urlsplit(_base_url())
+        port = parts.port
+    except ValueError:
+        return None
+    host = parts.hostname
+    if not host:
+        return None
+    if port is None:
+        port = _SCHEME_PORTS.get(parts.scheme)
+    return (host.casefold(), port) if port else None
 
 
 def app_api_headers(header_user: str = "") -> dict[str, str]:

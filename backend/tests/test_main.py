@@ -8,9 +8,10 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from pii_redaction_backend import main, settings
+from pii_redaction_backend import main, nc, offline, settings
 from pii_redaction_backend.runner.runner import Runner
-from tests.conftest import signed_headers
+from tests.conftest import real_install_network_guard, signed_headers
+from tests.test_server_guard import GUARD_NAME
 
 
 def _paths(test_client: TestClient) -> list[str]:
@@ -162,6 +163,73 @@ def test_main_refuses_to_start_without_a_port(monkeypatch: pytest.MonkeyPatch) -
 
     with pytest.raises(SystemExit, match="APP_PORT"):
         main.main()
+
+
+def test_main_installs_the_network_guard_once_and_right_after_the_hardening(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The guard is its own function so that a test can replace it; the hook itself is never installed here."""
+    order: list[str] = []
+
+    def unusable() -> list[str]:
+        order.append("check")
+        return []
+
+    monkeypatch.setattr(main, "harden_process", lambda: order.append("harden"))
+    monkeypatch.setattr(main, "install_network_guard", lambda: order.append("guard"))
+    monkeypatch.setattr(main.config, "unusable_startup_variables", unusable)
+    monkeypatch.setattr(main, "run_app", lambda *_args, **_kwargs: order.append("run"))
+
+    main.main()
+
+    assert order == ["harden", "guard", "check", "run"]
+    assert order.count("guard") == 1
+    assert offline.guard_installed() is False
+
+
+def test_the_guard_is_installed_with_the_nextcloud_target_and_the_logging_way(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The installation as main.py writes it, with a spy instead of the real hook (it could not be removed)."""
+    seen: dict[str, object] = {}
+
+    def spy(target: object, on_block: object, *, listen_host: str = "") -> None:
+        seen["target"] = target
+        seen["on_block"] = on_block
+        seen["listen_host"] = listen_host
+
+    # The name comes from the gate file, so this module does not carry it: a
+    # test that names the installer is a finding there (tests/test_server_guard.py).
+    monkeypatch.setattr(main.offline, GUARD_NAME, spy)
+    monkeypatch.setenv("APP_HOST", "app.internal")
+
+    real_install_network_guard()()
+
+    assert seen["target"] is nc.nextcloud_target
+    assert seen["on_block"] is main._blocked_network
+    assert seen["listen_host"] == "app.internal"
+    assert offline.guard_installed() is False
+
+
+def test_a_blocked_network_step_is_one_line_without_an_address(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.ERROR, logger="pii_redaction_backend")
+
+    main._blocked_network("socket.connect")
+
+    lines = [record for record in caplog.records if record.getMessage() == "network blocked in the server"]
+    assert len(lines) == 1
+    assert lines[0].__dict__["where"] == "server_guard:socket.connect"
+    assert set(lines[0].__dict__) & {"host", "port", "url", "address"} == set()
+
+
+def test_an_event_the_guard_does_not_know_is_logged_as_a_fixed_word(caplog: pytest.LogCaptureFixture) -> None:
+    """The value of ``where`` comes from a closed list, so no name from outside can reach the log."""
+    caplog.set_level(logging.ERROR, logger="pii_redaction_backend")
+
+    main._blocked_network("socket.connect to https://secret.example.org/path")
+
+    lines = [record for record in caplog.records if record.getMessage() == "network blocked in the server"]
+    assert [line.__dict__["where"] for line in lines] == ["server_guard:other"]
 
 
 def test_main_hands_uvicorn_the_graceful_shutdown_deadline(monkeypatch: pytest.MonkeyPatch) -> None:

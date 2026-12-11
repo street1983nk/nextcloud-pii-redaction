@@ -121,6 +121,38 @@ json.dump({"result": result}, open(OUT, "w"))
     assert found == {"result": "blocked"}
 
 
+def test_the_five_network_events_are_the_ones_both_walls_read() -> None:
+    assert set(offline.NETWORK_EVENTS) == {
+        "socket.connect",
+        "socket.getaddrinfo",
+        "socket.gethostbyname",
+        "socket.sendto",
+        "urllib.Request",
+    }
+
+
+def test_the_child_tripwire_lets_an_event_outside_the_list_pass() -> None:
+    assert offline._tripwire("open", ("some/path",)) is None
+
+
+def test_the_child_tripwire_blocks_what_the_server_guard_lets_through() -> None:
+    """The one difference between the two walls: in the server the configured address stays open (T-02-44).
+
+    The tripwire of a detection child knows no exception; the decision of the
+    server guard allows exactly the host of nc.nextcloud_target. Installing is
+    not tested here: an audit hook cannot be removed, so tests/test_server_guard.py
+    holds the decision tests and tests/probes/server_guard_probe.py the controls.
+    """
+    host, port = "nextcloud.invalid", 8443
+    args = (host, port, 0, 1, 0, 0)
+
+    with pytest.raises(PermissionError):
+        offline._tripwire("socket.getaddrinfo", args)
+
+    assert offline.decide("socket.getaddrinfo", args, lambda: (host, port)) == offline.ALLOW
+    assert offline.decide("socket.getaddrinfo", ("example.org", port), lambda: (host, port)) == offline.BLOCK
+
+
 def test_presidio_finds_an_email_without_any_network_step(tmp_path: Path) -> None:
     empty_cache = tmp_path / "cache"
     empty_cache.mkdir()

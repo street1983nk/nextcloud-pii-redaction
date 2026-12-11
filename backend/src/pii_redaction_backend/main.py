@@ -18,8 +18,13 @@ comes from that header alone and never from a request body.
 Process hardening (RESEARCH Pitfall 1): before anything else main() makes
 the server not dumpable, so a child with the same uid cannot read
 /proc/<server>/environ (APP_SECRET), and makes it the subreaper of orphaned
-grandchildren. The lifespan then probes the sandbox (sandbox/probe.py) before
-the runner takes any work.
+grandchildren. Right after that install_network_guard() puts the network guard
+of offline.py into this process: every Python network step that does not go to
+the configured Nextcloud address ends with PermissionError and one log line
+without an address (L-02-04, T-02-44). The installation sits in a function of
+its own because an audit hook cannot be removed: a test replaces that one
+function instead of inheriting the hook (tests/conftest.py). The lifespan then
+probes the sandbox (sandbox/probe.py) before the runner takes any work.
 
 Graceful shutdown: uvicorn turns SIGTERM into the end of the lifespan. The
 ``finally`` block below cancels the background tasks with a deadline below the
@@ -29,6 +34,7 @@ ten seconds Docker waits before SIGKILL.
 import asyncio
 import contextlib
 import logging
+import os
 import sys
 from collections.abc import AsyncIterator, Coroutine
 from contextlib import asynccontextmanager
@@ -36,9 +42,15 @@ from typing import Any, Final
 
 from fastapi import FastAPI
 
-from pii_redaction_backend import APP_ID, companion, config, logs, settings
+from pii_redaction_backend import APP_ID, companion, config, logs, offline, settings
 from pii_redaction_backend.api import build_router
-from pii_redaction_backend.nc import AppAPIAuthMiddleware, AsyncNextcloudApp, run_app, set_handlers
+from pii_redaction_backend.nc import (
+    AppAPIAuthMiddleware,
+    AsyncNextcloudApp,
+    nextcloud_target,
+    run_app,
+    set_handlers,
+)
 from pii_redaction_backend.runner.runner import Runner
 from pii_redaction_backend.sandbox import probe, reaper
 
@@ -90,6 +102,31 @@ def harden_process() -> None:
             raise OSError(ctypes.get_errno(), "prctl PR_SET_CHILD_SUBREAPER failed")
     except OSError as exc:
         LOGGER.warning("process hardening failed", extra={"exc_type": type(exc).__name__})
+
+
+def _blocked_network(event: str) -> None:
+    """One line per network step the guard stopped, with no address in it.
+
+    ``where`` is the only key the allowlist of logs.py offers here, and its value
+    is built from the closed list of offline.NETWORK_EVENTS: never a host, a
+    port or a URL (T-02-91). An event the list does not know is logged as
+    ``other``, so nothing from outside can reach the log through this line.
+    """
+    known = event if event in offline.NETWORK_EVENTS else "other"
+    LOGGER.error("network blocked in the server", extra={"where": f"server_guard:{known}"})
+
+
+def install_network_guard() -> None:
+    """Install the network guard of the server: only the configured Nextcloud address passes (L-02-04).
+
+    Its own function on purpose. ``sys.addaudithook`` cannot be undone, so a
+    test that let main() install it would hand the hook to the whole pytest
+    process; the autouse fixture in tests/conftest.py replaces this function
+    instead, and tests/test_server_guard.py gates who may call the installer.
+    APP_HOST is handed over because uvicorn binds to it after this call
+    (nc_py_api.ex_app.run_app): a named host has to be resolvable.
+    """
+    offline.install_server_network_guard(nextcloud_target, _blocked_network, listen_host=os.environ.get("APP_HOST", ""))
 
 
 async def enabled_handler(enabled: bool, nc: AsyncNextcloudApp) -> str:
@@ -156,6 +193,7 @@ APP.include_router(build_router())
 def main() -> None:
     """Start uvicorn the way AppAPI expects: unix socket behind HaRP, TCP otherwise."""
     harden_process()
+    install_network_guard()
     unusable = config.unusable_startup_variables()
     if unusable:
         raise SystemExit(f"{APP_ID}: cannot start, missing or not a number: {', '.join(unusable)}")

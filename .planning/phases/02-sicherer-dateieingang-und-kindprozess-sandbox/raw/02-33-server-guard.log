@@ -1,0 +1,170 @@
+02-33 Netz-Stolperdraht im Serverprozess (L-02-04, AR-02-04, T-02-44)
+Stand 11.12.2026, SHA 1073af51c02ed43d246956f4c58a1556d321a7c0, Zweig worktree-agent-a3737018d69d53074
+
+WAS HIER FEHLT UND WARUM
+------------------------
+Die CI-Zeilen fehlen. Der Containerteil (test_server_guard.py, Marker container)
+und deploy-harp laufen erst nach einem Push auf phase-02, und Pushen ist dem
+Owner vorbehalten (Owner-Regel: vor jedem Push, Merge oder Kommentar fragen).
+Deshalb stehen hier KEINE Lauf-Nummern, keine SERVER-GUARD-Zeilen aus dem Image,
+keine Negativ-greps im deploy-harp-Log und keine amd64/arm64-Werte. Was unten
+steht, ist lokal gemessen, Befehl und Ausgabe vollstaendig.
+
+UMGEBUNG DER LOKALEN MESSUNG
+----------------------------
+Linux-Laeufe: docker python:3.13-slim-bookworm, linux/amd64,
+  Image sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3.
+  NICHT das Image der App (das baut nur CI). Im Lauf, aus dem die Zahlen unten
+  stammen, waren nc-py-api[app]==0.30.3, fastapi==0.162.0 und httpx==0.28.1
+  installiert, also die Pins aus pyproject.toml; deshalb meldet jeder der vier
+  Modi target_source "nc", nutzt also nc.nextcloud_target. Vorher liefen
+  socket, control und bind einmal ohne jede Installation, nur mit der
+  Standardbibliothek; dort stand target_source "probe" und alle anderen Werte
+  waren gleich (socket: blocked 1, canary_foreign 0, unix_allowed true;
+  control: blocked 0, canary_foreign 1; bind: bound/blocked/bound).
+Aufruf (PYTHONPATH=/w/backend/src, Worktree auf /w gemountet, python -s, weil
+  python -I PYTHONPATH ignoriert):
+  docker run --rm -v "<worktree>:/w" -e PYTHONPATH=/w/backend/src \
+    python:3.13-slim-bookworm sh -c "cd /w && python -s \
+    backend/tests/probes/server_guard_probe.py ci/out/<name>.json <mode>"
+Windows-Laeufe: .venv/Scripts/python.exe des Worktrees, Python 3.13.
+docker ps war vor jedem Lauf leer (Containerarbeit seriell, Owner-Regel).
+
+1 PRODUKTWEG MIT WAECHTER (mode=httpx, Linux)
+---------------------------------------------
+{"allowed": 3, "blocked": 1, "canary_allowed": 2, "canary_foreign": 0,
+ "claim_ok": true, "error": "", "events": ["socket.connect"],
+ "foreign_outcome": "ConnectError", "guard_installed": true,
+ "handshake_status": 200, "handshake_version": "0.0.0-probe", "mode": "httpx",
+ "seen": ["socket.connect", "socket.getaddrinfo"], "target_source": "nc"}
+
+Lesart: mit installiertem Waechter antwortet die Kanarie auf der Adresse aus
+NEXTCLOUD_URL dem Handshake mit 200 und einem claim (claim_ok true), beide ueber
+nc.new_client() mit nc.app_api_headers() und den Produktpfaden; die Kanarie hat
+2 Verbindungen gezaehlt. Dieselbe Anfrage auf einen anderen Port derselben
+Maschine ist genau einmal blockiert worden (blocked 1, Ereignis socket.connect),
+die zweite Kanarie zaehlt 0. target_source "nc" belegt, dass die Ausnahme aus
+nc.nextcloud_target kam und nicht aus einer Hilfsfunktion der Probe.
+
+2 ENTSCHEIDUNG EINE SCHICHT TIEFER (mode=socket, Linux)
+-------------------------------------------------------
+{"allowed": 3, "allowed_outcome": "connected", "blocked": 1,
+ "canary_allowed": 1, "canary_foreign": 0, "error": "",
+ "events": ["socket.connect"], "foreign_outcome": "blocked",
+ "guard_installed": true, "mode": "socket",
+ "seen": ["socket.connect", "socket.getaddrinfo"], "target_source": "nc",
+ "unix_allowed": true}
+
+Lesart: erlaubte Adresse connected, fremder Port blocked, AF_UNIX erlaubt
+(unix_allowed true, der Weg von HaRP und uvicorn). Die eine getaddrinfo-Zeile in
+"seen" ist die Aufloesung des Waechters selbst, mitgezaehlt vom Aufzeichner.
+Ohne installiertes nc-py-api meldet dieser Modus target_source "probe" (eigener
+Leser der Variable); im Image ist "nc" Torbedingung des Containertests
+(ran_at_all in test_server_guard.py).
+
+3 POSITIVKONTROLLE ZUR GEGENKONTROLLE (mode=control, Linux, OHNE Waechter)
+--------------------------------------------------------------------------
+{"allowed": 3, "allowed_outcome": "connected", "blocked": 0,
+ "canary_allowed": 1, "canary_foreign": 1, "error": "", "events": [],
+ "foreign_outcome": "connected", "guard_installed": false, "mode": "control",
+ "seen": ["socket.connect"], "target_source": "nc", "unix_allowed": true}
+
+Lesart: ohne Waechter wird die fremde Kanarie wirklich erreicht
+(canary_foreign 1, foreign_outcome connected). Damit ist die 0 aus Lauf 2 eine
+Messung und nicht die Abwesenheit eines Befundes. Das ist der verlangte Beleg,
+dass die Torbedingung etwas prueft: ausgeschaltete Torbedingung, Negativfall
+wird positiv.
+
+4 HORCHENDE SEITE, T-02-44 VON DER ANDEREN SEITE (mode=bind, Linux)
+-------------------------------------------------------------------
+{"allowed": 1, "bind_named_with": "bound", "bind_named_without": "blocked",
+ "bind_numeric": "bound", "blocked": 1, "canary_allowed": 0,
+ "canary_foreign": 0, "error": "", "events": ["socket.getaddrinfo"],
+ "guard_installed": true, "mode": "bind", "seen": ["socket.getaddrinfo"],
+ "target_source": "nc"}
+
+Lesart: uvicorn bindet APP_HOST NACH der Installation des Waechters
+(nc_py_api/ex_app/uvicorn_fastapi.py:36 liest APP_HOST, Standard 127.0.0.1).
+Ein numerischer APP_HOST erzeugt kein Auditereignis und wird gebunden
+(bind_numeric bound). Ein benannter APP_HOST wird von asyncio aufgeloest: ohne
+listen_host blockiert der Waechter das und der Server koennte nicht starten
+(bind_named_without blocked, gemessenes Risiko), mit listen_host bindet er
+(bind_named_with bound). Deshalb hat install_server_network_guard den
+Parameter listen_host, und main.install_network_guard uebergibt APP_HOST.
+
+5 MEHRKOSTEN (audit_bench.py, Linux, zwei Prozesse)
+---------------------------------------------------
+{"events": 100000, "guard_installed": false, "mode": "plain", "ms": 2, "target_calls": 0}
+{"events": 100000, "guard_installed": true, "mode": "guard", "ms": 14, "target_calls": 0}
+
+Lesart: 100 000 Auditereignisse ausserhalb von offline.NETWORK_EVENTS kosten
+ohne Waechter 2 ms, mit Waechter 14 ms, also 12 ms Mehrkosten oder rund 0,12
+Mikrosekunden je Ereignis (ein zweiter Lauf desselben Stands gab 13 ms, die
+Streuung liegt also bei etwa einer Millisekunde auf 100 000 Ereignisse). Zwei Prozesse, weil ein Audithook nicht entfernbar
+ist. target_calls 0 im guard-Lauf belegt, dass ein fremdes Ereignis die
+Zielfunktion nie erreicht (frueher Ausstieg in _guard und in decide).
+
+6 DIE LOGZEILE, WIE DER SERVER SIE SCHREIBT (Windows, JsonFormatter aus logs.py)
+--------------------------------------------------------------------------------
+Befehl: .venv/Scripts/python.exe ../ci/out/blocked_line.py
+  (setzt NEXTCLOUD_URL=https://cloud.example.org:8443/index.php, ruft
+   logs.configure("info") und dann main._blocked_network dreimal)
+Ausgabe:
+nextcloud_target: ('cloud.example.org', 8443)
+guard_installed: False
+{"ts": "2026-12-11T14:55:06.904+00:00", "level": "error", "logger": "pii_redaction_backend", "msg": "network blocked in the server", "where": "server_guard:socket.connect"}
+{"ts": "2026-12-11T14:55:06.904+00:00", "level": "error", "logger": "pii_redaction_backend", "msg": "network blocked in the server", "where": "server_guard:socket.getaddrinfo"}
+{"ts": "2026-12-11T14:55:06.904+00:00", "level": "error", "logger": "pii_redaction_backend", "msg": "network blocked in the server", "where": "server_guard:other"}
+
+Lesart: die Zeile traegt nur ts, level, logger, msg und where. Kein Host, kein
+Port, keine URL. Der dritte Aufruf hat absichtlich
+"https://secret.example.org:9999/leak" als Ereignisnamen uebergeben; die Zeile
+sagt "server_guard:other", der Wert kommt also aus einer geschlossenen Liste
+(T-02-91). nextcloud_target liest "/index.php" korrekt weg und nimmt Port 8443.
+
+7 NEGATIV-GREPS, LOKAL MOEGLICH
+-------------------------------
+$ grep -c "network blocked in the server" backend/src/pii_redaction_backend/main.py
+1
+$ grep -rn "install_server_network_guard" backend/src backend/tests --include=*.py
+backend/src/pii_redaction_backend/main.py   (Aufruf)
+backend/src/pii_redaction_backend/offline.py (Definition und Docstring)
+backend/tests/probes/audit_bench.py          (Aufruf, Unterprozess)
+backend/tests/probes/server_guard_probe.py   (Aufruf, Unterprozess)
+backend/tests/test_server_guard.py           (nur als Zeichenkette in den Toren)
+$ grep -v '^#' backend/src/pii_redaction_backend/offline.py | grep -c "import httpx\|import nc_py_api"
+0
+Noch nicht moeglich: grep -c "network blocked" <deploy-harp-log> und derselbe
+grep im Serverlog des Containerlaufs. Beides braucht den Push.
+
+8 TORE UND GATES, LOKAL GRUEN
+-----------------------------
+$ uv run pytest -q -m "not container"
+2040 passed, 41 skipped, 56 deselected in 108.00s
+$ uv run pytest -q -m "not container" tests/test_server_guard.py
+35 passed, 1 deselected
+$ uv run pytest -q --collect-only -m container tests/test_server_guard.py
+1/35 tests collected
+$ uv run ruff check --no-cache src tests
+All checks passed!
+$ uv run ruff format --check --no-cache .
+144 files already formatted
+$ PYRIGHT_PYTHON_FORCE_VERSION=latest uv run pyright --pythonpath .venv/Scripts/python.exe src tests
+0 errors, 0 warnings, 0 informations
+$ uv run vulture
+(keine Ausgabe, Rueckgabe 0)
+
+9 WAS DER WINDOWS-RECHNER NICHT MESSEN KANN
+-------------------------------------------
+Der httpx-Modus der Probe laeuft auf Windows nicht: asyncio verbindet dort seine
+eigene Signalleitung ueber TCP-Loopback (socket.socketpair wird nachgebildet),
+der Waechter blockiert das und asyncio.run endet sofort. Gemessen
+(.venv/Scripts/python.exe -I tests/probes/server_guard_probe.py <out> httpx):
+{"allowed": 0, "blocked": 1, "canary_allowed": 0, "canary_foreign": 0,
+ "error": "PermissionError: the server process may only reach the configured
+ Nextcloud address", "events": ["socket.connect"], "guard_installed": true,
+ "mode": "httpx", "seen": ["socket.connect"], "target_source": "nc"}
+Auf Linux nutzt asyncio dafuer socketpair(2) mit AF_UNIX, dort tritt das nicht
+auf; die Laeufe 1 bis 5 oben belegen das. Der Server laeuft nur auf Linux
+(Dockerfile, Debian trixie), deshalb ist das kein Produktbefund, sondern eine
+Grenze der Entwicklungsmaschine.

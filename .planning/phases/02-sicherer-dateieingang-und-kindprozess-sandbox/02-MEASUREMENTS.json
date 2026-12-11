@@ -2106,5 +2106,105 @@
     },
     "run": "https://github.com/street1983nk/nextcloud-pii-redaction/actions/runs/46288391893",
     "sha": "794f015e383b3a104d051d9fb6a53917afdf8426"
+  },
+  "gap_l_02_04": {
+   "note": "L-02-04 (plan 02-33). The CI values for amd64 and arm64 are still open: the container test records this key in sandbox.yml, and that run needs a push the owner has to approve. Everything below was measured locally on 2026-12-11.",
+   "amd64": null,
+   "arm64": null,
+   "run": null,
+   "sha": "1073af51c02ed43d246956f4c58a1556d321a7c0",
+   "local_linux": {
+    "where": "docker python:3.13-slim-bookworm (linux/amd64, image sha256:f0fa218d5b06), not the image of the app",
+    "how": "python -s backend/tests/probes/server_guard_probe.py <out> <mode>, PYTHONPATH=/w/backend/src",
+    "probes": {
+     "httpx": {
+      "allowed": 3,
+      "blocked": 1,
+      "canary_allowed": 2,
+      "canary_foreign": 0,
+      "claim_ok": true,
+      "error": "",
+      "events": [
+       "socket.connect"
+      ],
+      "foreign_outcome": "ConnectError",
+      "guard_installed": true,
+      "handshake_status": 200,
+      "handshake_version": "0.0.0-probe",
+      "mode": "httpx",
+      "seen": [
+       "socket.connect",
+       "socket.getaddrinfo"
+      ],
+      "target_source": "nc"
+     },
+     "socket": {
+      "allowed": 3,
+      "allowed_outcome": "connected",
+      "blocked": 1,
+      "canary_allowed": 1,
+      "canary_foreign": 0,
+      "error": "",
+      "events": [
+       "socket.connect"
+      ],
+      "foreign_outcome": "blocked",
+      "guard_installed": true,
+      "mode": "socket",
+      "seen": [
+       "socket.connect",
+       "socket.getaddrinfo"
+      ],
+      "target_source": "nc",
+      "unix_allowed": true
+     },
+     "control": {
+      "allowed": 3,
+      "allowed_outcome": "connected",
+      "blocked": 0,
+      "canary_allowed": 1,
+      "canary_foreign": 1,
+      "error": "",
+      "events": [],
+      "foreign_outcome": "connected",
+      "guard_installed": false,
+      "mode": "control",
+      "seen": [
+       "socket.connect"
+      ],
+      "target_source": "nc",
+      "unix_allowed": true
+     },
+     "bind": {
+      "allowed": 1,
+      "bind_named_with": "bound",
+      "bind_named_without": "blocked",
+      "bind_numeric": "bound",
+      "blocked": 1,
+      "canary_allowed": 0,
+      "canary_foreign": 0,
+      "error": "",
+      "events": [
+       "socket.getaddrinfo"
+      ],
+      "guard_installed": true,
+      "mode": "bind",
+      "seen": [
+       "socket.getaddrinfo"
+      ],
+      "target_source": "nc"
+     }
+    },
+    "bench": {
+     "events": 100000,
+     "plain_ms": 2,
+     "guard_ms": 14,
+     "extra_ms": 12,
+     "target_calls": 0
+    }
+   },
+   "local_windows": {
+    "httpx": "not measurable: asyncio on Windows connects its self pipe over TCP loopback, which the guard blocks; the server runs on Linux only (measured, see the raw log of this plan)"
+   }
   }
 }

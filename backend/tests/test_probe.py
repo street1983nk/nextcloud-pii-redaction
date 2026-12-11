@@ -103,10 +103,14 @@ def test_main_hardens_the_process_before_anything_else(monkeypatch: pytest.Monke
         return []
 
     monkeypatch.setattr(main, "harden_process", lambda: order.append("harden"))
+    # The network guard of the server stands between the hardening and the
+    # checks (plan 02-33); the autouse fixture of conftest.py replaces it with a
+    # no-op in every test, so this test replaces it again to see the order.
+    monkeypatch.setattr(main, "install_network_guard", lambda: order.append("guard"))
     monkeypatch.setattr(main.config, "unusable_startup_variables", unusable)
     monkeypatch.setattr(main, "run_app", lambda *_args, **_kwargs: order.append("run"))
     main.main()
-    assert order == ["harden", "check", "run"]
+    assert order == ["harden", "guard", "check", "run"]
 
 
 @pytest.mark.skipif(sys.platform.startswith("linux"), reason="the no-op is the branch off Linux")
