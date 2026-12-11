@@ -303,12 +303,23 @@ damit offen; `/gsd:secure-phase 2` und der Abschluss kommen nach der Lückenrund
 | L-02-15 | AR-02-15 | Kanarienwerte nie im Klartext in die CI-Ausgabe, Vergleich über Hash | Test-Infrastruktur | nein |
 | ~~L-02-16~~ | AR-02-16 | zurückgestellt: keine Leseregel in Phase 2, Entscheidung erst mit dem echten Erkennungskind (Owner 11.12.) | kein Plan | nein |
 | L-02-17 | AR-02-17 | Mehrkern-OOM-Ecke über 124 CPU-Sekunden nachstellen und den Grund belegen | Messung | nein |
+| L-02-18 | Task 3 von 02-25 | Playwright fotografiert die fehlenden Karten: sieben Ablehnungen der Vorprüfung (encrypted_pdf, encrypted_document, damaged, too_large, too_many_pages, unsafe_content, unsupported_format), den Makro-Hinweis (`job.macrosRemoved`) und die drei Banner des geminderten Schutzes (seccomp, landlock, jail); danach die gemeinsame Abnahme einmal auf dem vollständigen Artefakt | Test und UI-Abnahme | nein, Befund 11.12. |
 
 Stand nach den Richtungsfragen vom 11.12.2026: L-02-01 und L-02-04 haben ihre Richtung,
-L-02-08 entfällt (akzeptiert), L-02-16 ist zurückgestellt. Damit bleiben 11 Lücken zu
-planen: L-02-02, L-02-03, L-02-07, L-02-09, L-02-10, L-02-11, L-02-12, L-02-13, L-02-14,
-L-02-15, L-02-17.
+L-02-08 entfällt (akzeptiert), L-02-16 ist zurückgestellt. Damit bleiben 13 Lücken aus den
+ARs zu planen: L-02-01, L-02-02, L-02-03, L-02-04, L-02-07, L-02-09, L-02-10, L-02-11,
+L-02-12, L-02-13, L-02-14, L-02-15, L-02-17. (Berichtigt am 11.12.2026: eine frühere Zeile
+nannte 11 und ließ L-02-01 und L-02-04 aus, obwohl beide eine Richtung haben.)
 
 Nach den Nachfragen vom 11.12.2026 ist nichts mehr offen: Teil C von AR-02-03 kommt als
-zweiter Teil in L-02-03, und L-02-13 bleibt auf die Profilmessung begrenzt. Die elf Lücken
-sind damit bereit für /gsd:plan-phase 2 --gaps.
+zweiter Teil in L-02-03, und L-02-13 bleibt auf die Profilmessung begrenzt.
+
+L-02-18 kam am 11.12.2026 aus Task 3 dazu, nicht aus einer AR: das Playwright-Artefakt des
+grünen Laufs 46288391832 zeigt nur `abgelehnt-wrong_type`, die Signaturkarten, die Toasts und
+neun Admin-Banner. Die sieben übrigen Ablehnungen der Vorprüfung, der Makro-Hinweis und die
+Banner des geminderten Schutzes werden von keinem Test fotografiert (`grep` über
+`ci/playwright/*.spec.ts`: nur eine Zeile `abgelehnt-`, kein `macros`, kein `sandbox`), also
+kann die gemeinsame Abnahme sie nicht zeigen. Task 3 von 02-25 bleibt deshalb offen, bis
+L-02-18 die Bilder liefert.
+
+Die 14 Lücken (13 aus den ARs und L-02-18) sind damit bereit für /gsd:plan-phase 2 --gaps.
