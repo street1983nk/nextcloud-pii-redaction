@@ -3,9 +3,9 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: "Welle 9 der Lückenrunde ist durch: 02-29 (L-02-02 fail closed ohne seccomp oder Landlock) und 02-33 (L-02-04 Netz-Stolperdraht im Serverprozess) sind abgeschlossen und in main zusammengeführt. Offen an 02-33 bleibt allein Task 3: die amd64- und arm64-Werte für gap_l_02_04 und die CI-Abschnitte des Belegprotokolls kommen erst aus dem Lauf auf phase-02. Nächster Schritt ist Welle 10 mit 02-30 und 02-37. 02-25 Task 3 wartet weiter auf die Bilder aus 02-39"
-last_updated: "2026-12-11T16:10:00.000Z"
-last_activity: 2026-12-11 -- 02-33 zusammengeführt (811fd96, Wächter in offline.py, Positivkontrolle ohne Wächter zählt 1 fremde Verbindung, 2040 Tests nach dem Merge grün, Exit 0); 02-29 durch fünf grüne Läufe auf 61709f9 belegt, Containerbeweis über die Testanzahl auf amd64 und arm64
+stopped_at: "Welle 9 der Lückenrunde ist vollständig durch, 02-29 und 02-33 sind abgeschlossen, zusammengeführt und in CI belegt (vier grüne Läufe auf 9afd29d, deploy-harp auf elf Beinen). Nächster Schritt ist Welle 10 mit 02-30 und 02-37. 02-25 Task 3 wartet weiter auf die Bilder aus 02-39. Zum Phasenabschluss offen: AR-02-02 neu fassen (Restwirkung nur noch PDF-Weg) und den fertig formulierten AR-02-04-Befund in 02-ACCEPTED-RISKS.md eintragen"
+last_updated: "2026-12-11T22:40:00.000Z"
+last_activity: 2026-12-11 -- Welle 9 fertig belegt: 02-33 Task 3 ausgewertet (gap_l_02_04 mit amd64 und arm64 aus Lauf 48879865787, ohne Wächter canary_foreign 1 und mit Wächter 0 auf beiden Architekturen, Negativ-grep im deploy-harp-Log 0), 02-29 durch fünf grüne Läufe auf 61709f9 belegt
 progress:
   total_phases: 15
   completed_phases: 1
@@ -26,9 +26,9 @@ See: .planning/PROJECT.md (updated 2026-11-07)
 ## Current Position
 
 Phase: 2 of 15 (Sicherer Dateieingang und Kindprozess-Sandbox)
-Plan: 26 of 40 in current phase (02-01 bis 02-24, 02-29 und 02-33 abgeschlossen; 02-25 Task 1 und 2 erledigt, Task 3 wartet auf 02-39; 02-33 Task 3 wartet auf den CI-Lauf; nächster Schritt Welle 10 mit 02-30 und 02-37)
-Status: Executing, Welle 9 durch, Welle 10 offen
-Last activity: 2026-12-11 -- 02-33 abgeschlossen und zusammengeführt, 02-29 in CI belegt
+Plan: 26 of 40 in current phase (02-01 bis 02-24, 02-29 und 02-33 abgeschlossen; 02-25 Task 1 und 2 erledigt, Task 3 wartet auf 02-39; nächster Schritt Welle 10 mit 02-30 und 02-37)
+Status: Executing, Welle 9 belegt abgeschlossen, Welle 10 offen
+Last activity: 2026-12-11 -- Welle 9 vollständig, 02-29 und 02-33 in CI belegt
 
 Progress: [██████████] 96%
 

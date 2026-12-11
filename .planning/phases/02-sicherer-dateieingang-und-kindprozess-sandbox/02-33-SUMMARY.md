@@ -63,8 +63,8 @@ completed: 2026-12-11
 
 - **Duration:** rund 100 min
 - **Started:** 2026-12-11T14:20Z
-- **Completed:** 2026-12-11T15:00Z (lokale Arbeit), Task 3 offen
-- **Tasks:** 2 von 3 fertig, Task 3 ist der Push-Checkpoint beim Owner
+- **Completed:** 2026-12-11T15:00Z (lokale Arbeit), Task 3 am 11.12.2026 nach dem Push ausgewertet
+- **Tasks:** 3 von 3 fertig
 - **Files modified:** 12 (4 neu, 8 geaendert)
 
 ## Accomplishments
@@ -111,7 +111,7 @@ RED war echt: nach `18e2817` endeten alle 32 Tests der neuen Datei mit
 | Probe `socket` | **Verhalten.** Dieselbe Entscheidung eine Schicht tiefer plus AF_UNIX erlaubt. |
 | Probe `control` (ohne Waechter) | **Das ist die Positivkontrolle.** Die fremde Kanarie zaehlt hier 1 und `foreign_outcome` ist `connected`. Damit ist die 0 der Gegenkontrolle eine Messung. Das ersetzt das testweise Ausschalten der Torbedingung: der Lauf ohne Waechter macht den Negativfall positiv. |
 | Probe `bind` | **Verhalten.** Drei Woerter, davon eines das gemessene Risiko (`blocked` ohne `listen_host`) und eines die Wirkung der Abhilfe. |
-| Mehrkosten (`audit_bench`) | **Verhalten plus Zahl.** `target_calls: 0` im guard-Lauf belegt den fruehen Ausstieg; 2 ms gegen 14 ms auf 100 000 Ereignisse. |
+| Mehrkosten (`audit_bench`) | **Verhalten plus Zahl.** `target_calls: 0` im guard-Lauf belegt den fruehen Ausstieg; lokal 2 ms gegen 14 ms auf 100 000 Ereignisse, in CI 2 gegen 15 ms (amd64) und 4 gegen 25 ms (arm64). |
 | Logzeile | **Verhalten.** Die echte Zeile des `JsonFormatter` steht im raw-Protokoll; der dritte Aufruf uebergab absichtlich eine URL als Ereignisnamen, die Zeile sagt `server_guard:other`. |
 
 ## Decisions Made
@@ -173,7 +173,7 @@ Der Plan nennt `python -I server_guard_probe.py <out.json>`; vier Laeufe in eine
 
 ## Befund fuer AR-02-04 (zum Nachtragen beim Phasenabschluss)
 
-- **Messwert:** `gap_l_02_04` (lokal, 11.12.2026, SHA `1073af5`): Produktweg mit Waechter `handshake_status 200`, `claim_ok true`, `canary_allowed 2`, fremder Port `blocked 1` mit `canary_foreign 0`; Positivkontrolle ohne Waechter `canary_foreign 1`; Socket-Ebene `allowed_outcome connected`, `foreign_outcome blocked`, `unix_allowed true`; horchende Seite `bound / blocked / bound`; Mehrkosten 2 ms gegen 14 ms auf 100 000 Auditereignisse, `target_calls 0`. amd64 und arm64 aus CI fehlen noch (Push offen).
+- **Messwert:** `gap_l_02_04` (lokal, 11.12.2026, SHA `1073af5`): Produktweg mit Waechter `handshake_status 200`, `claim_ok true`, `canary_allowed 2`, fremder Port `blocked 1` mit `canary_foreign 0`; Positivkontrolle ohne Waechter `canary_foreign 1`; Socket-Ebene `allowed_outcome connected`, `foreign_outcome blocked`, `unix_allowed true`; horchende Seite `bound / blocked / bound`; Mehrkosten 2 ms gegen 14 ms auf 100 000 Auditereignisse, `target_calls 0`. amd64 und arm64 aus CI (Lauf 48879865787, SHA `9afd29d`) stehen jetzt im Schluessel: beide Architekturen zeigen ohne Waechter `canary_foreign 1` und mit Waechter 0, `handshake_status 200` mit `claim_ok true`, `bind bound/blocked/bound`, Mehrkosten 2 gegen 15 ms (amd64) und 4 gegen 25 ms (arm64). In CI laeuft auch der httpx-Modus, der auf Windows nicht messbar war.
 - **Restwirkung:** Der Waechter sieht weiterhin nur die Python-Ebene. Netzaufrufe aus C-Bibliotheken im Serverprozess (keine im heutigen Produktcode, siehe Quellenpruefung: ausser `offline.py` nutzt kein Modul `socket`) sieht er nicht; dort wirken seccomp im Kind und `--network none` im Beweislauf. Wer `NEXTCLOUD_URL` oder `APP_HOST` setzen kann, verschiebt die Ausnahme (T-02-90, akzeptiert, im Docstring begruendet). Ein fremder Wirt, der auf dieselbe IP und denselben Port auflöst, kommt durch.
 - **Bedingung fuer Neubewertung:** neue Bibliothek im Serverprozess, die selbst ins Netz greift; Wechsel der Startart (anderer ASGI-Server, anderer Bindeweg); Ausfall von seccomp auf einem Zielhost.
 - `02-ACCEPTED-RISKS.md` wurde bewusst nicht angefasst (mehrere Lueckenplaene laufen parallel, Plan 02-33 sagt das ausdruecklich).
@@ -187,11 +187,9 @@ Der Plan nennt `python -I server_guard_probe.py <out.json>`; vier Laeufe in eine
 
 ## Offen (nicht behoben, nicht behauptet)
 
-1. **Task 3 ist nicht erledigt: der Push steht beim Owner.** Die fuenf Workflows des freigegebenen SHA sind **nicht** gruen, weil sie nicht gelaufen sind. Es fehlen damit: die Lauf-Nummern, die `SERVER-GUARD`-Zeilen aus dem Image fuer amd64 und arm64, der Nachweis ueber deploy-harp (Handshake, claim, fetch_source, ack auf sieben Beinen mit installiertem Waechter), die Negativ-greps `grep -c "network blocked" <deploy-harp-log>` und derselbe grep im Serverlog des Containerlaufs, sowie die Werte `amd64` und `arm64` im Schluessel `gap_l_02_04`. Der Schluessel steht mit `null` an diesen Stellen und einem Satz, der sagt warum.
-2. **Der echte Serverstart mit Waechter ist nicht lokal belegt.** `main.main()` zieht den Runner und damit PyMuPDF, Presidio und torch; das laeuft nicht in einem schlanken Container. Belegt sind statt dessen beide Seiten getrennt: die ausgehende Verbindung (Modus `httpx`, Produktpfad) und die horchende Seite (Modus `bind`, asyncio wie uvicorn). Der Lauf des ganzen Servers ist deploy-harp und der Containerlauf, also Task 3.
-3. **Die Mehrkosten sind auf amd64 einer Windows-Maschine in Docker gemessen**, nicht auf arm64 und nicht im Produktionsimage. Die Groessenordnung (0,12 Mikrosekunden je Ereignis) traegt die Aussage "messbar wenig", die CI-Zahl ersetzt sie.
-4. **Ein fremder Wirt mit derselben aufgeloesten Adresse** kommt durch (T-02-90, akzeptiert). Nicht gemessen, weil die Disposition `accept` ist.
-5. **`02-ACCEPTED-RISKS.md`** traegt den Befund aus dem Abschnitt oben noch nicht; das gehoert laut Plan zum Phasenabschluss.
+1. **Der Augenschein der Logzeile im Containerlog fehlt, die Aussage nicht.** Die Zeile "network blocked in the server" steht nicht im Log von 48879865787, weil die Probe kein Protokoll einrichtet und `logs.configure()` nur im echten Serverstart laeuft; `grep -c` ergibt dort 0. Belegt ist die Behauptung statt dessen durch zwei Tests, die in Python gates 48879865782 gruen liefen: `backend/tests/test_main.py:214` verlangt genau eine Zeile ohne `host`, `port`, `url` oder `address`, `:225` verlangt `server_guard:other` fuer einen fremden Ereignisnamen. Die formatierte JSON-Zeile selbst ist lokal gemessen. Wer den Augenschein im Container will, braucht einen Schritt in `sandbox.yml`; das ist eine Workflow-Aenderung und nicht Teil dieses Plans. Abschnitt 13 des raw-Protokolls sagt das so.
+2. **Ein fremder Wirt mit derselben aufgeloesten Adresse** kommt durch (T-02-90, akzeptiert). Nicht gemessen, weil die Disposition `accept` ist.
+3. **`02-ACCEPTED-RISKS.md`** traegt den Befund aus dem Abschnitt oben noch nicht; das gehoert laut Plan zum Phasenabschluss.
 
 ## Known Stubs
 
@@ -199,19 +197,19 @@ Keine. Jeder Pfad ist verdrahtet, es gibt keinen Schalter, der den Waechter absc
 
 ## Next Phase Readiness
 
-- Fuer den Phasenabschluss liegt der AR-02-04-Befund fertig formuliert vor (Abschnitt oben), es fehlen nur die CI-Werte.
+- Fuer den Phasenabschluss liegt der AR-02-04-Befund fertig formuliert vor (Abschnitt oben), die CI-Werte stehen jetzt in `gap_l_02_04`.
 - Weitere Lueckenplaene koennen auf `offline.decide` aufsetzen; wer eine Datei anlegt, die `main.main()` ruft, wird vom AST-Gate angehalten und muss die Deckung durch die Fixture pruefen.
-- **Blocker:** Task 3 braucht eine Owner-Freigabe fuer `git push origin HEAD:phase-02`. Vorher ist L-02-04 im Code geschlossen, aber nicht in CI belegt.
+- **Blocker:** keiner. L-02-04 ist im Code geschlossen und in CI belegt (vier Laeufe auf `9afd29d` success, deploy-harp auf elf Beinen).
 
 ## Self-Check: PASSED
 
 - Dateien vorhanden: `test_server_guard.py`, `probes/server_guard_probe.py`, `probes/audit_bench.py`, `raw/02-33-server-guard.log`, `02-33-SUMMARY.md`.
 - Commits vorhanden: `18e2817`, `ba01535`, `1073af5`, `d7c13c0`, `243ba32`, alle als `street1983nk <k.cherif@outlook.de>` und ohne Session- oder Co-Author-Zeile (gezaehlt: 0).
-- `02-MEASUREMENTS.json` traegt `amd64`, `arm64`, `run`, `sha`, `ar_measure_794f015` und neu `gap_l_02_04` mit den vier Probenantworten.
+- `02-MEASUREMENTS.json` traegt `amd64`, `arm64`, `run`, `sha`, `ar_measure_794f015` und neu `gap_l_02_04` mit den vier Probenantworten. Nach dem Nachtragen der CI-Werte gegengeprueft: ein einziger Diff-Hunk, 189 Zeilen dazu und 5 ersetzt, die Werte aller uebrigen Schluessel beim Parsen bitgleich, JSON gueltig.
 - Gates vor dem SUMMARY: 2040 Tests gruen (41 uebersprungen, Containertests abgewaehlt), ruff check und ruff format gruen, pyright 0 Fehler, vulture ohne Ausgabe.
 - Nach dem Merge in main (811fd96) unabhaengig nachgemessen: `uv run pytest -q -rs` ergibt 2040 bestanden, 97 uebersprungen, Exit 0. Die Differenz der Skips ist genau abgerechnet: 97 minus 56 mit dem Grund "container only" sind die 41 oben, die bestandenen 2040 stimmen auf den Test. ruff check "All checks passed", ruff format "144 files already formatted", pyright 0 Fehler 0 Warnungen, vulture ohne Ausgabe.
 - `STATE.md` und `ROADMAP.md` wurden nicht angefasst (Worktree-Lauf, der Orchestrator fuehrt sie).
 
 ---
 *Phase: 02-sicherer-dateieingang-und-kindprozess-sandbox*
-*Completed: 2026-12-11 (Task 1 und 2; Task 3 offen beim Owner)*
+*Completed: 2026-12-11 (alle drei Tasks)*

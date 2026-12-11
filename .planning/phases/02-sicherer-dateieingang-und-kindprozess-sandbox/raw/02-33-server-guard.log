@@ -1,14 +1,16 @@
 02-33 Netz-Stolperdraht im Serverprozess (L-02-04, AR-02-04, T-02-44)
-Stand 11.12.2026, SHA 1073af51c02ed43d246956f4c58a1556d321a7c0, Zweig worktree-agent-a3737018d69d53074
+Lokal 11.12.2026 auf SHA 1073af51c02ed43d246956f4c58a1556d321a7c0; CI auf SHA
+9afd29db35546766d4ef829b7e2dd49431c1938a, Zweig phase-02
 
-WAS HIER FEHLT UND WARUM
-------------------------
-Die CI-Zeilen fehlen. Der Containerteil (test_server_guard.py, Marker container)
-und deploy-harp laufen erst nach einem Push auf phase-02, und Pushen ist dem
-Owner vorbehalten (Owner-Regel: vor jedem Push, Merge oder Kommentar fragen).
-Deshalb stehen hier KEINE Lauf-Nummern, keine SERVER-GUARD-Zeilen aus dem Image,
-keine Negativ-greps im deploy-harp-Log und keine amd64/arm64-Werte. Was unten
-steht, ist lokal gemessen, Befehl und Ausgabe vollstaendig.
+WAS HIER STEHT
+--------------
+Abschnitte 1 bis 9 sind am 11.12.2026 lokal gemessen, Befehl und Ausgabe
+vollstaendig, auf SHA 1073af51c02ed43d246956f4c58a1556d321a7c0. Abschnitte 10
+bis 13 sind nach dem Merge und dem Push nachgetragen und stammen aus den CI-
+Laeufen auf SHA 9afd29db35546766d4ef829b7e2dd49431c1938a. Eine Luecke bleibt
+offen und ist in Abschnitt 13 benannt, statt stillschweigend ersetzt zu werden:
+die formatierte Logzeile ist lokal belegt und in CI durch zwei Tests, nicht
+durch einen Augenschein im Containerlog.
 
 UMGEBUNG DER LOKALEN MESSUNG
 ----------------------------
@@ -168,3 +170,111 @@ Auf Linux nutzt asyncio dafuer socketpair(2) mit AF_UNIX, dort tritt das nicht
 auf; die Laeufe 1 bis 5 oben belegen das. Der Server laeuft nur auf Linux
 (Dockerfile, Debian trixie), deshalb ist das kein Produktbefund, sondern eine
 Grenze der Entwicklungsmaschine.
+
+10 CI-LAEUFE AUF DEM GEPUSHTEN STAND
+-----------------------------------
+SHA 9afd29db35546766d4ef829b7e2dd49431c1938a auf phase-02, gepusht am 11.12.2026.
+
+  48879865787  Sandbox and network proof   success
+  48879865758  Deploy through HaRP         success
+  48879865782  Python gates                success
+  48879865669  Security scans              success
+
+PHP gates hat NICHT gestartet, und das ist richtig: php.yml filtert auf
+'php/**' und '.github/workflows/php.yml' (php.yml Zeile 18 bis 20), und dieser
+Plan hat keine PHP-Datei beruehrt. Kein fehlender Beleg, sondern ein Workflow,
+der keine Laufminuten verbrennt.
+
+deploy-harp 48879865758, alle elf Beine success, abgefragt mit
+'gh run view 48879865758 --json jobs': sieben deploy-harp-Beine (stable33,
+stable34 und stable35 je auf ubuntu-24.04 und ubuntu-24.04-arm mit sqlite,
+dazu stable35 mit mariadb) und vier upgrade-Beine (stable33, stable34,
+stable35 und stable35-arm). Jedes Bein installiert die ExApp ueber HaRP und
+faehrt danach die Kernwege PDF, DOCX und ODT als alice sowie PDF als elke
+(de_DE), fleur (fr) und greta (de), Ablehnungen mit Grund, Rechte,
+Etag-Bindung und 'ein Auftrag zur Zeit'. Der Waechter sitzt dabei im
+Serverprozess des Containers. Waere die Ausnahme fuer Nextcloud falsch, waere
+kein einziger dieser Wege gelaufen.
+
+11 SERVER-GUARD-ZEILEN AUS DEM ECHTEN IMAGE, LAUF 48879865787
+------------------------------------------------------------
+
+Container suite amd64:
+  2026-12-11T22:02:06Z  SERVER-GUARD mode=httpx allowed=3 blocked=1 canary_allowed=2 canary_foreign=0 handshake=200 claim=True unix=None bind=None,None,None events=socket.connect error=-
+  2026-12-11T22:02:07Z  SERVER-GUARD mode=socket allowed=3 blocked=1 canary_allowed=1 canary_foreign=0 handshake=None claim=None unix=True bind=None,None,None events=socket.connect error=-
+  2026-12-11T22:02:09Z  SERVER-GUARD mode=control allowed=3 blocked=0 canary_allowed=1 canary_foreign=1 handshake=None claim=None unix=True bind=None,None,None events=- error=-
+  2026-12-11T22:02:10Z  SERVER-GUARD mode=bind allowed=1 blocked=1 canary_allowed=0 canary_foreign=0 handshake=None claim=None unix=None bind=bound,blocked,bound events=socket.getaddrinfo error=-
+  2026-12-11T22:02:11Z  SERVER-GUARD-BENCH events=100000 plain_ms=2 guard_ms=15 extra_ms=13
+
+Container suite arm64:
+  2026-12-11T22:19:02Z  SERVER-GUARD mode=httpx allowed=3 blocked=1 canary_allowed=2 canary_foreign=0 handshake=200 claim=True unix=None bind=None,None,None events=socket.connect error=-
+  2026-12-11T22:19:04Z  SERVER-GUARD mode=socket allowed=3 blocked=1 canary_allowed=1 canary_foreign=0 handshake=None claim=None unix=True bind=None,None,None events=socket.connect error=-
+  2026-12-11T22:19:06Z  SERVER-GUARD mode=control allowed=3 blocked=0 canary_allowed=1 canary_foreign=1 handshake=None claim=None unix=True bind=None,None,None events=- error=-
+  2026-12-11T22:19:08Z  SERVER-GUARD mode=bind allowed=1 blocked=1 canary_allowed=0 canary_foreign=0 handshake=None claim=None unix=None bind=bound,blocked,bound events=socket.getaddrinfo error=-
+  2026-12-11T22:19:08Z  SERVER-GUARD-BENCH events=100000 plain_ms=4 guard_ms=25 extra_ms=21
+
+Lesart, und warum das ein Beleg und keine Abwesenheit ist: mode=control ist
+die Positivkontrolle OHNE Waechter. Dort steht canary_foreign=1, die fremde
+Kanarie kommt also durch. In mode=socket und mode=httpx steht an derselben
+Stelle 0. Die Null ist damit gemessen und nicht bloss das Fehlen eines
+Befundes. Auf beiden Architekturen gleich.
+
+mode=httpx laeuft in CI, anders als auf dem Windows-Rechner (Abschnitt 9):
+handshake=200 und claim=True belegen, dass der erlaubte Weg zum Nextcloud
+durch den echten HTTP-Stapel offen bleibt, waehrend canary_foreign=0 bleibt.
+
+mode=bind traegt die horchende Seite: bind=bound,blocked,bound heisst
+numerisch gebunden, benannt OHNE Ausnahme blockiert, benannt MIT Ausnahme
+gebunden. Das ist der Befund, den der Plan nicht kannte (T-02-44 von der
+anderen Seite): ohne die Ausnahme fuer listen_host waere der Server mit einem
+benannten APP_HOST nicht gestartet.
+
+SERVER-GUARD-BENCH: amd64 2 ms ohne, 15 ms mit Waechter auf 100 000
+Auditereignisse (13 ms Mehrkosten), arm64 4 ms gegen 25 ms (21 ms). Die
+lokale Messung in Abschnitt 5 lag bei 2 gegen 14 ms, also derselbe Bereich.
+
+12 NEGATIV-GREPS IN DEN CI-LOGS, MIT BEFEHL UND ERGEBNIS
+-------------------------------------------------------
+Logs geholt mit 'gh run view <nummer> --log'.
+
+$ grep -c "network blocked" <Log von 48879865758 deploy-harp>
+0
+$ grep -c "network blocked in the server" <Log von 48879865787 sandbox>
+0
+
+Lesart: der Waechter hat in keinem der elf deploy-harp-Beine eine Verbindung
+abgewiesen, obwohl alle Kernwege gegen ein echtes Nextcloud liefen. Er
+blockiert also nichts, was die App im Betrieb braucht. Im Containerlauf
+erscheint die Meldung ebenfalls nicht, dazu Abschnitt 13.
+
+13 WAS CI NICHT LIEFERT: DIE FORMATIERTE LOGZEILE
+------------------------------------------------
+Der Plan verlangt die Zeile "network blocked in the server" aus dem
+Containerlog als Beleg, dass die Meldung weder Host noch Port traegt. Diese
+Zeile steht NICHT im Log von 48879865787, und das ist kein Versehen des
+Laufs, sondern eine Eigenschaft des Aufbaus: die Probe
+(backend/tests/probes/server_guard_probe.py) richtet kein Protokoll ein, sie
+gibt ihre Befunde als SERVER-GUARD-Zeilen aus. logs.configure() laeuft nur im
+echten Serverstart in main.py, den die Probe nicht durchlaeuft. Ein grep nach
+der Zeile im Containerlog ergibt deshalb 0, siehe Abschnitt 12.
+
+Die Behauptung selbst ist dennoch in CI belegt, und zwar durch zwei Tests
+statt durch eine Logzeile, was strenger ist als ein Augenschein im Log:
+
+  backend/tests/test_main.py:214
+    test_a_blocked_network_step_is_one_line_without_an_address
+    prueft genau eine Zeile, where == "server_guard:socket.connect" und
+    'set(record.__dict__) & {host, port, url, address} == set()'
+  backend/tests/test_main.py:225
+    test_an_event_the_guard_does_not_know_is_logged_as_a_fixed_word
+    uebergibt "socket.connect to https://secret.example.org/path" und
+    verlangt where == "server_guard:other"
+
+Beide liefen in Python gates 48879865782 (success) und sind Teil der 2040
+gruenen Tests nach dem Merge. Die formatierte JSON-Zeile selbst steht in
+Abschnitt 6, lokal gemessen mit dem JsonFormatter aus logs.py.
+
+Offen bleibt damit nur der Augenschein im Container, nicht die Aussage. Wer
+ihn haben will, braucht einen Schritt in sandbox.yml, der logs.configure()
+ruft und main._blocked_network dreimal aufruft; das ist eine
+Workflow-Aenderung und gehoert nicht in diesen Plan.
