@@ -19,7 +19,11 @@ file (sandbox.yml keeps the DOCX and ODT made from them in RUNNER_TEMP).
 
 Every host on the way, redirects included, has to be https on port 443 and
 on the allowlist. Checked on 28.11.2026: the BuFI URL answers 301 with a path
-on the same host, the other nine answer 200 directly. The BuFI host refuses
+on the same host, the other nine answer 200 directly. Checked again on
+11.12.2026: the BuFI site was rebuilt, www answers 301 to the apex host, which
+answers 301 to a path of its own (/wp-content/uploads/...) and then 200. The
+table therefore names the apex host; size and hash of the file are unchanged
+(42379911 bytes, 531eb108...), measured on 11.12.2026. The BuFI host refuses
 the default user agent of urllib (403), so every request names a generic one.
 A download stops as soon as it grows past the fixed size; it is written to
 <name>.tmp while it is hashed and moved into place only when size and hash
@@ -51,7 +55,7 @@ ALLOWED_HOSTS: Final = frozenset(
     {
         "transparenz.schleswig-holstein.de",
         "dserver.bundestag.de",
-        "www.bundesbericht-forschung-innovation.de",
+        "bundesbericht-forschung-innovation.de",
     }
 )
 # A redirect may stay within the domain of its source (checked 28.11.: none leaves its host).
@@ -136,7 +140,7 @@ DOCUMENTS: Final = (
     # Licence unclear: runtime download only, never distributed (owner 28.11.).
     Document(
         "BMBF_BuFI-2024_Hauptband.pdf",
-        "https://www.bundesbericht-forschung-innovation.de/files/BMBF_BuFI-2024_Hauptband.pdf",
+        "https://bundesbericht-forschung-innovation.de/files/BMBF_BuFI-2024_Hauptband.pdf",
         42379911,
         "531eb1088761403da79d0307fc851f9b001b55963c1d2b221d37770010c52620",
         OFFICIAL_WORK,

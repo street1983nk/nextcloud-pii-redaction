@@ -130,8 +130,11 @@ def test_the_pdfs_are_marked_runtime_only_and_never_distributed() -> None:
     [
         ("https://dserver.bundestag.de/btd/x.pdf", True),
         ("https://transparenz.schleswig-holstein.de/x.docx", True),
+        ("https://bundesbericht-forschung-innovation.de/files/x.pdf", True),
+        ("https://bundesbericht-forschung-innovation.de:443/x.pdf", True),
         ("https://www.bundesbericht-forschung-innovation.de/files/x.pdf", True),
-        ("https://www.bundesbericht-forschung-innovation.de:443/x.pdf", True),
+        ("https://bundesbericht-forschung-innovation.de.evil.example/x.pdf", False),
+        ("https://evilbundesbericht-forschung-innovation.de/x.pdf", False),
         ("https://cdn.bundestag.de/x.pdf", True),
         ("http://dserver.bundestag.de/x.pdf", False),
         ("https://dserver.bundestag.de:8443/x.pdf", False),
@@ -161,10 +164,10 @@ def test_a_redirect_to_a_foreign_host_is_refused() -> None:
 
 
 def test_control_a_redirect_on_the_same_host_is_followed_with_the_user_agent() -> None:
-    # The BuFI URL answers 301 to a path on its own host (checked 28.11.).
+    # The BuFI URL answers 301 to a path on its own host (apex host, checked 11.12.).
     handler = fc().AllowlistRedirects()
     doc = next(doc for doc in fc().DOCUMENTS if doc.name.startswith("BMBF"))
-    target = "https://www.bundesbericht-forschung-innovation.de/wp-content/uploads/x.pdf"
+    target = "https://bundesbericht-forschung-innovation.de/wp-content/uploads/x.pdf"
     followed = handler.redirect_request(fc().request(doc), None, 301, "Moved", {}, target)
     assert followed.get_full_url() == target
     assert followed.get_header("User-agent") == fc().USER_AGENT
