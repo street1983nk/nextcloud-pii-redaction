@@ -26,6 +26,7 @@ from pii_redaction_backend import nc
 from pii_redaction_backend.intake import limits
 from pii_redaction_backend.model import AckResult, Reason, Stage, Task
 from pii_redaction_backend.runner import runner
+from pii_redaction_backend.sandbox import probe
 from pii_redaction_backend.store import repo
 from pii_redaction_backend.workers import child, soffice
 
@@ -48,6 +49,20 @@ def _docx_verdict(**change: object) -> dict[str, object]:
 def _cleaned(**change: object) -> dict[str, object]:
     """A sanitize answer as the child writes it."""
     return {"verdict": "ok", "macrosRemoved": False, "externalLinksRemoved": 0} | change
+
+
+def _state(
+    seccomp: str = probe.ACTIVE,
+    landlock: str = probe.ACTIVE,
+    jail: str = probe.JAIL_OK,
+) -> probe.SandboxState:
+    """The probe answer of a host with both layers, unless a test takes one away (L-02-02)."""
+    return probe.SandboxState(
+        seccomp=seccomp,
+        landlock=landlock,
+        landlock_abi=6 if landlock == probe.ACTIVE else 0,
+        jail=jail,
+    )
 
 
 def _pdf_bytes(pages: int = 2) -> bytes:
@@ -141,6 +156,9 @@ class Fake:
         self.cleaned: object = None
         self.meta: dict[str, object] | None = None
         self.jail_marks = 0
+        # What probe.current() answers for this run: a healthy host, so every
+        # test that says nothing about it measures a normal server (L-02-02).
+        self.sandbox: probe.SandboxState | None = _state()
         self.sleeps: list[float] = []
         self.beats = asyncio.Event()
 
@@ -278,6 +296,7 @@ class Fake:
             "run_child": self.run_child,
             "convert": self.convert,
             "mark_jail_failed": self.mark_jail_failed,
+            "sandbox_state": lambda: self.sandbox,
             "sleep": self.sleep,
             "now": lambda: 1_800_000_000,
             "state_db": self.state_db,
@@ -516,6 +535,94 @@ async def test_a_claim_without_a_format_fails_as_unsupported_before_any_download
     assert fake.acks() == [("ack", "failed", {"reason": Reason.UNSUPPORTED_FORMAT})]
     assert fake.fetches == 0
     assert fake.children() == []
+
+
+# -- L-02-02: fail closed for DOCX and ODT without a protection layer --------------
+#
+# Owner 2026-12-11 (AR-02-02, "Nachbessern: fail closed"), replaces D-02-11. The
+# gate sits before the download, so the file never enters the container. Three
+# negative cases and three positive controls: PDF on the same host, DOCX on a
+# host with both layers, and a failed jail, which is a different word (L-02-09).
+
+
+def test_layers_complete_counts_an_unknown_state_as_a_missing_layer() -> None:
+    assert runner.layers_complete(_state()) is True
+    assert runner.layers_complete(_state(jail=probe.JAIL_FAILED)) is True
+    assert runner.layers_complete(_state(seccomp=probe.UNAVAILABLE)) is False
+    assert runner.layers_complete(_state(landlock=probe.UNAVAILABLE)) is False
+    assert runner.layers_complete(None) is False
+
+
+@pytest.mark.parametrize(
+    ("expected", "sandbox"),
+    [
+        ("docx", _state(seccomp=probe.UNAVAILABLE)),
+        ("odt", _state(landlock=probe.UNAVAILABLE)),
+        ("docx", _state(seccomp=probe.UNAVAILABLE, landlock=probe.UNAVAILABLE)),
+        ("odt", None),
+    ],
+)
+async def test_without_a_layer_a_docx_or_odt_fails_protection_missing_before_any_download(
+    fake: Fake, expected: str, sandbox: probe.SandboxState | None
+) -> None:
+    fake.sandbox = sandbox
+    fake.source = _docx_bytes()
+    fake.claims = [_claim(expected=expected)]
+    assert await fake.runner().run_once() is True
+
+    assert fake.acks() == [("ack", "failed", {"reason": Reason.PROTECTION_MISSING})]
+    # The word the PHP app stores, spelled out: the closed list of Reason.php
+    # carries it as "protection_missing" (test_php_schema checks both sides).
+    assert fake.acks()[0][2]["reason"].value == "protection_missing"
+    # The file was never asked for, so no child ever saw it.
+    assert fake.fetches == 0
+    assert fake.children() == []
+    assert fake.converted == []
+    assert fake.progress_events() == []
+    assert not fake.work_dir(7).exists()
+
+
+async def test_positive_control_a_pdf_still_reaches_review_without_a_layer(fake: Fake) -> None:
+    # The same host, the same gate: PDF runs on because its way never starts
+    # LibreOffice (owner decision "pdf-offen" of 2026-12-11).
+    fake.sandbox = _state(seccomp=probe.UNAVAILABLE, landlock=probe.UNAVAILABLE)
+    fake.claims = [_claim(expected="pdf")]
+    assert await fake.runner().run_once() is True
+
+    (ack,) = fake.acks()
+    assert ack[1] == "review"
+    assert ack[2]["pages_total"] == 2
+    assert fake.fetches == 1
+    assert fake.children() == ["precheck", "render"]
+
+
+async def test_positive_control_a_docx_runs_as_before_with_both_layers_active(fake: Fake) -> None:
+    fake.sandbox = _state()
+    fake.source = _docx_bytes()
+    fake.verdict = _docx_verdict()
+    fake.cleaned = _cleaned()
+    fake.claims = [_claim(expected="docx")]
+    assert await fake.runner().run_once() is True
+
+    (ack,) = fake.acks()
+    assert ack[1] == "review"
+    assert fake.fetches == 1
+    assert fake.children() == ["precheck", "sanitize", "render"]
+    assert fake.converted == ["7"]
+
+
+async def test_a_failed_jail_alone_is_not_this_gate_and_a_docx_still_runs(fake: Fake) -> None:
+    # jail failed means a layer was offered and could not load: that is exit 71
+    # of the child with its own word (L-02-09), not protection_missing.
+    fake.sandbox = _state(jail=probe.JAIL_FAILED)
+    fake.source = _docx_bytes()
+    fake.verdict = _docx_verdict()
+    fake.cleaned = _cleaned()
+    fake.claims = [_claim(expected="docx")]
+    await fake.runner().run_once()
+
+    assert fake.acks()[0][1] == "review"
+    assert fake.fetches == 1
 
 
 @pytest.mark.parametrize(

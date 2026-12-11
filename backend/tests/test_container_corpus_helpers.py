@@ -19,6 +19,7 @@ import pytest
 from pii_redaction_backend import nc
 from pii_redaction_backend.model import AckResult, Reason, Task
 from pii_redaction_backend.runner import runner
+from pii_redaction_backend.sandbox import probe
 from pii_redaction_backend.workers import child, soffice
 from tests import product_path
 from tests.test_container_corpus import (
@@ -47,6 +48,22 @@ LIMITS = (
     "Max address space         {soft}           {hard}           bytes     \n"
     "Max core file size        0                    0                    bytes     \n"
 )
+# A host with both protection layers, as every harness test here stands for.
+BOTH_LAYERS = probe.SandboxState(seccomp=probe.ACTIVE, landlock=probe.ACTIVE, landlock_abi=6, jail=probe.JAIL_OK)
+
+
+@pytest.fixture(autouse=True)
+def _a_host_with_both_layers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The probe answer the harness runs of this module see (L-02-02, plan 02-29).
+
+    run_product builds the real Runner, whose gate refuses a DOCX or ODT task
+    while seccomp or Landlock is missing, and an unknown state counts as
+    missing (fail closed). Outside the container no probe has run, so without
+    this fixture every harness run of a DOCX would end as protection_missing
+    instead of measuring the step it is about. The gate itself is proven in
+    test_runner.py and, on a real host, in test_container_ar_risks.py.
+    """
+    monkeypatch.setattr(probe, "_STATE", {"state": BOTH_LAYERS})
 
 
 # -- the sampler and the words ------------------------------------------------------------

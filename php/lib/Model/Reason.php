@@ -36,6 +36,7 @@ enum Reason: string {
 	// Quick 261128-st4: soffice stopped by its wall clock or RLIMIT_CPU; an error, it notifies.
 	case RenderTimeout = 'render_timeout';
 	// L-02-02: seccomp or Landlock is missing, DOCX and ODT are refused (replaces D-02-11).
+	// It notifies (owner 2026-12-11), see isPrecheckRefusal() below.
 	case ProtectionMissing = 'protection_missing';
 
 	/**
@@ -46,15 +47,15 @@ enum Reason: string {
 	 * of 2026-11-18). Every other reason is an error and notifies; a new
 	 * reason is an error until it is listed here.
 	 *
-	 * protection_missing (L-02-02) is listed here as the proposal of plan
-	 * 02-29, so it does not notify. It is honestly the odd one out of this
-	 * list: the verdict does fall before the download, but it is a verdict
-	 * about the host and not about the file, while D-02-02 speaks of
-	 * verdicts about the file. Without a notification the user reads the
-	 * card only when he opens the review page himself, and only the
-	 * administration can fix the cause. The owner decides this question in
-	 * task 2 of plan 02-29; if the answer is "notify", the word leaves this
-	 * list and moves to the second literal list in ModelTest.php.
+	 * protection_missing (L-02-02) is deliberately NOT in this list, by the
+	 * owner decision of 2026-12-11 ("benachrichtigen", task 2 of plan 02-29),
+	 * although its verdict falls before the download like the ones above.
+	 * The reason the owner gave: D-02-02 stays silent because the user can
+	 * fix the cause himself; here the cause sits on the host and only the
+	 * administration can fix it, so the job must not lie around silently.
+	 * The case only happens on a wrongly set up host, not in normal
+	 * operation. It therefore notifies with the existing job_failed text;
+	 * plan 02-31 decides the related case protection_broken the same way.
 	 */
 	public function isPrecheckRefusal(): bool {
 		return match ($this) {
@@ -65,9 +66,7 @@ enum Reason: string {
 			self::TooLarge,
 			self::TooManyPages,
 			self::UnsafeContent,
-			self::UnsupportedFormat,
-			// L-02-02: proposal of plan 02-29, the owner decides it in task 2.
-			self::ProtectionMissing => true,
+			self::UnsupportedFormat => true,
 			default => false,
 		};
 	}

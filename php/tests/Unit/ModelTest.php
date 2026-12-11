@@ -47,19 +47,20 @@ final class ModelTest extends TestCase {
 	 * D-02-02: which reasons are refusals of the pre-check (no notification)
 	 * and which are errors, as two literal lists. A new reason has to be put
 	 * into one of them here, by hand. protection_missing (L-02-02) sits in
-	 * the first list as the proposal of plan 02-29; the owner decides in
-	 * task 2 of that plan whether it notifies, and then it moves.
+	 * the second list, so it notifies: owner decision of 2026-12-11 in task 2
+	 * of plan 02-29, against the proposal of that plan. The cause sits on the
+	 * host and only the administration can fix it.
 	 */
 	public function testEveryReasonIsARefusalOfThePrecheckOrNot(): void {
 		$refusals = array_values(array_filter(Reason::cases(), static fn (Reason $r): bool => $r->isPrecheckRefusal()));
 		$others = array_values(array_filter(Reason::cases(), static fn (Reason $r): bool => !$r->isPrecheckRefusal()));
 
 		self::assertSame(
-			['encrypted_pdf', 'unsupported_format', 'too_many_pages', 'encrypted_document', 'wrong_type', 'damaged', 'too_large', 'unsafe_content', 'protection_missing'],
+			['encrypted_pdf', 'unsupported_format', 'too_many_pages', 'encrypted_document', 'wrong_type', 'damaged', 'too_large', 'unsafe_content'],
 			self::values($refusals),
 		);
 		self::assertSame(
-			['out_of_memory', 'repeatedly_stuck', 'leak_detected', 'check_error', 'original_changed', 'original_deleted', 'target_not_writable', 'backend_state_lost', 'download_blocked', 'not_readable', 'render_failed', 'backend_unavailable', 'e2e_encrypted', 'signature_declined', 'render_timeout'],
+			['out_of_memory', 'repeatedly_stuck', 'leak_detected', 'check_error', 'original_changed', 'original_deleted', 'target_not_writable', 'backend_state_lost', 'download_blocked', 'not_readable', 'render_failed', 'backend_unavailable', 'e2e_encrypted', 'signature_declined', 'render_timeout', 'protection_missing'],
 			self::values($others),
 		);
 	}

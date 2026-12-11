@@ -1,9 +1,16 @@
-"""What the sandbox can do on this host, asked once at the start (RESEARCH Pitfall 3, D-02-05, D-02-11).
+"""What the sandbox can do on this host, asked once at the start (RESEARCH Pitfall 3, D-02-05).
 
 Podman, gVisor, old kernels or a custom Docker profile may lack seccomp or
 Landlock. The server starts anyway, but the state must be visible instead of
 silent: the probe asks both layers and runs the jail once with /bin/true, and
 /status carries the answer as fixed words and one number.
+
+Since L-02-02 (owner 2026-12-11, which replaces D-02-11) this answer is more
+than a notice: the runner reads it through current() and refuses a DOCX or ODT
+task with protection_missing while seccomp or Landlock is missing, before the
+file is downloaded. A PDF task runs on, because its way never starts
+LibreOffice (runner.layers_complete and the gate in runner._analyze). The
+answer of this module is therefore a product decision, not only a status field.
 
 Exit 71 of a child later means "a layer was offered but could not be loaded"
 (sandbox/jail.py). The job ends as render_failed and nothing in the job says

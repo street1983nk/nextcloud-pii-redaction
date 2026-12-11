@@ -291,6 +291,14 @@ def test_the_jail_itself_never_changes_its_session_or_group() -> None:
 
 
 def test_without_seccomp_the_child_still_starts() -> None:
+    """The jail skips a layer the kernel does not offer; it never refuses the start itself.
+
+    This is the jail's own behaviour and it stays. What changed with L-02-02
+    (owner 2026-12-11, replaces D-02-11) lies one floor above: the runner
+    refuses a DOCX or ODT task before the download when the probe says a layer
+    is missing (runner.layers_complete, reason protection_missing). A PDF task
+    still reaches this child, which is why the child must keep starting.
+    """
     recorder = Recorder(seccomp_ok=False)
     jail.main(["render", "--", "/bin/true"], recorder.ops())
     assert "seccomp" not in recorder.kinds()
@@ -298,6 +306,7 @@ def test_without_seccomp_the_child_still_starts() -> None:
 
 
 def test_without_landlock_the_child_still_starts() -> None:
+    """Same for Landlock: the child starts, the refusal for DOCX and ODT falls in the runner (L-02-02)."""
     recorder = Recorder(landlock_abi=0)
     jail.main(["render", "--", "/bin/true"], recorder.ops())
     assert "landlock" not in recorder.kinds()

@@ -353,6 +353,11 @@ function failure(reason: string | null): [string, string] {
 		return [t('pii_redaction', 'The file contains unsafe parts'), t('pii_redaction', 'It was not analysed, for protection. Save it as PDF in the original program and analyse that.')]
 	case 'signature_declined':
 		return [t('pii_redaction', 'Analysis cancelled'), t('pii_redaction', 'The signed PDF was not analysed. To redact it, analyse it again and confirm the notice.')]
+	// L-02-02: the host lacks seccomp or Landlock, so DOCX and ODT are refused
+	// before the download. The text names no abbreviation and no host state
+	// (T-02-71); seccomp and Landlock stand in the admin notice only.
+	case 'protection_missing':
+		return [t('pii_redaction', 'Word and ODT files cannot be analysed on this server'), t('pii_redaction', 'A protection for the conversion is missing. Save the document as PDF and analyse that file, or tell your administrators.')]
 	default:
 		return [t('pii_redaction', 'The analysis failed'), t('pii_redaction', 'Analyse the file again. If it persists, tell your administrators.')]
 	}

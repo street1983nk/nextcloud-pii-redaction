@@ -1,4 +1,4 @@
-"""Measurements for the open accepted risks AR-02-01, AR-02-03, AR-02-09 and AR-02-17 (quick 261129-ocx).
+"""Measurements for the accepted risks AR-02-01, AR-02-02, AR-02-03, AR-02-09, AR-02-17 (quick 261129-ocx, plan 02-29).
 
 Owner rule 29.11.2026, "Risiko immer nachgehen": a risk goes to the owner for
 acceptance only with a measured value. 02-ACCEPTED-RISKS.md has "Messwert fehlt"
@@ -43,6 +43,20 @@ says jail failed -> one log line "jail layer failed" with no path. The probe
 state of this process is replaced for the test (monkeypatch) and restored
 after it; the server (PID 1) keeps jail ok, which the test asks it as well.
 
+AR-02-02, fail closed without a layer (L-02-02, owner 2026-12-11, replaces
+D-02-11). The probe of this process is isolated (monkeypatch on probe._STATE)
+and asked three times: the real host first, so the positive control is worth
+something; then with seccomp_available=lambda: False, which is the only
+difference; then the real host again. On the state without seccomp the product
+path (tests/product_path.py) runs a two page DOCX and a two page PDF, with both
+layers it runs the same DOCX. Asserted: the DOCX ends failed/protection_missing
+with no stage reported at all and WatchedConvert never called (the file was
+never downloaded, so LibreOffice never saw it), the PDF on the very same state
+reaches review with its two pages, and with both layers the DOCX reaches review
+through real LibreOffice (soffice=pdf). No product switch is touched: only the
+probe seam of plan 02-19 and the runner's sandbox_state seam. Nothing of the
+three jobs is left in /tmp.
+
 AR-02-17, OOM with threads. soffice in the product path on the 300-page DOCX
 of test_jail_container.py with the cap probe in front (tests/probes/as_cap.py,
 as the negative test of test_container_corpus.py): 256 MiB as there, and 352
@@ -60,6 +74,9 @@ Lines in the job log:
     AR-MEASURE ar=AR-02-01 variant=setsid profile=<p> children=<n> escaped=<n> ended_by_test=<n> left=<n> zombies=<n>
         setsid_errno=<ok|EPERM|...> setpgid_errno=<ok|EPERM|...>
     AR-MEASURE ar=AR-02-09 exit=<n> status=<jail word> job=<result/reason> marks=<n> log=<n> server_jail=<word>
+    AR-MEASURE ar=AR-02-02 seccomp=<word> landlock=<word> docx_without=<result/reason> soffice_without=<word|->
+        stages_without=<comma joined|-> pdf_without=<result/reason> docx_with=<result/reason> soffice_with=<word>
+        left=<n>
     AR-MEASURE ar=AR-02-17 cap_mib=<n> state=<reason> result=<word> elapsed_s=<s> exit=<end word> cpu_s=<s|->
         threads_peak=<n> running_peak=<n> vmpeak_kb=<n> samples=<n> left=<n> zombies=<n>
 """
@@ -82,6 +99,7 @@ from pathlib import Path
 from typing import Any, Final
 
 import httpx
+import pymupdf
 import pytest
 from fastapi import FastAPI
 
@@ -136,6 +154,9 @@ ESCAPE_TIMEOUT_S: Final = 5.0
 # Job ids of this module; above the ranges of the other container modules.
 AR09_JOB: Final = 990_910
 AR17_JOBS: Final = {256: 990_920, 352: 990_921}
+AR02_JOBS: Final = {"docx_without": 990_930, "pdf_without": 990_931, "docx_with": 990_932}
+# Two pages are enough for the gate and keep the LibreOffice run of the positive control short.
+AR02_PAGES: Final = 2
 # cap in MiB -> whether the end word is asserted (256 as in the cap probe; 352 measured only).
 OOM_CAPS_MIB: Final = ((256, True), (352, False))
 OOM_STATES: Final = frozenset({"render_failed", "render_timeout"})
@@ -745,6 +766,90 @@ async def test_ar_02_09_an_offered_layer_that_cannot_load_is_a_real_exit_71(
     assert leaked == [], line
     # The server was never part of it: its own probe still says ok.
     assert server_jail == probe.JAIL_OK, line
+
+
+# -- AR-02-02 / L-02-02: fail closed for DOCX and ODT without a layer ------------------------------
+
+
+def _probe_pdf(path: Path) -> Path:
+    """A two page PDF the pre-check accepts, built here so this test needs no corpus."""
+    with pymupdf.open() as document:
+        for number in (1, 2):
+            document.new_page(width=595, height=842).insert_text((72, 100), f"Seite {number}")
+        document.save(path)
+    return path
+
+
+async def test_ar_02_02_without_a_layer_a_docx_is_refused_and_a_pdf_still_runs(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The probe state of this process only, restored after the test; the server keeps its own.
+    monkeypatch.setattr(probe, "_STATE", {})
+    docx = docx_with_pages(tmp_path / "probe.docx", AR02_PAGES)
+    pdf = _probe_pdf(tmp_path / "probe.pdf")
+
+    # The host as it is, first: without it the positive control below proves nothing.
+    offered = await probe.run()
+    # seccomp is told to be unavailable, nothing else of the probe is changed; the
+    # product reads the answer through probe.current (runner.sandbox_state seam).
+    without = await probe.run(seccomp_available=lambda: False)
+    refused_convert, open_convert = WatchedConvert(), WatchedConvert()
+    refused = await product_path.run_product(docx, AR02_JOBS["docx_without"], tmp_path / "a", refused_convert)
+    pdf_open = await product_path.run_product(pdf, AR02_JOBS["pdf_without"], tmp_path / "b", open_convert)
+
+    # Positive control: the real probe of this image again, the same DOCX.
+    with_layers = await probe.run()
+    control_convert = WatchedConvert()
+    controlled = await product_path.run_product(docx, AR02_JOBS["docx_with"], tmp_path / "c", control_convert)
+
+    left = [name for job in AR02_JOBS.values() for name in leftovers(job)]
+    line = measure_line(
+        "AR-02-02",
+        {
+            "seccomp": without.seccomp,
+            "landlock": without.landlock,
+            "docx_without": f"{refused.result}/{refused.reason}",
+            "soffice_without": refused_convert.end,
+            "stages_without": ",".join(refused.stages) or DASH,
+            "pdf_without": f"{pdf_open.result}/{pdf_open.reason}",
+            "docx_with": f"{controlled.result}/{controlled.reason}",
+            "soffice_with": control_convert.end,
+            "left": len(left),
+        },
+    )
+    _say(capsys, line)
+    record_measurement(
+        "ar_02_02_fail_closed",
+        {
+            "seccomp_without": without.seccomp,
+            "landlock_without": without.landlock,
+            "docx_without": {"result": refused.result, "reason": refused.reason, "soffice": refused_convert.end},
+            "pdf_without": {"result": pdf_open.result, "reason": pdf_open.reason, "pages": pdf_open.pages},
+            "docx_with": {"result": controlled.result, "reason": controlled.reason, "soffice": control_convert.end},
+            "left": left,
+        },
+    )
+
+    # The image offers both layers, so "layer missing" is really the only difference
+    # between the negative case and the positive control.
+    assert offered.seccomp == probe.ACTIVE, "seccomp not offered here: the positive control is worthless"
+    assert offered.landlock == probe.ACTIVE, "Landlock not offered here: the positive control is worthless"
+    assert (without.seccomp, without.landlock) == (probe.UNAVAILABLE, probe.ACTIVE), without
+    # The DOCX is refused with its own word, and LibreOffice never ran for it.
+    assert (refused.result, refused.reason) == ("failed", "protection_missing"), line
+    assert refused_convert.end is None, line
+    # Not one stage was reported: the gate sits before the download (T-02-70).
+    assert refused.stages == (), line
+    # The PDF way on the very same host reaches review (owner "pdf-offen").
+    assert (pdf_open.result, pdf_open.reason) == ("review", None), line
+    assert pdf_open.pages == AR02_PAGES, line
+    # And with both layers the DOCX runs as before, through real LibreOffice.
+    assert (with_layers.seccomp, with_layers.landlock) == (probe.ACTIVE, probe.ACTIVE), with_layers
+    assert (controlled.result, controlled.reason) == ("review", None), line
+    assert control_convert.end == "pdf", line
+    assert left == [], line
 
 
 # -- AR-02-17: OOM of soffice with its threads running ---------------------------------------------

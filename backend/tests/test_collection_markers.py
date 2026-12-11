@@ -9,6 +9,7 @@ import pytest
 from tests.conftest import (
     SECRET,
     keeps_real_environment,
+    needs_sandbox_probe,
     pytest_collection_modifyitems,
     record_measurement,
     skip_reason,
@@ -30,6 +31,23 @@ from tests.conftest import (
 )
 def test_skip_reason(markers: frozenset[str], platform: str, env: dict[str, str], expected: str | None) -> None:
     assert skip_reason(markers, platform, env) == expected
+
+
+@pytest.mark.parametrize(
+    ("env", "probed", "expected"),
+    [
+        ({"PII_IN_CONTAINER": "1"}, False, True),
+        # Once per process is enough: a second call finds a state.
+        ({"PII_IN_CONTAINER": "1"}, True, False),
+        # Outside the image nothing is probed, not even while a state is missing.
+        ({"PII_IN_CONTAINER": "0"}, False, False),
+        ({}, False, False),
+    ],
+)
+def test_needs_sandbox_probe(env: dict[str, str], probed: bool, expected: bool) -> None:
+    # L-02-02: the gate of the runner reads probe.current(), and an unknown
+    # state counts as a missing layer, so a container test process has to probe.
+    assert needs_sandbox_probe(env, probed) is expected
 
 
 def test_inside_the_container_nothing_is_swallowed() -> None:
