@@ -130,6 +130,7 @@
         "Saving…": "Enregistrement…",
         "The answer could not be saved. Try again.": "La réponse n'a pas pu être enregistrée. Réessayez.",
         "Macros were removed for the analysis. The original stays unchanged.": "Les macros ont été supprimées pour l'analyse. L'original reste inchangé.",
+        "The copy does not carry the print, copy and change restrictions of the original. Set them again in the copy before handing it out. The original stays unchanged.": "La copie ne reprend pas les restrictions d'impression, de copie et de modification de l'original. Redéfinissez ces restrictions dans la copie avant de la transmettre. L'original reste inchangé.",
         "Checking the file": "Vérification du fichier",
         "A safety check runs before the analysis.": "Un contrôle de sécurité a lieu avant l'analyse.",
         "Network block for helper processes not available (seccomp). Word and ODT files are not analysed; PDF files run with reduced protection.": "Blocage réseau des processus auxiliaires indisponible (seccomp). Les fichiers Word et ODT ne sont pas analysés, les PDF fonctionnent avec une protection réduite.",

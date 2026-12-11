@@ -135,7 +135,7 @@ final class JobService {
 	 * there, not theirs, or the file is no longer readable for them. The
 	 * three cases are one answer, so nothing can be told apart from outside.
 	 *
-	 * @return array{jobId: int, fileId: int, status: string, stage: ?string, reason: ?string, ahead: ?int, pagesDone: ?int, pagesTotal: ?int, backendReady: bool, outputFileId: ?int, outputName: ?string, fileName: ?string, createdAt: int, image: ?array{width: int, height: int}, recheck: string, macrosRemoved: bool, signatureConfirmed: bool}|null
+	 * @return array{jobId: int, fileId: int, status: string, stage: ?string, reason: ?string, ahead: ?int, pagesDone: ?int, pagesTotal: ?int, backendReady: bool, outputFileId: ?int, outputName: ?string, fileName: ?string, createdAt: int, image: ?array{width: int, height: int}, recheck: string, macrosRemoved: bool, signatureConfirmed: bool, ownerProtectionDropped: bool}|null
 	 */
 	public function view(int $jobId, string $uid, ?Recheck $known = null): ?array {
 		$job = $this->forMember($jobId, $uid);
@@ -172,6 +172,11 @@ final class JobService {
 			// D-02-12 and D-02-04: both live only as events of the job.
 			'macrosRemoved' => $this->events->hasAction($job->getId(), JobEventMapper::ACTION_MACROS_REMOVED),
 			'signatureConfirmed' => $this->events->hasAction($job->getId(), JobEventMapper::ACTION_SIGNATURE_CONFIRMED),
+			// D-02-10 and L-02-07: the copy does not carry the print, copy and
+			// change restrictions of an owner-protected PDF. The loss was only
+			// in the log until now (T-02-27), so the review page says it too.
+			// Like the two above, the field lives only as an event of the job.
+			'ownerProtectionDropped' => $this->events->hasAction($job->getId(), JobEventMapper::ACTION_OWNER_PROTECTION_DROPPED),
 		];
 	}
 

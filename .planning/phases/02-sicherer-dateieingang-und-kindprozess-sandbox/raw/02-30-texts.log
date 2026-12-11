@@ -1,0 +1,512 @@
+02-30 Hinweis Besitzerschutz an der Prüfseite (L-02-07, AR-02-07, T-02-27)
+Task 1: Textentwurf der Gruppe 8, gemessen am 12.12.2026
+
+WAS HIER STEHT
+--------------
+Alle Zahlen und Zitate, die im SUMMARY und im Handback von Task 1 stehen, mit
+Befehl, vollständiger Ausgabe und Exit-Code. Gemessen im Arbeitsbaum über SHA
+defe1cbe2398d1f952d3d31d4882d9191ba5afa3 (Zweig worktree-agent-a742297ebf7d3f5c9,
+vorgespult auf main); der einzige Unterschied zu diesem SHA ist die Gruppe 8 in
+02-TEXTS.md, die hier belegt wird, und dieses Log selbst.
+
+Die beiden Messskripte liegen unter backend/tests/out/ und sind damit nicht im
+Repository (der Ordner steht in .gitignore). Ihr Quelltext steht deshalb unten in
+Abschnitt 5, damit jede Zahl hier nachrechenbar ist, ohne dass die Shell-Sitzung
+noch existiert. Das dauerhafte Tor für dieselbe Zeile baut Task 3 in
+backend/tests/test_trilingual.py ein.
+
+UMGEBUNG
+--------
+Windows 11, Git Bash. Python 3.13.13 aus dem uv-Umfeld des Worktrees
+(backend/.venv, von uv am 12.12.2026 neu angelegt, 103 Pakete aus uv.lock).
+Kein PHP und kein composer-vendor auf dieser Maschine, siehe Abschnitt 4.6 und
+4.7. Node v22.21.0, npm 11.14.1.
+
+
+1. ZEICHEN UND SÄTZE DER VIER WERTE, VON HAND GETIPPT
+-----------------------------------------------------
+Richtung: die vier Werte stehen von Hand im Skript, nicht aus dem Katalog und
+nicht aus 02-TEXTS.md gelesen. Damit folgt die Messung nicht dem Muster der
+Umsetzung.
+
+Befehl:
+  cd backend && uv run python -I tests/out/measure_g8.py
+
+Ausgabe:
+  EN: chars=160 sentences=3 special=keine
+  DE: chars=172 sentences=3 special=keine
+  de_DE: chars=172 sentences=3 special=keine
+  FR: chars=193 sentences=3 special=keine
+  DE gleich de_DE: True
+  EN nur ASCII: True
+  EXIT=0
+
+"special" prüft fünf Zeichen, die hier nicht vorkommen dürfen: U+2014 (Em-Dash),
+U+2013 (En-Dash), U+2011 (geschützter Bindestrich), U+00A0 (geschütztes
+Leerzeichen) und U+2019 (typografischer Apostroph). Keines steckt in einem der
+vier Werte.
+
+Die harte Grenze von backend/tests/test_trilingual.py ist drei Sätze und 240
+Zeichen; die Zeilen 152 und 153 lauten dort:
+  MAX_SENTENCES = 3
+  MAX_CHARACTERS = 240
+Alle vier Werte liegen darunter. Der Richtwert von zwei Sätzen aus der
+Owner-Abnahme wird um einen Satz überschritten: das ist die offene Frage an den
+Owner, kein stiller Befund.
+
+Berichtigung gegenüber dem Plan: 02-30-PLAN.md nennt DE 176, EN 158, FR 194
+Zeichen. Gemessen sind DE 172, EN 160, FR 193. Die Planzahlen waren geschätzt;
+die Grenze von 240 reisst keine davon.
+
+
+2. DIE ZEILE AUS 02-TEXTS.MD GEGEN DIE ERWARTUNG, MIT POSITIVKONTROLLE
+----------------------------------------------------------------------
+Richtung: jetzt umgekehrt, aus der Datei gelesen und gegen die von Hand getippte
+Erwartung verglichen. Dazu drei Positivkontrollen auf Werten, die gegen die
+Regeln verstossen; sie müssen anschlagen, sonst ist die Prüfung wertlos.
+
+Befehl:
+  backend/.venv/Scripts/python.exe -I backend/tests/out/check_g8_row.py
+
+Ausgabe:
+  gelesen: .planning\phases\02-sicherer-dateieingang-und-kindprozess-sandbox\02-TEXTS.md
+  Zellen in der Zeile: 4
+  EN: gleich der Erwartung = True, chars=160, saetze=3
+  DE: gleich der Erwartung = True, chars=172, saetze=3
+  de_DE: gleich der Erwartung = True, chars=172, saetze=3
+  FR: gleich der Erwartung = True, chars=193, saetze=3
+  DE und de_DE wortgleich: True
+  EN nur ASCII: True
+  Befunde der Pruefung: keine
+  Positivkontrolle, erwartet drei Befunde: ['KONTROLLE-LANG: 241 Zeichen, mehr als 240', 'KONTROLLE-VIER: 4 Saetze, mehr als 3', 'KONTROLLE-STRICH: EM-DASH im Text']
+  ERGEBNIS: GRUEN
+  EXIT=0
+
+Die erste Fassung der Positivkontrolle war falsch und ist belegt gescheitert:
+der lange Kontrollwert hatte "A" * 238 + ". ", also genau 240 Zeichen, und
+schlug deshalb nicht an. Das Skript meldete dafür
+  Positivkontrolle, erwartet drei Befunde: ['KONTROLLE-VIER: 4 Saetze, mehr als 3', 'KONTROLLE-STRICH: EM-DASH im Text']
+  ERGEBNIS: ROT ['Positivkontrolle hat nicht angeschlagen']
+  EXIT=1
+Erst mit "A" * 240 + "." (241 Zeichen) wurde die Kontrolle rot, wie sie soll.
+
+
+3. GEGENPROBE OHNE DIE UMSETZUNG
+--------------------------------
+Dieselbe Prüfung auf einer Kopie von 02-TEXTS.md, aus der genau die eine neue
+Zeile entfernt ist. Sie muss rot werden, sonst belegt Abschnitt 2 nichts.
+
+Befehl:
+  grep -v "^| Hinweis (Info) | The copy does not carry" \
+    .planning/phases/02-sicherer-dateieingang-und-kindprozess-sandbox/02-TEXTS.md \
+    > backend/tests/out/02-TEXTS-ohne-gruppe8.md
+  wc -l < .planning/phases/02-.../02-TEXTS.md          -> 189
+  wc -l < backend/tests/out/02-TEXTS-ohne-gruppe8.md   -> 188
+
+  backend/.venv/Scripts/python.exe -I backend/tests/out/check_g8_row.py \
+    backend/tests/out/02-TEXTS-ohne-gruppe8.md
+
+Ausgabe:
+  gelesen: backend\tests\out\02-TEXTS-ohne-gruppe8.md
+  ERGEBNIS: ROT, die Gruppe 8 fehlt in der Datei (AssertionError)
+  EXIT=2
+
+Genau eine Zeile Unterschied, und die Prüfung kippt von GRUEN/0 auf ROT/2.
+
+
+4. TORE
+-------
+Alle Befehle im Worktree, am 12.12.2026.
+
+4.1 Vollständiger Python-Testlauf
+  cd backend && uv run pytest -q -rs > tests/out/pytest-02-30.log 2>&1
+  PYTEST_EXIT=0
+  letzte Zeile des Logs: 2040 passed, 97 skipped in 156.12s (0:02:36)
+  Aufteilung der Skips, aus derselben Datei gezählt:
+    grep -oP "(?<=SKIPPED \[)\d+(?=\])" tests/out/pytest-02-30.log | awk '{s+=$1} END {print s}'
+      -> 97
+    dieselbe Summe nur über Zeilen mit dem Grund "container only"
+      -> 56
+  Warnungen: grep -ci "warning" tests/out/pytest-02-30.log -> 0
+  Damit genau der Stand vor diesem Plan (2040 bestanden, 97 übersprungen, davon
+  56 "container only", Exit 0). Keine neue Warnung.
+
+4.2 Die fünf Textschranken, die der Plan für Task 3 nennt
+  cd backend && uv run pytest -q -rs tests/test_trilingual.py tests/test_php_gates.py \
+    tests/test_php_schema.py tests/test_ui_assets.py tests/test_public_texts.py
+  133 passed in 3.53s
+  EXIT=0
+
+4.3 ruff
+  cd backend && uv run ruff check --no-cache .
+    All checks passed!
+    RUFF_CHECK_EXIT=0
+  cd backend && uv run ruff format --check --no-cache .
+    144 files already formatted
+    RUFF_FORMAT_EXIT=0
+
+4.4 pyright
+  cd backend && PYRIGHT_PYTHON_FORCE_VERSION=latest uv run pyright
+    0 errors, 0 warnings, 0 informations
+    PYRIGHT_EXIT=0
+
+4.5 vulture
+  cd backend && uv run vulture
+    (keine Ausgabe)
+    VULTURE_EXIT=0
+
+4.6 php -l
+  Task 1 hat keine PHP-Datei angefasst, git status zeigt nur
+  .planning/.../02-TEXTS.md. Ausserdem ist auf dieser Maschine kein PHP
+  installiert:
+    php --version  ->  bash: php: command not found
+  php -l ist für Task 1 also gegenstandslos und für Task 3 lokal nicht möglich;
+  dort trägt der PHP-Lint-Job von php.yml in CI die Last.
+
+4.7 vendor/bin/phpunit
+  Nicht lauffähig. ls -d php/vendor -> No such file or directory, und php fehlt
+  ohnehin (4.6). Es wird hier also nichts behauptet: die PHPUnit-Zahl aus dem
+  Stand vor diesem Plan (346 Tests, 3032 Behauptungen) stammt aus CI, nicht von
+  dieser Maschine.
+
+4.8 npm run build
+  Der Worktree hat keine node_modules. Junction auf die des Haupt-Checkouts, wie
+  in 02-29:
+    cd php && cmd //c "mklink /J node_modules C:\Users\Student\nextcloud-pii-redaction\php\node_modules"
+      Verbindung erstellt für node_modules <<===>> C:\Users\Student\nextcloud-pii-redaction\php\node_modules
+  Danach:
+    cd php && npm run build
+      vite v7.3.7 building client environment for production
+      260 modules transformed
+      js/pii_redaction-admin.mjs                    2.24 kB
+      js/pii_redaction-review.mjs                  23.71 kB
+      js/NcLoadingIcon-C3Sm0Sy_.chunk.mjs          79.39 kB
+      js/translation-DoG5ZELJ-1zp9K34_.chunk.mjs  110.86 kB
+      js/pii_redaction-init.mjs                   314.13 kB
+      built in 3.83s
+      NPM_BUILD_EXIT=0
+  Zwei Hinweise von vite stehen auch hier, wie vor diesem Plan: die
+  Übersteuerung von build.cssCodeSplit durch vite-plugin-css-injected-by-js und
+  die Warnung, dass build.outDir und root derselbe Ordner sind. Beide sind alt
+  und nicht von Task 1. Der Build schreibt nur nach php/js und php/css, beide in
+  .gitignore.
+
+4.9 Zustand des Arbeitsbaums nach allen Toren
+  git status --short
+    M .planning/phases/02-sicherer-dateieingang-und-kindprozess-sandbox/02-TEXTS.md
+  Die Junction node_modules, die Bauausgabe unter php/js und php/css und alles
+  unter backend/tests/out stehen in .gitignore und tauchen deshalb nicht auf. Der
+  Build hat also nichts in den Commit gebracht.
+
+
+5. QUELLTEXT DER BEIDEN MESSSKRIPTE
+-----------------------------------
+Hinweis zu den Zeichen: in den wirklichen Skripten stehen die deutschen Umlaute
+und die französischen Akzente als Escape-Folgen (\u00fc, \u00c4, \u00e4,
+\u00e9), damit die Dateien unabhängig von der Kodierung der Konsole dieselben
+Zeichen tragen. Abschnitt 2 belegt, dass diese Zeichenketten Zeichen für Zeichen
+gleich der Zeile in 02-TEXTS.md sind, die die echten Umlaute trägt.
+
+5.1 backend/tests/out/measure_g8.py (Abschnitt 1)
+
+    import re
+    import sys
+
+    ELLIPSIS = "\u2026"
+    SENTENCE_END = re.compile("[.?!" + ELLIPSIS + r"](?=\s|$)")
+
+    TEXTS = {
+        "EN": (
+            "The copy does not carry the print, copy and change restrictions of the original. "
+            "Set them again in the copy before handing it out. The original stays unchanged."
+        ),
+        "DE": (
+            "Die Kopie \u00fcbernimmt die Druck-, Kopier- und \u00c4nderungssperren des Originals nicht. "
+            "Diese Sperren vor der Herausgabe in der Kopie neu setzen. Das Original bleibt unver\u00e4ndert."
+        ),
+        "de_DE": (
+            "Die Kopie \u00fcbernimmt die Druck-, Kopier- und \u00c4nderungssperren des Originals nicht. "
+            "Diese Sperren vor der Herausgabe in der Kopie neu setzen. Das Original bleibt unver\u00e4ndert."
+        ),
+        "FR": (
+            "La copie ne reprend pas les restrictions d'impression, de copie et de modification "
+            "de l'original. Red\u00e9finissez ces restrictions dans la copie avant de la transmettre. "
+            "L'original reste inchang\u00e9."
+        ),
+    }
+
+    SPECIAL = {
+        "\u2014": "EM-DASH",
+        "\u2013": "EN-DASH",
+        "\u2011": "NON-BREAKING-HYPHEN",
+        "\u00a0": "NBSP",
+        "\u2019": "CURLY-APOSTROPHE",
+    }
+
+    exit_code = 0
+    for name, text in TEXTS.items():
+        chars = len(text)
+        sentences = len(SENTENCE_END.findall(text))
+        found = sorted({label for ch, label in SPECIAL.items() if ch in text})
+        print(f"{name}: chars={chars} sentences={sentences} special={found or 'keine'}")
+        if chars > 240 or sentences > 3:
+            print(f"{name}: VERSTOSS gegen die harte Grenze")
+            exit_code = 1
+
+    print("DE gleich de_DE:", TEXTS["DE"] == TEXTS["de_DE"])
+    print("EN nur ASCII:", TEXTS["EN"].isascii())
+    sys.exit(exit_code)
+
+5.2 backend/tests/out/check_g8_row.py (Abschnitte 2 und 3)
+
+    Die Erwartung EXPECTED ist dieselbe Liste wie TEXTS in 5.1, ebenfalls von
+    Hand getippt. Kern des Skripts:
+
+    def findings(label, text):
+        out = []
+        chars = len(text)
+        sentences = len(SENTENCE_END.findall(text))
+        if chars > 240:
+            out.append(f"{label}: {chars} Zeichen, mehr als 240")
+        if sentences > 3:
+            out.append(f"{label}: {sentences} Saetze, mehr als 3")
+        for ch, name in DASHES.items():
+            if ch in text:
+                out.append(f"{label}: {name} im Text")
+        return out
+
+    def row_of_group_eight(path):
+        lines = path.read_text(encoding="utf-8").splitlines()
+        start = next(i for i, line in enumerate(lines) if line.startswith("## Gruppe 8"))
+        end = next(i for i, line in enumerate(lines[start + 1 :], start + 1) if line.startswith("## "))
+        for line in lines[start:end]:
+            if line.startswith("| Hinweis (Info) |"):
+                cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+                return cells[1:]
+        raise AssertionError("keine Zeile 'Hinweis (Info)' in der Gruppe 8")
+
+    control_long = "A" * 240 + "."
+    control_four = "Eins. Zwei. Drei. Vier."
+    control_dash = "Erst so \u2014 dann so."
+    control = findings("KONTROLLE-LANG", control_long) \
+        + findings("KONTROLLE-VIER", control_four) \
+        + findings("KONTROLLE-STRICH", control_dash)
+    if len(control) != 3:
+        problems.append("Positivkontrolle hat nicht angeschlagen")
+
+    Daneben prüft das Skript, dass die Zeile genau vier Sprachspalten hat, dass
+    DE und de_DE wortgleich sind und dass EN nur ASCII trägt.
+
+
+6. VORAUSSETZUNGEN DES PLANS, IM CODE GEGENGEPRÜFT
+--------------------------------------------------
+Der Plan nennt Zeilennummern für Task 3. Gegengeprüfte Lage am 12.12.2026
+(grep -n im Worktree), damit Task 3 nicht auf einer Vermutung aufsetzt:
+
+  php/lib/Service/JobService.php:138   Docblock von view(), führt heute
+                                       macrosRemoved und signatureConfirmed
+  php/lib/Service/JobService.php:140   public function view(...)
+  php/lib/Service/JobService.php:173   'macrosRemoved' => hasAction(...)
+  php/lib/Service/JobService.php:174   'signatureConfirmed' => hasAction(...)
+  php/lib/Service/JobService.php:334   recordAckFlags(..., bool $ownerProtectionDropped)
+  php/lib/Service/JobService.php:343   record(..., ACTION_OWNER_PROTECTION_DROPPED)
+  php/lib/Db/JobEventMapper.php:39     ACTION_OWNER_PROTECTION_DROPPED = 'owner_protection_dropped'
+  php/lib/Controller/QueueController.php:175,191  Flagge im Ack, wie im Plan zitiert
+  php/lib/Controller/ReviewController.php:109     'macrosRemoved' => $view['macrosRemoved']
+  php/lib/Controller/JobController.php:43-47      STATUS_FIELDS, Zeile 46 trägt
+                                       'macrosRemoved', 'signatureConfirmed'
+  php/src/ReviewPlaceholder.vue:104    <template v-if="isReady">
+  php/src/ReviewPlaceholder.vue:114    <NcNoteCard v-if="job.macrosRemoved" type="info">
+  php/src/ReviewPlaceholder.vue:199    macrosRemoved: boolean  (Typ Job)
+  php/src/ReviewPlaceholder.vue:250    macrosRemoved: start.macrosRemoved === true
+  php/src/ReviewPlaceholder.vue:272    isReady = ... job.status === 'review'
+  php/src/ReviewPlaceholder.vue:442    job.macrosRemoved = data.macrosRemoved === true
+
+Eine Abweichung zum Plan: der Plan nennt für die letzte Stelle in apply()
+"Zeile 437", sie liegt auf 442. Alle übrigen Zeilennummern des Plans stimmen.
+Der Orchestrator hat das am 12.12.2026 nachgeprüft und bestätigt: `apply()`
+beginnt auf 432, die Zuweisung steht auf 442.
+
+
+7. TASK 3: FELD, KARTE, KATALOGE UND TESTS, AM 12.12.2026
+---------------------------------------------------------
+Reihenfolge mit Absicht: erst das Tor, dann der Code. So ist belegt, dass das
+Tor ohne die Umsetzung rot ist, und nicht nur, dass es hinterher grün ist.
+
+7.1 Das neue Tor war rot, bevor es Code gab
+  Drei Tests in backend/tests/test_trilingual.py:
+    test_the_owner_protection_note_is_in_every_language
+    test_the_owner_protection_note_sits_behind_the_macro_note_on_the_review_page
+    test_self_the_owner_protection_check_fires_on_a_dropped_and_on_an_untranslated_note
+
+  cd backend && uv run pytest -q tests/test_trilingual.py -k "owner_protection"
+    2 failed, 1 passed, 29 deselected
+    EXIT=1
+  Die beiden Befunde, wörtlich:
+    AssertionError: assert ['de.json de:...r empty', ...] == []
+      Left contains 8 more items, first extra item:
+      'de.json de: the owner protection note is missing or empty'
+    ValueError: substring not found   (vue.index("job.ownerProtectionDropped"))
+  Acht Befunde sind genau die acht Katalogdateien, der zweite Befund die
+  fehlende Karte. Der Selbsttest war schon grün, weil er die Prüffunktion gegen
+  erfundene Kataloge hält und nicht das Repository liest.
+
+7.2 Erste Fassung des Reihenfolge-Tests war falsch, belegt
+  Der Test verglich mit dem ERSTEN `class="pii-review__actions"` der Datei.
+  Davon gibt es zwei: einen auf Zeile 52 (Fehlerzustand) und einen auf Zeile
+  130 (Bereit-Zustand). Der Test schlug deshalb nach der Umsetzung noch fehl:
+    assert macro < note < actions
+    E assert 3900 < 1373
+  Berichtigt: der Aktionsblock wird ab der Makro-Karte gesucht
+  (`vue.index('class="pii-review__actions"', macro)`). Nicht stillschweigend
+  geändert, sondern hier festgehalten.
+
+7.3 Gegenprobe der endgültigen Fassung, zweimal, mit byteweiser Rückkehr
+  Vorher gesichert und Prüfsummen genommen (backend/tests/out/backup/):
+    md5sum php/src/ReviewPlaceholder.vue php/l10n/*.json php/l10n/*.js
+
+  (a) Vue-Karte und en.json auf HEAD zurückgesetzt
+      git show HEAD:php/src/ReviewPlaceholder.vue > php/src/ReviewPlaceholder.vue
+      git show HEAD:php/l10n/en.json > php/l10n/en.json
+      cd backend && uv run pytest -q tests/test_trilingual.py -k "owner_protection"
+        2 failed, 1 passed, 29 deselected
+        EXIT=1
+        ValueError: substring not found  (v-if="job.ownerProtectionDropped")
+
+  (b) Nur eine einzige Datei zurückgesetzt, fr.js, alles andere eingebaut
+      git show HEAD:php/l10n/fr.js > php/l10n/fr.js
+      cd backend && uv run pytest -q tests/test_trilingual.py -k "owner_protection"
+        AssertionError: assert ['fr.js fr: t...ing or empty'] == []
+          Left contains one more item:
+          'fr.js fr: the owner protection note is missing or empty'
+        1 failed, 2 passed, 29 deselected
+        EXIT=1
+      Genau ein Befund, und er nennt die js-Hälfte des Paares. Damit ist belegt,
+      dass das Tor beide Dateien eines Sprachpaares prüft, nicht nur die json.
+
+  (c) Zurück aus der Sicherung, byteweise geprüft
+      cp backend/tests/out/backup/... php/...
+      md5sum -c backend/tests/out/backup/vorher.md5
+        alle neun Dateien: OK
+        MD5_EXIT=0
+
+7.4 Ein Fehler, den ich selbst eingebaut und behoben habe (Zeilenenden)
+  Das Einfügeskript nutzte zuerst `Path.write_text`. Auf Windows übersetzt das
+  "\n" nach "\r\n" und schrieb damit alle acht Katalogdateien von LF auf CRLF
+  um. Belegt durch den Fehlschlag von
+    tests/test_trilingual.py::test_the_french_catalogue_protects_sixteen_hyphens_in_sync
+      assert "\r" not in text, name
+      E AssertionError: fr.json
+      E assert '\r' not in '{\r\n    "t...);"\r\n}\r\n'
+  Behoben: `read_bytes().decode("utf-8")` und `write_bytes(...encode("utf-8"))`,
+  also ohne jede Zeilenende-Übersetzung. Danach die acht Dateien mit
+  `git checkout HEAD -- php/l10n` zurückgesetzt und neu eingefügt; `git diff`
+  meldet seither je Datei genau 1 Zeile mehr und keine CRLF-Warnung:
+    php/l10n/de.js      | 1 +
+    php/l10n/de.json    | 1 +
+    php/l10n/de_DE.js   | 1 +
+    php/l10n/de_DE.json | 1 +
+    php/l10n/en.js      | 1 +
+    php/l10n/en.json    | 1 +
+    php/l10n/fr.js      | 1 +
+    php/l10n/fr.json    | 1 +
+    8 files changed, 8 insertions(+)
+
+7.5 Abnahmekriterien des Plans, Befehl und Ausgabe
+  grep -c "ownerProtectionDropped" ...
+    php/lib/Service/JobService.php:4          (Plan verlangt mindestens 2)
+    php/lib/Controller/ReviewController.php:1
+    php/lib/Controller/JobController.php:2
+    php/src/ReviewPlaceholder.vue:4
+  grep -c "Set them again in the copy before handing it out" ...
+    en.json 1, de.json 1, de_DE.json 1, fr.json 1,
+    en.js 1, de.js 1, de_DE.js 1, fr.js 1
+  grep -n "ownerProtectionDropped" php/src/ReviewPlaceholder.vue
+    124: <NcNoteCard v-if="job.ownerProtectionDropped" type="info">
+    211: ownerProtectionDropped: boolean
+    263: ownerProtectionDropped: start.ownerProtectionDropped === true,
+    456: job.ownerProtectionDropped = data.ownerProtectionDropped === true
+  Die Karte steht damit zwischen der Makro-Karte (Zeile 114) und dem
+  Aktionsblock des Bereit-Zustands (Zeile 130), beides im isReady-Block.
+  de und de_DE sind byteweise gleich:
+    md5sum php/l10n/de.json php/l10n/de_DE.json
+      fd632a1302505264f28248f0baaac0c6  beide
+    md5sum php/l10n/de.js php/l10n/de_DE.js
+      6102d5028068c2c180bcf794f53edb36  beide
+
+7.6 Der Code-Kommentar bleibt im Quelltext, er geht nicht in den Browser
+  Die Vue trägt einen HTML-Kommentar mit dem Verweis `runner.py:478-486`. Der
+  Produktionsbau wirft ihn weg, geprüft am gebauten Bündel:
+    grep -c "runner.py" php/js/pii_redaction-review.mjs        -> 0
+    grep -c "Set them again in the copy" php/js/...-review.mjs -> 1
+  Der neue Text ist also drin, der interne Dateiverweis nicht.
+
+7.7 Gedankenstriche
+  LC_ALL=C.UTF-8 grep -rloP "\x{2014}|\x{2013}" php/src php/lib php/l10n php/tests
+    (keine Ausgabe)
+
+7.8 Tore nach Task 3
+  (a) Erster Gesamtlauf
+      cd backend && uv run pytest -q -rs > tests/out/pytest-02-30-task3.log 2>&1
+      PYTEST_EXIT=1
+      1 failed, 2042 passed, 97 skipped in 109.22s
+      Der einzige Fehlschlag:
+        tests/test_soffice_risks.py::test_the_trace_marks_steps_and_dumps_stacks
+        AssertionError: assert 'step=done' in 'marks=t=0.0s step=start
+          torch=nein rss=- dumps=1 last_dump=Thread ...'
+      Nicht von diesem Plan: Plan 02-30 fasst keine Python-Quelldatei des
+      Produkts an, nur backend/tests/test_trilingual.py. Derselbe Test ist in
+      deferred-items.md schon von 02-29 als flatternd vermerkt, mit genau
+      dieser Meldung. Einzeln sofort grün:
+        uv run pytest -q tests/test_soffice_risks.py::test_the_trace_marks_steps_and_dumps_stacks
+          1 passed in 0.89s
+          EXIT=0
+  (b) Zweiter Gesamtlauf, derselbe Baum, nichts geändert
+      cd backend && uv run pytest -q -rs > tests/out/pytest-02-30-task3-lauf2.log 2>&1
+      PYTEST_EXIT=0
+      2043 passed, 97 skipped in 109.48s
+      Skips: 97 gesamt, davon 56 "container only" (aus derselben Datei gezählt)
+      Warnungen: grep -ci "warning" -> 0
+      2043 = 2040 vor diesem Plan plus die drei neuen Tests.
+  (b2) Dritter Gesamtlauf, nach dem Commit fe4b078, also auf dem Baum, der
+      ausgeliefert wird (danach ist nur noch dieser Logabschnitt dazugekommen)
+      cd backend && uv run pytest -q -rs > tests/out/pytest-02-30-final.log 2>&1
+      PYTEST_EXIT=0
+      2043 passed, 97 skipped in 107.17s
+      Warnungen: 0
+      Damit zwei grüne Gesamtläufe hintereinander auf dem fertigen Stand.
+  (c) Die fünf Textschranken des Plans
+      136 passed in 3.43s, EXIT=0  (133 vorher plus die drei neuen)
+  (d) ruff check --no-cache .        All checks passed!      EXIT=0
+  (e) ruff format --check --no-cache .  144 files already formatted  EXIT=0
+  (f) PYRIGHT_PYTHON_FORCE_VERSION=latest uv run pyright
+        0 errors, 0 warnings, 0 informations   EXIT=0
+  (g) uv run vulture                 (keine Ausgabe)         EXIT=0
+  (h) cd php && npm run build        built in 3.19s          EXIT=0
+
+7.9 Was Task 3 lokal NICHT belegen kann
+  php -l: kein PHP auf dieser Maschine (Abschnitt 4.6). Task 3 ändert fünf
+    PHP-Dateien (JobService, ReviewController, JobController und drei
+    Testdateien), keine davon ist lokal geprüft. Statt einer Behauptung:
+    die Diffs sind von Hand gegen Tabs und Klammern geprüft
+    (`git diff php/tests | cat -A`: 67 neue Zeilen beginnen mit Tabulator,
+    0 mit Leerzeichen), und test_php_gates liest dieselben Dateien und ist
+    grün. Ein echter Parserlauf ist das nicht.
+  vendor/bin/phpunit: nicht lauffähig (Abschnitt 4.7). Die neuen und
+    geänderten PHPUnit-Tests sind hier NICHT gelaufen:
+      JobServiceTest::testTheOwnerProtectionNoticeFollowsItsEvent
+      JobServiceTest::testTheOwnerProtectionNoticeStaysOffForAForeignUser
+      JobServiceTest::testAckFlagsWriteOneEventPerSetFlag (eine Zeile mehr)
+      JobServiceTest::testAPlainJobShowsNeitherNotice (eine Zeile mehr)
+      ReviewControllerTest::testAJobInReviewCarriesTheOwnerProtectionFlag
+      ReviewControllerTest::testAJobInReviewCarriesTheImageSize (eine Zeile mehr)
+      ReviewControllerTest::testAJobInReviewCarriesTheMacroFlag (eine Zeile mehr)
+      JobControllerTest::testTheStatusCarriesTheOwnerProtectionFlagOfTheReview
+      JobControllerTest::testTheStatusOfTheOwnJobCarriesCodesOnly (Feldliste)
+      JobControllerTest::testTheStatusCarriesTheMacroFlagOfTheReview (eine Zeile)
+    Belegen kann sie nur der PHPUnit-Job von php.yml im Lauf nach dem vom
+    Owner freigegebenen Push. php.yml filtert auf `php/**`, dieser Plan ändert
+    PHP-Dateien, der Lauf startet also.
+  Die Karte im Browser, in allen Breiten und Farbschemata: Plan 02-39.
+  Das Erscheinen ohne Neuladen an einer echten Instanz: braucht
+    nextcloud/server, also CI oder eine Instanz.

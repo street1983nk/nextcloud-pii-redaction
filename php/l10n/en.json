@@ -130,6 +130,7 @@
         "Saving…": "Saving…",
         "The answer could not be saved. Try again.": "The answer could not be saved. Try again.",
         "Macros were removed for the analysis. The original stays unchanged.": "Macros were removed for the analysis. The original stays unchanged.",
+        "The copy does not carry the print, copy and change restrictions of the original. Set them again in the copy before handing it out. The original stays unchanged.": "The copy does not carry the print, copy and change restrictions of the original. Set them again in the copy before handing it out. The original stays unchanged.",
         "Checking the file": "Checking the file",
         "A safety check runs before the analysis.": "A safety check runs before the analysis.",
         "Network block for helper processes not available (seccomp). Word and ODT files are not analysed; PDF files run with reduced protection.": "Network block for helper processes not available (seccomp). Word and ODT files are not analysed; PDF files run with reduced protection.",

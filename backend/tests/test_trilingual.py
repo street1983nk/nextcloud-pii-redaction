@@ -657,3 +657,113 @@ def test_the_too_large_card_keeps_its_text_for_the_pixel_check() -> None:
     vue = (PHP_ROOT / "src" / "ReviewPlaceholder.vue").read_text(encoding="utf-8")
     assert f"'{TOO_LARGE_REMEDY}'" in vue
     assert load_php_catalogues()["en"][TOO_LARGE_REMEDY] == TOO_LARGE_REMEDY
+
+
+# -- L-02-07: the note of the dropped owner protection ---------------------------------------
+#
+# Owner approval 2026-12-12 (plan 02-30, task 2, group 8 of 02-TEXTS.md): three
+# sentences, wording unchanged in all three languages. The note sits on the review
+# page, only in status review, as a second info card behind the macro note, and
+# only when the container reported owner_protection_dropped with the review.
+# The four strings below are typed by hand on purpose: reading them out of the
+# catalogue would check the catalogue against itself.
+
+OWNER_PROTECTION_NOTE = (
+    "The copy does not carry the print, copy and change restrictions of the original. "
+    "Set them again in the copy before handing it out. The original stays unchanged."
+)
+OWNER_PROTECTION_TEXTS: dict[str, str] = {
+    "de": (
+        "Die Kopie übernimmt die Druck-, Kopier- und Änderungssperren des Originals nicht. "
+        "Diese Sperren vor der Herausgabe in der Kopie neu setzen. Das Original bleibt unverändert."
+    ),
+    "en": OWNER_PROTECTION_NOTE,
+    "fr": (
+        "La copie ne reprend pas les restrictions d'impression, de copie et de modification "
+        "de l'original. Redéfinissez ces restrictions dans la copie avant de la transmettre. "
+        "L'original reste inchangé."
+    ),
+}
+OWNER_PROTECTION_TEXTS["de_DE"] = OWNER_PROTECTION_TEXTS["de"]
+
+
+def owner_protection_findings(catalogue: dict[str, Value], language: str) -> list[str]:
+    """The note missing, empty, reworded, or left in English where it must be translated."""
+    findings = []
+    wanted = OWNER_PROTECTION_TEXTS[language]
+    value = catalogue.get(OWNER_PROTECTION_NOTE)
+    if not isinstance(value, str) or not value.strip():
+        findings.append(f"{language}: the owner protection note is missing or empty")
+        return findings
+    if value != wanted:
+        findings.append(f"{language}: the note is {value!r}, expected {wanted!r}")
+    if language != "en" and value == OWNER_PROTECTION_NOTE:
+        findings.append(f"{language}: the note is still the English source text")
+    return findings
+
+
+def test_the_owner_protection_note_is_in_every_language() -> None:
+    catalogues = load_php_catalogues()
+    findings = []
+    for language in PHP_LANGUAGES:
+        for source, catalogue in (
+            (f"{language}.json", catalogues[language]),
+            (f"{language}.js", _js_catalogue(language)),
+        ):
+            findings += [f"{source} {finding}" for finding in owner_protection_findings(catalogue, language)]
+    assert findings == []
+    assert catalogues["de"] == catalogues["de_DE"]
+    # The brevity rule is the owner's decision of 12.12.2026: three sentences,
+    # inside the hard limit. Measured here so a later reword cannot slip past it.
+    for language in PHP_LANGUAGES:
+        text = OWNER_PROTECTION_TEXTS[language]
+        assert brevity_findings(text) == [], language
+        assert len(SENTENCE_END.findall(text)) == 3, language
+    assert french_spacing_findings(OWNER_PROTECTION_TEXTS["fr"]) == []
+    assert breakable_hyphen_findings(OWNER_PROTECTION_TEXTS["fr"]) == []
+
+
+def test_the_owner_protection_note_sits_behind_the_macro_note_on_the_review_page() -> None:
+    vue = (PHP_ROOT / "src" / "ReviewPlaceholder.vue").read_text(encoding="utf-8")
+    macro = vue.index('v-if="job.macrosRemoved"')
+    note = vue.index('v-if="job.ownerProtectionDropped"')
+    # The component holds two action blocks; the one of the ready state is the
+    # first that follows the note, and the note has to stand before it.
+    actions = vue.index('class="pii-review__actions"', macro)
+    # Order on the page: macro note, owner protection note, then the buttons.
+    assert macro < note < actions
+    card = vue[note : vue.index("</NcNoteCard>", note)]
+    assert 'type="info"' in card
+    assert f"'{OWNER_PROTECTION_NOTE}'" in card
+    # Only in status review: the card lives inside the isReady block, and that
+    # block is the one that ends after the action buttons.
+    ready = vue.index('<template v-if="isReady">')
+    assert ready < macro < note
+    assert "ownerProtectionDropped" in vue[ready:actions]
+    # The field has to travel three ways, otherwise the card stays dark: the
+    # type, the initial state and the answer of the status route.
+    assert "ownerProtectionDropped: boolean" in vue
+    assert "ownerProtectionDropped: start.ownerProtectionDropped === true" in vue
+    assert "job.ownerProtectionDropped = data.ownerProtectionDropped === true" in vue
+
+
+def test_self_the_owner_protection_check_fires_on_a_dropped_and_on_an_untranslated_note() -> None:
+    good: dict[str, Value] = {OWNER_PROTECTION_NOTE: OWNER_PROTECTION_TEXTS["de"]}
+    assert owner_protection_findings(good, "de") == []
+    assert owner_protection_findings({}, "de") == ["de: the owner protection note is missing or empty"]
+    assert owner_protection_findings({OWNER_PROTECTION_NOTE: "  "}, "de") == [
+        "de: the owner protection note is missing or empty"
+    ]
+    english: dict[str, Value] = {OWNER_PROTECTION_NOTE: OWNER_PROTECTION_NOTE}
+    assert len(owner_protection_findings(english, "de")) == 2
+    reworded: dict[str, Value] = {OWNER_PROTECTION_NOTE: "Die Kopie übernimmt die Sperren nicht."}
+    assert len(owner_protection_findings(reworded, "de")) == 1
+    assert owner_protection_findings({OWNER_PROTECTION_NOTE: OWNER_PROTECTION_NOTE}, "en") == []
+    # Dropping the third sentence must be caught, that is the owner's decision.
+    without_third: dict[str, Value] = {
+        OWNER_PROTECTION_NOTE: (
+            "Die Kopie übernimmt die Druck-, Kopier- und Änderungssperren des Originals nicht. "
+            "Diese Sperren vor der Herausgabe in der Kopie neu setzen."
+        )
+    }
+    assert len(owner_protection_findings(without_third, "de")) == 1

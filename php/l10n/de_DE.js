@@ -131,6 +131,7 @@ OC.L10N.register(
     "Saving…": "Wird gespeichert…",
     "The answer could not be saved. Try again.": "Die Antwort ließ sich nicht speichern. Erneut versuchen.",
     "Macros were removed for the analysis. The original stays unchanged.": "Makros wurden für die Analyse entfernt. Das Original bleibt unverändert.",
+    "The copy does not carry the print, copy and change restrictions of the original. Set them again in the copy before handing it out. The original stays unchanged.": "Die Kopie übernimmt die Druck-, Kopier- und Änderungssperren des Originals nicht. Diese Sperren vor der Herausgabe in der Kopie neu setzen. Das Original bleibt unverändert.",
     "Checking the file": "Datei wird geprüft",
     "A safety check runs before the analysis.": "Vor der Analyse läuft eine Sicherheitsprüfung.",
     "Network block for helper processes not available (seccomp). Word and ODT files are not analysed; PDF files run with reduced protection.": "Netzsperre für Hilfsprozesse nicht verfügbar (seccomp). Word- und ODT-Dateien werden nicht analysiert, PDF-Dateien laufen mit geminderter Schutzwirkung.",

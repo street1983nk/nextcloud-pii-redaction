@@ -404,6 +404,7 @@ final class JobServiceTest extends TestCase {
 		self::assertNotContains(JobEventMapper::ACTION_EXTERNAL_LINKS_REMOVED, $actions);
 		self::assertNotContains(JobEventMapper::ACTION_OWNER_PROTECTION_DROPPED, $actions);
 		self::assertTrue($this->service->view($job->getId(), 'alice')['macrosRemoved'] ?? false);
+		self::assertFalse($this->service->view($job->getId(), 'alice')['ownerProtectionDropped'] ?? true);
 
 		$this->service->recordAckFlags($job, false, 3, true);
 		$actions = $this->actions($job->getId());
@@ -416,6 +417,36 @@ final class JobServiceTest extends TestCase {
 		$view = $this->service->view($job->getId(), 'alice');
 		self::assertFalse($view['macrosRemoved'] ?? true);
 		self::assertFalse($view['signatureConfirmed'] ?? true);
+		self::assertFalse($view['ownerProtectionDropped'] ?? true);
+	}
+
+	/**
+	 * L-02-07: the view carries the lost owner protection, so the review page
+	 * can say it. The field is nothing but the event of the job (D-02-10), and
+	 * the log entry that JOB-05 asks for stays where it was.
+	 */
+	public function testTheOwnerProtectionNoticeFollowsItsEvent(): void {
+		$job = $this->claimed();
+		self::assertFalse($this->service->view($job->getId(), 'alice')['ownerProtectionDropped'] ?? true);
+
+		$this->service->recordAckFlags($job, false, 0, true);
+
+		$view = $this->service->view($job->getId(), 'alice');
+		self::assertTrue($view['ownerProtectionDropped'] ?? false);
+		// A PDF never reports removed macros: the two notices exclude each other
+		// (runner.py:478-486, PDF sets the one flag, DOCX and ODT the others).
+		self::assertFalse($view['macrosRemoved'] ?? true);
+		// JOB-05: the event is in the log of the job, once.
+		$actions = $this->actions($job->getId());
+		self::assertSame(1, count(array_keys($actions, JobEventMapper::ACTION_OWNER_PROTECTION_DROPPED, true)));
+	}
+
+	public function testTheOwnerProtectionNoticeStaysOffForAForeignUser(): void {
+		$job = $this->claimed();
+		$this->service->recordAckFlags($job, false, 0, true);
+
+		// T-02-73: the field never leaves forMember, so bob learns nothing.
+		self::assertNull($this->service->view($job->getId(), 'bob'));
 	}
 
 	public function testHasActionRefusesAWordOutsideTheClosedLists(): void {

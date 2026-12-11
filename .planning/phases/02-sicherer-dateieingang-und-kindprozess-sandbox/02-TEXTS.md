@@ -124,6 +124,27 @@ Hinweise:
 - Der Abhilfe-Satz nennt zwei Wege, weil nur einer davon beim Nutzer liegt: die Datei als PDF speichern geht sofort, das Einschalten der Schutzschicht kann nur die Verwaltung.
 - Benachrichtigung: der Owner hat am 11.12.2026 `benachrichtigen` entschieden, abweichend vom Vorschlag des Plans und abweichend von D-02-02 (Wortlaut unten unter "Freigabe"). `protection_missing` ist damit kein Fall von `isPrecheckRefusal()`; der Auftrag sendet `job_failed` mit dem bestehenden, bereits freigegebenen Text "An analysis failed" / "The review page shows why.". Ein neuer Benachrichtigungstext entsteht dadurch nicht.
 
+## Gruppe 8: Hinweis Besitzerschutz an der Dateikarte (L-02-07)
+
+Entwurf vom 2026-12-12, **freigegeben am 2026-12-12** (Wortlaut der Freigabe unten unter "Freigabe"). Eine Zeile, Typ Info, Ton wie Gruppe 4 (Makro-Hinweis), aber mit Abhilfe-Satz nach D-02-01. Grundlage ist der Owner-Entscheid vom 11.12.2026 zu AR-02-07 ("Nachbessern: Hinweis an der Karte"): an der Prüfseite soll stehen, dass die Ausgabe die Druck-, Kopier- und Änderungssperren der Quelle nicht übernimmt. Der zweite Satz ist die Abhilfe, weil genau sie die Gefahr hinter T-02-27 abwendet, dass jemand die Kopie ohne die Sperren des Originals herausgibt.
+
+| Ort | EN (Quelltext) | DE | de_DE | FR |
+|---|---|---|---|---|
+| Hinweis (Info) | The copy does not carry the print, copy and change restrictions of the original. Set them again in the copy before handing it out. The original stays unchanged. | Die Kopie übernimmt die Druck-, Kopier- und Änderungssperren des Originals nicht. Diese Sperren vor der Herausgabe in der Kopie neu setzen. Das Original bleibt unverändert. | Die Kopie übernimmt die Druck-, Kopier- und Änderungssperren des Originals nicht. Diese Sperren vor der Herausgabe in der Kopie neu setzen. Das Original bleibt unverändert. | La copie ne reprend pas les restrictions d'impression, de copie et de modification de l'original. Redéfinissez ces restrictions dans la copie avant de la transmettre. L'original reste inchangé. |
+
+Hinweise:
+
+- Wo die Karte steht: Prüfseite des Auftrags, nur im Zustand `review`, als zweite Info-Karte direkt nach dem Makro-Hinweis der Gruppe 4. Sie erscheint nur, wenn der Container im Ack der Review `owner_protection_dropped` gemeldet hat, also nur bei einer PDF, die allein ein Besitzerpasswort trägt. Eine PDF mit Nutzerpasswort wird weiter abgelehnt (Grund `encrypted_pdf`, Gruppe 1).
+- Drei Sätze: Lage, Abhilfe, Beruhigung. Die harte Grenze von `backend/tests/test_trilingual.py` ist drei Sätze und 240 Zeichen (`MAX_SENTENCES = 3`, `MAX_CHARACTERS = 240`, Zeilen 152 und 153); der Richtwert von zwei Sätzen aus der Owner-Abnahme wird um einen Satz überschritten. Der Owner hat das am 12.12.2026 ausdrücklich entschieden ("Drei Sätze, so freigeben").
+- Gemessen am 2026-12-12 mit `backend/tests/out/measure_g8.py` (Werte von Hand im Messskript, nicht aus dem Katalog gelesen), Befehl und Ausgabe in `raw/02-30-texts.log` Abschnitt 1: EN 160, DE 172, de_DE 172, FR 193 Zeichen, je drei Sätze, kein Gedankenstrich, kein geschütztes Leerzeichen, kein geschützter Bindestrich, EN nur ASCII, DE und de_DE wortgleich. Die Zahlen im Plan (DE 176, EN 158, FR 194) waren geschätzt und sind damit berichtigt.
+- Der dritte Satz ist wortgleich der **zweite** Satz des Makro-Hinweises der Gruppe 4, der aus zwei Sätzen besteht ("Macros were removed for the analysis. The original stays unchanged."); Gruppe 3 nutzt dieselbe Zusicherung in eigener Fassung ("Das Original bleibt signiert."). Derselbe Ton, dieselbe Zusicherung.
+- Die beiden Info-Karten können **nie zusammen** erscheinen, es gibt also keine doppelte Beruhigung. Belegt am Code: `backend/src/pii_redaction_backend/runner/runner.py:478` verzweigt `if job.expected == "pdf":` und setzt im Zweig für PDF allein `owner_protection_dropped` (Zeile 480); erst der `else`-Zweig für DOCX und ODT setzt `macros_removed` und `external_links_removed` (Zeilen 481 bis 486). `owner_protection_dropped` gibt es damit nur für PDF, `macros_removed` nur für DOCX und ODT.
+- Der Protokolleintrag bleibt: `JobService::recordAckFlags` schreibt das Ereignis `owner_protection_dropped` unverändert weiter (`php/lib/Service/JobService.php:343`), die Karte kommt zusätzlich, nicht an seine Stelle (JOB-05).
+- Keine Benachrichtigung (D-02-02): der Hinweis steht nur an der Dateikarte. Anders als bei `protection_missing` liegt hier kein Fehler vor, der Auftrag läuft normal bis zur Prüfung durch, und der Nutzer sieht die Prüfseite ohnehin.
+- Der Text nennt keinen Dateinamen, keinen Pfad und keinen Wert aus der Datei (T-02-33), nur einen festen Satz. Er nennt auch nicht, dass die Quelle ein Besitzerpasswort trug: das bleibt im Protokoll.
+- Französisch ohne Bindestrich zwischen Verb und Pronomen ("avant de la transmettre"), damit die U+2011-Regel vom 29.11.2026 hier nicht greift; kein `:`, `;`, `?` oder `!` im Satz, also kein geschütztes Leerzeichen nötig.
+- Deutsch unpersönlich im Infinitiv ("neu setzen"), Französisch mit Imperativ ("Redéfinissez"), wie in den Regeln oben.
+
 ## Freigabe
 
 Freigabe: erteilt am 2026-11-16
@@ -167,3 +188,23 @@ die Umlaute sind normalisiert (der Owner schrieb sie als ae/oe/ue, der Wortlaut 
 Was das für den Text heißt: kein Wort der vier Zeilen hat sich geändert. Die Benachrichtigung
 braucht keinen neuen Text, weil `job_failed` seinen am 2026-11-16 freigegebenen Text behält
 ("An analysis failed" / "The review page shows why."); der Grund steht an der Dateikarte.
+
+### Freigabe der Gruppe 8: erteilt am 2026-12-12
+
+Vorlage: Task 2 von Plan 02-30 (zwei Fragen, Wortlaut und Satzzahl). Antwort des Owners vom
+12.12.2026, im Wortlaut:
+
+1. **Gewählte Option, wörtlich: "Drei Sätze, so freigeben".** Keine Änderung am Wortlaut in einer
+   der drei Sprachen.
+2. **Der dritte Satz bleibt drin.** Der Owner hat die Frage nach dem dritten Satz ausdrücklich
+   entschieden: "Das Original bleibt unverändert." / "The original stays unchanged." /
+   "L'original reste inchangé." bleibt stehen.
+
+Entscheidungsgrundlage, die dem Owner vorlag und die hier mitgeschrieben wird: die Zeile liegt
+innerhalb der harten Schranke von drei Sätzen und 240 Zeichen; der dritte Satz ist wortgleich ein
+am 16.11.2026 freigegebener Satz aus dem Makro-Hinweis der Gruppe 4; und die beiden Karten können
+nie zusammen erscheinen, es gibt also keine Wiederholung (Beleg am Code in den Hinweisen der
+Gruppe 8, `runner.py:478-486`).
+
+Damit gilt für Gruppe 8 dasselbe wie für Gruppe 7: kein Wort hat sich zwischen Entwurf und
+Freigabe geändert. Der englische Satz ist der Katalogschlüssel in allen acht Katalogdateien.
