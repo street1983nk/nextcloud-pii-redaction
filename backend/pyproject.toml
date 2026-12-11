@@ -76,15 +76,26 @@ module-root = "src"
 # (BadHost, path desync defeating path based authorization).
 [tool.uv]
 constraint-dependencies = ["starlette>=1.0.1"]
-# nc-py-api 0.30.3 caps filelock at <4 while the ReadWriteLock advisories are
-# fixed only in 4.2.1; the classic FileLock API it uses is unchanged in 4.x.
-override-dependencies = ["filelock>=4.2.1"]
+# nc-py-api 0.30.3 caps filelock at <4 while the advisories are fixed only in
+# 4.x; the classic FileLock API it uses is unchanged there. Two waves set this
+# floor. The first (ReadWriteLock) was fixed in 4.2.1. The second, measured on
+# 11.12.2026 by pip-audit in run 48763978235, holds 30 advisories against 4.2.7
+# (CVE-2026-144333 to CVE-2026-144405) with fix version 4.3.0; CVE-2026-144405
+# alone is fixed in 4.2.12. They all need a second local account with write
+# access to the lock directory, which an ExApp container does not hand out, but
+# the floor is lifted rather than argued away (owner approval 11.12.2026, same
+# remedy as the Findling repo on 09.12.2026).
+override-dependencies = ["filelock>=4.3.0"]
 # Owner rule 17.11.2026 (plan 02-02, lock gate): nothing in the lock is younger
 # than two weeks, direct and transitive alike. The cut-off is a fixed date, so
 # the lock stays reproducible; moving it forward is a deliberate, reviewed step.
 # It also holds on the PyTorch CPU index, which reports upload-time per wheel
-# (torch 2.15.0: 28.10.2026), so no exclude-newer-package exception is needed.
-exclude-newer = "2026-11-03T00:00:00Z"
+# (torch 2.15.0: 28.10.2026), so no exclude-newer-package exception is needed;
+# test_dependencies refuses such an exception anyway.
+# Moved forward on 11.12.2026 (owner approval) from 2026-11-03 to exactly two
+# weeks back, because the filelock fix version 4.3.0 was published on
+# 2026-11-22 and the old cut-off kept the resolver on the vulnerable 4.2.7.
+exclude-newer = "2026-11-27T00:00:00Z"
 
 # torch comes from the PyTorch CPU index and from nowhere else: explicit = true
 # keeps every other package on PyPI, and PyPI's torch would pull CUDA.

@@ -175,7 +175,7 @@ Nextcloud-App aus zwei Teilen (PHP-App `pii_redaction` für Dateiaktion, Prüfse
 | pdfminer.six 20260107 | cryptography `>=36` | |
 | Tesseract 5.5.0 (CLI) | tessdata 4.1.0 (LSTM) | MuPDF-intern ist eine eigene Tesseract-Version; beide lesen dieselben `.traineddata` (MEDIUM, im Container prüfen) |
 | `@nextcloud/files` 4.x | Nextcloud 33 oder neuer | `@nextcloud/vue` 9.14.1 verlangt `@nextcloud/files ^4.1.1` |
-| nc-py-api 0.30.3 | starlette `>=1.0.1`, filelock-Override `>=4.2.1` | wie Skeleton |
+| nc-py-api 0.30.3 | starlette `>=1.0.1`, filelock-Override `>=4.3.0` (Stand 11.12.2026, zweite Advisory-Welle) | wie Skeleton |
 ## Lücken für die Roadmap
 ## Sources
 - PyPI JSON-API, abgefragt 07.11.2026: presidio-analyzer/-anonymizer 2.2.366 (requires_dist inkl. `numpy<2.5.0`), spacy 3.8.18, thinc 8.3.14/10.0.0, gliner2 2.1.0 (Extras), gliner 0.2.30, torch 2.15.0 (requires_dist mit cuda-toolkit 13.2.2), transformers 5.22.2 und 4.57.6, huggingface-hub 2.4.0/0.36.2, tokenizers 0.23.3/0.22.2, safetensors 0.8.0, numpy 2.5.4/2.4.6, pymupdf 2.1 und 1.28.2 (requires_dist, Wheelgrößen), pymupdf-layout/pymupdf4llm 2.1, pikepdf 10.17.0, pypdf 7.0.0, pdfminer.six 20260107, pypdfium2 5.15.0, lxml 6.1.3, odfpy 1.4.1, python-docx 1.2.0, ocrmypdf 17.13.0, pytesseract 0.3.13, rapidfuzz 3.14.6, psutil 7.2.2, defusedxml 0.7.1, onnxruntime 1.31.1, preshed 3.0.13; cp313-Wheels x86_64/aarch64 einzeln geprüft (HIGH)

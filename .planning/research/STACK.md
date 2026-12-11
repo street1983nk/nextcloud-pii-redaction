@@ -274,7 +274,7 @@ Erwartete Image-Größe (Schätzung, **LOW**): Basis ca. 0,15 GB + torch-CPU ent
 | pdfminer.six 20260107 | cryptography `>=36` | |
 | Tesseract 5.5.0 (CLI) | tessdata 4.1.0 (LSTM) | MuPDF-intern ist eine eigene Tesseract-Version; beide lesen dieselben `.traineddata` (MEDIUM, im Container prüfen) |
 | `@nextcloud/files` 4.x | Nextcloud 33 oder neuer | `@nextcloud/vue` 9.14.1 verlangt `@nextcloud/files ^4.1.1` |
-| nc-py-api 0.30.3 | starlette `>=1.0.1`, filelock-Override `>=4.2.1` | wie Skeleton |
+| nc-py-api 0.30.3 | starlette `>=1.0.1`, filelock-Override `>=4.3.0` (Stand 11.12.2026, zweite Advisory-Welle) | wie Skeleton |
 
 ## Lücken für die Roadmap
 

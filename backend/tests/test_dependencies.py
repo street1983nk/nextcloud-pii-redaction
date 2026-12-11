@@ -16,6 +16,7 @@ Every rule is a *_findings function with a self test on a falsified probe, the
 pattern of tests/test_dockerfile.py.
 """
 
+import datetime as dt
 import re
 import tomllib
 
@@ -217,9 +218,17 @@ def test_the_exclude_newer_rule_fires() -> None:
     assert exclude_newer_findings(no_cutoff, lock) == ["exclude-newer is not a fixed UTC timestamp: None"]
     relative = tomllib.loads(text.replace(f'exclude-newer = "{cutoff}"', 'exclude-newer = "2 weeks"'))
     assert exclude_newer_findings(relative, lock) == ["exclude-newer is not a fixed UTC timestamp: '2 weeks'"]
-    young = lock.replace('upload-time = "2026-10-28T13:19:05Z"', 'upload-time = "2026-11-16T10:12:19.491Z"', 1)
-    assert young != lock
-    assert exclude_newer_findings(pyproject, young) == ["file uploaded 2026-11-16T10:12:19.491Z, after the cut-off"]
+    # Both stamps come from the cut-off itself, so moving it forward never makes
+    # this control stop firing: one file exactly at the cut-off (the check reads
+    # >=, so it counts as after it) and one a day later.
+    boundary = cutoff
+    later = (dt.datetime.strptime(cutoff, "%Y-%m-%dT%H:%M:%SZ") + dt.timedelta(days=1)).strftime(
+        "%Y-%m-%dT%H:%M:%S.491Z"
+    )
+    for stamp in (boundary, later):
+        young = lock.replace('upload-time = "2026-10-28T13:19:05Z"', f'upload-time = "{stamp}"', 1)
+        assert young != lock, "the real upload-time of the control is no longer in the lock"
+        assert exclude_newer_findings(pyproject, young) == [f"file uploaded {stamp}, after the cut-off"]
     stale = lock.replace(f'exclude-newer = "{cutoff}"', "", 1)
     assert exclude_newer_findings(pyproject, stale) == ["uv.lock was not resolved with this exclude-newer"]
     exempt = tomllib.loads(
