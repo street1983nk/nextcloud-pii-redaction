@@ -2,7 +2,7 @@
 quick_id: 261129-rgg
 date: 2026-11-29
 commits: [4a1f7f3, e6a8c99, 9e60410]
-status: done, push pending, CI proof pending
+status: done, pushed 11.12.2026, CI proof green (run 48768717475)
 ---
 
 # Quick 261129-rgg: jailed children can no longer leave their process group
@@ -19,5 +19,5 @@ status: done, push pending, CI proof pending
 - 02-ACCEPTED-RISKS.md: AR-02-01, 03, 09 and 17 now carry the measured values.
 - Gates: ruff and format clean, pyright 0, vulture clean, pytest 1979 passed and 95 skipped.
 - Open:
-  - CI proof: the setsid line must show escaped=0, and corpus_jail 47/47, lo_network and the soffice tests must stay green. They prove that soffice and oosplash need no setsid.
+  - CI proof DONE 11.12.2026 (run 48768717475, sha f34a52d, both architectures): the setsid line shows escaped=0 with setsid_errno=EPERM and setpgid_errno=EPERM for detect and soffice, and the whole container suite is green, so soffice and oosplash need no setsid.
   - Hosts without seccomp can still escape (AR-02-02).

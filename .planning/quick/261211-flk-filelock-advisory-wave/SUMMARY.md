@@ -1,8 +1,8 @@
 ---
 quick_id: 261211-flk
 date: 2026-12-11
-commits: [pending]
-status: done, local proof green, push pending, CI proof pending
+commits: [f34a52d]
+status: done, pushed 11.12.2026, CI proof green (runs 48768717598 and 48768717475)
 ---
 
 # Quick 261211-flk: the second filelock advisory wave
@@ -37,5 +37,6 @@ status: done, local proof green, push pending, CI proof pending
     **No known vulnerabilities found** (same commands as security.yml).
   - `pytest tests/test_dependencies.py`: 14 passed.
   - `ruff check .` clean, `ruff format --check` clean, `pyright` 0 errors.
-- Open: CI proof. Security scans have to be green on the pushed head, and the container suite
-  has to stay green with filelock 4.3.1 in the image.
+- CI proof DONE 11.12.2026: Security scans 48768717598 green (pip-audit clean over the locked
+  set), Python gates 48768717720 green, and the container suite 48768717475 green with filelock
+  4.3.1 in the image, on amd64 and arm64.

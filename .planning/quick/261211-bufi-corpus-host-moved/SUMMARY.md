@@ -1,8 +1,8 @@
 ---
 quick_id: 261211-bufi
 date: 2026-12-11
-commits: [pending]
-status: done, local proof green, push pending, CI proof pending
+commits: [5be15bf]
+status: done, pushed 11.12.2026, CI proof green (run 48768717475)
 ---
 
 # Quick 261211-bufi: the BuFI corpus source moved to its apex host
@@ -40,9 +40,9 @@ status: done, local proof green, push pending, CI proof pending
 - End to end proof, local, 11.12.2026: `python -I ci/fetch_corpus.py <tmp>` fetched all ten
   documents, wrote manifest.json and printed FETCH-OK; the script writes a file only when
   size and hash match.
-- Open: CI proof. The container suite has to get past its first step and stay green
-  (corpus_jail 47/47, lo_network, soffice, and the setsid line of quick 261129-rgg with
-  escaped=0, which the failed run never reached).
+- CI proof DONE 11.12.2026: run 48768717475 (sha f34a52d) is green on amd64 and arm64. The
+  corpus step fetched all ten documents, and the suite reached the measurements the failed run
+  never got to, including the setsid line with escaped=0.
 - Not part of this quick task: `pip-audit over the locked set` is red in the same push
   (48763978235): 30 advisories against filelock 4.2.7, fix version 4.3.0 (CVE-2026-144405
   needs 4.2.12). Same advisory wave that Findling closed on 09.12. by lifting its override
