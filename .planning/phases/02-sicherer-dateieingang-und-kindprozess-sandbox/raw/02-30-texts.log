@@ -468,6 +468,13 @@ Tor ohne die Umsetzung rot ist, und nicht nur, dass es hinterher grün ist.
       Skips: 97 gesamt, davon 56 "container only" (aus derselben Datei gezählt)
       Warnungen: grep -ci "warning" -> 0
       2043 = 2040 vor diesem Plan plus die drei neuen Tests.
+  (b2) Dritter Gesamtlauf, nach dem Commit fe4b078, also auf dem Baum, der
+      ausgeliefert wird (danach ist nur noch dieser Logabschnitt dazugekommen)
+      cd backend && uv run pytest -q -rs > tests/out/pytest-02-30-final.log 2>&1
+      PYTEST_EXIT=0
+      2043 passed, 97 skipped in 107.17s
+      Warnungen: 0
+      Damit zwei grüne Gesamtläufe hintereinander auf dem fertigen Stand.
   (c) Die fünf Textschranken des Plans
       136 passed in 3.43s, EXIT=0  (133 vorher plus die drei neuen)
   (d) ruff check --no-cache .        All checks passed!      EXIT=0

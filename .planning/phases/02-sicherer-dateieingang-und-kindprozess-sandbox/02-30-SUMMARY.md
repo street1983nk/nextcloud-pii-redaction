@@ -113,6 +113,7 @@ Danach zurück aus der Sicherung und `md5sum -c` über alle neun Dateien: `OK`, 
 | Tor | Ergebnis | Exit |
 |---|---|---|
 | `uv run pytest -q -rs` (ganze Suite, zweiter Lauf) | **2043 bestanden, 97 übersprungen**, davon 56 "container only", 109,48 s | **0** |
+| dieselbe Suite noch einmal auf dem ausgelieferten Stand (nach `fe4b078`) | **2043 bestanden, 97 übersprungen**, 107,17 s, 0 Warnungen | **0** |
 | Warnungen im Testlog (`grep -ci warning`) | **0**, keine neue Warnung | - |
 | Plan-Satz: test_trilingual, test_php_gates, test_php_schema, test_ui_assets, test_public_texts | **136 bestanden** in 3,43 s (133 vorher plus die drei neuen) | **0** |
 | `uv run ruff check --no-cache .` | All checks passed | **0** |
