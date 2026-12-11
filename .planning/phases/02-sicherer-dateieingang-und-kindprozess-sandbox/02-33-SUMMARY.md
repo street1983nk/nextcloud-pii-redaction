@@ -203,6 +203,14 @@ Keine. Jeder Pfad ist verdrahtet, es gibt keinen Schalter, der den Waechter absc
 - Weitere Lueckenplaene koennen auf `offline.decide` aufsetzen; wer eine Datei anlegt, die `main.main()` ruft, wird vom AST-Gate angehalten und muss die Deckung durch die Fixture pruefen.
 - **Blocker:** Task 3 braucht eine Owner-Freigabe fuer `git push origin HEAD:phase-02`. Vorher ist L-02-04 im Code geschlossen, aber nicht in CI belegt.
 
+## Self-Check: PASSED
+
+- Dateien vorhanden: `test_server_guard.py`, `probes/server_guard_probe.py`, `probes/audit_bench.py`, `raw/02-33-server-guard.log`, `02-33-SUMMARY.md`.
+- Commits vorhanden: `18e2817`, `ba01535`, `1073af5`, `d7c13c0`, `243ba32`, alle als `street1983nk <k.cherif@outlook.de>` und ohne Session- oder Co-Author-Zeile (gezaehlt: 0).
+- `02-MEASUREMENTS.json` traegt `amd64`, `arm64`, `run`, `sha`, `ar_measure_794f015` und neu `gap_l_02_04` mit den vier Probenantworten.
+- Gates vor dem SUMMARY: 2040 Tests gruen (41 uebersprungen), ruff check und ruff format gruen, pyright 0 Fehler, vulture ohne Ausgabe.
+- `STATE.md` und `ROADMAP.md` wurden nicht angefasst (Worktree-Lauf, der Orchestrator fuehrt sie).
+
 ---
 *Phase: 02-sicherer-dateieingang-und-kindprozess-sandbox*
 *Completed: 2026-12-11 (Task 1 und 2; Task 3 offen beim Owner)*
