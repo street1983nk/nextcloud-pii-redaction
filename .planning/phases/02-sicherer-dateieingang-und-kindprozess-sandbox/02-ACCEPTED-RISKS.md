@@ -69,7 +69,7 @@ Messquelle, wenn nicht anders genannt: `02-MEASUREMENTS.json` aus dem Lauf "Sand
 - **Wirksame Gegenmaßnahmen:** seccomp `deny_connect` für alle Profile, seccomp-Sperre von `socket()` für Netzfamilien, `ptrace`, `process_vm_readv/writev`; Server nicht dumpable; Gruppen-Kill.
 - **Restwirkung:** Auf Kerneln mit ABI unter 6 kann ein übernommenes Kind den Server oder frpc beenden (Dienstausfall bis zum Neustart des Containers), kein Datenabfluss bekannt. Ohne seccomp zusätzlich Verbindungen zu abstrakten Sockets. Ohne Hinweis für den Admin.
 - **Bedingung für Neubewertung:** Containertest "Kind signalisiert Server" mit Positivkontrolle; Entscheid, ob ABI unter 6 im Admin-Bereich als geminderter Schutz erscheinen soll; seccomp-Regel für `kill`/`tgkill` außerhalb der eigenen Gruppe.
-- **Owner-Entscheid 11.12.2026: nachbessern, seccomp-Regel für kill.** Wortlaut des Owners: "Nachbessern: seccomp-Regel für kill". Lückenpunkt L-02-03: kill, tgkill und pidfd_send_signal aus dem Jail heraus sperren, soweit sie Prozesse außerhalb der eigenen Gruppe treffen; Containertest mit Positivkontrolle, Messwert in 02-MEASUREMENTS.json. OFFEN GEBLIEBEN: Teil C des Befunds, der fehlende Admin-Hinweis bei Landlock-ABI unter 6; Claude legt ihn mit der Lückenliste erneut vor.
+- **Owner-Entscheid 11.12.2026: nachbessern, seccomp-Regel für kill.** Wortlaut des Owners: "Nachbessern: seccomp-Regel für kill". Lückenpunkt L-02-03: kill, tgkill und pidfd_send_signal aus dem Jail heraus sperren, soweit sie Prozesse außerhalb der eigenen Gruppe treffen; Containertest mit Positivkontrolle, Messwert in 02-MEASUREMENTS.json. Teil C des Befunds ist am 11.12.2026 nachentschieden (Owner: "Hinweis dazu"): eine Landlock-ABI unter 6 zählt als geminderter Schutz, die Probe meldet die ABI, degradedLayers wertet sie aus, der Admin-Bereich zeigt eine eigene Zeile mit Text in DE, EN und FR, Test mit gesetzter ABI. Beides gehört in L-02-03.
 
 ---
 
@@ -217,7 +217,7 @@ Messquelle, wenn nicht anders genannt: `02-MEASUREMENTS.json` aus dem Lauf "Sand
 - **Wirksame Gegenmaßnahmen:** dieselben Schichten wie bei den übrigen Profilen.
 - **Restwirkung:** Ob Tesseract unter den Grenzen arbeitet, ist offen; ein Fehler fiele als `render_failed` oder Zeitdeckel auf, nicht als Schutzverlust.
 - **Bedingung für Neubewertung:** Tesseract im Image (Phase 12); dann Produkttor wie bei soffice.
-- **Owner-Entscheid 11.12.2026: nachbessern, Tesseract vorziehen.** Wortlaut des Owners: "Nachbessern: Tesseract vorziehen". Lückenpunkt L-02-13: Tesseract ins Image, das ocr-Profil mit echter Arbeit unter dem Jail messen (Funktion, Zeit, Speicher, Netz) und ein Produkttor wie bei soffice setzen. HINWEIS: zieht Umfang aus Phase 12 vor und vergrößert das Image; die Größe der Teststufe ist nach 02-24 ein Messwert und muss neu belegt werden.
+- **Owner-Entscheid 11.12.2026: nachbessern, Tesseract vorziehen.** Wortlaut des Owners: "Nachbessern: Tesseract vorziehen". Lückenpunkt L-02-13: Tesseract ins Image, das ocr-Profil mit echter Arbeit unter dem Jail messen (Funktion, Zeit, Speicher, Netz) und ein Produkttor wie bei soffice setzen. Umfang am 11.12.2026 festgelegt (Owner: "Nur Profilmessung"): Tesseract ins Image, ein echter Lauf im ocr-Jail und das Produkttor, dazu die neue Größe der Teststufe belegen. Die eigentliche OCR-Strecke, also Scan-Erkennung, Textebene und Leck-OCR, bleibt Phase 12.
 
 ---
 
@@ -290,7 +290,7 @@ damit offen; `/gsd:secure-phase 2` und der Abschluss kommen nach der Lückenrund
 |-------|--------|--------|-----|-----------------|
 | L-02-01 | AR-02-01 | Gruppengrößen-Wächter im Elternprozess, der bei Überschreitung sofort den Gruppen-Kill auslöst; dazu Anfrage uid/cgroup an AppAPI | Code und Test | nein, entschieden 11.12. |
 | L-02-02 | AR-02-02 | Ohne seccomp oder Landlock kein DOCX und ODT mehr, eigener Ablehnungsgrund, Texte DE/EN/FR, Test mit Positivkontrolle; ersetzt D-02-11 | Code, Texte, Test | PDF-Weg im Plan |
-| L-02-03 | AR-02-03 | kill, tgkill, pidfd_send_signal aus dem Jail nach außen sperren, Containertest mit Positivkontrolle | Code und Test | ja, Teil C (Admin-Hinweis bei ABI unter 6) |
+| L-02-03 | AR-02-03 | kill, tgkill, pidfd_send_signal aus dem Jail nach außen sperren, Containertest mit Positivkontrolle; dazu Teil C: ABI unter 6 als geminderter Schutz im Admin-Bereich sichtbar machen | Code, Texte, Test | nein, entschieden 11.12. |
 | L-02-04 | AR-02-04 | Netz-Stolperdraht im Serverprozess mit Ausnahme nur für die konfigurierte Nextcloud-Adresse aus nc.py | Code und Test | nein, entschieden 11.12. |
 | L-02-07 | AR-02-07 | Hinweis an der Prüfseite, dass die Ausgabe die Sperren der Quelle nicht übernimmt | Texte und UI | nein |
 | ~~L-02-08~~ | AR-02-08 | entfällt: Owner hat am 11.12. nach Vorlage der vier Wege akzeptiert, D-02-14 bleibt | kein Plan | nein |
@@ -298,7 +298,7 @@ damit offen; `/gsd:secure-phase 2` und der Abschluss kommen nach der Lückenrund
 | L-02-10 | AR-02-10 | SVG- und EMF-Bombe gegen den 2304-MiB-Deckel messen, mit Positivkontrolle | Messung | nein |
 | L-02-11 | AR-02-11 | Grenze je Nutzer für wiederholte render_timeout-Aufträge, eigener Grund, Texte | Code, Texte, Test | Schwelle im Plan |
 | L-02-12 | AR-02-12 | Speicherflut im detect-Kind im Container messen, danach RLIMIT_AS und Wanduhr neu bewerten | Messung | nein |
-| L-02-13 | AR-02-13 | Tesseract ins Image, ocr-Profil mit echter Arbeit messen, Produkttor; Umfang aus Phase 12 vorgezogen | Image, Messung, Tor | ja, Umfang |
+| L-02-13 | AR-02-13 | Tesseract ins Image, ocr-Profil mit echter Arbeit messen, Produkttor, neue Image-Größe belegen; nur die Profilmessung, nicht die OCR-Strecke | Image, Messung, Tor | nein, entschieden 11.12. |
 | L-02-14 | AR-02-14 | docker.yml-Lauf mit SOFFICE-GATE am gepushten Digest noch in Phase 2 belegen | CI | nein |
 | L-02-15 | AR-02-15 | Kanarienwerte nie im Klartext in die CI-Ausgabe, Vergleich über Hash | Test-Infrastruktur | nein |
 | ~~L-02-16~~ | AR-02-16 | zurückgestellt: keine Leseregel in Phase 2, Entscheidung erst mit dem echten Erkennungskind (Owner 11.12.) | kein Plan | nein |
@@ -309,5 +309,6 @@ L-02-08 entfällt (akzeptiert), L-02-16 ist zurückgestellt. Damit bleiben 11 L�
 planen: L-02-02, L-02-03, L-02-07, L-02-09, L-02-10, L-02-11, L-02-12, L-02-13, L-02-14,
 L-02-15, L-02-17.
 
-Noch offen vor dem Planen: Teil C von AR-02-03 (Admin-Hinweis bei Landlock-ABI unter 6)
-und der Umfang von L-02-13 (Tesseract aus Phase 12 vorziehen).
+Nach den Nachfragen vom 11.12.2026 ist nichts mehr offen: Teil C von AR-02-03 kommt als
+zweiter Teil in L-02-03, und L-02-13 bleibt auf die Profilmessung begrenzt. Die elf Lücken
+sind damit bereit für /gsd:plan-phase 2 --gaps.
