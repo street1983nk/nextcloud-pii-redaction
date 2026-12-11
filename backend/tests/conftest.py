@@ -7,7 +7,7 @@ import importlib.util
 import json
 import os
 import sys
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from types import ModuleType
 
@@ -46,6 +46,42 @@ def appapi_environment(request: pytest.FixtureRequest, monkeypatch: pytest.Monke
 def keeps_real_environment(markers: frozenset[str]) -> bool:
     """A test with these markers runs against the real container environment."""
     return "container" in markers
+
+
+def no_guard() -> None:
+    """What takes the place of main.install_network_guard in every test (see the fixture below)."""
+
+
+# The real function, kept the first time the fixture runs, so that a test can
+# still look at what it hands the installer (test_main.py). A list, because the
+# module is imported before pii_redaction_backend.main is.
+_REAL_GUARD_INSTALL: list[Callable[[], None]] = []
+
+
+@pytest.fixture(autouse=True)
+def no_server_network_guard(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test process ever installs the network guard of the server (plan 02-33, L-02-04).
+
+    ``sys.addaudithook`` cannot be undone. A test that lets ``main.main()``
+    install the guard would keep it for the whole pytest process and break every
+    later socket of the suite, the canary servers of the container tests
+    included. Three tests call ``main.main()`` today, ``test_main.py`` two and
+    ``test_probe.py`` one, so the replacement sits here and not in a single test
+    module; tests/test_server_guard.py holds an AST gate that makes a fourth
+    caller red. The pure decision is tested without installing anything, and the
+    controls run in tests/probes/server_guard_probe.py, each in its own process.
+    """
+    from pii_redaction_backend import main
+
+    if not _REAL_GUARD_INSTALL:
+        _REAL_GUARD_INSTALL.append(main.install_network_guard)
+    monkeypatch.setattr(main, "install_network_guard", no_guard)
+
+
+def real_install_network_guard() -> Callable[[], None]:
+    """main.install_network_guard as main.py defines it, before the fixture above replaced it."""
+    assert _REAL_GUARD_INSTALL, "the autouse fixture no_server_network_guard has not run yet"
+    return _REAL_GUARD_INSTALL[0]
 
 
 def needs_sandbox_probe(env: Mapping[str, str], probed: bool) -> bool:
