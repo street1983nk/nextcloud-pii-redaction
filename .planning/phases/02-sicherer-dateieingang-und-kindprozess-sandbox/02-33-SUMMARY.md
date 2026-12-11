@@ -208,7 +208,8 @@ Keine. Jeder Pfad ist verdrahtet, es gibt keinen Schalter, der den Waechter absc
 - Dateien vorhanden: `test_server_guard.py`, `probes/server_guard_probe.py`, `probes/audit_bench.py`, `raw/02-33-server-guard.log`, `02-33-SUMMARY.md`.
 - Commits vorhanden: `18e2817`, `ba01535`, `1073af5`, `d7c13c0`, `243ba32`, alle als `street1983nk <k.cherif@outlook.de>` und ohne Session- oder Co-Author-Zeile (gezaehlt: 0).
 - `02-MEASUREMENTS.json` traegt `amd64`, `arm64`, `run`, `sha`, `ar_measure_794f015` und neu `gap_l_02_04` mit den vier Probenantworten.
-- Gates vor dem SUMMARY: 2040 Tests gruen (41 uebersprungen), ruff check und ruff format gruen, pyright 0 Fehler, vulture ohne Ausgabe.
+- Gates vor dem SUMMARY: 2040 Tests gruen (41 uebersprungen, Containertests abgewaehlt), ruff check und ruff format gruen, pyright 0 Fehler, vulture ohne Ausgabe.
+- Nach dem Merge in main (811fd96) unabhaengig nachgemessen: `uv run pytest -q -rs` ergibt 2040 bestanden, 97 uebersprungen, Exit 0. Die Differenz der Skips ist genau abgerechnet: 97 minus 56 mit dem Grund "container only" sind die 41 oben, die bestandenen 2040 stimmen auf den Test. ruff check "All checks passed", ruff format "144 files already formatted", pyright 0 Fehler 0 Warnungen, vulture ohne Ausgabe.
 - `STATE.md` und `ROADMAP.md` wurden nicht angefasst (Worktree-Lauf, der Orchestrator fuehrt sie).
 
 ---

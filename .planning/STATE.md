@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: "Welle 9 der Lückenrunde zur Hälfte: 02-29 (L-02-02 fail closed ohne seccomp oder Landlock) ist abgeschlossen und in main zusammengeführt, nächster Schritt ist 02-33 (L-02-04 Netz-Stolperdraht im Serverprozess). 02-25 Task 3 wartet weiter auf die Bilder aus 02-39"
-last_updated: "2026-12-11T12:56:42.053Z"
-last_activity: 2026-12-11 -- 02-29 abgeschlossen (Tor in runner.py:417, Gegenprobe mit if False belegt, 1996 Tests nach dem Merge grün), Owner-Entscheide pdf-offen und benachrichtigen
+stopped_at: "Welle 9 der Lückenrunde ist durch: 02-29 (L-02-02 fail closed ohne seccomp oder Landlock) und 02-33 (L-02-04 Netz-Stolperdraht im Serverprozess) sind abgeschlossen und in main zusammengeführt. Offen an 02-33 bleibt allein Task 3: die amd64- und arm64-Werte für gap_l_02_04 und die CI-Abschnitte des Belegprotokolls kommen erst aus dem Lauf auf phase-02. Nächster Schritt ist Welle 10 mit 02-30 und 02-37. 02-25 Task 3 wartet weiter auf die Bilder aus 02-39"
+last_updated: "2026-12-11T16:10:00.000Z"
+last_activity: 2026-12-11 -- 02-33 zusammengeführt (811fd96, Wächter in offline.py, Positivkontrolle ohne Wächter zählt 1 fremde Verbindung, 2040 Tests nach dem Merge grün, Exit 0); 02-29 durch fünf grüne Läufe auf 61709f9 belegt, Containerbeweis über die Testanzahl auf amd64 und arm64
 progress:
   total_phases: 15
   completed_phases: 1
   total_plans: 61
-  completed_plans: 46
+  completed_plans: 47
   percent: 7
 ---
 
@@ -26,9 +26,9 @@ See: .planning/PROJECT.md (updated 2026-11-07)
 ## Current Position
 
 Phase: 2 of 15 (Sicherer Dateieingang und Kindprozess-Sandbox)
-Plan: 25 of 40 in current phase (02-01 bis 02-24 und 02-29 abgeschlossen; 02-25 Task 1 und 2 erledigt, Task 3 wartet auf 02-39; nächster Schritt 02-33)
-Status: Executing, Welle 9 zur Hälfte
-Last activity: 2026-12-11 -- 02-29 abgeschlossen und zusammengeführt
+Plan: 26 of 40 in current phase (02-01 bis 02-24, 02-29 und 02-33 abgeschlossen; 02-25 Task 1 und 2 erledigt, Task 3 wartet auf 02-39; 02-33 Task 3 wartet auf den CI-Lauf; nächster Schritt Welle 10 mit 02-30 und 02-37)
+Status: Executing, Welle 9 durch, Welle 10 offen
+Last activity: 2026-12-11 -- 02-33 abgeschlossen und zusammengeführt, 02-29 in CI belegt
 
 Progress: [██████████] 96%
 

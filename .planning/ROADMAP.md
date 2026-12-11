@@ -142,7 +142,7 @@ Plans:
 **Wave 9** *(Lückenrunde vom 11.12.2026, blocked on Wave 8 start)*
 
 - [x] 02-29-PLAN.md: L-02-02 fail closed ohne seccomp oder Landlock, Grund protection_missing (Welle 9)
-- [ ] 02-33-PLAN.md: L-02-04 Netz-Stolperdraht im Serverprozess mit Ausnahme nur für Nextcloud (Welle 9)
+- [x] 02-33-PLAN.md: L-02-04 Netz-Stolperdraht im Serverprozess mit Ausnahme nur für Nextcloud (Welle 9)
 
 **Wave 10** *(blocked on Wave 9 completion)*
 
