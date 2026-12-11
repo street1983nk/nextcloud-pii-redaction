@@ -105,6 +105,92 @@ Nicht in dieser Phase: die Erkennung selbst (NER/Regex-Qualität), Review-UI-Aus
 
 </deferred>
 
+<gap_closure>
+## Lückenrunde aus der AR-Runde vom 11.12.2026 (Owner-Entscheide)
+
+Grundlage und Wortlaut je Entscheid: `02-ACCEPTED-RISKS.md` (17 ARs, jede einzeln entschieden,
+dazu die Lückentabelle). Zwei ARs stehen als entfällt, AR-02-08 ist akzeptiert, AR-02-16 ist
+zurückgestellt. Diese 14 Lücken sind zu planen, als Pläne 02-26 und folgende. Jede Lücke
+nennt ihre Richtung, weil der Owner sie am 11.12.2026 entschieden hat; der Plan legt nur das
+Wie fest, nicht das Ob.
+
+- **L-02-01 (aus AR-02-01, T-02-05):** Wächter im Elternprozess, der die Größe der
+  Prozessgruppe eines laufenden Auftrags beobachtet und bei Überschreitung einer Schwelle
+  sofort `killpg` auslöst, statt die Wanduhr abzuwarten. Heute endet eine Gabelflut erst nach
+  60, 120 oder 1800 s. Gemessen: 1000 Kinder gegabelt, Spitze 1001 Prozesse, Gruppen-Kill
+  räumt vollständig (Lauf 46288391893). Dazu eine Anfrage an AppAPI/HaRP nach eigener uid je
+  App oder einem pids-Limit der cgroup, als eigener Punkt ohne Code. Containertest mit
+  Positivkontrolle; RLIMIT_NPROC bleibt verboten (zählt über die ganze uid 10001).
+- **L-02-02 (aus AR-02-02, T-02-26, T-02-04):** Fail closed, wenn der Kernel seccomp oder
+  Landlock nicht anbietet: DOCX und ODT werden dann nicht mehr analysiert, sondern mit eigenem
+  Grund abgelehnt. Ersetzt D-02-11 (Weiterbetrieb mit weicher Isolation). Der Plan entscheidet
+  den PDF-Weg (eigener Gedanke: PDF läuft ohne LibreOffice, deshalb ist eine Trennung
+  vertretbar, muss aber begründet und getestet sein). Texte DE/EN/FR nach D-02-01 und D-02-03,
+  Admin-Hinweis bleibt, Test mit Positivkontrolle auf einem Aufbau ohne die Schicht.
+- **L-02-03 (aus AR-02-03, T-02-04, T-02-05, T-02-26):** Zwei Teile. (a) seccomp verweigert
+  `kill`, `tgkill` und `pidfd_send_signal` aus dem Jail, soweit sie Prozesse außerhalb der
+  eigenen Gruppe treffen; Containertest mit Positivkontrolle, Messwert in
+  02-MEASUREMENTS.json. (b) Eine Landlock-ABI unter 6 zählt als geminderter Schutz: die Probe
+  meldet die ABI, `degradedLayers` wertet sie aus, der Admin-Bereich zeigt eine eigene Zeile
+  mit Text in DE/EN/FR, Test mit gesetzter ABI.
+- **L-02-04 (aus AR-02-04, T-02-44, T-02-04):** Netz-Stolperdraht auch im Serverprozess, der
+  genau die Verbindung zur konfigurierten Nextcloud-Adresse aus `nc.py` zulässt und jeden
+  anderen Netzaufruf meldet und abbricht. Der Plan muss zeigen, dass die Nextcloud-Verbindung
+  und der Handshake unberührt bleiben (T-02-44 war genau diese Gefahr).
+- **L-02-07 (aus AR-02-07, T-02-27):** Hinweis an der Prüfseite, dass die Ausgabe die Druck-,
+  Kopier- und Änderungssperren einer nur besitzergeschützten Quelle nicht übernimmt. Texte
+  DE/EN/FR nach 02-TEXTS.md, Playwright-Beleg an der Karte, Protokolleintrag bleibt.
+- **L-02-09 (aus AR-02-09, T-02-26, T-02-07):** Eigener Grund mit eigenem Nutzertext, wenn
+  eine angebotene Schutzschicht nicht ladbar ist (Kind-Exit 71), statt `render_failed`. Text
+  verweist auf die Administration. Admin-Hinweis, Logzeile ohne Inhalt und fail closed bleiben
+  unverändert. Die gemessene Kette aus Lauf 46288391893 muss weiter gelten.
+- **L-02-10 (aus AR-02-10, T-02-05):** Je eine SVG- und eine EMF-Bombe im Container gegen
+  RLIMIT_AS 2304 MiB messen, mit Positivkontrolle, Messwert in 02-MEASUREMENTS.json. Die
+  Pixel-Vorprüfung bleibt nach dem Entscheid vom 29.11.2026 schmal, wird also NICHT auf
+  Vektorformate ausgeweitet.
+- **L-02-11 (aus AR-02-11, T-02-05):** Grenze je Nutzer für wiederholte Aufträge, die mit
+  `render_timeout` enden, mit eigenem Ablehnungsgrund und Texten in drei Sprachen. Schwelle
+  und Zählfenster legt der Plan fest und begründet sie; gemessen sind rund 120 s Belegung des
+  einzigen Arbeitsprozesses je Datei.
+- **L-02-12 (aus AR-02-12, T-02-05):** Speicherflut im detect-Kind im Container messen (RSS,
+  Verhalten des RAM-Wächters, OOM-Killer, Reste, Zombies), danach prüfen, ob ein RLIMIT_AS mit
+  Abstand torch nicht stört, und die Wanduhr von 1800 s neu bewerten.
+- **L-02-13 (aus AR-02-13, T-02-04, T-02-05):** Tesseract ins Image, ein echter Lauf im
+  ocr-Jail (Funktion, Zeit, Speicher, Netz), Produkttor wie bei soffice, neue Größe der
+  Teststufe belegen. NUR die Profilmessung; Scan-Erkennung, Textebene und Leck-OCR bleiben
+  Phase 12 (Owner 11.12.2026).
+- **L-02-14 (aus AR-02-14, T-02-51):** Einen Lauf von docker.yml mit `SOFFICE-GATE` am
+  gepushten Digest noch in dieser Phase belegen; den Weg legt der Plan fest (zum Beispiel
+  `workflow_dispatch` auf dem Phasenzweig). Lauf-Nummer und LibreOffice-Version in
+  02-MEASUREMENTS.json.
+- **L-02-15 (aus AR-02-15, T-02-46):** Kanarienwerte nie im Klartext in die CI-Ausgabe. Die
+  Proben melden nur gelesen oder verweigert und, wo ein Vergleich nötig ist, einen Hash des
+  Werts. Die Positivkontrolle muss weiter erkennbar bleiben.
+- **L-02-17 (aus AR-02-17, T-02-05):** Die Ecke mit mehreren Kernen und einem OOM-Kill über
+  124 CPU-Sekunden im Container nachstellen und den gemeldeten Grund belegen. Gelingt die
+  Herstellung nicht, ist das Ergebnis des Versuchs der Messwert und die AR kommt mit diesem
+  Befund zurück.
+- **L-02-18 (Befund 11.12.2026 aus Task 3 von 02-25):** Playwright fotografiert die fehlenden
+  Karten, damit die gemeinsame UI-Abnahme sie zeigen kann: die sieben übrigen Ablehnungen der
+  Vorprüfung (`encrypted_pdf`, `encrypted_document`, `damaged`, `too_large`, `too_many_pages`,
+  `unsafe_content`, `unsupported_format`), den Makro-Hinweis (`job.macrosRemoved`, heute von
+  keinem Test gesetzt) und die drei Banner des geminderten Schutzes (seccomp, landlock, jail).
+  Dazu die Karten und Banner, die aus den Lücken oben neu entstehen. Danach die Abnahme einmal
+  auf dem vollständigen Artefakt.
+
+### Reihenfolge und Parallelität (Owner 11.12.2026: "parallel, wenn es schneller macht")
+
+- Qualität bleibt die oberste Grenze: jede Lücke braucht ihren Messwert oder Test mit
+  Positivkontrolle, keine Lücke gilt als geschlossen, weil sie beschrieben ist.
+- Container- und Docker-Arbeit bleibt seriell (eine Suite zur Zeit, RAM und Docker auf dieser
+  Maschine), Texte, UI, Tests ohne Container und Dokumentation dürfen parallel laufen.
+- L-02-18 kommt zuletzt, weil die Lücken L-02-02, L-02-03b, L-02-07, L-02-09 und L-02-11 neue
+  Karten und Banner erzeugen, die mitfotografiert werden müssen.
+- Task 3 von 02-25 (gemeinsame UI-Abnahme) bleibt offen, bis L-02-18 das Artefakt liefert.
+  Task 1 und Task 2 von 02-25 sind erledigt.
+
+</gap_closure>
+
 ---
 
 *Phase: 02-sicherer-dateieingang-und-kindprozess-sandbox*
