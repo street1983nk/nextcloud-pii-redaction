@@ -1,6 +1,6 @@
 # Phase 2: Accepted Risks (Vorlagen)
 
-Stand: 29.11.2026, Plan 02-25 Task 1. Format nach 01-SECURITY.md (Abschnitt "Accepted Risks Log"), je Restrisiko ein Abschnitt, vom Owner EINZELN zu entscheiden (D-02-05, D-02-11, T-02-26). Offene Entscheide blockieren den Phasenabschluss.
+Stand: 11.12.2026, Plan 02-25 Task 2 (Entscheide des Owners eingetragen; Vorlagen aus Task 1 vom 29.11.2026). Format nach 01-SECURITY.md (Abschnitt "Accepted Risks Log"), je Restrisiko ein Abschnitt, vom Owner EINZELN zu entscheiden (D-02-05, D-02-11, T-02-26). Offene Entscheide blockieren den Phasenabschluss.
 
 Messquelle, wenn nicht anders genannt: `02-MEASUREMENTS.json` aus dem Lauf "Sandbox and network proof" 46253756805 (https://github.com/street1983nk/nextcloud-pii-redaction/actions/runs/46253756805), SHA 201b483d26c7923cb5ffab7b2cdae8560a4a98c2, amd64 und arm64; Zusammenfassung in `02-24-SUMMARY.md`. Wo kein Messwert vorliegt, steht "Messwert: fehlt, Nachweis nötig".
 
@@ -8,23 +8,23 @@ Messquelle, wenn nicht anders genannt: `02-MEASUREMENTS.json` aus dem Lauf "Sand
 
 | AR | Titel | Threat-IDs | Status der Vorlage |
 |----|-------|------------|--------------------|
-| AR-02-01 | Kein RLIMIT_NPROC | T-02-05 | zu entscheiden |
-| AR-02-02 | Host ohne seccomp oder Landlock | T-02-26, T-02-04 | zu entscheiden |
-| AR-02-03 | Landlock-ABI unter 6 | T-02-04, T-02-05, T-02-26 | zu entscheiden |
-| AR-02-04 | Audit-Hook nur auf Python-Ebene | T-02-44, T-02-04 | zu entscheiden |
-| AR-02-05 | frpc-Umgebung nur durch Landlock geschützt | T-02-02 | entfällt (A1 hält) |
-| AR-02-06 | LibreOffice-Profil nicht getrennt belegbar | T-02-51 | entfällt (alle Positivkontrollen ausgelöst) |
-| AR-02-07 | Besitzerschutz entfällt in der Ausgabe | T-02-27 | zu entscheiden |
-| AR-02-08 | /frpc.toml für nicht eingesperrte Prozesse derselben uid lesbar | T-02-02 | zu entscheiden |
-| AR-02-09 | Jail-Schicht verfügbar, aber nicht ladbar (Exit 71) | T-02-26, T-02-07 | zu entscheiden |
-| AR-02-10 | Nicht-Raster-Bildträger nur durch RLIMIT_AS begrenzt | T-02-05 | zu entscheiden |
-| AR-02-11 | DOCX, die LibreOffice nicht in 125 CPU-Sekunden wandelt | T-02-05 | zu entscheiden |
-| AR-02-12 | Erkennungskind ohne RLIMIT_AS, Wanduhr 1800 s | T-02-05 | zu entscheiden |
-| AR-02-13 | OCR-Profil ohne echten Tesseract-Lauf | T-02-04, T-02-05 | zu entscheiden |
-| AR-02-14 | LibreOffice ungepinnt, Produkttor in docker.yml unbelegt | T-02-51 | zu entscheiden |
-| AR-02-15 | Kanarienwerte in CI-Logs | T-02-46 | zu entscheiden |
-| AR-02-16 | Langsamere Tensorarbeit im Jail (cpuinfo ohne /sys) | keine im Register | zu entscheiden |
-| AR-02-17 | render_timeout statt render_failed bei Speicherabbruch mit mehreren Kernen | T-02-05 | zu entscheiden |
+| AR-02-01 | Kein RLIMIT_NPROC | T-02-05 | entschieden 11.12. |
+| AR-02-02 | Host ohne seccomp oder Landlock | T-02-26, T-02-04 | entschieden 11.12. |
+| AR-02-03 | Landlock-ABI unter 6 | T-02-04, T-02-05, T-02-26 | entschieden 11.12. |
+| AR-02-04 | Audit-Hook nur auf Python-Ebene | T-02-44, T-02-04 | entschieden 11.12. |
+| AR-02-05 | frpc-Umgebung nur durch Landlock geschützt | T-02-02 | entfällt, zur Kenntnis 11.12. |
+| AR-02-06 | LibreOffice-Profil nicht getrennt belegbar | T-02-51 | entfällt, zur Kenntnis 11.12. |
+| AR-02-07 | Besitzerschutz entfällt in der Ausgabe | T-02-27 | entschieden 11.12. |
+| AR-02-08 | /frpc.toml für nicht eingesperrte Prozesse derselben uid lesbar | T-02-02 | entschieden 11.12. |
+| AR-02-09 | Jail-Schicht verfügbar, aber nicht ladbar (Exit 71) | T-02-26, T-02-07 | entschieden 11.12. |
+| AR-02-10 | Nicht-Raster-Bildträger nur durch RLIMIT_AS begrenzt | T-02-05 | entschieden 11.12. |
+| AR-02-11 | DOCX, die LibreOffice nicht in 125 CPU-Sekunden wandelt | T-02-05 | entschieden 11.12. |
+| AR-02-12 | Erkennungskind ohne RLIMIT_AS, Wanduhr 1800 s | T-02-05 | entschieden 11.12. |
+| AR-02-13 | OCR-Profil ohne echten Tesseract-Lauf | T-02-04, T-02-05 | entschieden 11.12. |
+| AR-02-14 | LibreOffice ungepinnt, Produkttor in docker.yml unbelegt | T-02-51 | entschieden 11.12. |
+| AR-02-15 | Kanarienwerte in CI-Logs | T-02-46 | entschieden 11.12. |
+| AR-02-16 | Langsamere Tensorarbeit im Jail (cpuinfo ohne /sys) | keine im Register | entschieden 11.12. |
+| AR-02-17 | render_timeout statt render_failed bei Speicherabbruch mit mehreren Kernen | T-02-05 | entschieden 11.12. |
 
 ---
 
@@ -39,7 +39,7 @@ Messquelle, wenn nicht anders genannt: `02-MEASUREMENTS.json` aus dem Lauf "Sand
 - **Wirksame Gegenmaßnahmen:** eigene Prozessgruppe je Kind mit `killpg(SIGKILL)` und `waitpid(-pgid)` (`sandbox/reaper.py:33`), seccomp-Sperre von `setsid()` und `setpgid()` mit EPERM in jedem Profil, damit kein Nachfahre die Gruppe verlässt (`sandbox/seccomp.py` `DENIED_GROUP_SYSCALLS`, Quick 261129-rgg), Server als Subreaper (`main.py:89`), RLIMIT_CPU = Wanduhr + Rand je Prozess, RLIMIT_AS je Prozess (außer detect), ein Auftrag zur Zeit, RAM-Wächter vor dem Start.
 - **Restwirkung:** Während der Wanduhr kann ein übernommenes Kind die PID- und Speicherressourcen der uid 10001 erschöpfen; auf einem gemeinsamen Host sind dann auch andere Apps derselben uid betroffen. Im detect-Kind bis zu 30 Minuten. Kein Datenabfluss. Auf einem Host ohne seccomp (AR-02-02) kann ein Kind die Gruppe weiterhin mit `setsid()` verlassen und den Gruppen-Kill überleben.
 - **Bedingung für Neubewertung:** eigene uid je App oder ein pids-Limit der cgroup, das AppAPI/HaRP setzt; Messung einer Gabelflut im Container; Verlängerung einer Wanduhr.
-- **Owner-Entscheid: offen**
+- **Owner-Entscheid 11.12.2026: nachbessern.** Wortlaut des Owners: "Nachbessern". Lückenpunkt L-02-01, Richtung noch offen. Vorschlag von Claude: Wächter im Elternprozess, der die Größe der Prozessgruppe während der Wanduhr beobachtet und bei Überschreitung einer Schwelle sofort den Gruppen-Kill auslöst, statt die Wanduhr abzuwarten (verkürzt das Fenster im detect-Kind von 1800 s auf Sekunden); dazu eine Anfrage an AppAPI/HaRP nach einer eigenen uid je App oder einem pids-Limit der cgroup.
 
 ---
 
@@ -54,7 +54,7 @@ Messquelle, wenn nicht anders genannt: `02-MEASUREMENTS.json` aus dem Lauf "Sand
 - **Wirksame Gegenmaßnahmen:** geleerte Umgebung ohne APP_SECRET, eigene Prozessgruppe mit Gruppen-Kill, rlimits, Zeitdeckel, Bereiniger vor LibreOffice (Makros und externe Verweise entfernt), gehärtetes LibreOffice-Profil, Server nicht dumpable (`dumpable_server_environ=denied`), Probe und `/status`-Feld, Hinweis "Analyses run with reduced protection" im Admin-Bereich.
 - **Restwirkung:** Ein übernommenes Kind kann auf einem solchen Host Netzverbindungen aufbauen (Ausleitung, SSRF) und alles lesen, was uid 10001 lesen darf. Der Admin sieht es, der Nutzer nicht.
 - **Bedingung für Neubewertung:** Meldung eines Hosts ohne diese Schichten; Wunsch, in diesem Fall DOCX/ODT abzulehnen statt weiterzuarbeiten (fail closed); Messung auf einem Host ohne seccomp.
-- **Owner-Entscheid: offen**
+- **Owner-Entscheid 11.12.2026: nachbessern, fail closed.** Wortlaut des Owners: "Nachbessern: fail closed". Lückenpunkt L-02-02: fehlt seccomp oder Landlock, wird DOCX und ODT nicht mehr analysiert, sondern mit eigenem Grund abgelehnt; Admin-Hinweis bleibt, über den PDF-Weg entscheidet der Plan, Text in DE, EN und FR, Test mit Positivkontrolle auf einem Aufbau ohne die Schicht. Damit wird D-02-11 (Weiterbetrieb mit weicher Isolation) ersetzt.
 
 ---
 
@@ -69,7 +69,7 @@ Messquelle, wenn nicht anders genannt: `02-MEASUREMENTS.json` aus dem Lauf "Sand
 - **Wirksame Gegenmaßnahmen:** seccomp `deny_connect` für alle Profile, seccomp-Sperre von `socket()` für Netzfamilien, `ptrace`, `process_vm_readv/writev`; Server nicht dumpable; Gruppen-Kill.
 - **Restwirkung:** Auf Kerneln mit ABI unter 6 kann ein übernommenes Kind den Server oder frpc beenden (Dienstausfall bis zum Neustart des Containers), kein Datenabfluss bekannt. Ohne seccomp zusätzlich Verbindungen zu abstrakten Sockets. Ohne Hinweis für den Admin.
 - **Bedingung für Neubewertung:** Containertest "Kind signalisiert Server" mit Positivkontrolle; Entscheid, ob ABI unter 6 im Admin-Bereich als geminderter Schutz erscheinen soll; seccomp-Regel für `kill`/`tgkill` außerhalb der eigenen Gruppe.
-- **Owner-Entscheid: offen**
+- **Owner-Entscheid 11.12.2026: nachbessern, seccomp-Regel für kill.** Wortlaut des Owners: "Nachbessern: seccomp-Regel für kill". Lückenpunkt L-02-03: kill, tgkill und pidfd_send_signal aus dem Jail heraus sperren, soweit sie Prozesse außerhalb der eigenen Gruppe treffen; Containertest mit Positivkontrolle, Messwert in 02-MEASUREMENTS.json. OFFEN GEBLIEBEN: Teil C des Befunds, der fehlende Admin-Hinweis bei Landlock-ABI unter 6; Claude legt ihn mit der Lückenliste erneut vor.
 
 ---
 
@@ -84,7 +84,7 @@ Messquelle, wenn nicht anders genannt: `02-MEASUREMENTS.json` aus dem Lauf "Sand
 - **Wirksame Gegenmaßnahmen:** seccomp im Kind, Offline-Variablen (`offline.configure`), `--network none`-Beweis am Produktions-Image, Host-Mitschnitt im Bridge-Schritt.
 - **Restwirkung:** Im Server selbst gibt es keinen Stolperdraht; ein Netzaufruf einer Bibliothek im Serverprozess fiele nur über den CI-Beweis auf, nicht im Betrieb. Im Kind ist ein C-Aufruf ohne seccomp (siehe AR-02-02) nicht erkennbar.
 - **Bedingung für Neubewertung:** neue Bibliothek im Serverprozess; Ausfall von seccomp auf einem Zielhost.
-- **Owner-Entscheid: offen**
+- **Owner-Entscheid 11.12.2026: nachbessern.** Wortlaut des Owners: "Nachbessern". Lückenpunkt L-02-04, Richtung noch offen. Vorschlag von Claude: ein Stolperdraht auch im Serverprozess, der genau die Verbindung zur bekannten Nextcloud-Adresse aus nc.py zulässt und jeden anderen Netzaufruf meldet (löst T-02-44, ohne die Verbindung zu brechen); zweite Möglichkeit ist ein eigener --network-none-Beweis für den Serverpfad.
 
 ---
 
@@ -98,7 +98,7 @@ Messquelle, wenn nicht anders genannt: `02-MEASUREMENTS.json` aus dem Lauf "Sand
 - **Belege (Tests):** `backend/tests/test_jail_container.py:247` `test_a1_frpc_environ_is_only_measured`, `:270` `test_no_jailed_child_reads_a_secret`; `backend/Dockerfile:54` `install -m 0711 ... frpc`.
 - **Restwirkung:** keine über AR-02-08 hinaus; zwei unabhängige Schichten (Modus 0711, Landlock-Leseliste) schützen die frpc-Umgebung.
 - **Bedingung für Neubewertung:** `a1_frpc_environ` nicht mehr `denied` in einem späteren Lauf, Änderung an frpc-Installation, start.sh oder Basis-Image; dann wird diese Vorlage aktiv.
-- **Owner-Entscheid: offen** (Vorschlag: als "entfällt" zur Kenntnis nehmen)
+- **Owner-Entscheid 11.12.2026: zur Kenntnis genommen, entfällt.** Wortlaut des Owners: "Zur Kenntnis, entfällt". Die Vorlage bleibt mit Messwert stehen und wird wieder aktiv, sobald a1_frpc_environ in einem späteren Lauf nicht mehr denied meldet.
 
 ---
 
@@ -112,7 +112,7 @@ Messquelle, wenn nicht anders genannt: `02-MEASUREMENTS.json` aus dem Lauf "Sand
 - **Belege (Tests):** `backend/tests/test_lo_network.py:540` (Schicht b), `:562` `test_layer_d_positive_control_is_measured`.
 - **Restwirkung:** keine; Schicht (b) ist getrennt belegt.
 - **Bedingung für Neubewertung:** eine Positivkontrolle meldet in einem späteren Lauf `not_triggered`; dann wird diese Vorlage aktiv.
-- **Owner-Entscheid: offen** (Vorschlag: als "entfällt" zur Kenntnis nehmen)
+- **Owner-Entscheid 11.12.2026: zur Kenntnis genommen, entfällt.** Wortlaut des Owners: "Zur Kenntnis, entfällt". Die Vorlage bleibt mit Messwert stehen und wird wieder aktiv, sobald eine Positivkontrolle in einem späteren Lauf not_triggered meldet.
 
 ---
 
@@ -127,7 +127,7 @@ Messquelle, wenn nicht anders genannt: `02-MEASUREMENTS.json` aus dem Lauf "Sand
 - **Wirksame Gegenmaßnahmen:** Protokolleintrag je Auftrag; Ausgabe ist ohnehin eine neue Datei neben dem Original, das Original bleibt unverändert.
 - **Restwirkung:** Wer die Ausgabe herausgibt, gibt sie ohne die Sperren der Quelle heraus. Besitzerpasswörter sind kein Zugriffsschutz (jedes Werkzeug kann sie ignorieren); der Verlust steht im Protokoll, nicht in einem Hinweis an der Dateikarte.
 - **Bedingung für Neubewertung:** Wunsch nach Hinweis an der Dateikarte; spätere Ausgabe mit eigenen Sperren.
-- **Owner-Entscheid: offen**
+- **Owner-Entscheid 11.12.2026: nachbessern, Hinweis an der Karte.** Wortlaut des Owners: "Nachbessern: Hinweis an der Karte". Lückenpunkt L-02-07: an der Prüfseite anzeigen, dass die Ausgabe die Druck-, Kopier- und Änderungssperren der Quelle nicht übernimmt; Text in DE, EN und FR nach 02-TEXTS.md, Playwright-Beleg an der Karte, der Protokolleintrag bleibt.
 
 ---
 
@@ -142,7 +142,7 @@ Messquelle, wenn nicht anders genannt: `02-MEASUREMENTS.json` aus dem Lauf "Sand
 - **Wirksame Gegenmaßnahmen:** Landlock-Leseliste ohne `/frpc.toml`, `/certs/frp/client.key`, `state.db`; seccomp `deny_connect`; Server nicht dumpable; Kinder ohne APP_SECRET.
 - **Restwirkung:** Ein Angreifer, der Code im Server oder in frpc ausführt (nicht in einem Kind), liest die frp-Zugangsdaten; dieser Angreifer hat aber ohnehin das APP_SECRET des Servers. Aus einem Kind heraus ist die Datei nicht lesbar.
 - **Bedingung für Neubewertung:** Änderung an start.sh durch das Skeleton oder AppAPI; ein weiterer nicht eingesperrter Prozess im Container.
-- **Owner-Entscheid: offen**
+- **Owner-Entscheid 11.12.2026: nachbessern.** Wortlaut des Owners: "Nachbessern". Lückenpunkt L-02-08 mit KONFLIKT: jede wirksame Maßnahme bricht D-02-14 (start.sh bleibt byteweise unverändert) oder die Treue zum Skeleton. Mögliche Wege: (a) frpc unter eigener uid starten, also eine Änderung an start.sh oder am Skeleton, (b) ein Jail um den Serverprozess selbst, der aber die Nextcloud-Verbindung braucht, (c) D-02-14 neu entscheiden, (d) doch akzeptieren. Claude legt die vier Wege mit der Lückenliste vor; ohne Entscheid dazu bleibt L-02-08 ohne Plan.
 
 ---
 
@@ -157,7 +157,7 @@ Messquelle, wenn nicht anders genannt: `02-MEASUREMENTS.json` aus dem Lauf "Sand
 - **Wirksame Gegenmaßnahmen:** fail closed, Zustand bleibt bis zum Neustart, Hinweis mit Abhilfe "Restart the backend container and check its log."
 - **Restwirkung:** Der Nutzer sieht nur `render_failed`; alle Aufträge scheitern bis zum Neustart des Containers (fail closed). Kein Schutzverlust.
 - **Bedingung für Neubewertung:** Wunsch nach eigenem Nutzertext statt `render_failed`; automatischer Neustart.
-- **Owner-Entscheid: offen**
+- **Owner-Entscheid 11.12.2026: nachbessern, eigener Nutzertext.** Wortlaut des Owners: "Nachbessern: eigener Nutzertext". Lückenpunkt L-02-09: ein eigener Grund statt render_failed, wenn eine angebotene Schutzschicht nicht ladbar ist (Abbildung von Kind-Exit 71 auf den neuen Grund), Text in DE, EN und FR mit Verweis auf die Administration, Karte und Tests; Admin-Hinweis, Logzeile und fail closed bleiben unverändert.
 
 ---
 
@@ -172,7 +172,7 @@ Messquelle, wenn nicht anders genannt: `02-MEASUREMENTS.json` aus dem Lauf "Sand
 - **Wirksame Gegenmaßnahmen:** RLIMIT_AS 2304 MiB je soffice-Prozess, RLIMIT_CPU 125 s, Wanduhr 120 s, Gruppen-Kill, Bereiniger vor LibreOffice, ZIP-Grenzen (Eintragsgröße, Kompressionsrate, Eintragszahl).
 - **Restwirkung:** Nutzer sieht `render_failed` ohne Hinweis "zu groß"; der Arbeitsprozess ist bis zum Abbruch belegt (höchstens 120 s); Speicher je Prozess bis 2304 MiB. Kein Datenabfluss.
 - **Bedingung für Neubewertung:** Messung einer SVG- oder EMF-Bombe im Container; LibreOffice-Version mit anderem Importverhalten; Wunsch nach klarem `too_large` für diese Träger.
-- **Owner-Entscheid: offen**
+- **Owner-Entscheid 11.12.2026: nachbessern, Bombe messen.** Wortlaut des Owners: "Nachbessern: Bombe messen". Lückenpunkt L-02-10: Containertest mit je einer SVG- und einer EMF-Bombe (dazu office:binary-data, falls ohne Mehraufwand möglich) gegen RLIMIT_AS 2304 MiB, mit Positivkontrolle, Messwert in 02-MEASUREMENTS.json; die Vorprüfung bleibt nach dem Entscheid vom 29.11. schmal.
 
 ---
 
@@ -187,7 +187,7 @@ Messquelle, wenn nicht anders genannt: `02-MEASUREMENTS.json` aus dem Lauf "Sand
 - **Wirksame Gegenmaßnahmen:** RLIMIT_CPU, Wanduhr 120 s, Gruppen-Kill, eigener Grund `render_timeout` mit Handlungshinweis.
 - **Restwirkung:** Solche DOCX lassen sich nicht direkt prüfen (Nutzer muss als PDF speichern); jede solche Datei belegt den einzigen Arbeitsprozess rund 120 s, gezielt wiederholt ein Dienstausfall für andere Aufträge.
 - **Bedingung für Neubewertung:** neue LibreOffice-Version, die die Datei schneller wandelt; Häufung von `render_timeout` bei Nutzern; Grenze je Nutzer für Wiederholungen.
-- **Owner-Entscheid: offen**
+- **Owner-Entscheid 11.12.2026: nachbessern, Wiederholungsgrenze.** Wortlaut des Owners: "Nachbessern: Wiederholungsgrenze". Lückenpunkt L-02-11: eine Grenze je Nutzer für wiederholte Aufträge, die mit render_timeout enden, mit eigenem Ablehnungsgrund und Text in drei Sprachen; Entwurf und Schwelle gehören in den Plan, Messwert aus dem bestehenden Lauf (rund 120 s je Datei).
 
 ---
 
@@ -202,7 +202,7 @@ Messquelle, wenn nicht anders genannt: `02-MEASUREMENTS.json` aus dem Lauf "Sand
 - **Wirksame Gegenmaßnahmen:** RAM-Wächter (cgroup `memory.max`), ein Auftrag zur Zeit, RLIMIT_CPU, RLIMIT_FSIZE 64 MiB, Gruppen-Kill nach der Wanduhr, keine Netzverbindung (`deny_connect`).
 - **Restwirkung:** Ein Fehler im Erkennungsstapel kann den Container bis an seine Speichergrenze treiben und den Arbeitsprozess bis zu 30 Minuten belegen. Das echte Erkennungskind kommt erst in einer späteren Phase; heute läuft detect nur im Test (`profile_work.py`).
 - **Bedingung für Neubewertung:** Bau des echten Erkennungskinds; Linux-RSS-Messung des vollen Stapels; Messung, ob ein RLIMIT_AS mit Abstand torch nicht stört.
-- **Owner-Entscheid: offen**
+- **Owner-Entscheid 11.12.2026: nachbessern, jetzt messen.** Wortlaut des Owners: "Nachbessern: jetzt messen". Lückenpunkt L-02-12: Speicherflut im detect-Kind im Container messen (RSS, Verhalten des RAM-Wächters, OOM-Killer, Reste und Zombies), danach prüfen, ob ein RLIMIT_AS mit Abstand torch nicht stört, und die Wanduhr neu bewerten.
 
 ---
 
@@ -217,7 +217,7 @@ Messquelle, wenn nicht anders genannt: `02-MEASUREMENTS.json` aus dem Lauf "Sand
 - **Wirksame Gegenmaßnahmen:** dieselben Schichten wie bei den übrigen Profilen.
 - **Restwirkung:** Ob Tesseract unter den Grenzen arbeitet, ist offen; ein Fehler fiele als `render_failed` oder Zeitdeckel auf, nicht als Schutzverlust.
 - **Bedingung für Neubewertung:** Tesseract im Image (Phase 12); dann Produkttor wie bei soffice.
-- **Owner-Entscheid: offen**
+- **Owner-Entscheid 11.12.2026: nachbessern, Tesseract vorziehen.** Wortlaut des Owners: "Nachbessern: Tesseract vorziehen". Lückenpunkt L-02-13: Tesseract ins Image, das ocr-Profil mit echter Arbeit unter dem Jail messen (Funktion, Zeit, Speicher, Netz) und ein Produkttor wie bei soffice setzen. HINWEIS: zieht Umfang aus Phase 12 vor und vergrößert das Image; die Größe der Teststufe ist nach 02-24 ein Messwert und muss neu belegt werden.
 
 ---
 
@@ -232,7 +232,7 @@ Messquelle, wenn nicht anders genannt: `02-MEASUREMENTS.json` aus dem Lauf "Sand
 - **Wirksame Gegenmaßnahmen:** volle Container-Suite in sandbox.yml bei jedem Push; Merge-Job mit den Tags hängt in docker.yml am Tor; `soffice --version` in Protokoll und Status.
 - **Restwirkung:** Ein LibreOffice-Update zwischen zwei Pushes (Monatslauf, Rebuild) ist bis zum nächsten Torlauf ungeprüft.
 - **Bedingung für Neubewertung:** erster grüner docker.yml-Lauf mit `SOFFICE-GATE` (spätestens beim Merge auf main).
-- **Owner-Entscheid: offen**
+- **Owner-Entscheid 11.12.2026: nachbessern, Tor jetzt belegen.** Wortlaut des Owners: "Nachbessern: Tor jetzt belegen". Lückenpunkt L-02-14: einen Lauf von docker.yml mit SOFFICE-GATE am gepushten Digest noch in Phase 2 erzwingen (den Weg legt der Plan fest, zum Beispiel workflow_dispatch auf dem Phasenzweig), Lauf-Nummer und LibreOffice-Version in 02-MEASUREMENTS.json.
 
 ---
 
@@ -247,7 +247,7 @@ Messquelle, wenn nicht anders genannt: `02-MEASUREMENTS.json` aus dem Lauf "Sand
 - **Wirksame Gegenmaßnahmen:** Werte zufällig je Lauf, keine echten Geheimnisse im Testcontainer, `permissions: contents: read`, keine Secrets in sandbox.yml.
 - **Restwirkung:** keine verwertbare Information; ein Fehlschlag macht nur die Attrappe sichtbar.
 - **Bedingung für Neubewertung:** ein echtes Geheimnis im Testaufbau.
-- **Owner-Entscheid: offen**
+- **Owner-Entscheid 11.12.2026: nachbessern.** Wortlaut des Owners: "Nachbessern". Lückenpunkt L-02-15: Kanarienwerte nie im Klartext in die CI-Ausgabe. Vorschlag von Claude: die Proben melden nur noch gelesen oder verweigert und, wo ein Vergleich nötig ist, einen Hash des Werts; die Positivkontrolle bleibt erkennbar.
 
 ---
 
@@ -262,7 +262,7 @@ Messquelle, wenn nicht anders genannt: `02-MEASUREMENTS.json` aus dem Lauf "Sand
 - **Wirksame Gegenmaßnahmen:** Threadzahl rechnet der Elternprozess (`hardware.worker_threads`), Tor "Name in 60 s gefunden" auf beiden Architekturen.
 - **Restwirkung:** Auf amd64 rechnet die Erkennung im Jail messbar langsamer (matmul rund 1,9-fach, Stapel rund 27 % länger); kein Schutzverlust. Abhilfe wäre eine Leseregel für `/sys/devices/system/cpu`, die mehr über den Host zeigt.
 - **Bedingung für Neubewertung:** Messung der echten Erkennung je Seite; Entscheid über eine Leseregel nur für `/sys/devices/system/cpu`.
-- **Owner-Entscheid: offen**
+- **Owner-Entscheid 11.12.2026: nachbessern, Leseregel für /sys.** Wortlaut des Owners: "Nachbessern: Leseregel für /sys". Lückenpunkt L-02-16: eine Landlock-Leseregel nur für /sys/devices/system/cpu, danach Messung von matmul und Stapel im Jail gegen die heutigen Werte. HINWEIS von Claude: das ist der einzige Entscheid dieser Runde, der Isolation gegen Tempo tauscht, und der Nutzen ist heute nur an der Attrappe messbar, weil das echte Erkennungskind erst in einer späteren Phase entsteht; Claude legt den Punkt mit der Lückenliste erneut vor.
 
 ---
 
@@ -277,4 +277,34 @@ Messquelle, wenn nicht anders genannt: `02-MEASUREMENTS.json` aus dem Lauf "Sand
 - **Wirksame Gegenmaßnahmen:** `None` führt sicher auf `render_failed`; beide Gründe beenden den Auftrag ohne Reste.
 - **Restwirkung:** im seltenen Fall falscher Hinweistext für den Nutzer ("Als PDF speichern"), kein Schutzverlust.
 - **Bedingung für Neubewertung:** Meldung eines falschen Grunds; Änderung der Zeitgrenzen.
-- **Owner-Entscheid: offen**
+- **Owner-Entscheid 11.12.2026: nachbessern, Ecke messen.** Wortlaut des Owners: "Nachbessern: Ecke messen". Lückenpunkt L-02-17: die Ecke mit mehreren Kernen und einem OOM-Kill über 124 CPU-Sekunden im Container nachstellen und den gemeldeten Grund belegen; gelingt die Herstellung nicht, gilt das Ergebnis des Versuchs als Messwert und die Vorlage kommt mit diesem Befund zurück.
+---
+
+# Lückenpunkte aus der AR-Runde vom 11.12.2026
+
+Grundlage für `/gsd:plan-phase 2 --gaps`. 15 der 17 Vorlagen hat der Owner auf nachbessern
+entschieden, zwei (AR-02-05, AR-02-06) stehen als entfällt zur Kenntnis. Die Phase bleibt
+damit offen; `/gsd:secure-phase 2` und der Abschluss kommen nach der Lückenrunde.
+
+| Lücke | Aus AR | Inhalt | Art | Rückfrage offen |
+|-------|--------|--------|-----|-----------------|
+| L-02-01 | AR-02-01 | Fenster der Gabelflut verkleinern, Richtung noch offen (Vorschlag: Gruppengrößen-Wächter im Elternprozess; dazu Anfrage uid/cgroup an AppAPI) | Code und Test | ja, Richtung |
+| L-02-02 | AR-02-02 | Ohne seccomp oder Landlock kein DOCX und ODT mehr, eigener Ablehnungsgrund, Texte DE/EN/FR, Test mit Positivkontrolle; ersetzt D-02-11 | Code, Texte, Test | PDF-Weg im Plan |
+| L-02-03 | AR-02-03 | kill, tgkill, pidfd_send_signal aus dem Jail nach außen sperren, Containertest mit Positivkontrolle | Code und Test | ja, Teil C (Admin-Hinweis bei ABI unter 6) |
+| L-02-04 | AR-02-04 | Netz-Stolperdraht für den Serverprozess, Richtung noch offen (Vorschlag: Ausnahme nur für die bekannte Nextcloud-Adresse) | Code und Test | ja, Richtung |
+| L-02-07 | AR-02-07 | Hinweis an der Prüfseite, dass die Ausgabe die Sperren der Quelle nicht übernimmt | Texte und UI | nein |
+| L-02-08 | AR-02-08 | frpc-Zugangsdaten gegen nicht eingesperrte Prozesse derselben uid; jeder Weg bricht D-02-14 oder die Skeleton-Treue | Entscheid nötig | ja, Weg a bis d |
+| L-02-09 | AR-02-09 | Eigener Grund und Nutzertext, wenn eine Schutzschicht nicht ladbar ist, statt render_failed | Code, Texte, Test | nein |
+| L-02-10 | AR-02-10 | SVG- und EMF-Bombe gegen den 2304-MiB-Deckel messen, mit Positivkontrolle | Messung | nein |
+| L-02-11 | AR-02-11 | Grenze je Nutzer für wiederholte render_timeout-Aufträge, eigener Grund, Texte | Code, Texte, Test | Schwelle im Plan |
+| L-02-12 | AR-02-12 | Speicherflut im detect-Kind im Container messen, danach RLIMIT_AS und Wanduhr neu bewerten | Messung | nein |
+| L-02-13 | AR-02-13 | Tesseract ins Image, ocr-Profil mit echter Arbeit messen, Produkttor; Umfang aus Phase 12 vorgezogen | Image, Messung, Tor | ja, Umfang |
+| L-02-14 | AR-02-14 | docker.yml-Lauf mit SOFFICE-GATE am gepushten Digest noch in Phase 2 belegen | CI | nein |
+| L-02-15 | AR-02-15 | Kanarienwerte nie im Klartext in die CI-Ausgabe, Vergleich über Hash | Test-Infrastruktur | nein |
+| L-02-16 | AR-02-16 | Landlock-Leseregel nur für /sys/devices/system/cpu, danach Messung gegen die heutigen Werte | Code und Messung | ja, lockert Isolation |
+| L-02-17 | AR-02-17 | Mehrkern-OOM-Ecke über 124 CPU-Sekunden nachstellen und den Grund belegen | Messung | nein |
+
+Vier Lücken brauchen vor dem Planen noch einen Entscheid des Owners: L-02-01 und L-02-04
+(Richtung), L-02-08 (Weg a bis d, Konflikt mit D-02-14) und L-02-16 (tauscht Isolation
+gegen Tempo). Dazu Teil C von AR-02-03 (Admin-Hinweis bei Landlock-ABI unter 6) und der
+Umfang von L-02-13.
