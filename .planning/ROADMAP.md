@@ -133,11 +133,56 @@ Plans:
 
 **Wave 7** *(blocked on Wave 6 completion)*
 
-- [ ] 02-24-PLAN.md: Push, CI-Messungen, RLIMIT_AS LibreOffice, A1 (Welle 7)
+- [x] 02-24-PLAN.md: Push, CI-Messungen, RLIMIT_AS LibreOffice, A1 (Welle 7)
 
 **Wave 8** *(blocked on Wave 7 completion)*
 
-- [ ] 02-25-PLAN.md: AR-Vorlagen einzeln zum Owner, gemeinsame UI-Abnahme (Welle 8)
+- [ ] 02-25-PLAN.md: AR-Vorlagen einzeln zum Owner, gemeinsame UI-Abnahme (Welle 8; Task 1 und Task 2 am 11.12.2026 erledigt, 17 ARs entschieden, Task 3 wartet auf die Bilder aus 02-39)
+
+**Wave 9** *(Lückenrunde vom 11.12.2026, blocked on Wave 8 start)*
+
+- [ ] 02-29-PLAN.md: L-02-02 fail closed ohne seccomp oder Landlock, Grund protection_missing (Welle 9)
+- [ ] 02-33-PLAN.md: L-02-04 Netz-Stolperdraht im Serverprozess mit Ausnahme nur für Nextcloud (Welle 9)
+
+**Wave 10** *(blocked on Wave 9 completion)*
+
+- [ ] 02-30-PLAN.md: L-02-07 Hinweis, dass die Kopie den Besitzerschutz der Quelle nicht übernimmt (Welle 10)
+- [ ] 02-37-PLAN.md: L-02-15 Kanarienwerte nie im Klartext in die CI-Ausgabe (Welle 10)
+
+**Wave 11** *(blocked on Wave 10 completion)*
+
+- [ ] 02-26-PLAN.md: L-02-01 Wächter gegen Gabelflut im Elternprozess, fail closed (Welle 11)
+- [ ] 02-31-PLAN.md: L-02-09 eigener Grund protection_broken statt render_failed (Welle 11)
+
+**Wave 12** *(blocked on Wave 11 completion)*
+
+- [ ] 02-32-PLAN.md: L-02-11 Grenze je Nutzer über offene und gescheiterte Umwandlungen (Welle 12)
+- [ ] 02-34-PLAN.md: L-02-10 SVG- und EMF-Bombe gegen den Speicherdeckel messen (Welle 12)
+
+**Wave 13** *(blocked on Wave 12 completion)*
+
+- [ ] 02-27-PLAN.md: L-02-03 Signalsperre nach außen und Admin-Hinweis bei Landlock-ABI unter 6 (Welle 13)
+
+**Wave 14** *(blocked on Wave 13 completion)*
+
+- [ ] 02-35-PLAN.md: L-02-13 Tesseract ins Image, ocr-Profil mit echter Arbeit messen (Welle 14)
+
+**Wave 15** *(blocked on Wave 14 completion)*
+
+- [ ] 02-28-PLAN.md: L-02-12 Speicherflut im detect-Kind messen, Außenblick auf den Messcontainer (Welle 15)
+- [ ] 02-39-PLAN.md: L-02-18 fehlende Playwright-Bilder, danach die gemeinsame UI-Abnahme (Welle 15)
+
+**Wave 16** *(blocked on Wave 15 completion)*
+
+- [ ] 02-36-PLAN.md: L-02-14 docker.yml-Lauf mit SOFFICE-GATE am gepushten Digest belegen (Welle 16)
+
+**Wave 17** *(blocked on Wave 16 completion)*
+
+- [ ] 02-38-PLAN.md: L-02-17 Mehrkern-OOM-Ecke nachstellen, Ersatz als Ersatz gekennzeichnet (Welle 17)
+
+**Wave 18** *(blocked on Wave 17 completion)*
+
+- [ ] 02-40-PLAN.md: L-02-19 maskierter Familienvergleich und Sperre der Senderufe, vorbestehende Filterlücke (Welle 18)
 
 **Research flag**: Netz-Namespace/Prozessisolation unter HaRP/Docker (bubblewrap meist durch seccomp gesperrt, sonst Restrisiko dokumentieren), LibreOffice-25.2-Härtungsschlüssel (Makros, externe Links) mit Netzwerkmitschnitt.
 

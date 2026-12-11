@@ -178,6 +178,8 @@ Wie fest, nicht das Ob.
   Dazu die Karten und Banner, die aus den Lücken oben neu entstehen. Danach die Abnahme einmal
   auf dem vollständigen Artefakt.
 
+- **L-02-19 (Befund 11.12.2026 aus der Plan-Prüfung, Owner-Entscheid: eigener Plan dieser Runde):** Der ausgelieferte Filter vergleicht die Socket-Familie mit `SCMP_CMP_EQ` auf das volle 64-Bit-Register, während der Kernel sie als `int` liest; ein Roh-Syscall mit gesetzten oberen Bits legt deshalb trotz Sperre einen IPv4-Socket an. `sendto`, `sendmsg` und `sendmmsg` sind nirgends verweigert, ein UDP-Socket braucht kein `connect`, und Landlock deckt UDP nicht ab. Der bestehende Netzbeweis läuft mit `--network none` und sieht das nicht. Plan 02-40 misst die Umgehung zuerst gegen einen Kanarienserver, stellt dann auf `SCMP_CMP_MASKED_EQ` mit Maske 0xFFFFFFFF um, verweigert die drei Senderufe und misst erneut, mit Positivkontrolle ohne Filter. Dazu eine Querprüfung aller Argumentvergleiche des Filters auf dasselbe Muster. Der Befund ist vorbestehend und nicht Folge dieser Runde.
+
 ### Reihenfolge und Parallelität (Owner 11.12.2026: "parallel, wenn es schneller macht")
 
 - Qualität bleibt die oberste Grenze: jede Lücke braucht ihren Messwert oder Test mit

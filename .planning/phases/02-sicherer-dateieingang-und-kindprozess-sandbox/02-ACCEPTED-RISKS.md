@@ -303,6 +303,7 @@ damit offen; `/gsd:secure-phase 2` und der Abschluss kommen nach der Lückenrund
 | L-02-15 | AR-02-15 | Kanarienwerte nie im Klartext in die CI-Ausgabe, Vergleich über Hash | Test-Infrastruktur | nein |
 | ~~L-02-16~~ | AR-02-16 | zurückgestellt: keine Leseregel in Phase 2, Entscheidung erst mit dem echten Erkennungskind (Owner 11.12.) | kein Plan | nein |
 | L-02-17 | AR-02-17 | Mehrkern-OOM-Ecke über 124 CPU-Sekunden nachstellen und den Grund belegen | Messung | nein |
+| L-02-19 | Befund 11.12.2026 aus der Planprüfung | Vorbestehende Lücke im ausgelieferten Filter: `socket()` wird je Familie mit `SCMP_CMP_EQ` auf das volle Register verglichen, der Kernel liest die Familie als `int`, deshalb umgeht ein Roh-Syscall mit gesetzten oberen Bits die Sperre; `sendto`, `sendmsg` und `sendmmsg` stehen in keiner Liste, und ein UDP-Socket braucht kein `connect`. Landlock deckt UDP nicht ab, der Netzbeweis läuft mit --network none. Erst messen, dann maskierter Vergleich plus Sperre der drei Senderufe, dann erneut messen (Plan 02-40) | Code, Messung, Test | nein, Owner 11.12.: eigener Plan in dieser Runde |
 | L-02-18 | Task 3 von 02-25 | Playwright fotografiert die fehlenden Karten: sieben Ablehnungen der Vorprüfung (encrypted_pdf, encrypted_document, damaged, too_large, too_many_pages, unsafe_content, unsupported_format), den Makro-Hinweis (`job.macrosRemoved`) und die drei Banner des geminderten Schutzes (seccomp, landlock, jail); danach die gemeinsame Abnahme einmal auf dem vollständigen Artefakt | Test und UI-Abnahme | nein, Befund 11.12. |
 
 Stand nach den Richtungsfragen vom 11.12.2026: L-02-01 und L-02-04 haben ihre Richtung,
@@ -322,4 +323,6 @@ Banner des geminderten Schutzes werden von keinem Test fotografiert (`grep` übe
 kann die gemeinsame Abnahme sie nicht zeigen. Task 3 von 02-25 bleibt deshalb offen, bis
 L-02-18 die Bilder liefert.
 
-Die 14 Lücken (13 aus den ARs und L-02-18) sind damit bereit für /gsd:plan-phase 2 --gaps.
+Die 15 Lücken (13 aus den ARs, L-02-18 aus Task 3 von 02-25 und L-02-19 aus der Planprüfung) sind geplant: Pläne 02-26 bis 02-40.
+
+L-02-19 kam am 11.12.2026 aus der Plan-Prüfung und betrifft ausgelieferten Code, nicht diese Runde. Entscheid des Owners: eigener Plan in dieser Runde (02-40, Welle 18, hinter 02-27), erst Messung der Umgehung, dann Fix, dann Gegenmessung. Dazu hat der Owner am 11.12.2026 bestätigt, dass `prlimit64` auf fremde pids und `fcntl F_SETOWN` mitgesperrt werden, also über seinen ursprünglichen Auftrag "seccomp-Regel für kill" hinaus (Wortlaut: "Beide mitsperren").
