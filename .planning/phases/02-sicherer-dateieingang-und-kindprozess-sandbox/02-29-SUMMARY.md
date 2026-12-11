@@ -8,7 +8,7 @@ provides:
   - "Grund protection_missing in beiden geschlossenen Listen, benachrichtigend (Owner 11.12.2026)"
   - "Fail-closed-Tor im Runner vor dem Download fuer docx und odt"
   - "Karte und zwei Admin-Saetze in DE/EN/FR, acht Kataloge"
-  - "AR-02-02-Containertest mit zwei Positivkontrollen (Lauf steht aus)"
+  - "AR-02-02-Containertest mit zwei Positivkontrollen, in CI 48801760397 auf amd64 und arm64 bestanden"
 affects: [02-30, 02-31, 02-40]
 tech-stack:
   added: []
@@ -117,7 +117,7 @@ unsafe_content=silent
 
 Dazu `php -l` ohne Befund für alle PHP-Dateien (dasselbe Tor wie der Job "php -l" in `php.yml`). In `ModelTest.php` ist das Wort aus der ersten in die zweite literale Liste gewandert; in `JobServiceTest.php` steht es jetzt im Datenlieferanten `errorReasons`, dessen Test prüft, dass wirklich eine Benachrichtigung an den Initiator geht. Beide Listen sind von Hand geschrieben und lesen die Produktliste absichtlich nicht (Gegenprobe nie mit dem Muster der Umsetzung).
 
-**8. Containerbeweis AR-02-02** (`test_ar_02_02_without_a_layer_a_docx_is_refused_and_a_pdf_still_runs`, Marker `container`): Probe-Zustand des Testprozesses isoliert, dann dreimal gefragt, nämlich echt, mit `seccomp_available=lambda: False` und wieder echt. Auf dem Zustand ohne seccomp laufen eine DOCX und eine PDF über den Produktweg, mit beiden Schichten dieselbe DOCX. Verlangt: DOCX `failed/protection_missing` mit `stages == ()` und `WatchedConvert` nie gerufen, PDF `review` mit zwei Seiten, DOCX mit Schichten `review` durch echtes LibreOffice (`soffice=pdf`), nichts in `/tmp` übrig. Vor den Behauptungen steht die Vorbedingung `offered.seccomp == ACTIVE` mit der Fehlermeldung "the positive control is worthless", damit ein Image ohne die Schicht den Beweis nicht stillschweigend entwertet. **Dieser Lauf steht noch aus** (siehe "Offen").
+**8. Containerbeweis AR-02-02** (`test_ar_02_02_without_a_layer_a_docx_is_refused_and_a_pdf_still_runs`, Marker `container`): Probe-Zustand des Testprozesses isoliert, dann dreimal gefragt, nämlich echt, mit `seccomp_available=lambda: False` und wieder echt. Auf dem Zustand ohne seccomp laufen eine DOCX und eine PDF über den Produktweg, mit beiden Schichten dieselbe DOCX. Verlangt: DOCX `failed/protection_missing` mit `stages == ()` und `WatchedConvert` nie gerufen, PDF `review` mit zwei Seiten, DOCX mit Schichten `review` durch echtes LibreOffice (`soffice=pdf`), nichts in `/tmp` übrig. Vor den Behauptungen steht die Vorbedingung `offered.seccomp == ACTIVE` mit der Fehlermeldung "the positive control is worthless", damit ein Image ohne die Schicht den Beweis nicht stillschweigend entwertet. **Lauf 48801760397 vom 11.12.2026 belegt ihn auf beiden Architekturen** (siehe "CI-Belege").
 
 ## Gates (lokal, 11.12.2026)
 
@@ -157,13 +157,30 @@ Beide nannten D-02-11 als geltenden Entscheid. `main.py` sagt nun, was die fehle
 **6. [klein] Abnahmekriterium-Zähler.**
 Der Plan verlangt `grep -c protection_missing backend/tests/test_runner.py` mindestens 3; mit Testname und Kommentar waren es 2. Statt eines Kommentars kam eine echte Behauptung dazu: `fake.acks()[0][2]["reason"].value == "protection_missing"`, also das Wort, das die PHP-App speichert (32 Zeichen, geschlossene Liste). Jetzt 4.
 
+## CI-Belege (Stand 61709f9, 11.12.2026)
+
+Alle fünf Läufe auf `phase-02`, SHA `61709f91aaf11bacbeeb97217c0dab37e485cb25`, jeder mit Schluss `success`:
+
+| Lauf | Nummer |
+|---|---|
+| Sandbox and network proof | 48801760397 |
+| Deploy through HaRP | 48801760335 |
+| PHP gates | 48801760530 |
+| Python gates | 48801760494 |
+| Security scans | 48801760345 |
+
+Die zwei Belege, die lokal nicht zu haben waren, sind damit erbracht. Weil beide Suiten mit `-q` laufen und keine Testnamen ausgeben, ist der Beleg über die Anzahl geführt, also unabhängig vom Muster der Umsetzung:
+
+**AR-02-02-Containerbeweis.** Im Lauf davor (48782399548, SHA `aaefad9`, der Stand direkt vor 02-29) zählte die Containersuite auf amd64 `54 passed, 1923 deselected`, auf arm64 `53 passed, 1 skipped, 1923 deselected`. In 48801760397 sind es amd64 `55 passed, 1937 deselected` und arm64 `54 passed, 1 skipped, 1937 deselected`. Genau ein Containertest mehr auf beiden Architekturen, dazu 14 abgewählte mehr, also die neuen Nicht-Container-Tests dieses Plans. Die Vorbedingung `offered.seccomp == ACTIVE` hätte den Lauf rot gemacht, wenn dem Image die Schicht fehlte; sie tat es nicht. Nebenbefund aus demselben Lauf: `CORPUS-JAIL-SUM files=47 passed=47 refused=34 wrong=0 max_ms=723` (amd64) und `max_ms=633` (arm64), also kein stiller Durchfall der Korpusmessung durch das neue Tor.
+
+**PHP-Benachrichtigung über `JobService`.** 48801760530 meldet `OK (346 tests, 3032 assertions)`, der letzte PHP-Lauf davor (46253756844, SHA `201b483`) `OK (345 tests, 3013 assertions)`. Dass die Differenz von einem Test und 19 Behauptungen allein diesem Plan gehört, ist belegt: `git log 201b483..61709f9 -- php/tests` nennt ausschließlich die beiden 02-29-Commits `b61a16b` und `c4b0c56`, und `git diff --stat` dazu zeigt nur `JobServiceTest.php` (+5) und `ModelTest.php` (+9/-3).
+
 ## Offen (nicht behoben, nicht behauptet)
 
-1. **CI-Läufe stehen aus.** PHPUnit (`php.yml`) und die Containersuite (`sandbox.yml`, Marker `container`) laufen erst nach einem vom Owner freigegebenen Push; dieser Plan pusht nicht. Die Lauf-Nummern fehlen deshalb in diesem SUMMARY. Nicht lokal belegbar: die PHP-Benachrichtigung über `JobService` (braucht `nextcloud/server`) und der AR-02-02-Containerbeweis (braucht das Image mit LibreOffice, Landlock und seccomp).
-2. **Der Session-Hook für Containerprozesse ist aus dem Code begründet, nicht in CI beobachtet.** Dafür spricht, dass `test_ar_02_09_...` im Testprozess schon heute `await probe.run()` ruft und `jail == ok` belegt, der Aufruf dort also funktioniert. Falls er doch scheitert, scheitert er laut: die DOCX-Läufe der Korpusmessung würden als `protection_missing` enden und die Suite rot machen, nicht still danebenliegen.
-3. **Eine der drei Begründungen des PDF-Wegs ist eine Bewertung, keine Messung** (übernommen aus der Übergabe): dass die Angriffsfläche von PyMuPDF und pikepdf um Größenordnungen kleiner ist als die von LibreOffice, ist in diesem Plan nicht messbar und steht im Code-Kommentar ausdrücklich als Urteil mit Verweis auf dieses SUMMARY. Die zwei anderen sind am Code belegt (`runner.py:478` verzweigt `if job.expected == "pdf":` und überspringt `_sanitize` und `_soffice`; `main.py:124` probiert vor dem Start des Runners).
-4. **Die Karte hat noch kein Owner-Bild.** `ci/playwright/review.spec.ts` führt mit `FAILURE_REASONS` ein Bild je Grund der UI-SPEC-Tabelle; `protection_missing` fehlt dort. Nicht ergänzt, weil die UI-Abnahme der Owner gemeinsam führt. In `deferred-items.md` eingetragen.
-5. **AR-02-02 selbst ist noch nicht neu gefasst.** Der Plan nennt das ausdrücklich als nicht zu seinem Umfang gehörend (Phasenabschluss). Der Befund, der dort nachzutragen ist: die Restwirkung gilt jetzt nur noch für den PDF-Weg (precheck- und render-Kind ohne Netzsperre), nicht mehr für LibreOffice.
+1. **Der Session-Hook für Containerprozesse ist aus dem Code begründet, nicht in CI beobachtet.** Dafür spricht, dass `test_ar_02_09_...` im Testprozess schon heute `await probe.run()` ruft und `jail == ok` belegt, der Aufruf dort also funktioniert. Falls er doch scheitert, scheitert er laut: die DOCX-Läufe der Korpusmessung würden als `protection_missing` enden und die Suite rot machen, nicht still danebenliegen.
+2. **Eine der drei Begründungen des PDF-Wegs ist eine Bewertung, keine Messung** (übernommen aus der Übergabe): dass die Angriffsfläche von PyMuPDF und pikepdf um Größenordnungen kleiner ist als die von LibreOffice, ist in diesem Plan nicht messbar und steht im Code-Kommentar ausdrücklich als Urteil mit Verweis auf dieses SUMMARY. Die zwei anderen sind am Code belegt (`runner.py:478` verzweigt `if job.expected == "pdf":` und überspringt `_sanitize` und `_soffice`; `main.py:124` probiert vor dem Start des Runners).
+3. **Die Karte hat noch kein Owner-Bild.** `ci/playwright/review.spec.ts` führt mit `FAILURE_REASONS` ein Bild je Grund der UI-SPEC-Tabelle; `protection_missing` fehlt dort. Nicht ergänzt, weil die UI-Abnahme der Owner gemeinsam führt. In `deferred-items.md` eingetragen.
+4. **AR-02-02 selbst ist noch nicht neu gefasst.** Der Plan nennt das ausdrücklich als nicht zu seinem Umfang gehörend (Phasenabschluss). Der Befund, der dort nachzutragen ist: die Restwirkung gilt jetzt nur noch für den PDF-Weg (precheck- und render-Kind ohne Netzsperre), nicht mehr für LibreOffice.
 
 ## Known Stubs
 
