@@ -108,6 +108,9 @@ final class ReviewController extends Controller {
 			'recheck' => $view['recheck'],
 			'macrosRemoved' => $view['macrosRemoved'],
 			'signatureConfirmed' => $view['signatureConfirmed'],
+			// L-02-07: the note of the dropped owner protection, a bool and
+			// nothing else. No file name, no path, no value from the file.
+			'ownerProtectionDropped' => $view['ownerProtectionDropped'],
 		];
 		if ($name !== null) {
 			$state['fileName'] = $name;

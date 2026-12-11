@@ -39,11 +39,15 @@ final class JobController extends Controller {
 	 * The fields of the status answer (01-SKELETON.md, PHP-Routen). The two
 	 * flags (plan 02-18) let the polling page show the macro notice once the
 	 * job reaches review, without a reload; both are booleans only.
+	 * ownerProtectionDropped (plan 02-30, L-02-07) rides along for the same
+	 * reason: the note of the dropped owner protection must appear when the
+	 * job reaches review, also without a reload. A bool as well, so the
+	 * answer still tells nothing about the file itself (T-02-73).
 	 */
 	private const STATUS_FIELDS = [
 		'jobId', 'status', 'stage', 'reason', 'ahead', 'pagesDone', 'pagesTotal',
 		'backendReady', 'outputFileId', 'outputName', 'recheck',
-		'macrosRemoved', 'signatureConfirmed',
+		'macrosRemoved', 'signatureConfirmed', 'ownerProtectionDropped',
 	];
 
 	public function __construct(

@@ -117,6 +117,16 @@
 				</p>
 			</NcNoteCard>
 
+			<!-- L-02-07: an owner-protected PDF loses its print, copy and change
+			restrictions in the copy (D-02-10). The macro note above can never show
+			at the same time: owner_protection_dropped is set for PDF only, macros
+			are removed for DOCX and ODT only (runner.py:478-486). -->
+			<NcNoteCard v-if="job.ownerProtectionDropped" type="info">
+				<p class="pii-note__text">
+					{{ t('pii_redaction', 'The copy does not carry the print, copy and change restrictions of the original. Set them again in the copy before handing it out. The original stays unchanged.') }}
+				</p>
+			</NcNoteCard>
+
 			<div class="pii-review__actions">
 				<NcButton id="pii-placeholder"
 					variant="primary"
@@ -198,6 +208,7 @@ type Job = {
 	outputName: string | null
 	macrosRemoved: boolean
 	signatureConfirmed: boolean
+	ownerProtectionDropped: boolean
 }
 
 type Card = {
@@ -249,6 +260,7 @@ const job = reactive<Job>({
 	outputName: text(start.outputName),
 	macrosRemoved: start.macrosRemoved === true,
 	signatureConfirmed: start.signatureConfirmed === true,
+	ownerProtectionDropped: start.ownerProtectionDropped === true,
 })
 
 const unavailable = ref(start.state === 'unavailable' || jobId === 0)
@@ -441,6 +453,7 @@ function apply(data: Record<string, unknown>): void {
 	job.outputName = text(data.outputName)
 	job.macrosRemoved = data.macrosRemoved === true
 	job.signatureConfirmed = data.signatureConfirmed === true
+	job.ownerProtectionDropped = data.ownerProtectionDropped === true
 	// The status route reports a download block added after the page loaded.
 	if (data.recheck === 'download_blocked') {
 		blocked.value = true

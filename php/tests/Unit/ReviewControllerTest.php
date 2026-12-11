@@ -147,6 +147,7 @@ final class ReviewControllerTest extends TestCase {
 		self::assertSame(3, $initial['pagesTotal']);
 		self::assertFalse($initial['macrosRemoved']);
 		self::assertFalse($initial['signatureConfirmed']);
+		self::assertFalse($initial['ownerProtectionDropped']);
 	}
 
 	public function testAJobInReviewCarriesTheMacroFlag(): void {
@@ -160,6 +161,26 @@ final class ReviewControllerTest extends TestCase {
 
 		self::assertTrue($this->initial()['macrosRemoved']);
 		self::assertFalse($this->initial()['signatureConfirmed']);
+		self::assertFalse($this->initial()['ownerProtectionDropped']);
+	}
+
+	/**
+	 * L-02-07: the initial state carries the lost owner protection, so the note
+	 * is on the page the moment it loads, without waiting for the first poll.
+	 */
+	public function testAJobInReviewCarriesTheOwnerProtectionFlag(): void {
+		$this->started();
+		$claim = $this->mapper->claimNext();
+		self::assertNotNull($claim);
+		$this->service->recordAckFlags($claim['job'], false, 0, true);
+		$this->service->toReview($claim['job'], 3, 992, 1403);
+
+		$this->controller()->page($claim['job']->getId());
+
+		$initial = $this->initial();
+		self::assertTrue($initial['ownerProtectionDropped']);
+		self::assertFalse($initial['macrosRemoved']);
+		self::assertFalse($initial['signatureConfirmed']);
 	}
 
 	public function testAForeignUserGetsA404WithoutAnyName(): void {
