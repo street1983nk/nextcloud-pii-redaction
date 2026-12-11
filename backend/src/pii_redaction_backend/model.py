@@ -48,6 +48,8 @@ class Reason(StrEnum):
     SIGNATURE_DECLINED = "signature_declined"
     # Quick 261128-st4: soffice stopped by its wall clock or RLIMIT_CPU.
     RENDER_TIMEOUT = "render_timeout"
+    # L-02-02: seccomp or Landlock is missing, DOCX and ODT are refused (replaces D-02-11).
+    PROTECTION_MISSING = "protection_missing"
 
 
 class Task(StrEnum):

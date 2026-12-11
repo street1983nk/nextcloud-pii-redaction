@@ -82,6 +82,7 @@ export const REASONS = [
 	'unsafe_content',
 	'signature_declined',
 	'render_timeout',
+	'protection_missing',
 ] as const;
 export type JobStatus = (typeof STATUSES)[number];
 export type JobStage = (typeof STAGES)[number];

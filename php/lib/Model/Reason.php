@@ -35,6 +35,8 @@ enum Reason: string {
 	case SignatureDeclined = 'signature_declined';
 	// Quick 261128-st4: soffice stopped by its wall clock or RLIMIT_CPU; an error, it notifies.
 	case RenderTimeout = 'render_timeout';
+	// L-02-02: seccomp or Landlock is missing, DOCX and ODT are refused (replaces D-02-11).
+	case ProtectionMissing = 'protection_missing';
 
 	/**
 	 * True for the words the pre-check of the container answers for a file
@@ -43,6 +45,16 @@ enum Reason: string {
 	 * notification: the file card names the reason (D-02-02, owner decision
 	 * of 2026-11-18). Every other reason is an error and notifies; a new
 	 * reason is an error until it is listed here.
+	 *
+	 * protection_missing (L-02-02) is listed here as the proposal of plan
+	 * 02-29, so it does not notify. It is honestly the odd one out of this
+	 * list: the verdict does fall before the download, but it is a verdict
+	 * about the host and not about the file, while D-02-02 speaks of
+	 * verdicts about the file. Without a notification the user reads the
+	 * card only when he opens the review page himself, and only the
+	 * administration can fix the cause. The owner decides this question in
+	 * task 2 of plan 02-29; if the answer is "notify", the word leaves this
+	 * list and moves to the second literal list in ModelTest.php.
 	 */
 	public function isPrecheckRefusal(): bool {
 		return match ($this) {
@@ -53,7 +65,9 @@ enum Reason: string {
 			self::TooLarge,
 			self::TooManyPages,
 			self::UnsafeContent,
-			self::UnsupportedFormat => true,
+			self::UnsupportedFormat,
+			// L-02-02: proposal of plan 02-29, the owner decides it in task 2.
+			self::ProtectionMissing => true,
 			default => false,
 		};
 	}

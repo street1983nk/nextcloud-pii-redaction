@@ -86,6 +86,8 @@ Bestätigung und Hinweis stehen im Protokoll (JOB-05); dort keine Nutzertexte, n
 
 ## Gruppe 6: Admin-Hinweis geminderter Schutz (D-02-11, Admin-Einstellungen)
 
+Die Tabelle zeigt den am 2026-11-16 freigegebenen Stand. Für die Zeilen `seccomp` und `landlock` liegt darunter eine Neufassung vom 2026-12-11 (L-02-02, Freigabe offen); die Zeile `jail` und die beiden Abhilfe-Zeilen bleiben unverändert.
+
 | Zeile (`data-layer`) | EN (Quelltext) | DE | de_DE | FR |
 |---|---|---|---|---|
 | `seccomp` | Network block for helper processes not available (seccomp). Analyses run with reduced protection. | Netzsperre für Hilfsprozesse nicht verfügbar (seccomp). Analysen laufen mit geminderter Schutzwirkung. | Netzsperre für Hilfsprozesse nicht verfügbar (seccomp). Analysen laufen mit geminderter Schutzwirkung. | Blocage réseau des processus auxiliaires indisponible (seccomp). Les analyses fonctionnent avec une protection réduite. |
@@ -95,6 +97,32 @@ Bestätigung und Hinweis stehen im Protokoll (JOB-05); dort keine Nutzertexte, n
 | Abhilfe zu `jail` | Restart the backend container and check its log. | Den Backend-Container neu starten und sein Protokoll prüfen. | Den Backend-Container neu starten und sein Protokoll prüfen. | Redémarrez le conteneur du backend et consultez son journal. |
 
 "Hilfsprozesse" steht für die Kindprozesse, in denen Prüfung, Umwandlung und Darstellung laufen.
+
+### Gruppe 6 neu gefasst (Entwurf 2026-12-11, L-02-02, Freigabe offen)
+
+Diese zwei Zeilen ersetzen die Zeilen `seccomp` und `landlock` der Tabelle oben, sobald der Owner sie freigibt. Der erste Satz bleibt wortgleich, nur der zweite Satz wechselt: er nennt die Folge des Fail-closed-Tors (Word und ODT werden nicht analysiert) statt der bisherigen allgemeinen Minderung.
+
+| Zeile (`data-layer`) | EN (Quelltext) | DE | de_DE | FR |
+|---|---|---|---|---|
+| `seccomp` | Network block for helper processes not available (seccomp). Word and ODT files are not analysed; PDF files run with reduced protection. | Netzsperre für Hilfsprozesse nicht verfügbar (seccomp). Word- und ODT-Dateien werden nicht analysiert, PDF-Dateien laufen mit geminderter Schutzwirkung. | Netzsperre für Hilfsprozesse nicht verfügbar (seccomp). Word- und ODT-Dateien werden nicht analysiert, PDF-Dateien laufen mit geminderter Schutzwirkung. | Blocage réseau des processus auxiliaires indisponible (seccomp). Les fichiers Word et ODT ne sont pas analysés, les PDF fonctionnent avec une protection réduite. |
+| `landlock` | File access restriction for helper processes not available (Landlock). Word and ODT files are not analysed; PDF files run with reduced protection. | Dateizugriffssperre für Hilfsprozesse nicht verfügbar (Landlock). Word- und ODT-Dateien werden nicht analysiert, PDF-Dateien laufen mit geminderter Schutzwirkung. | Dateizugriffssperre für Hilfsprozesse nicht verfügbar (Landlock). Word- und ODT-Dateien werden nicht analysiert, PDF-Dateien laufen mit geminderter Schutzwirkung. | Restriction d'accès aux fichiers des processus auxiliaires indisponible (Landlock). Les fichiers Word et ODT ne sont pas analysés, les PDF fonctionnent avec une protection réduite. |
+
+Die Abhilfe-Zeile zu `seccomp`/`landlock` bleibt unverändert: sie nennt weiter, wie der Admin die Schichten einschaltet.
+
+## Gruppe 7: Ablehnung bei fehlender Schutzschicht (L-02-02)
+
+Entwurf 2026-12-11, Freigabe offen. Grund `protection_missing`. Die Karte erscheint, wenn eine DOCX- oder ODT-Datei auf einem Host ohne seccomp oder ohne Landlock abgelehnt wird (Owner-Entscheid 11.12.2026 zu AR-02-02, ersetzt D-02-11). Der Text nennt kein Kürzel und keinen Hostzustand (T-02-71); das Fachwort steht nur im Admin-Satz der Gruppe 6.
+
+| Zeile | EN (Quelltext) | DE | de_DE | FR |
+|---|---|---|---|---|
+| `protection_missing` T | Word and ODT files cannot be analysed on this server | Word- und ODT-Dateien lassen sich auf diesem Server nicht analysieren | Word- und ODT-Dateien lassen sich auf diesem Server nicht analysieren | Les fichiers Word et ODT ne peuvent pas être analysés sur ce serveur |
+| `protection_missing` A | A protection for the conversion is missing. Save the document as PDF and analyse that file, or tell your administrators. | Ein Schutz für die Umwandlung fehlt. Das Dokument als PDF speichern und diese Datei analysieren, oder die Verwaltung informieren. | Ein Schutz für die Umwandlung fehlt. Das Dokument als PDF speichern und diese Datei analysieren, oder die Verwaltung informieren. | Une protection pour la conversion est absente. Enregistrez le document en PDF et analysez ce fichier, ou informez votre administration. |
+
+Hinweise:
+
+- Die neuen französischen Sätze enthalten absichtlich keinen Bindestrich zwischen Verb und Pronomen, damit die U+2011-Regel vom 29.11.2026 hier nicht greift ("Enregistrez le document", nicht "Enregistrez‑le").
+- Der Abhilfe-Satz nennt zwei Wege, weil nur einer davon beim Nutzer liegt: die Datei als PDF speichern geht sofort, das Einschalten der Schutzschicht kann nur die Verwaltung.
+- Benachrichtigung: offene Frage an den Owner (Task 2 von Plan 02-29). Vorschlag des Plans: keine Benachrichtigung, der Grund steht nur an der Dateikarte wie die übrigen Vorprüfungs-Urteile (D-02-02).
 
 ## Freigabe
 
