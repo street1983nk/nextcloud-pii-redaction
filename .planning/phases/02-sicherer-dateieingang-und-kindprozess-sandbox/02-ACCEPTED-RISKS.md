@@ -39,7 +39,7 @@ Messquelle, wenn nicht anders genannt: `02-MEASUREMENTS.json` aus dem Lauf "Sand
 - **Wirksame Gegenmaßnahmen:** eigene Prozessgruppe je Kind mit `killpg(SIGKILL)` und `waitpid(-pgid)` (`sandbox/reaper.py:33`), seccomp-Sperre von `setsid()` und `setpgid()` mit EPERM in jedem Profil, damit kein Nachfahre die Gruppe verlässt (`sandbox/seccomp.py` `DENIED_GROUP_SYSCALLS`, Quick 261129-rgg), Server als Subreaper (`main.py:89`), RLIMIT_CPU = Wanduhr + Rand je Prozess, RLIMIT_AS je Prozess (außer detect), ein Auftrag zur Zeit, RAM-Wächter vor dem Start.
 - **Restwirkung:** Während der Wanduhr kann ein übernommenes Kind die PID- und Speicherressourcen der uid 10001 erschöpfen; auf einem gemeinsamen Host sind dann auch andere Apps derselben uid betroffen. Im detect-Kind bis zu 30 Minuten. Kein Datenabfluss. Auf einem Host ohne seccomp (AR-02-02) kann ein Kind die Gruppe weiterhin mit `setsid()` verlassen und den Gruppen-Kill überleben.
 - **Bedingung für Neubewertung:** eigene uid je App oder ein pids-Limit der cgroup, das AppAPI/HaRP setzt; Messung einer Gabelflut im Container; Verlängerung einer Wanduhr.
-- **Owner-Entscheid 11.12.2026: nachbessern.** Wortlaut des Owners: "Nachbessern". Lückenpunkt L-02-01, Richtung noch offen. Vorschlag von Claude: Wächter im Elternprozess, der die Größe der Prozessgruppe während der Wanduhr beobachtet und bei Überschreitung einer Schwelle sofort den Gruppen-Kill auslöst, statt die Wanduhr abzuwarten (verkürzt das Fenster im detect-Kind von 1800 s auf Sekunden); dazu eine Anfrage an AppAPI/HaRP nach einer eigenen uid je App oder einem pids-Limit der cgroup.
+- **Owner-Entscheid 11.12.2026: nachbessern.** Wortlaut des Owners: "Nachbessern". Lückenpunkt L-02-01, Richtung am 11.12.2026 entschieden (Owner: "Waechter im Elternprozess"): Wächter im Elternprozess, der die Größe der Prozessgruppe während der Wanduhr beobachtet und bei Überschreitung einer Schwelle sofort den Gruppen-Kill auslöst, statt die Wanduhr abzuwarten (verkürzt das Fenster im detect-Kind von 1800 s auf Sekunden); dazu eine Anfrage an AppAPI/HaRP nach einer eigenen uid je App oder einem pids-Limit der cgroup.
 
 ---
 
@@ -84,7 +84,7 @@ Messquelle, wenn nicht anders genannt: `02-MEASUREMENTS.json` aus dem Lauf "Sand
 - **Wirksame Gegenmaßnahmen:** seccomp im Kind, Offline-Variablen (`offline.configure`), `--network none`-Beweis am Produktions-Image, Host-Mitschnitt im Bridge-Schritt.
 - **Restwirkung:** Im Server selbst gibt es keinen Stolperdraht; ein Netzaufruf einer Bibliothek im Serverprozess fiele nur über den CI-Beweis auf, nicht im Betrieb. Im Kind ist ein C-Aufruf ohne seccomp (siehe AR-02-02) nicht erkennbar.
 - **Bedingung für Neubewertung:** neue Bibliothek im Serverprozess; Ausfall von seccomp auf einem Zielhost.
-- **Owner-Entscheid 11.12.2026: nachbessern.** Wortlaut des Owners: "Nachbessern". Lückenpunkt L-02-04, Richtung noch offen. Vorschlag von Claude: ein Stolperdraht auch im Serverprozess, der genau die Verbindung zur bekannten Nextcloud-Adresse aus nc.py zulässt und jeden anderen Netzaufruf meldet (löst T-02-44, ohne die Verbindung zu brechen); zweite Möglichkeit ist ein eigener --network-none-Beweis für den Serverpfad.
+- **Owner-Entscheid 11.12.2026: nachbessern.** Wortlaut des Owners: "Nachbessern". Lückenpunkt L-02-04, Richtung am 11.12.2026 entschieden (Owner: "Hook mit Ausnahme fuer nc.py"): ein Stolperdraht auch im Serverprozess, der genau die Verbindung zur bekannten Nextcloud-Adresse aus nc.py zulässt und jeden anderen Netzaufruf meldet (löst T-02-44, ohne die Verbindung zu brechen); zweite Möglichkeit ist ein eigener --network-none-Beweis für den Serverpfad.
 
 ---
 
@@ -142,7 +142,7 @@ Messquelle, wenn nicht anders genannt: `02-MEASUREMENTS.json` aus dem Lauf "Sand
 - **Wirksame Gegenmaßnahmen:** Landlock-Leseliste ohne `/frpc.toml`, `/certs/frp/client.key`, `state.db`; seccomp `deny_connect`; Server nicht dumpable; Kinder ohne APP_SECRET.
 - **Restwirkung:** Ein Angreifer, der Code im Server oder in frpc ausführt (nicht in einem Kind), liest die frp-Zugangsdaten; dieser Angreifer hat aber ohnehin das APP_SECRET des Servers. Aus einem Kind heraus ist die Datei nicht lesbar.
 - **Bedingung für Neubewertung:** Änderung an start.sh durch das Skeleton oder AppAPI; ein weiterer nicht eingesperrter Prozess im Container.
-- **Owner-Entscheid 11.12.2026: nachbessern.** Wortlaut des Owners: "Nachbessern". Lückenpunkt L-02-08 mit KONFLIKT: jede wirksame Maßnahme bricht D-02-14 (start.sh bleibt byteweise unverändert) oder die Treue zum Skeleton. Mögliche Wege: (a) frpc unter eigener uid starten, also eine Änderung an start.sh oder am Skeleton, (b) ein Jail um den Serverprozess selbst, der aber die Nextcloud-Verbindung braucht, (c) D-02-14 neu entscheiden, (d) doch akzeptieren. Claude legt die vier Wege mit der Lückenliste vor; ohne Entscheid dazu bleibt L-02-08 ohne Plan.
+- **Owner-Entscheid 11.12.2026: akzeptiert.** Zuerst "Nachbessern"; nach Vorlage der vier Wege (frpc unter eigener uid, Jail um den Serverprozess, D-02-14 neu entscheiden, doch akzeptieren) hat der Owner am selben Tag "Doch akzeptieren" gewählt. Begründung: wer Code im Server oder in frpc ausführt, hat ohnehin das APP_SECRET, und der eigentliche Angriffspfad, die Kinder, ist dicht. D-02-14 (start.sh byteweise unverändert) bleibt in Kraft, kein Lückenpunkt. Neubewertung bei einer Änderung an start.sh durch Skeleton oder AppAPI oder bei einem weiteren nicht eingesperrten Prozess im Container.
 
 ---
 
@@ -262,7 +262,7 @@ Messquelle, wenn nicht anders genannt: `02-MEASUREMENTS.json` aus dem Lauf "Sand
 - **Wirksame Gegenmaßnahmen:** Threadzahl rechnet der Elternprozess (`hardware.worker_threads`), Tor "Name in 60 s gefunden" auf beiden Architekturen.
 - **Restwirkung:** Auf amd64 rechnet die Erkennung im Jail messbar langsamer (matmul rund 1,9-fach, Stapel rund 27 % länger); kein Schutzverlust. Abhilfe wäre eine Leseregel für `/sys/devices/system/cpu`, die mehr über den Host zeigt.
 - **Bedingung für Neubewertung:** Messung der echten Erkennung je Seite; Entscheid über eine Leseregel nur für `/sys/devices/system/cpu`.
-- **Owner-Entscheid 11.12.2026: nachbessern, Leseregel für /sys.** Wortlaut des Owners: "Nachbessern: Leseregel für /sys". Lückenpunkt L-02-16: eine Landlock-Leseregel nur für /sys/devices/system/cpu, danach Messung von matmul und Stapel im Jail gegen die heutigen Werte. HINWEIS von Claude: das ist der einzige Entscheid dieser Runde, der Isolation gegen Tempo tauscht, und der Nutzen ist heute nur an der Attrappe messbar, weil das echte Erkennungskind erst in einer späteren Phase entsteht; Claude legt den Punkt mit der Lückenliste erneut vor.
+- **Owner-Entscheid 11.12.2026: nachbessern, Leseregel für /sys.** Wortlaut des Owners: "Nachbessern: Leseregel für /sys". Zuerst "Nachbessern: Leseregel fuer /sys"; nach dem Hinweis, dass dieser Weg Isolation gegen Tempo tauscht und der Nutzen heute nur an der Test-Attrappe messbar ist, hat der Owner am selben Tag "Erst beim echten Kind messen" gewählt. Damit ist L-02-16 ZURÜCKGESTELLT: keine Leseregel in Phase 2, die Isolation bleibt unverändert. Die Entscheidung fällt neu, wenn das echte Erkennungskind läuft und das Tempo je Seite gemessen ist.
 
 ---
 
@@ -288,12 +288,12 @@ damit offen; `/gsd:secure-phase 2` und der Abschluss kommen nach der Lückenrund
 
 | Lücke | Aus AR | Inhalt | Art | Rückfrage offen |
 |-------|--------|--------|-----|-----------------|
-| L-02-01 | AR-02-01 | Fenster der Gabelflut verkleinern, Richtung noch offen (Vorschlag: Gruppengrößen-Wächter im Elternprozess; dazu Anfrage uid/cgroup an AppAPI) | Code und Test | ja, Richtung |
+| L-02-01 | AR-02-01 | Gruppengrößen-Wächter im Elternprozess, der bei Überschreitung sofort den Gruppen-Kill auslöst; dazu Anfrage uid/cgroup an AppAPI | Code und Test | nein, entschieden 11.12. |
 | L-02-02 | AR-02-02 | Ohne seccomp oder Landlock kein DOCX und ODT mehr, eigener Ablehnungsgrund, Texte DE/EN/FR, Test mit Positivkontrolle; ersetzt D-02-11 | Code, Texte, Test | PDF-Weg im Plan |
 | L-02-03 | AR-02-03 | kill, tgkill, pidfd_send_signal aus dem Jail nach außen sperren, Containertest mit Positivkontrolle | Code und Test | ja, Teil C (Admin-Hinweis bei ABI unter 6) |
-| L-02-04 | AR-02-04 | Netz-Stolperdraht für den Serverprozess, Richtung noch offen (Vorschlag: Ausnahme nur für die bekannte Nextcloud-Adresse) | Code und Test | ja, Richtung |
+| L-02-04 | AR-02-04 | Netz-Stolperdraht im Serverprozess mit Ausnahme nur für die konfigurierte Nextcloud-Adresse aus nc.py | Code und Test | nein, entschieden 11.12. |
 | L-02-07 | AR-02-07 | Hinweis an der Prüfseite, dass die Ausgabe die Sperren der Quelle nicht übernimmt | Texte und UI | nein |
-| L-02-08 | AR-02-08 | frpc-Zugangsdaten gegen nicht eingesperrte Prozesse derselben uid; jeder Weg bricht D-02-14 oder die Skeleton-Treue | Entscheid nötig | ja, Weg a bis d |
+| ~~L-02-08~~ | AR-02-08 | entfällt: Owner hat am 11.12. nach Vorlage der vier Wege akzeptiert, D-02-14 bleibt | kein Plan | nein |
 | L-02-09 | AR-02-09 | Eigener Grund und Nutzertext, wenn eine Schutzschicht nicht ladbar ist, statt render_failed | Code, Texte, Test | nein |
 | L-02-10 | AR-02-10 | SVG- und EMF-Bombe gegen den 2304-MiB-Deckel messen, mit Positivkontrolle | Messung | nein |
 | L-02-11 | AR-02-11 | Grenze je Nutzer für wiederholte render_timeout-Aufträge, eigener Grund, Texte | Code, Texte, Test | Schwelle im Plan |
@@ -301,10 +301,13 @@ damit offen; `/gsd:secure-phase 2` und der Abschluss kommen nach der Lückenrund
 | L-02-13 | AR-02-13 | Tesseract ins Image, ocr-Profil mit echter Arbeit messen, Produkttor; Umfang aus Phase 12 vorgezogen | Image, Messung, Tor | ja, Umfang |
 | L-02-14 | AR-02-14 | docker.yml-Lauf mit SOFFICE-GATE am gepushten Digest noch in Phase 2 belegen | CI | nein |
 | L-02-15 | AR-02-15 | Kanarienwerte nie im Klartext in die CI-Ausgabe, Vergleich über Hash | Test-Infrastruktur | nein |
-| L-02-16 | AR-02-16 | Landlock-Leseregel nur für /sys/devices/system/cpu, danach Messung gegen die heutigen Werte | Code und Messung | ja, lockert Isolation |
+| ~~L-02-16~~ | AR-02-16 | zurückgestellt: keine Leseregel in Phase 2, Entscheidung erst mit dem echten Erkennungskind (Owner 11.12.) | kein Plan | nein |
 | L-02-17 | AR-02-17 | Mehrkern-OOM-Ecke über 124 CPU-Sekunden nachstellen und den Grund belegen | Messung | nein |
 
-Vier Lücken brauchen vor dem Planen noch einen Entscheid des Owners: L-02-01 und L-02-04
-(Richtung), L-02-08 (Weg a bis d, Konflikt mit D-02-14) und L-02-16 (tauscht Isolation
-gegen Tempo). Dazu Teil C von AR-02-03 (Admin-Hinweis bei Landlock-ABI unter 6) und der
-Umfang von L-02-13.
+Stand nach den Richtungsfragen vom 11.12.2026: L-02-01 und L-02-04 haben ihre Richtung,
+L-02-08 entfällt (akzeptiert), L-02-16 ist zurückgestellt. Damit bleiben 11 Lücken zu
+planen: L-02-02, L-02-03, L-02-07, L-02-09, L-02-10, L-02-11, L-02-12, L-02-13, L-02-14,
+L-02-15, L-02-17.
+
+Noch offen vor dem Planen: Teil C von AR-02-03 (Admin-Hinweis bei Landlock-ABI unter 6)
+und der Umfang von L-02-13 (Tesseract aus Phase 12 vorziehen).
