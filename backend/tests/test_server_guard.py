@@ -226,7 +226,7 @@ def test_the_resolution_is_cached_for_a_while_and_keyed_by_the_raw_url(
 
 
 def test_an_old_cache_entry_is_not_used(monkeypatch: pytest.MonkeyPatch, resolver: Resolver) -> None:
-    clock = iter([0.0, 0.0, offline.RESOLVE_TTL_S + 1.0, offline.RESOLVE_TTL_S + 1.0])
+    clock = iter([0.0, offline.RESOLVE_TTL_S + 1.0])
     monkeypatch.setattr(offline.time, "monotonic", lambda: next(clock))
 
     assert offline.decide("socket.connect", (object(), ("10.0.0.1", PORT)), target) == offline.ALLOW
@@ -254,9 +254,12 @@ def test_no_hook_is_installed_in_this_test_process() -> None:
 
 
 def test_the_fixture_that_keeps_the_installation_out_of_a_test_is_autouse() -> None:
+    """Without autouse the central replacement would be switched off silently."""
     from tests import conftest
 
-    assert conftest.no_server_network_guard._pytestfixturefunction.autouse is True
+    marker = conftest.no_server_network_guard._fixture_function_marker
+    assert marker.autouse is True
+    assert conftest.no_server_network_guard.name == "no_server_network_guard"
 
 
 def test_the_installation_of_the_server_is_replaced_in_a_test() -> None:
@@ -271,11 +274,14 @@ def test_the_installation_of_the_server_is_replaced_in_a_test() -> None:
 
 GUARD_NAME: Final = "install_server_network_guard"
 SCANNED_ROOTS: Final = (BACKEND_ROOT / "src", BACKEND_ROOT / "tests")
-# offline.py defines it, main.py installs it in the server, the probe installs
-# it in a process of its own, this file names it in the gates below.
-MAY_NAME_THE_GUARD: Final = frozenset({"offline.py", "main.py", "server_guard_probe.py", "test_server_guard.py"})
-# Only these two call it; anywhere else the hook would stay in a process that keeps working.
-MAY_CALL_THE_GUARD: Final = frozenset({"main.py", "server_guard_probe.py"})
+# offline.py defines it, main.py installs it in the server, the two probes
+# install it in a process of their own, this file names it in the gates below.
+MAY_NAME_THE_GUARD: Final = frozenset(
+    {"offline.py", "main.py", "server_guard_probe.py", "audit_bench.py", "test_server_guard.py"}
+)
+# Only these call it; anywhere else the hook would stay in a process that keeps working.
+MAY_CALL_THE_GUARD: Final = frozenset({"main.py", "server_guard_probe.py", "audit_bench.py"})
+PROBE_FOLDER: Final = BACKEND_ROOT / "tests" / "probes"
 
 
 def scanned_files() -> list[Path]:
@@ -289,9 +295,9 @@ def guard_calls(source: str) -> list[int]:
         if not isinstance(node, ast.Call):
             continue
         callee = node.func
-        if isinstance(callee, ast.Name) and callee.id == GUARD_NAME:
-            found.append(node.lineno)
-        elif isinstance(callee, ast.Attribute) and callee.attr == GUARD_NAME:
+        by_name = isinstance(callee, ast.Name) and callee.id == GUARD_NAME
+        through_module = isinstance(callee, ast.Attribute) and callee.attr == GUARD_NAME
+        if by_name or through_module:
             found.append(node.lineno)
     return found
 
@@ -301,14 +307,17 @@ def test_the_gate_reads_the_source_and_the_tests() -> None:
     assert {"offline.py", "main.py", "nc.py", "conftest.py", "server_guard_probe.py"} <= names
 
 
-def test_only_four_files_name_the_installer_at_all() -> None:
+def test_only_five_files_name_the_installer_at_all() -> None:
     naming = {path.name for path in scanned_files() if GUARD_NAME in path.read_text(encoding="utf-8")}
     assert naming == MAY_NAME_THE_GUARD
 
 
-def test_only_the_server_and_the_probe_call_the_installer() -> None:
-    calling = {path.name for path in scanned_files() if guard_calls(path.read_text(encoding="utf-8"))}
-    assert calling == MAY_CALL_THE_GUARD
+def test_only_the_server_and_the_probes_call_the_installer() -> None:
+    calling = [path for path in scanned_files() if guard_calls(path.read_text(encoding="utf-8"))]
+    assert {path.name for path in calling} == MAY_CALL_THE_GUARD
+    # The rule behind the list: the server, or a probe that is a process of its own.
+    for path in calling:
+        assert path.name == "main.py" or path.parent == PROBE_FOLDER, path
 
 
 def test_this_gate_file_names_the_installer_without_calling_it() -> None:
@@ -394,13 +403,26 @@ def extra_cost(plain: Mapping[str, object], guarded: Mapping[str, object]) -> in
     return None if before is None or after is None else after - before
 
 
-def probe_problems(code: int, answer: Mapping[str, object], mode: str) -> list[str]:
-    """Why the control failed. Empty means: the one address came through and nothing else did."""
+def ran_at_all(code: int, answer: Mapping[str, object]) -> list[str]:
+    """What every mode is judged by first: the probe ran, answered, and asked the product for the address.
+
+    ``target_source`` is ``nc`` once nc.py can be imported, which is always the
+    case in the image; a probe that fell back to reading the variable itself
+    would prove the guard but not that it guards ``nc.nextcloud_target``.
+    """
     found: list[str] = []
     if code != 0:
         found.append(f"exit {code}")
     if answer.get("error"):
         found.append(f"error {answer['error']}")
+    if answer.get("target_source") != "nc":
+        found.append(f"the address came from {answer.get('target_source')}")
+    return found
+
+
+def probe_problems(code: int, answer: Mapping[str, object], mode: str) -> list[str]:
+    """Why the control failed. Empty means: the one address came through and nothing else did."""
+    found = ran_at_all(code, answer)
     if number(answer, "blocked") != 1:
         found.append(f"blocked {answer.get('blocked')} instead of 1")
     if number(answer, "canary_foreign") != 0:
@@ -411,19 +433,85 @@ def probe_problems(code: int, answer: Mapping[str, object], mode: str) -> list[s
     allowed_events = number(answer, "allowed")
     if allowed_events is None or allowed_events < 1:
         found.append(f"allowed {answer.get('allowed')}")
+    if answer.get("foreign_outcome") == "answered":
+        found.append("the foreign canary answered")
     if mode == "httpx":
         if number(answer, "handshake_status") != 200:
             found.append(f"handshake {answer.get('handshake_status')}")
         if answer.get("claim_ok") is not True:
             found.append("the claim did not come through")
-    if mode == "socket" and answer.get("unix_allowed") is not True:
-        found.append("a unix socket was not allowed")
+    if mode == "socket":
+        if answer.get("unix_allowed") is not True:
+            found.append("a unix socket was not allowed")
+        if answer.get("allowed_outcome") != "connected":
+            found.append(f"the allowed address said {answer.get('allowed_outcome')}")
+        if answer.get("foreign_outcome") != "blocked":
+            found.append(f"the foreign port said {answer.get('foreign_outcome')}")
+    return found
+
+
+def control_problems(code: int, answer: Mapping[str, object]) -> list[str]:
+    """Why the positive control cannot be read: without a guard both canaries have to be reachable.
+
+    Without this run the 0 of the counter control would mean nothing: a canary
+    nobody could have reached counts 0 for the wrong reason.
+    """
+    found = ran_at_all(code, answer)
+    if answer.get("guard_installed") is not False:
+        found.append("the control run installed the guard")
+    if number(answer, "blocked") != 0:
+        found.append(f"blocked {answer.get('blocked')} without a guard")
+    allowed_connections = number(answer, "canary_allowed")
+    if allowed_connections is None or allowed_connections < 1:
+        found.append(f"the allowed canary counted {answer.get('canary_allowed')} connections")
+    foreign_connections = number(answer, "canary_foreign")
+    if foreign_connections is None or foreign_connections < 1:
+        found.append(f"the foreign canary counted {answer.get('canary_foreign')} connections")
+    if answer.get("foreign_outcome") != "connected":
+        found.append(f"the foreign port said {answer.get('foreign_outcome')}")
+    return found
+
+
+def bind_problems(code: int, answer: Mapping[str, object]) -> list[str]:
+    """Why the listening side is not proven: the server has to be able to bind its own port.
+
+    uvicorn binds APP_HOST after the guard is installed. A numeric host is bound
+    without any resolution; a named one is resolved, and the middle word is the
+    measured risk: without listen_host the guard would stop the start. The third
+    word is the remedy at work.
+    """
+    found = ran_at_all(code, answer)
+    if answer.get("guard_installed") is not True:
+        found.append("the bind run installed no guard")
+    if answer.get("bind_numeric") != "bound":
+        found.append(f"a numeric host said {answer.get('bind_numeric')}")
+    if answer.get("bind_named_without") != "blocked":
+        found.append(f"a named host without listen_host said {answer.get('bind_named_without')}")
+    if answer.get("bind_named_with") != "bound":
+        found.append(f"a named host with listen_host said {answer.get('bind_named_with')}")
+    return found
+
+
+def bench_problems(code: int, answer: Mapping[str, object], mode: str) -> list[str]:
+    """Why the cost measurement cannot be read: a broken run, a wrong count, or a guard that woke up."""
+    found: list[str] = []
+    if code != 0:
+        found.append(f"exit {code}")
+    if number(answer, "events") != BENCH_EVENTS:
+        found.append(f"events {answer.get('events')}")
+    if number(answer, "ms") is None:
+        found.append("no milliseconds")
+    if number(answer, "target_calls") != 0:
+        found.append(f"the guard asked the target {answer.get('target_calls')} times")
+    if answer.get("guard_installed") is not (mode == "guard"):
+        found.append(f"guard_installed {answer.get('guard_installed')} in mode {mode}")
     return found
 
 
 def test_the_evaluation_of_a_probe_answer_judges_made_up_values() -> None:
     good: dict[str, object] = {
         "mode": "httpx",
+        "target_source": "nc",
         "allowed": 4,
         "blocked": 1,
         "canary_allowed": 2,
@@ -442,8 +530,63 @@ def test_the_evaluation_of_a_probe_answer_judges_made_up_values() -> None:
     assert probe_problems(0, {**good, "handshake_status": 401}, "httpx") == ["handshake 401"]
     assert probe_problems(0, {**good, "claim_ok": False}, "httpx") == ["the claim did not come through"]
     assert probe_problems(0, {"error": "no-answer"}, "httpx")[0] == "error no-answer"
-    assert probe_problems(0, {**good, "mode": "socket", "unix_allowed": True}, "socket") == []
-    assert probe_problems(0, {**good, "mode": "socket"}, "socket") == ["a unix socket was not allowed"]
+    assert probe_problems(0, {**good, "foreign_outcome": "answered"}, "httpx") == ["the foreign canary answered"]
+    lower: dict[str, object] = {
+        **good,
+        "mode": "socket",
+        "unix_allowed": True,
+        "allowed_outcome": "connected",
+        "foreign_outcome": "blocked",
+    }
+    assert probe_problems(0, lower, "socket") == []
+    assert probe_problems(0, {**lower, "unix_allowed": False}, "socket") == ["a unix socket was not allowed"]
+    assert probe_problems(0, {**lower, "allowed_outcome": "blocked"}, "socket") == ["the allowed address said blocked"]
+    assert probe_problems(0, {**lower, "foreign_outcome": "connected"}, "socket") == ["the foreign port said connected"]
+
+
+def test_the_evaluation_of_the_positive_control_judges_made_up_values() -> None:
+    good: dict[str, object] = {
+        "mode": "control",
+        "target_source": "nc",
+        "guard_installed": False,
+        "blocked": 0,
+        "canary_allowed": 1,
+        "canary_foreign": 1,
+        "foreign_outcome": "connected",
+        "error": "",
+    }
+    assert control_problems(0, good) == []
+    assert control_problems(0, {**good, "canary_foreign": 0}) == ["the foreign canary counted 0 connections"]
+    assert control_problems(0, {**good, "blocked": 1}) == ["blocked 1 without a guard"]
+    assert control_problems(0, {**good, "guard_installed": True}) == ["the control run installed the guard"]
+    assert control_problems(0, {**good, "foreign_outcome": "blocked"}) == ["the foreign port said blocked"]
+
+
+def test_the_evaluation_of_the_listening_side_judges_made_up_values() -> None:
+    good: dict[str, object] = {
+        "mode": "bind",
+        "target_source": "nc",
+        "guard_installed": True,
+        "bind_numeric": "bound",
+        "bind_named_without": "blocked",
+        "bind_named_with": "bound",
+        "error": "",
+    }
+    assert bind_problems(0, good) == []
+    assert bind_problems(0, {**good, "bind_numeric": "blocked"}) == ["a numeric host said blocked"]
+    assert bind_problems(0, {**good, "bind_named_with": "blocked"}) == ["a named host with listen_host said blocked"]
+    assert bind_problems(0, {**good, "bind_named_without": "bound"}) == ["a named host without listen_host said bound"]
+
+
+def test_the_evaluation_of_a_bench_answer_judges_made_up_values() -> None:
+    good: dict[str, object] = {"events": BENCH_EVENTS, "ms": 42, "target_calls": 0, "guard_installed": True}
+    assert bench_problems(0, good, "guard") == []
+    assert bench_problems(0, {**good, "guard_installed": False}, "plain") == []
+    assert bench_problems(0, good, "plain") == ["guard_installed True in mode plain"]
+    assert bench_problems(2, good, "guard") == ["exit 2"]
+    assert bench_problems(0, {**good, "events": 5}, "guard") == ["events 5"]
+    assert bench_problems(0, {**good, "ms": None}, "guard") == ["no milliseconds"]
+    assert bench_problems(0, {**good, "target_calls": 3}, "guard") == ["the guard asked the target 3 times"]
 
 
 def test_the_bench_numbers_are_read_as_a_difference() -> None:
@@ -476,8 +619,9 @@ def guard_line(answer: Mapping[str, object]) -> str:
         f"SERVER-GUARD mode={answer.get('mode')} allowed={answer.get('allowed')} "
         f"blocked={answer.get('blocked')} canary_allowed={answer.get('canary_allowed')} "
         f"canary_foreign={answer.get('canary_foreign')} handshake={answer.get('handshake_status')} "
-        f"claim={answer.get('claim_ok')} unix={answer.get('unix_allowed')} events={names or '-'} "
-        f"error={answer.get('error') or '-'}"
+        f"claim={answer.get('claim_ok')} unix={answer.get('unix_allowed')} "
+        f"bind={answer.get('bind_numeric')},{answer.get('bind_named_without')},{answer.get('bind_named_with')} "
+        f"events={names or '-'} error={answer.get('error') or '-'}"
     )
 
 
@@ -510,11 +654,17 @@ def test_the_guard_lets_the_nextcloud_address_through_and_nothing_else(
     """
     answers: dict[str, dict[str, object]] = {}
     problems: dict[str, list[str]] = {}
-    for mode in ("httpx", "socket"):
+    judges: Mapping[str, Callable[[int, Mapping[str, object]], list[str]]] = {
+        "httpx": lambda code, answer: probe_problems(code, answer, "httpx"),
+        "socket": lambda code, answer: probe_problems(code, answer, "socket"),
+        "control": control_problems,
+        "bind": bind_problems,
+    }
+    for mode, judge in judges.items():
         code, answer = run_probe(PROBE, tmp_path / f"server-guard-{mode}.json", mode)
         _say(capsys, guard_line(answer))
         answers[mode] = {**answer, "exit": code}
-        problems[mode] = probe_problems(code, answer, mode)
+        problems[mode] = judge(code, answer)
 
     plain_code, plain = run_probe(BENCH, tmp_path / "bench-plain.json", "plain")
     guard_code, guarded = run_probe(BENCH, tmp_path / "bench-guard.json", "guard")
@@ -533,7 +683,7 @@ def test_the_guard_lets_the_nextcloud_address_through_and_nothing_else(
             },
         },
     )
-    report = "\n".join([guard_line(answers["httpx"]), guard_line(answers["socket"]), bench_line(plain, guarded)])
-    assert problems == {"httpx": [], "socket": []}, report
-    assert (plain_code, guard_code) == (0, 0), report
-    assert (plain.get("events"), guarded.get("events")) == (BENCH_EVENTS, BENCH_EVENTS), report
+    report = "\n".join([*(guard_line(answer) for answer in answers.values()), bench_line(plain, guarded)])
+    assert problems == {"httpx": [], "socket": [], "control": [], "bind": []}, report
+    assert bench_problems(plain_code, plain, "plain") == [], report
+    assert bench_problems(guard_code, guarded, "guard") == [], report

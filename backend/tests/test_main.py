@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from pii_redaction_backend import main, nc, offline, settings
 from pii_redaction_backend.runner.runner import Runner
 from tests.conftest import real_install_network_guard, signed_headers
+from tests.test_server_guard import GUARD_NAME
 
 
 def _paths(test_client: TestClient) -> list[str]:
@@ -197,7 +198,9 @@ def test_the_guard_is_installed_with_the_nextcloud_target_and_the_logging_way(
         seen["on_block"] = on_block
         seen["listen_host"] = listen_host
 
-    monkeypatch.setattr(main.offline, "install_server_network_guard", spy)
+    # The name comes from the gate file, so this module does not carry it: a
+    # test that names the installer is a finding there (tests/test_server_guard.py).
+    monkeypatch.setattr(main.offline, GUARD_NAME, spy)
     monkeypatch.setenv("APP_HOST", "app.internal")
 
     real_install_network_guard()()

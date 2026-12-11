@@ -122,9 +122,13 @@ json.dump({"result": result}, open(OUT, "w"))
 
 
 def test_the_five_network_events_are_the_ones_both_walls_read() -> None:
-    assert offline.NETWORK_EVENTS == frozenset(
-        {"socket.connect", "socket.getaddrinfo", "socket.gethostbyname", "socket.sendto", "urllib.Request"}
-    )
+    assert set(offline.NETWORK_EVENTS) == {
+        "socket.connect",
+        "socket.getaddrinfo",
+        "socket.gethostbyname",
+        "socket.sendto",
+        "urllib.Request",
+    }
 
 
 def test_the_child_tripwire_lets_an_event_outside_the_list_pass() -> None:
