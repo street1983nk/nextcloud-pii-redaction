@@ -19,6 +19,15 @@ kind sets rlimits, NO_NEW_PRIVS, Landlock and seccomp before the real program
 runs. After every child, whatever the outcome, sandbox/reaper.py kills and
 collects the rest of its group, so no grandchild and no zombie stays behind.
 
+Beside every child runs the watcher of sandbox/groupwatch.py: it counts the
+process group of the child and kills it as soon as the group passes
+GROUP_LIMIT, so a fork flood ends in seconds instead of at the wall clock
+(plan 02-26, L-02-01). Where the watcher stepped in, this runner never reports
+a success: the child normally dies of SIGKILL and ChildFailed(-9) carries that
+on, and in the race where the child was already done it raises ChildFailed(-9)
+all the same. The runner maps that to render_failed as it does any other
+failed child.
+
 Only the exit code (with the signal of a killed child), that diagnosis and
 the files in the work folder come back.
 """
@@ -33,6 +42,7 @@ from pathlib import Path
 from typing import Final
 
 from pii_redaction_backend.resources import hardware
+from pii_redaction_backend.sandbox import groupwatch
 from pii_redaction_backend.sandbox.jail import jail_argv
 from pii_redaction_backend.sandbox.profiles import profile_for
 from pii_redaction_backend.sandbox.reaper import reap_group
@@ -87,6 +97,11 @@ _NOT_PRINTABLE: Final = re.compile(r"[^\x20-\x7e]")
 
 # The Python children of this package; anything else is refused.
 PYTHON_CHILDREN: Final = frozenset({"render", "placeholder", "precheck", "sanitize"})
+
+# What asyncio reports for a child killed by SIGKILL (minus the signal number),
+# and what a child reports that only won the race against the group kill of the
+# watcher (plan 02-26). Written out: signal.SIGKILL does not exist on Windows.
+KILLED_CODE: Final = -9
 
 
 class ChildTimeout(Exception):
@@ -257,6 +272,9 @@ async def _run_child(
     )
     kept = bytearray()
     reader = asyncio.ensure_future(_keep_tail(process.stderr, kept))
+    # The child leads its own group (start_new_session), so its pid is the pgid.
+    watcher = asyncio.ensure_future(groupwatch.watch(process.pid, profile=profile))
+    watched: str | None = None
     try:
         try:
             code = await asyncio.wait_for(process.wait(), timeout=limit)
@@ -269,6 +287,11 @@ async def _run_child(
             await process.wait()
             raise
     finally:
+        # Its answer is picked up where it already has one, so an intervention
+        # of the watcher is never lost quietly.
+        watcher.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            watched = await watcher
         reap_group(process.pid)
         # The group is gone, so the pipe is closed; the wait is only a guard.
         with contextlib.suppress(TimeoutError):
@@ -281,6 +304,11 @@ async def _run_child(
         # would mix in the other child, so it reports nothing.
         cpu_s = None if cpu_before is None or cpu_after is None or run.overlapped else round(cpu_after - cpu_before, 1)
         raise ChildFailed(code, diagnostic_tail(bytes(kept), tail_lines) if diagnose else "", cpu_s=cpu_s)
+    if watched is not None:
+        # groupwatch stepped in: it killed the group and the child still ended
+        # with 0, so the child was done before the kill arrived. An
+        # intervention of the watcher is never reported as a success.
+        raise ChildFailed(KILLED_CODE)
 
 
 def _children_cpu_s() -> float | None:

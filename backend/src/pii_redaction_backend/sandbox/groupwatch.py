@@ -1,0 +1,183 @@
+"""Watch the process group of a running child and kill it early when it grows (L-02-01, T-02-05).
+
+Why no RLIMIT_NPROC: the kernel counts that limit for the real uid over the
+whole host, and Findling, Audio & Video Search and this app all run as uid
+10001 (see the docstring of sandbox/jail.py and sandbox/profiles.py), so a
+limit meant for one child would make children of the other apps fail at
+random. No profile sets it and none ever will.
+
+Why the wall clock alone is not enough: the group kill of workers/child.py
+comes when the wall clock of the profile is up, and that is 60 s (render,
+precheck, sanitize), 120 s (soffice, ocr) or 1800 s (detect) in
+sandbox/profiles.py. A taken over child that forks without end holds the pid
+and memory budget of uid 10001 for that whole window; measured in run
+46288391893 (SHA 794f015): 1000 forked children, a group of 1001 processes and
+20149 ms to the end. The watcher cuts that window to the poll interval.
+
+Why a loss of sight leads to the kill: a watcher that sees nothing is no
+watcher. group_size answers None where /proc cannot be listed or the entry of
+the group leader cannot be read, and the watch treats that like a group over
+the limit, as resources/memory_guard.py treats a headroom it cannot read
+(fail safe: "a headroom that cannot be read admits nothing"). The honest count
+0 (the leader is gone, FileNotFoundError) is not a loss of sight.
+
+What the watcher does not do, each one a limit and not an effect:
+
+- LIMIT: Grenze 1. A fork and exit chain, where every child ends at once,
+  keeps the group small and is never seen. Against it work RLIMIT_CPU (the
+  wall clock plus CPU_MARGIN_S) and the wall clock with its group kill;
+  measured as l_02_01_churn_* in tests/test_container_groupwatch.py.
+- LIMIT: Grenze 2. A child that exhausts memory or file descriptors between
+  two counts reaches that anyway; the window is POLL_S plus the time of one
+  count.
+- LIMIT: Grenze 3. Without seccomp a descendant can leave the group with
+  setsid() and is then not counted at all (AR-02-02); with seccomp both
+  setsid() and setpgid() are refused with EPERM (quick 261129-rgg, run
+  48768717475).
+"""
+
+import asyncio
+import contextlib
+import logging
+import os
+import signal
+import sys
+from collections.abc import Callable
+from pathlib import Path
+from typing import Final
+
+LOGGER: Final = logging.getLogger(__name__)
+
+PROC: Final = Path("/proc")
+
+# The fields of /proc/<pid>/stat behind the closing bracket of the command are
+# state (3), ppid (4) and pgrp (5), so the group stands at index 2. The command
+# itself may hold brackets and spaces, which is why the split starts behind the
+# last bracket and never at the first space.
+PGRP_INDEX: Final = 2
+
+# GROUP_LIMIT: how many processes one child and its descendants may be.
+# Only soffice starts further processes at all (oosplash and soffice.bin);
+# render, precheck, sanitize, placeholder, ocr and detect are a single process
+# each. The measured flood of run 46288391893 reached 1001 processes in one
+# group. The value stays at least eight times over the normal need measured per
+# profile in tests/test_container_groupwatch.py (l_02_01_group_peak_*), so a
+# normal job can never reach it; the measured values of both architectures, the
+# date and the run URL are written in here after the measurement (plan 02-26,
+# Task 3).
+GROUP_LIMIT: Final = 64
+
+# POLL_S: how often the group is counted. The cost of one count is measured as
+# l_02_01_count_cost (plan 02-26, Task 3); at a quarter of a second the load
+# stays under one percent of one core, and the kill comes at most POLL_S plus
+# the time of one count after the limit was passed.
+POLL_S: Final = 0.25
+
+# What the watch gives back when it stepped in; None means it never did.
+OVER_LIMIT: Final = "over_limit"
+NOT_OBSERVABLE: Final = "not_observable"
+WATCH_FAILED: Final = "watch_failed"
+
+
+def _read_text(path: Path) -> str:
+    return path.read_text(encoding="ascii", errors="replace")
+
+
+def _kill_group(pgid: int) -> None:
+    """SIGKILL to the whole group; it may already be gone."""
+    if sys.platform == "win32":
+        return
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(pgid, signal.SIGKILL)
+
+
+def group_size(pgid: int, *, limit: int, proc: Path = PROC, read: Callable[[Path], str] = _read_text) -> int | None:
+    """How many processes are in the group pgid, at most limit + 1; None once the sight is lost.
+
+    None is the loss of sight: /proc cannot be listed, or the entry of the
+    group leader answers with anything but FileNotFoundError. A leader that is
+    gone (FileNotFoundError) is the count 0, because the child has ended.
+
+    The count stops as soon as limit + 1 members are found, so a flood of a
+    thousand processes costs no more than a group of sixty five. An entry that
+    vanishes between the listing and the reading is skipped; so is one whose
+    stat line carries no group field. The uid of an entry is not read: a
+    process of a foreign uid cannot lead our group, and leaving it out keeps
+    this function testable against a made tree.
+    """
+    if sys.platform == "win32":
+        # No product child runs here; nothing is read and nothing is counted.
+        return 0
+    try:
+        read(proc / str(pgid) / "stat")
+    except FileNotFoundError:
+        return 0
+    except OSError:
+        return None
+    try:
+        entries = list(proc.iterdir())
+    except OSError:
+        return None
+    count = 0
+    for entry in entries:
+        if not entry.name.isdigit():
+            continue
+        try:
+            fields = read(entry / "stat").rpartition(")")[2].split()
+            group = int(fields[PGRP_INDEX])
+        except (OSError, IndexError, ValueError):
+            continue
+        if group != pgid:
+            continue
+        count += 1
+        if count > limit:
+            return count
+    return count
+
+
+async def watch(
+    pgid: int,
+    *,
+    profile: str,
+    limit: int = GROUP_LIMIT,
+    poll_s: float = POLL_S,
+    size: Callable[..., int | None] = group_size,
+    kill: Callable[[int], None] | None = None,
+) -> str | None:
+    """Count the group of pgid until something is wrong, then kill it once and name what it was.
+
+    The first count comes at once, the next ones every poll_s. Each count runs
+    in a worker thread, so the event loop of the server keeps answering while
+    /proc is read. The word it gives back says what the watch did:
+
+    - over_limit: the group grew past limit,
+    - not_observable: the count was lost (see the module docstring),
+    - watch_failed: the count itself raised.
+
+    It gives None back only where it never ran into any of the three, which is
+    the normal case: run_child cancels it when the child is done. A
+    cancellation is passed on, never turned into watch_failed.
+    """
+    killer = _kill_group if kill is None else kill
+    while True:
+        try:
+            counted = await asyncio.to_thread(size, pgid, limit=limit)
+        except asyncio.CancelledError:
+            raise
+        # A watch that dies quietly is worse than any error it could hide here.
+        except Exception:
+            killer(pgid)
+            LOGGER.error("child group watch failed", extra={"child": profile, "group_limit": limit})
+            return WATCH_FAILED
+        if counted is None:
+            killer(pgid)
+            LOGGER.error("child group not observable", extra={"child": profile, "group_limit": limit})
+            return NOT_OBSERVABLE
+        if counted > limit:
+            killer(pgid)
+            LOGGER.warning(
+                "child group over the limit",
+                extra={"child": profile, "group_size": counted, "group_limit": limit},
+            )
+            return OVER_LIMIT
+        await asyncio.sleep(poll_s)

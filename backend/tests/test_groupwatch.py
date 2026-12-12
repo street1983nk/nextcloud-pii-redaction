@@ -16,6 +16,7 @@ the limit kills the group, a count under it leaves the child alone.
 import asyncio
 import logging
 import time
+import types
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
@@ -30,12 +31,20 @@ GROUP = {100: 100, 101: 100, 102: 100}
 FOREIGN = {200: 200, 201: 200, 202: 202, 203: 1, 204: 1}
 # The tail of str.rpartition(")"): what stands behind the command name.
 TAIL = 2
+# How many counts the positive control waits for: one at once and two ticks.
+COUNTS_WANTED = 3
+
+
+def _platform(name: str) -> types.SimpleNamespace:
+    """Only what groupwatch reads of sys; the real module must stay as it is, because
+    pytest's own fixtures read sys.platform too (tmp_path calls os.getuid off Windows)."""
+    return types.SimpleNamespace(platform=name)
 
 
 @pytest.fixture(autouse=True)
 def on_linux(monkeypatch: pytest.MonkeyPatch) -> None:
     """/proc is a Linux thing; the platform of the test machine must not decide the count."""
-    monkeypatch.setattr(groupwatch.sys, "platform", "linux")
+    monkeypatch.setattr(groupwatch, "sys", _platform("linux"))
 
 
 def _stat(pid: int, pgrp: int, comm: str = "python3") -> str:
@@ -147,7 +156,7 @@ def test_a_stat_without_a_group_field_is_skipped(tmp_path: Path) -> None:
 
 
 def test_on_windows_nothing_is_read_and_no_child_is_counted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(groupwatch.sys, "platform", "win32")
+    monkeypatch.setattr(groupwatch, "sys", _platform("win32"))
 
     def never(path: Path) -> str:
         pytest.fail(f"the count read {path} on win32, where no product child runs")
@@ -247,7 +256,7 @@ async def test_the_first_count_comes_at_once_and_waits_for_no_tick() -> None:
 
     word = await groupwatch.watch(LEADER, profile="render", limit=64, poll_s=3600.0, size=_Counts(65), kill=kill)
 
-    assert word == groupwatch.OVER_LIMIT
+    assert (word, killed) == (groupwatch.OVER_LIMIT, [LEADER])
     assert time.monotonic() - started < 5.0, "the watch waited for its first tick"
 
 
@@ -255,20 +264,28 @@ async def test_positive_control_a_group_under_the_limit_is_counted_again_and_nev
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     killed, kill = _kills()
-    counts = _Counts(repeat=1)
+    calls: list[int] = []
+    enough = asyncio.Event()
+    loop = asyncio.get_running_loop()
+
+    def size(pgid: int, *, limit: int) -> int:
+        del limit
+        calls.append(pgid)
+        if len(calls) >= COUNTS_WANTED:
+            # The count runs in a worker thread of to_thread.
+            loop.call_soon_threadsafe(enough.set)
+        return 1
 
     with caplog.at_level(logging.DEBUG):
         watcher = asyncio.ensure_future(
-            groupwatch.watch(LEADER, profile="render", limit=64, poll_s=0.01, size=counts, kill=kill)
+            groupwatch.watch(LEADER, profile="render", limit=64, poll_s=0.01, size=size, kill=kill)
         )
-        deadline = time.monotonic() + 5.0
-        while len(counts.calls) < 3 and time.monotonic() < deadline:
-            await asyncio.sleep(0.01)
+        await asyncio.wait_for(enough.wait(), timeout=10)
         watcher.cancel()
         with pytest.raises(asyncio.CancelledError):
             await watcher
 
-    assert len(counts.calls) >= 3, "the watch counted once and then stopped counting"
+    assert len(calls) >= COUNTS_WANTED, "the watch counted once and then stopped counting"
     assert killed == []
     assert caplog.records == []
 
