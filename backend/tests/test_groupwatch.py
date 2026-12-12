@@ -24,6 +24,8 @@ import pytest
 
 from pii_redaction_backend import logs
 from pii_redaction_backend.sandbox import groupwatch
+from pii_redaction_backend.workers import child
+from tests.test_container_groupwatch import WatchLog
 
 LEADER = 100
 # Three members of the group of LEADER, five processes of other groups.
@@ -317,3 +319,44 @@ def test_the_docstring_names_its_three_limits() -> None:
     text = groupwatch.__doc__ or ""
 
     assert text.count("LIMIT: Grenze") == 3, "every limit of the watcher is marked in the docstring"
+
+
+# -- the test helper of the container measurements, guarded here because it runs everywhere
+
+
+async def test_a_second_watch_log_in_one_test_reaches_the_real_watcher(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two installs in one test: the lowered threshold has to arrive at the real watch.
+
+    WatchLog lives in tests/test_container_groupwatch.py and only the container
+    stage runs that module, so this guard sits here instead, where it runs on
+    every machine: it is the defect that cost run 48959082601 its sensitivity
+    control on both architectures. It needs no process, because the real watch
+    takes its count and its kill as arguments. Measured against the revert:
+    without _REAL_WATCH there the second install reads the already replaced
+    attribute, and this test ends in a RecursionError instead of the run's
+    TypeError, because the replacement now passes extra arguments on and so
+    calls itself. Same cause, other symptom; the guard holds either way.
+    """
+    quiet = WatchLog()
+    quiet.install(monkeypatch)
+    sensitive = WatchLog(limit=3)
+    sensitive.install(monkeypatch)
+    limits: list[int] = []
+    killed: list[int] = []
+
+    def size(pgid: int, *, limit: int) -> int:
+        limits.append(limit)
+        return limit + 1  # one over whatever threshold arrived, so the watch ends at once
+
+    word = await child.groupwatch.watch(4242, profile="detect", size=size, kill=killed.append)
+
+    assert word == groupwatch.OVER_LIMIT
+    assert limits == [3], "the lowered threshold did not reach the real watch"
+    assert killed == [4242]
+    assert sensitive.pgids == [4242]
+    assert sensitive.reasons == [groupwatch.OVER_LIMIT]
+    # The first replacement is out of the way; it must not see the run of the second.
+    assert quiet.pgids == []
+    assert quiet.reasons == []

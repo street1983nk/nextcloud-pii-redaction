@@ -155,6 +155,13 @@ PROBE_WORK: Final = "probe"
 
 # -- what the watcher answered, with the real watch underneath ---------------------------
 
+# The watcher the product ships, taken before any test can replace it. install()
+# used to read groupwatch.watch when it ran, so a second WatchLog inside one
+# test handed its limit to the first replacement, which has no limit at all:
+# TypeError on both architectures in run 48959082601, and the sensitivity
+# control (d) never ran. Captured here, every install delegates to the real one.
+_REAL_WATCH: Final = groupwatch.watch
+
 
 @dataclass(slots=True)
 class WatchLog:
@@ -170,12 +177,11 @@ class WatchLog:
     pgids: list[int] = field(default_factory=list)
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        real = groupwatch.watch
-
-        async def watch(pgid: int, *, profile: str) -> str | None:
+        async def watch(pgid: int, *, profile: str, **passed: Any) -> str | None:
             self.pgids.append(pgid)
-            extra: dict[str, Any] = {} if self.limit is None else {"limit": self.limit}
-            word = await real(pgid, profile=profile, **extra)
+            if self.limit is not None:
+                passed["limit"] = self.limit
+            word = await _REAL_WATCH(pgid, profile=profile, **passed)
             if word is not None:
                 self.reasons.append(word)
             return word
