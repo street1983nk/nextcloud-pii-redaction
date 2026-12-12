@@ -57,13 +57,25 @@ def fake_exe(monkeypatch: pytest.MonkeyPatch) -> None:
 def fake_process(
     proc: Path, pid: int, name: str, start: int, ppid: int = 1, *, identity: bool | None = None, state: str = "S"
 ) -> None:
-    """A fake /proc/<pid>; a soffice.bin gets the cmdline and exe of the real program unless identity is False."""
-    folder = proc / str(pid)
-    folder.mkdir(parents=True)
-    (folder / "stat").write_text(stat_line(pid, name, start, ppid, state), encoding="ascii")
+    """A fake /proc/<pid>; a soffice.bin gets the cmdline and exe of the real program unless identity is False.
+
+    The folder is built aside and renamed into place, so a StartCounter running
+    next to it sees the process whole or not at all. Built in place, the stat
+    file existed for a moment before cmdline and exe did, and a poll in that
+    window wrote exe_basename=- and cmdline_head=- into the track, which never
+    changes again: measured against a reader in the counter's takt, 7 of 200
+    builds were seen bare, 0 of 200 after the rename (CI run 48936381856).
+    read_proc only reads folders whose name is all digits, so the staging name
+    keeps the process invisible until it is complete.
+    """
+    proc.mkdir(parents=True, exist_ok=True)
+    staging = proc / f".{pid}-building"
+    staging.mkdir()
+    (staging / "stat").write_text(stat_line(pid, name, start, ppid, state), encoding="ascii")
     if identity if identity is not None else name == diag.SOFFICE_BIN:
-        (folder / "cmdline").write_bytes(LO_CMDLINE)
-        (folder / FAKE_EXE).write_text(diag.SOFFICE_BIN, encoding="ascii")
+        (staging / "cmdline").write_bytes(LO_CMDLINE)
+        (staging / FAKE_EXE).write_text(diag.SOFFICE_BIN, encoding="ascii")
+    staging.rename(proc / str(pid))
 
 
 def test_the_fake_stat_line_has_ppid_and_start_where_the_kernel_puts_them() -> None:
@@ -72,6 +84,34 @@ def test_the_fake_stat_line_has_ppid_and_start_where_the_kernel_puts_them() -> N
     assert fields[0] == "7"
     assert fields[3] == "3"
     assert fields[21] == "999"
+
+
+def test_a_fake_process_becomes_readable_only_with_its_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The fake appears whole: /proc shows the pid only once cmdline and exe are there."""
+    proc = tmp_path / "proc"
+    before_rename: list[list[int]] = []
+    real_rename = Path.rename
+
+    def watched_rename(self: Path, target: str | os.PathLike[str]) -> Path:
+        before_rename.append(sorted(diag.read_proc(proc)))
+        return real_rename(self, target)
+
+    monkeypatch.setattr(Path, "rename", watched_rename)
+    fake_process(proc, 12, "soffice.bin", 902, ppid=11)
+    assert before_rename == [[]]  # nothing of pid 12 was readable while it was being built
+    assert sorted(diag.read_proc(proc)) == [12]
+    assert _fake_exe_basename(proc, 12) == diag.SOFFICE_BIN
+    assert diag.cmdline_head(proc, 12).startswith(diag.SOFFICE_BIN_PATH)
+
+    # Positive control: built in place, as before the fix, the pid is readable without its identity.
+    bare = proc / "13"
+    bare.mkdir()
+    (bare / "stat").write_text(stat_line(13, "soffice.bin", 903, ppid=11), encoding="ascii")
+    assert 13 in diag.read_proc(proc)
+    assert _fake_exe_basename(proc, 13) == "-"
+    assert diag.cmdline_head(proc, 13) == "-"
 
 
 def test_the_counter_finds_soffice_bin_by_name_and_start_time(tmp_path: Path) -> None:
