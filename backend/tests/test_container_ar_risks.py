@@ -109,7 +109,7 @@ from pii_redaction_backend.sandbox import landlock, probe
 from pii_redaction_backend.sandbox.profiles import PROFILES
 from pii_redaction_backend.sandbox.reaper import become_subreaper
 from pii_redaction_backend.workers import child, soffice
-from tests import product_path
+from tests import canaries, product_path
 from tests.conftest import record_measurement, signed_headers
 from tests.test_container_corpus import MIB, WatchedConvert, address_space_limit, capped_command, leftovers
 from tests.test_jail_container import (
@@ -242,7 +242,7 @@ def _heartbeat() -> tuple[object, int]:
 
 
 def _server_jail() -> str:
-    headers = signed_headers(secret=os.environ["PII_CANARY_SECRET"])
+    headers = signed_headers(secret=canaries.secret())
     with _status_client() as client:
         response = client.get("/status", headers=headers)
     return str(response.json()["sandbox"]["jail"])

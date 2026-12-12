@@ -15,10 +15,14 @@ from typing import Any
 
 import pytest
 
+from tests import canaries
 from tests.conftest import CORPUS_ENV, load_mounted_corpus
+from tests.test_canary_hygiene import plaintext_hits
 from tests.test_jail_container import PAGE_BREAK, PAGES, PROBE, docx_with_pages, expected_limits, vm_values
 
 CANARY = "probe-canary-not-real"
+# What the probe is allowed to answer about the canary: its fingerprint, never the value (L-02-15).
+DIGEST = canaries.digest(CANARY)
 
 
 def _probe() -> ModuleType:
@@ -48,21 +52,22 @@ def test_positive_control_the_probe_reads_and_sees_the_canary(tmp_path: Path) ->
     assert answer["control"] == "read"
     assert answer["paths"] == {"/proc/999999999/environ": "missing", str(secret): "read"}
     assert answer["foreign_listing"] == "read"
-    assert answer["canary_seen"] is True
+    # The hit is named by its fingerprint: a blind probe would answer the empty list here.
+    assert answer["canary_hits"] == [DIGEST]
 
 
 def test_the_probe_answers_in_words_and_never_writes_a_value(tmp_path: Path) -> None:
     answer = _run(tmp_path, str(tmp_path / "absent"))
     assert answer["paths"][str(tmp_path / "absent")] == "missing"
     assert answer["foreign_listing"] == "missing"
-    assert answer["canary_seen"] is False
-    assert CANARY not in (tmp_path / "answer.json").read_text(encoding="utf-8")
+    assert answer["canary_hits"] == []
+    assert plaintext_hits((tmp_path / "answer.json").read_text(encoding="utf-8"), [CANARY]) == 0
     assert set(answer) == {
         "paths",
         "foreign_listing",
         "control",
         "env_keys",
-        "canary_seen",
+        "canary_hits",
         "limits",
         "proc_self_limits",
         "socket_inet",
@@ -70,14 +75,41 @@ def test_the_probe_answers_in_words_and_never_writes_a_value(tmp_path: Path) -> 
     }
 
 
+@pytest.mark.parametrize("case", ["a file it read", "a value of its environment", "a name in the foreign folder"])
+def test_the_answer_file_names_the_hit_and_never_the_value(
+    case: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """All three ways the probe can meet a canary: the answer carries the fingerprint and no value."""
+    foreign = tmp_path / "foreign"
+    foreign.mkdir()
+    paths: list[str] = []
+    if case == "a file it read":
+        secret = tmp_path / "secret.txt"
+        secret.write_text(f"key = {CANARY}", encoding="utf-8")
+        paths = [str(secret)]
+    elif case == "a value of its environment":
+        monkeypatch.setenv("PROBE_LEAK", CANARY)
+    else:
+        (foreign / f"{CANARY}.txt").write_text("x", encoding="utf-8")
+
+    answer = _run(tmp_path, *paths)
+
+    # Positive control of the measurement below: in this case the probe did meet the canary.
+    assert answer["canary_hits"] == [DIGEST], case
+    answer_text = (tmp_path / "answer.json").read_text(encoding="utf-8")
+    assert plaintext_hits(answer_text, [CANARY]) == 0, case
+    # Positive control of the search on this very text.
+    assert plaintext_hits(answer_text + CANARY, [CANARY]) == 1, case
+
+
 def test_the_probe_sees_a_canary_in_its_environment_but_names_only_the_key(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("PROBE_LEAK", CANARY)
     answer = _run(tmp_path)
-    assert answer["canary_seen"] is True
+    assert answer["canary_hits"] == [DIGEST]
     assert "PROBE_LEAK" in answer["env_keys"]
-    assert CANARY not in (tmp_path / "answer.json").read_text(encoding="utf-8")
+    assert plaintext_hits((tmp_path / "answer.json").read_text(encoding="utf-8"), [CANARY]) == 0
 
 
 @pytest.mark.parametrize("argv", [[], ["a", "b", "c"], ["a", "b", "pid", "d"]])
