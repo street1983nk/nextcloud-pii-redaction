@@ -22,9 +22,15 @@ tests/out/measurements.json (the artifact sandbox.yml uploads):
 (c) l_02_01_product_watch: the whole product path of a real corpus file with
     the watcher live. Expected: no intervention at all.
 (d) l_02_01_sensitivity: the very same work, with the threshold lowered under
-    the peak measured in (c). Expected: the watcher steps in and the job ends
-    as render_failed. Without this control a quiet (c) could also mean a dead
-    watcher.
+    every group the job can have (0). Expected: the watcher steps in and the
+    job ends as render_failed. Without this control a quiet (c) could also mean
+    a dead watcher. Why 0 and not the peak of (c) minus one: that first form
+    held only on arm64 (run 48971066288, limit 4 against peak 5, amd64 watch=-,
+    arm64 watch=over_limit), because the group stands at its peak for a single
+    sample of 50 ms while the watch counts every 250 ms. The control asks
+    whether the watcher is awake, so its threshold must not depend on that
+    window; the window itself is measured as at_peak in (c) and belongs to
+    Grenze 1 of sandbox/groupwatch.py.
 (e) l_02_01_churn_<profile>: the fork and exit chain (churn mode of the probe),
     the one flood the watcher cannot see (T-02-62). Expected: no intervention,
     and the child still ends, at the wall clock or at RLIMIT_CPU. This is the
@@ -45,9 +51,9 @@ Lines in the job log:
         kill_ms_sampler=<n> kill_ms_log=<n|-> before_ms=20149 end=<word> left=<n> zombies=<n>
         heartbeat_ms=<n> heartbeat_group=<n> reason=<word>
     AR-MEASURE ar=L-02-01 key=l_02_01_product_watch doc=<name> result=<word> reason=<word|->
-        peak=<n> watch=<word|-> log=<n> left=<n> zombies=<n>
-    AR-MEASURE ar=L-02-01 key=l_02_01_sensitivity doc=<name> limit=<n> result=<word> reason=<word|->
-        watch=<word|-> left=<n> zombies=<n>
+        peak=<n> at_peak=<n> watch=<word|-> log=<n> left=<n> zombies=<n>
+    AR-MEASURE ar=L-02-01 key=l_02_01_sensitivity doc=<name> limit=0 peak=<n> at_peak=<n>
+        result=<word> reason=<word|-> watch=<word|-> left=<n> zombies=<n>
     AR-MEASURE ar=L-02-01 key=l_02_01_churn_<p> profile=<p> forked=<n> rounds=<n> peak=<n>
         watch=<word|-> end=<word> cpu_s=<s> left=<n> zombies=<n> heartbeat_ms=<n>
     AR-MEASURE ar=L-02-01 key=l_02_01_count_cross pgid=<n> full=<n> watcher=<n|-> after_full=<n>
@@ -210,7 +216,12 @@ class Sample:
 
 
 class GroupPeak:
-    """The peak of a child's group and the first sample above a limit, every SAMPLE_S.
+    """The peak of a child's group, every count, and the first sample above a limit.
+
+    Samples every SAMPLE_S. Every count is kept, so at_peak can say in how many
+    samples the group really stood at its peak: a peak that only one sample of
+    50 ms saw says something different about a watch that counts every 250 ms
+    than a peak that stood for a second.
 
     Counted with the full listing _group() of test_container_ar_risks.py and
     never with the count of the watcher itself: a counter check must not use
@@ -225,6 +236,7 @@ class GroupPeak:
         self.limit = limit
         self.peak = 0
         self.samples = 0
+        self.counts: list[int] = []
         self.over: Sample | None = None
         self._stop = threading.Event()
         self._lock = threading.Lock()
@@ -250,9 +262,16 @@ class GroupPeak:
         taken = Sample(len(_group(pgid)), time.monotonic(), time.time())
         with self._lock:
             self.samples += 1
+            self.counts.append(taken.count)
             self.peak = max(self.peak, taken.count)
             if self.over is None and taken.count > self.limit:
                 self.over = taken
+
+    @property
+    def at_peak(self) -> int:
+        """In how many samples the group stood at its peak, so how long it really stood there."""
+        with self._lock:
+            return sum(1 for count in self.counts if count == self.peak)
 
 
 def watch_record(records: list[logging.LogRecord]) -> logging.LogRecord | None:
@@ -495,7 +514,7 @@ async def test_l_02_01_a_fork_flood_ends_at_the_watcher_in_under_two_seconds(
     assert beat_ms <= HEARTBEAT_MS_GATE, line
 
 
-# -- (c) and (d): the product path, and the same work with a threshold under its peak ----
+# -- (c) and (d): the product path, and the same work with a threshold under its group ---
 
 
 async def test_l_02_01_the_product_path_runs_untouched_and_the_watcher_is_still_awake(
@@ -505,7 +524,7 @@ async def test_l_02_01_the_product_path_runs_untouched_and_the_watcher_is_still_
     caplog: pytest.LogCaptureFixture,
     corpus: RealCorpus,
 ) -> None:
-    """One real document twice: with the shipped threshold (no intervention) and under its peak.
+    """One real document twice: with the shipped threshold (no intervention) and under its group.
 
     Both runs in one measurement on purpose: a quiet first run only means
     something when the second one, with nothing changed but the threshold,
@@ -532,6 +551,7 @@ async def test_l_02_01_the_product_path_runs_untouched_and_the_watcher_is_still_
         "soffice": watched.end or DASH,
         "pages": run.pages,
         "peak": sampler.peak,
+        "at_peak": sampler.at_peak,
         "limit": groupwatch.GROUP_LIMIT,
         "watch": watch.reason,
         "log": len(watch_lines),
@@ -542,8 +562,17 @@ async def test_l_02_01_the_product_path_runs_untouched_and_the_watcher_is_still_
     lines.append(measure_line(MEASURE, product))
     record_measurement("l_02_01_product_watch", product)
 
-    # (d) the sensitivity control: one step under the peak just measured.
-    lowered = max(0, sampler.peak - 1)
+    # (d) the sensitivity control: a threshold under every group, so that what answers
+    # here is the watcher and not the sampling clock. One step under the measured peak
+    # was the first try and it held only on arm64: in run 48971066288, from the same
+    # code and with limit 4 against peak 5, amd64 answered watch=- and arm64
+    # watch=over_limit. The reason is measured and stands in the line above as
+    # at_peak: the group reaches its peak in a single sample of SAMPLE_S = 50 ms,
+    # while the watch counts every POLL_S = 250 ms. That miss is Grenze 1 of the
+    # module docstring of sandbox/groupwatch.py, not the question of this control.
+    # With 0 the group of this very job lies over the threshold from the first count
+    # on, so a quiet watcher here would be a silent one.
+    lowered = 0
     caplog.clear()
     sensitive = WatchLog(limit=lowered)
     sensitive.install(monkeypatch)
@@ -557,6 +586,7 @@ async def test_l_02_01_the_product_path_runs_untouched_and_the_watcher_is_still_
         "doc": source.name,
         "limit": lowered,
         "peak": sampler.peak,
+        "at_peak": sampler.at_peak,
         "result": sensitive_run.result,
         "reason": sensitive_run.reason or DASH,
         "watch": sensitive.reason,
@@ -575,7 +605,7 @@ async def test_l_02_01_the_product_path_runs_untouched_and_the_watcher_is_still_
     assert sampler.peak >= 1, report
     assert product_left == [], report
     assert product_zombies == [], report
-    # (d): the same work, one step under its peak, and the watcher ends the job.
+    # (d): the same work, under every group it can have, and the watcher ends the job.
     assert sensitive.reasons != [], report
     assert sensitive_run.result == "failed", report
     assert sensitive_run.reason == "render_failed", report

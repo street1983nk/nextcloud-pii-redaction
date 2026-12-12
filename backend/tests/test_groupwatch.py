@@ -360,3 +360,49 @@ async def test_a_second_watch_log_in_one_test_reaches_the_real_watcher(
     # The first replacement is out of the way; it must not see the run of the second.
     assert quiet.pgids == []
     assert quiet.reasons == []
+
+
+async def test_the_threshold_zero_of_the_sensitivity_control_trips_at_the_first_count(
+    tmp_path: Path,
+) -> None:
+    """Threshold 0: a group that still holds its leader is over it, at the very first count.
+
+    The control (d) in tests/test_container_groupwatch.py lowers the threshold
+    to 0 and no longer to the measured peak minus one. The reason is measured:
+    the peak of a real soffice group stands for one sample of 50 ms while the
+    watch counts every POLL_S, so in run 48971066288 the form with limit 4
+    against peak 5 held on arm64 (watch=over_limit) and missed on amd64
+    (watch=-), from the same code. This guard holds the new form where it runs
+    on every machine: the leader alone is the count 1, 1 is over 0, and the
+    watch answers at its first count, so no poll window can decide the control.
+    """
+    proc = _tree(tmp_path, {LEADER: LEADER} | FOREIGN)
+    reads: list[str] = []
+    read = _reader(reads)
+    counts: list[int | None] = []
+    killed: list[int] = []
+
+    def size(pgid: int, *, limit: int) -> int | None:
+        counted = groupwatch.group_size(pgid, limit=limit, proc=proc, read=read)
+        counts.append(counted)
+        return counted
+
+    word = await groupwatch.watch(LEADER, profile="soffice", limit=0, size=size, kill=killed.append)
+
+    assert word == groupwatch.OVER_LIMIT
+    assert counts == [1], "the leader alone is the count 1, and the watch must answer there"
+    assert killed == [LEADER]
+
+    # The counter check of the same instrument, so that the first half is not read as a
+    # property of the count: with the threshold 1 the leader alone is NOT over it, the
+    # watch keeps counting and kills nothing. That is why the control takes 0, not 1.
+    counts.clear()
+    with pytest.raises(TimeoutError):
+        await asyncio.wait_for(
+            groupwatch.watch(LEADER, profile="soffice", limit=1, size=size, kill=killed.append),
+            timeout=3 * groupwatch.POLL_S,
+        )
+
+    assert len(counts) >= 2, "the watch must count again after its poll, not answer once"
+    assert set(counts) == {1}, "nothing changed in the made tree, so every count is 1"
+    assert killed == [LEADER], "a group under the threshold must not be killed"
