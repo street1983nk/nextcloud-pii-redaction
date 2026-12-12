@@ -50,6 +50,8 @@ class Reason(StrEnum):
     RENDER_TIMEOUT = "render_timeout"
     # L-02-02: seccomp or Landlock is missing, DOCX and ODT are refused (replaces D-02-11).
     PROTECTION_MISSING = "protection_missing"
+    # L-02-09: angebotene Schutzschicht nicht ladbar (Kind-Exit 71), fail closed.
+    PROTECTION_BROKEN = "protection_broken"
 
 
 class Task(StrEnum):

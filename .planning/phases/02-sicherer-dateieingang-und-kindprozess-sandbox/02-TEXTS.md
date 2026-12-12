@@ -145,6 +145,23 @@ Hinweise:
 - Französisch ohne Bindestrich zwischen Verb und Pronomen ("avant de la transmettre"), damit die U+2011-Regel vom 29.11.2026 hier nicht greift; kein `:`, `;`, `?` oder `!` im Satz, also kein geschütztes Leerzeichen nötig.
 - Deutsch unpersönlich im Infinitiv ("neu setzen"), Französisch mit Imperativ ("Redéfinissez"), wie in den Regeln oben.
 
+## Gruppe 9: Schutzschicht nicht ladbar (L-02-09)
+
+Entwurf vom 2026-12-12, **Freigabe offen** (Task 2 von Plan 02-31). Grund `protection_broken`. Die Karte erscheint, wenn eine angebotene Schutzschicht im Kindprozess nicht geladen werden kann (Kind-Exit 71): dann scheitert jede Analyse, bis der Backend-Container neu startet. Grundlage ist der Owner-Entscheid vom 11.12.2026 zu AR-02-09 ("eigener Nutzertext"); bisher sah der Nutzer in diesem Fall `render_failed` ("Die Datei konnte nicht dargestellt werden"), obwohl die Datei in Ordnung ist. Ton wie Gruppe 1: Titel zur Lage, Abhilfe-Satz nach D-02-01.
+
+| Zeile | EN (Quelltext) | DE | de_DE | FR |
+|---|---|---|---|---|
+| `protection_broken` T | The analysis is not possible right now | Die Analyse ist gerade nicht möglich | Die Analyse ist gerade nicht möglich | L'analyse n'est pas possible pour le moment |
+| `protection_broken` A | A protection for the analysis could not be started. Tell your administrators and analyse the file again afterwards. | Ein Schutz für die Analyse ließ sich nicht starten. Die Verwaltung informieren und die Datei danach neu analysieren. | Ein Schutz für die Analyse ließ sich nicht starten. Die Verwaltung informieren und die Datei danach neu analysieren. | Une protection de l'analyse n'a pas pu démarrer. Informez votre administration, puis relancez l'analyse. |
+
+Hinweise:
+
+- Abgrenzung zu Gruppe 7: dort fehlt eine Schicht ganz (`protection_missing`, nur DOCX und ODT, Tor vor dem Download). Hier ist die Schicht angeboten, aber nicht ladbar; das trifft jeden Weg und bleibt fail closed für alle Formate.
+- Der Text nennt weder die Schicht noch einen Exit-Code noch den Host (T-02-74). Das Fachwort steht nur im bestehenden Admin-Satz der Gruppe 6 (Zeile `jail` mit ihrer Abhilfe "Den Backend-Container neu starten und sein Protokoll prüfen."); dieser Satz und die Logzeile "jail layer failed" bleiben unverändert.
+- Der Nutzer kann hier selbst nichts reparieren, deshalb verweist der Abhilfe-Satz auf die Verwaltung und bietet danach den erneuten Versuch an.
+- Benachrichtigung: `protection_broken` ist kein Fall von `isPrecheckRefusal()`, denn es ist ein Fehler des Hosts, kein Urteil über die Datei. Der Auftrag sendet weiter `job_failed` mit dem bestehenden, bereits freigegebenen Text; ein neuer Benachrichtigungstext entsteht nicht.
+- Französisch ohne Bindestrich zwischen Verb und Pronomen, damit die U+2011-Regel vom 29.11.2026 nicht greift; kein `:`, `;`, `?` oder `!` im Satz, also kein geschütztes Leerzeichen nötig. Deutsch unpersönlich im Infinitiv ("informieren", "neu analysieren"), Französisch mit Imperativ ("Informez", "relancez").
+
 ## Freigabe
 
 Freigabe: erteilt am 2026-11-16

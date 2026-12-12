@@ -43,6 +43,7 @@ def test_reason_is_the_skeleton_list() -> None:
         "signature_declined",
         "render_timeout",
         "protection_missing",
+        "protection_broken",
     ]
 
 

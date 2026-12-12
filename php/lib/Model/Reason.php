@@ -38,6 +38,8 @@ enum Reason: string {
 	// L-02-02: seccomp or Landlock is missing, DOCX and ODT are refused (replaces D-02-11).
 	// It notifies (owner 2026-12-11), see isPrecheckRefusal() below.
 	case ProtectionMissing = 'protection_missing';
+	// L-02-09: angebotene Schutzschicht nicht ladbar (Kind-Exit 71), fail closed.
+	case ProtectionBroken = 'protection_broken';
 
 	/**
 	 * True for the words the pre-check of the container answers for a file
@@ -56,6 +58,11 @@ enum Reason: string {
 	 * The case only happens on a wrongly set up host, not in normal
 	 * operation. It therefore notifies with the existing job_failed text;
 	 * plan 02-31 decides the related case protection_broken the same way.
+	 *
+	 * protection_broken (L-02-09) is NOT in this list either: a protection
+	 * layer was offered but could not be loaded in the child (exit 71). That
+	 * is an error of the host, not a verdict on the file, so the job notifies
+	 * with job_failed as before and stays fail closed for every format.
 	 */
 	public function isPrecheckRefusal(): bool {
 		return match ($this) {
