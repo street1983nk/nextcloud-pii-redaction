@@ -212,16 +212,28 @@ class Trace:
         if sys.platform != "win32":
             faulthandler.register(signal.SIGUSR1, file=self._file, all_threads=True)
 
+    def _entry(self, text: str) -> None:
+        """One own line in the trace file, never glued to a half-written dump.
+
+        faulthandler writes a dump to the file descriptor itself, in more than
+        one write per line, so an own write can land in the middle of one of
+        its lines: measured 5 of 400 marks ended up behind "Thread 0x...".
+        A mark that does not start a line is lost to condense_trace, which
+        reads the marks by their line start, so the trace would drop exactly
+        the last step a diagnosis needs. The leading newline closes whatever
+        half line is there; an empty line costs nothing in a trace file.
+        """
+        self._file.write(f"\n{text}\n")
+        self._file.flush()
+
     def mark(self, step: str) -> None:
         elapsed = time.monotonic() - self._started
         torch = "ja" if "torch" in sys.modules else "nein"
-        self._file.write(f"MARK t={elapsed:.1f}s step={step} torch={torch} rss={_rss()}\n")
-        self._file.flush()
+        self._entry(f"MARK t={elapsed:.1f}s step={step} torch={torch} rss={_rss()}")
 
     def line(self, text: str) -> None:
         """One extra line (FACTS, EXTRACT) in the trace file."""
-        self._file.write(f"{text}\n")
-        self._file.flush()
+        self._entry(text)
 
     def close(self) -> None:
         faulthandler.cancel_dump_traceback_later()

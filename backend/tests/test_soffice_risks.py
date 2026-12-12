@@ -596,6 +596,41 @@ def test_the_trace_marks_steps_and_dumps_stacks(tmp_path: Path) -> None:
     assert "test_the_trace_marks_steps_and_dumps_stacks" in text
 
 
+def test_a_mark_starts_its_own_line_after_a_half_written_dump(tmp_path: Path) -> None:
+    """A mark behind a cut dump line is lost to condense_trace, so Trace guards it.
+
+    faulthandler writes one dump line in more than one write, straight to the
+    descriptor, so an own write can land inside it; measured 5 of 400 marks
+    ended up behind "Thread 0x...". condense_trace reads the marks by their
+    line start, so such a mark drops out and the trace loses exactly the last
+    step a diagnosis needs. The dump interval is long here on purpose: this
+    test proves the guard, not the timer, and must not depend on timing.
+    """
+    was_enabled = faulthandler.is_enabled()
+    trace = profile_work.Trace(tmp_path, 60.0)
+    path = tmp_path / profile_work.TRACE_FILE
+    try:
+        # What faulthandler leaves behind when an own write cuts into its dump.
+        with path.open("a", encoding="ascii") as cut_dump:
+            cut_dump.write("Thread 0x00004ba0")
+        trace.mark("done")
+    finally:
+        trace.close()
+        if was_enabled and sys.__stderr__ is not None:
+            faulthandler.enable(file=sys.__stderr__)
+    text = path.read_text(encoding="ascii")
+
+    assert "Thread 0x00004ba0MARK" not in text
+    assert [line for line in text.splitlines() if line.startswith("MARK ")] != []
+    assert "step=done" in diag.condense_trace(text)
+
+    # Positive control: without the guard the very same mark is gone from the
+    # condensed trace, so the assertions above measure the guard and not a
+    # condenser that would keep a glued mark anyway.
+    glued = "Thread 0x00004ba0MARK t=0.1s step=done torch=nein rss=-\n"
+    assert "step=done" not in diag.condense_trace(glued)
+
+
 def test_negative_detect_refuses_a_bad_dump_interval() -> None:
     assert profile_work.main(["detect", "/models", "/work", "zero"]) == 1
     assert profile_work.main(["detect", "/models", "/work", "-1"]) == 1
