@@ -39,10 +39,17 @@ Alle Zahlen stammen aus unserem CI auf amd64 und arm64, im Container neben dem e
   Profils verweigert `setsid()` und `setpgid()` mit EPERM, gemessen `escaped=0` auf beiden
   Architekturen.
 - Plan 02-26 (dieser Plan): ein Wächter im Elternprozess zählt die Prozessgruppe des laufenden
-  Kindes und löst den Gruppen-Kill aus, sobald sie eine Schwelle überschreitet. Messwerte beider
-  Architekturen werden hier nachgetragen, sobald der CI-Lauf vorliegt (Tor: unter 2 s vom
-  Überschreiten der Schwelle bis zum Ende des Kindes, statt bisher gut 20 s).
-  Messwerte: offen, werden nach dem freigegebenen Lauf eingetragen.
+  Kindes und löst den Gruppen-Kill aus, sobald sie eine Schwelle überschreitet. Gemessen in
+  Lauf 48994039492 (SHA cfd34d90, amd64 und arm64): dieselbe Flut von 1000 Kindern endet jetzt
+  133 bis 317 ms nach dem Überschreiten der Schwelle (amd64 detect 243/271 ms bei Gruppenspitze
+  910, soffice 133/239 ms bei 981; arm64 detect 212/306 ms bei 739, soffice 211/317 ms bei 718;
+  je kill_ms_log/kill_ms_sampler), statt bisher gut 20 s an der Wanduhr; 0 Reste, 0 Zombies,
+  Herzschlag des Servers während der Flut 7 bis 11 ms. Das Tor von unter 2 s ist damit auf
+  beiden Architekturen erfüllt. Im Normalbetrieb löst der Wächter nie aus (echte Korpusdatei
+  über den vollen Produktweg, l_02_01_product_watch), und die Empfindlichkeitskontrolle
+  (Schwelle 0 nur für soffice) feuert in derselben Messung (l_02_01_sensitivity,
+  reason=render_failed). Alle Schlüssel unverändert in 02-MEASUREMENTS.json, Abschnitt
+  l_02_01_measure.
 
 ## Was wir selbst schon tun
 

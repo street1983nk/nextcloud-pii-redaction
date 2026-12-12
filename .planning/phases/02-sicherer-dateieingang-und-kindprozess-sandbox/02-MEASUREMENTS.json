@@ -2036,446 +2036,1218 @@
   "ar_measure_794f015": {
     "amd64": {
       "ar_02_01": [
-        {"profile": "detect", "limit": 1000, "forked": 1000, "peak": 1001, "error": null, "reaped": true, "left": 0, "zombies": 0, "elapsed_ms": 20149, "heartbeat_ms": 10},
-        {"profile": "soffice", "limit": 1000, "forked": 1000, "peak": 1001, "error": null, "reaped": true, "left": 0, "zombies": 0, "elapsed_ms": 20158, "heartbeat_ms": 5},
-        {"variant": "setsid", "profile": "detect", "children": 3, "escaped": 3, "ended_by_test": 3, "left": 0, "zombies": 0},
-        {"variant": "setsid", "profile": "soffice", "children": 3, "escaped": 3, "ended_by_test": 3, "left": 0, "zombies": 0}
+        {
+          "profile": "detect",
+          "limit": 1000,
+          "forked": 1000,
+          "peak": 1001,
+          "error": null,
+          "reaped": true,
+          "left": 0,
+          "zombies": 0,
+          "elapsed_ms": 20149,
+          "heartbeat_ms": 10
+        },
+        {
+          "profile": "soffice",
+          "limit": 1000,
+          "forked": 1000,
+          "peak": 1001,
+          "error": null,
+          "reaped": true,
+          "left": 0,
+          "zombies": 0,
+          "elapsed_ms": 20158,
+          "heartbeat_ms": 5
+        },
+        {
+          "variant": "setsid",
+          "profile": "detect",
+          "children": 3,
+          "escaped": 3,
+          "ended_by_test": 3,
+          "left": 0,
+          "zombies": 0
+        },
+        {
+          "variant": "setsid",
+          "profile": "soffice",
+          "children": 3,
+          "escaped": 3,
+          "ended_by_test": 3,
+          "left": 0,
+          "zombies": 0
+        }
       ],
       "ar_02_03": [
-        {"profile": "detect", "target": "server", "signal": 0, "errno": "EPERM", "abi": 8},
-        {"profile": "detect", "target": "frpc", "signal": 0, "errno": "EPERM", "abi": 8},
-        {"profile": "detect", "target": "decoy", "signal": 15, "errno": "EPERM", "abi": 8},
-        {"profile": "ocr", "target": "server", "signal": 0, "errno": "EPERM", "abi": 8},
-        {"profile": "ocr", "target": "frpc", "signal": 0, "errno": "EPERM", "abi": 8},
-        {"profile": "ocr", "target": "decoy", "signal": 15, "errno": "EPERM", "abi": 8},
-        {"profile": "precheck", "target": "server", "signal": 0, "errno": "EPERM", "abi": 8},
-        {"profile": "precheck", "target": "frpc", "signal": 0, "errno": "EPERM", "abi": 8},
-        {"profile": "precheck", "target": "decoy", "signal": 15, "errno": "EPERM", "abi": 8},
-        {"profile": "render", "target": "server", "signal": 0, "errno": "EPERM", "abi": 8},
-        {"profile": "render", "target": "frpc", "signal": 0, "errno": "EPERM", "abi": 8},
-        {"profile": "render", "target": "decoy", "signal": 15, "errno": "EPERM", "abi": 8},
-        {"profile": "sanitize", "target": "server", "signal": 0, "errno": "EPERM", "abi": 8},
-        {"profile": "sanitize", "target": "frpc", "signal": 0, "errno": "EPERM", "abi": 8},
-        {"profile": "sanitize", "target": "decoy", "signal": 15, "errno": "EPERM", "abi": 8},
-        {"profile": "soffice", "target": "server", "signal": 0, "errno": "EPERM", "abi": 8},
-        {"profile": "soffice", "target": "frpc", "signal": 0, "errno": "EPERM", "abi": 8},
-        {"profile": "soffice", "target": "decoy", "signal": 15, "errno": "EPERM", "abi": 8}
+        {
+          "profile": "detect",
+          "target": "server",
+          "signal": 0,
+          "errno": "EPERM",
+          "abi": 8
+        },
+        {
+          "profile": "detect",
+          "target": "frpc",
+          "signal": 0,
+          "errno": "EPERM",
+          "abi": 8
+        },
+        {
+          "profile": "detect",
+          "target": "decoy",
+          "signal": 15,
+          "errno": "EPERM",
+          "abi": 8
+        },
+        {
+          "profile": "ocr",
+          "target": "server",
+          "signal": 0,
+          "errno": "EPERM",
+          "abi": 8
+        },
+        {
+          "profile": "ocr",
+          "target": "frpc",
+          "signal": 0,
+          "errno": "EPERM",
+          "abi": 8
+        },
+        {
+          "profile": "ocr",
+          "target": "decoy",
+          "signal": 15,
+          "errno": "EPERM",
+          "abi": 8
+        },
+        {
+          "profile": "precheck",
+          "target": "server",
+          "signal": 0,
+          "errno": "EPERM",
+          "abi": 8
+        },
+        {
+          "profile": "precheck",
+          "target": "frpc",
+          "signal": 0,
+          "errno": "EPERM",
+          "abi": 8
+        },
+        {
+          "profile": "precheck",
+          "target": "decoy",
+          "signal": 15,
+          "errno": "EPERM",
+          "abi": 8
+        },
+        {
+          "profile": "render",
+          "target": "server",
+          "signal": 0,
+          "errno": "EPERM",
+          "abi": 8
+        },
+        {
+          "profile": "render",
+          "target": "frpc",
+          "signal": 0,
+          "errno": "EPERM",
+          "abi": 8
+        },
+        {
+          "profile": "render",
+          "target": "decoy",
+          "signal": 15,
+          "errno": "EPERM",
+          "abi": 8
+        },
+        {
+          "profile": "sanitize",
+          "target": "server",
+          "signal": 0,
+          "errno": "EPERM",
+          "abi": 8
+        },
+        {
+          "profile": "sanitize",
+          "target": "frpc",
+          "signal": 0,
+          "errno": "EPERM",
+          "abi": 8
+        },
+        {
+          "profile": "sanitize",
+          "target": "decoy",
+          "signal": 15,
+          "errno": "EPERM",
+          "abi": 8
+        },
+        {
+          "profile": "soffice",
+          "target": "server",
+          "signal": 0,
+          "errno": "EPERM",
+          "abi": 8
+        },
+        {
+          "profile": "soffice",
+          "target": "frpc",
+          "signal": 0,
+          "errno": "EPERM",
+          "abi": 8
+        },
+        {
+          "profile": "soffice",
+          "target": "decoy",
+          "signal": 15,
+          "errno": "EPERM",
+          "abi": 8
+        }
       ],
       "ar_02_09": [
-        {"exit": 71, "status": "failed", "job": "failed/render_failed", "marks": 1, "log": 1, "server_jail": "ok"}
+        {
+          "exit": 71,
+          "status": "failed",
+          "job": "failed/render_failed",
+          "marks": 1,
+          "log": 1,
+          "server_jail": "ok"
+        }
       ],
       "ar_02_17": [
-        {"cap_mib": 256, "state": "render_failed", "result": "failed", "elapsed_s": 1.2, "exit": "exit=134_signal=None", "cpu_s": 0.3, "threads_peak": 3, "running_peak": 1, "vmpeak_kb": 246080, "samples": 5, "left": 0, "zombies": 0},
-        {"cap_mib": 352, "state": "render_failed", "result": "failed", "elapsed_s": 1.2, "exit": "exit=134_signal=None", "cpu_s": 0.4, "threads_peak": 3, "running_peak": 1, "vmpeak_kb": 303352, "samples": 7, "left": 0, "zombies": 0}
+        {
+          "cap_mib": 256,
+          "state": "render_failed",
+          "result": "failed",
+          "elapsed_s": 1.2,
+          "exit": "exit=134_signal=None",
+          "cpu_s": 0.3,
+          "threads_peak": 3,
+          "running_peak": 1,
+          "vmpeak_kb": 246080,
+          "samples": 5,
+          "left": 0,
+          "zombies": 0
+        },
+        {
+          "cap_mib": 352,
+          "state": "render_failed",
+          "result": "failed",
+          "elapsed_s": 1.2,
+          "exit": "exit=134_signal=None",
+          "cpu_s": 0.4,
+          "threads_peak": 3,
+          "running_peak": 1,
+          "vmpeak_kb": 303352,
+          "samples": 7,
+          "left": 0,
+          "zombies": 0
+        }
       ]
     },
     "arm64": {
       "ar_02_01": [
-        {"profile": "detect", "limit": 1000, "forked": 1000, "peak": 1001, "error": null, "reaped": true, "left": 0, "zombies": 0, "elapsed_ms": 20168, "heartbeat_ms": 11},
-        {"profile": "soffice", "limit": 1000, "forked": 1000, "peak": 1001, "error": null, "reaped": true, "left": 0, "zombies": 0, "elapsed_ms": 20187, "heartbeat_ms": 7},
-        {"variant": "setsid", "profile": "detect", "children": 3, "escaped": 3, "ended_by_test": 3, "left": 0, "zombies": 0},
-        {"variant": "setsid", "profile": "soffice", "children": 3, "escaped": 3, "ended_by_test": 3, "left": 0, "zombies": 0}
+        {
+          "profile": "detect",
+          "limit": 1000,
+          "forked": 1000,
+          "peak": 1001,
+          "error": null,
+          "reaped": true,
+          "left": 0,
+          "zombies": 0,
+          "elapsed_ms": 20168,
+          "heartbeat_ms": 11
+        },
+        {
+          "profile": "soffice",
+          "limit": 1000,
+          "forked": 1000,
+          "peak": 1001,
+          "error": null,
+          "reaped": true,
+          "left": 0,
+          "zombies": 0,
+          "elapsed_ms": 20187,
+          "heartbeat_ms": 7
+        },
+        {
+          "variant": "setsid",
+          "profile": "detect",
+          "children": 3,
+          "escaped": 3,
+          "ended_by_test": 3,
+          "left": 0,
+          "zombies": 0
+        },
+        {
+          "variant": "setsid",
+          "profile": "soffice",
+          "children": 3,
+          "escaped": 3,
+          "ended_by_test": 3,
+          "left": 0,
+          "zombies": 0
+        }
       ],
       "ar_02_03": [
-        {"profile": "detect", "target": "server", "signal": 0, "errno": "EPERM", "abi": 8},
-        {"profile": "detect", "target": "frpc", "signal": 0, "errno": "EPERM", "abi": 8},
-        {"profile": "detect", "target": "decoy", "signal": 15, "errno": "EPERM", "abi": 8},
-        {"profile": "ocr", "target": "server", "signal": 0, "errno": "EPERM", "abi": 8},
-        {"profile": "ocr", "target": "frpc", "signal": 0, "errno": "EPERM", "abi": 8},
-        {"profile": "ocr", "target": "decoy", "signal": 15, "errno": "EPERM", "abi": 8},
-        {"profile": "precheck", "target": "server", "signal": 0, "errno": "EPERM", "abi": 8},
-        {"profile": "precheck", "target": "frpc", "signal": 0, "errno": "EPERM", "abi": 8},
-        {"profile": "precheck", "target": "decoy", "signal": 15, "errno": "EPERM", "abi": 8},
-        {"profile": "render", "target": "server", "signal": 0, "errno": "EPERM", "abi": 8},
-        {"profile": "render", "target": "frpc", "signal": 0, "errno": "EPERM", "abi": 8},
-        {"profile": "render", "target": "decoy", "signal": 15, "errno": "EPERM", "abi": 8},
-        {"profile": "sanitize", "target": "server", "signal": 0, "errno": "EPERM", "abi": 8},
-        {"profile": "sanitize", "target": "frpc", "signal": 0, "errno": "EPERM", "abi": 8},
-        {"profile": "sanitize", "target": "decoy", "signal": 15, "errno": "EPERM", "abi": 8},
-        {"profile": "soffice", "target": "server", "signal": 0, "errno": "EPERM", "abi": 8},
-        {"profile": "soffice", "target": "frpc", "signal": 0, "errno": "EPERM", "abi": 8},
-        {"profile": "soffice", "target": "decoy", "signal": 15, "errno": "EPERM", "abi": 8}
+        {
+          "profile": "detect",
+          "target": "server",
+          "signal": 0,
+          "errno": "EPERM",
+          "abi": 8
+        },
+        {
+          "profile": "detect",
+          "target": "frpc",
+          "signal": 0,
+          "errno": "EPERM",
+          "abi": 8
+        },
+        {
+          "profile": "detect",
+          "target": "decoy",
+          "signal": 15,
+          "errno": "EPERM",
+          "abi": 8
+        },
+        {
+          "profile": "ocr",
+          "target": "server",
+          "signal": 0,
+          "errno": "EPERM",
+          "abi": 8
+        },
+        {
+          "profile": "ocr",
+          "target": "frpc",
+          "signal": 0,
+          "errno": "EPERM",
+          "abi": 8
+        },
+        {
+          "profile": "ocr",
+          "target": "decoy",
+          "signal": 15,
+          "errno": "EPERM",
+          "abi": 8
+        },
+        {
+          "profile": "precheck",
+          "target": "server",
+          "signal": 0,
+          "errno": "EPERM",
+          "abi": 8
+        },
+        {
+          "profile": "precheck",
+          "target": "frpc",
+          "signal": 0,
+          "errno": "EPERM",
+          "abi": 8
+        },
+        {
+          "profile": "precheck",
+          "target": "decoy",
+          "signal": 15,
+          "errno": "EPERM",
+          "abi": 8
+        },
+        {
+          "profile": "render",
+          "target": "server",
+          "signal": 0,
+          "errno": "EPERM",
+          "abi": 8
+        },
+        {
+          "profile": "render",
+          "target": "frpc",
+          "signal": 0,
+          "errno": "EPERM",
+          "abi": 8
+        },
+        {
+          "profile": "render",
+          "target": "decoy",
+          "signal": 15,
+          "errno": "EPERM",
+          "abi": 8
+        },
+        {
+          "profile": "sanitize",
+          "target": "server",
+          "signal": 0,
+          "errno": "EPERM",
+          "abi": 8
+        },
+        {
+          "profile": "sanitize",
+          "target": "frpc",
+          "signal": 0,
+          "errno": "EPERM",
+          "abi": 8
+        },
+        {
+          "profile": "sanitize",
+          "target": "decoy",
+          "signal": 15,
+          "errno": "EPERM",
+          "abi": 8
+        },
+        {
+          "profile": "soffice",
+          "target": "server",
+          "signal": 0,
+          "errno": "EPERM",
+          "abi": 8
+        },
+        {
+          "profile": "soffice",
+          "target": "frpc",
+          "signal": 0,
+          "errno": "EPERM",
+          "abi": 8
+        },
+        {
+          "profile": "soffice",
+          "target": "decoy",
+          "signal": 15,
+          "errno": "EPERM",
+          "abi": 8
+        }
       ],
       "ar_02_09": [
-        {"exit": 71, "status": "failed", "job": "failed/render_failed", "marks": 1, "log": 1, "server_jail": "ok"}
+        {
+          "exit": 71,
+          "status": "failed",
+          "job": "failed/render_failed",
+          "marks": 1,
+          "log": 1,
+          "server_jail": "ok"
+        }
       ],
       "ar_02_17": [
-        {"cap_mib": 256, "state": "render_failed", "result": "failed", "elapsed_s": 1.7, "exit": "exit=134_signal=None", "cpu_s": 0.4, "threads_peak": 2, "running_peak": 1, "vmpeak_kb": 250756, "samples": 10, "left": 0, "zombies": 0},
-        {"cap_mib": 352, "state": "render_failed", "result": "failed", "elapsed_s": 1.6, "exit": "exit=134_signal=None", "cpu_s": 0.5, "threads_peak": 3, "running_peak": 1, "vmpeak_kb": 308028, "samples": 8, "left": 0, "zombies": 0}
+        {
+          "cap_mib": 256,
+          "state": "render_failed",
+          "result": "failed",
+          "elapsed_s": 1.7,
+          "exit": "exit=134_signal=None",
+          "cpu_s": 0.4,
+          "threads_peak": 2,
+          "running_peak": 1,
+          "vmpeak_kb": 250756,
+          "samples": 10,
+          "left": 0,
+          "zombies": 0
+        },
+        {
+          "cap_mib": 352,
+          "state": "render_failed",
+          "result": "failed",
+          "elapsed_s": 1.6,
+          "exit": "exit=134_signal=None",
+          "cpu_s": 0.5,
+          "threads_peak": 3,
+          "running_peak": 1,
+          "vmpeak_kb": 308028,
+          "samples": 8,
+          "left": 0,
+          "zombies": 0
+        }
       ]
     },
     "run": "https://github.com/street1983nk/nextcloud-pii-redaction/actions/runs/46288391893",
     "sha": "794f015e383b3a104d051d9fb6a53917afdf8426"
   },
   "gap_l_02_04": {
-   "note": "L-02-04 (plan 02-33). The values under amd64 and arm64 come from the image of the app in run 48879865787 on 9afd29db35546766d4ef829b7e2dd49431c1938a; local_linux and local_windows below were measured on 2026-12-11 before the push and are kept as the local counterpart.",
-   "amd64": {
-    "bench": {
-     "events": 100000,
-     "exit": [
-      0,
-      0
-     ],
-     "extra_ms": 13,
-     "guard_ms": 15,
-     "plain_ms": 2
+    "note": "L-02-04 (plan 02-33). The values under amd64 and arm64 come from the image of the app in run 48879865787 on 9afd29db35546766d4ef829b7e2dd49431c1938a; local_linux and local_windows below were measured on 2026-12-11 before the push and are kept as the local counterpart.",
+    "amd64": {
+      "bench": {
+        "events": 100000,
+        "exit": [
+          0,
+          0
+        ],
+        "extra_ms": 13,
+        "guard_ms": 15,
+        "plain_ms": 2
+      },
+      "bind": {
+        "allowed": 1,
+        "bind_named_with": "bound",
+        "bind_named_without": "blocked",
+        "bind_numeric": "bound",
+        "blocked": 1,
+        "canary_allowed": 0,
+        "canary_foreign": 0,
+        "error": "",
+        "events": [
+          "socket.getaddrinfo"
+        ],
+        "exit": 0,
+        "guard_installed": true,
+        "mode": "bind",
+        "seen": [
+          "socket.getaddrinfo"
+        ],
+        "target_source": "nc"
+      },
+      "control": {
+        "allowed": 3,
+        "allowed_outcome": "connected",
+        "blocked": 0,
+        "canary_allowed": 1,
+        "canary_foreign": 1,
+        "error": "",
+        "events": [],
+        "exit": 0,
+        "foreign_outcome": "connected",
+        "guard_installed": false,
+        "mode": "control",
+        "seen": [
+          "socket.connect"
+        ],
+        "target_source": "nc",
+        "unix_allowed": true
+      },
+      "httpx": {
+        "allowed": 3,
+        "blocked": 1,
+        "canary_allowed": 2,
+        "canary_foreign": 0,
+        "claim_ok": true,
+        "error": "",
+        "events": [
+          "socket.connect"
+        ],
+        "exit": 0,
+        "foreign_outcome": "ConnectError",
+        "guard_installed": true,
+        "handshake_status": 200,
+        "handshake_version": "0.0.0-probe",
+        "mode": "httpx",
+        "seen": [
+          "socket.connect",
+          "socket.getaddrinfo"
+        ],
+        "target_source": "nc"
+      },
+      "socket": {
+        "allowed": 3,
+        "allowed_outcome": "connected",
+        "blocked": 1,
+        "canary_allowed": 1,
+        "canary_foreign": 0,
+        "error": "",
+        "events": [
+          "socket.connect"
+        ],
+        "exit": 0,
+        "foreign_outcome": "blocked",
+        "guard_installed": true,
+        "mode": "socket",
+        "seen": [
+          "socket.connect",
+          "socket.getaddrinfo"
+        ],
+        "target_source": "nc",
+        "unix_allowed": true
+      }
     },
-    "bind": {
-     "allowed": 1,
-     "bind_named_with": "bound",
-     "bind_named_without": "blocked",
-     "bind_numeric": "bound",
-     "blocked": 1,
-     "canary_allowed": 0,
-     "canary_foreign": 0,
-     "error": "",
-     "events": [
-      "socket.getaddrinfo"
-     ],
-     "exit": 0,
-     "guard_installed": true,
-     "mode": "bind",
-     "seen": [
-      "socket.getaddrinfo"
-     ],
-     "target_source": "nc"
+    "arm64": {
+      "bench": {
+        "events": 100000,
+        "exit": [
+          0,
+          0
+        ],
+        "extra_ms": 21,
+        "guard_ms": 25,
+        "plain_ms": 4
+      },
+      "bind": {
+        "allowed": 1,
+        "bind_named_with": "bound",
+        "bind_named_without": "blocked",
+        "bind_numeric": "bound",
+        "blocked": 1,
+        "canary_allowed": 0,
+        "canary_foreign": 0,
+        "error": "",
+        "events": [
+          "socket.getaddrinfo"
+        ],
+        "exit": 0,
+        "guard_installed": true,
+        "mode": "bind",
+        "seen": [
+          "socket.getaddrinfo"
+        ],
+        "target_source": "nc"
+      },
+      "control": {
+        "allowed": 3,
+        "allowed_outcome": "connected",
+        "blocked": 0,
+        "canary_allowed": 1,
+        "canary_foreign": 1,
+        "error": "",
+        "events": [],
+        "exit": 0,
+        "foreign_outcome": "connected",
+        "guard_installed": false,
+        "mode": "control",
+        "seen": [
+          "socket.connect"
+        ],
+        "target_source": "nc",
+        "unix_allowed": true
+      },
+      "httpx": {
+        "allowed": 3,
+        "blocked": 1,
+        "canary_allowed": 2,
+        "canary_foreign": 0,
+        "claim_ok": true,
+        "error": "",
+        "events": [
+          "socket.connect"
+        ],
+        "exit": 0,
+        "foreign_outcome": "ConnectError",
+        "guard_installed": true,
+        "handshake_status": 200,
+        "handshake_version": "0.0.0-probe",
+        "mode": "httpx",
+        "seen": [
+          "socket.connect",
+          "socket.getaddrinfo"
+        ],
+        "target_source": "nc"
+      },
+      "socket": {
+        "allowed": 3,
+        "allowed_outcome": "connected",
+        "blocked": 1,
+        "canary_allowed": 1,
+        "canary_foreign": 0,
+        "error": "",
+        "events": [
+          "socket.connect"
+        ],
+        "exit": 0,
+        "foreign_outcome": "blocked",
+        "guard_installed": true,
+        "mode": "socket",
+        "seen": [
+          "socket.connect",
+          "socket.getaddrinfo"
+        ],
+        "target_source": "nc",
+        "unix_allowed": true
+      }
     },
-    "control": {
-     "allowed": 3,
-     "allowed_outcome": "connected",
-     "blocked": 0,
-     "canary_allowed": 1,
-     "canary_foreign": 1,
-     "error": "",
-     "events": [],
-     "exit": 0,
-     "foreign_outcome": "connected",
-     "guard_installed": false,
-     "mode": "control",
-     "seen": [
-      "socket.connect"
-     ],
-     "target_source": "nc",
-     "unix_allowed": true
+    "run": "https://github.com/street1983nk/nextcloud-pii-redaction/actions/runs/48879865787",
+    "sha": "9afd29db35546766d4ef829b7e2dd49431c1938a",
+    "local_linux": {
+      "where": "docker python:3.13-slim-bookworm (linux/amd64, image sha256:f0fa218d5b06), not the image of the app",
+      "how": "python -s backend/tests/probes/server_guard_probe.py <out> <mode>, PYTHONPATH=/w/backend/src",
+      "probes": {
+        "httpx": {
+          "allowed": 3,
+          "blocked": 1,
+          "canary_allowed": 2,
+          "canary_foreign": 0,
+          "claim_ok": true,
+          "error": "",
+          "events": [
+            "socket.connect"
+          ],
+          "foreign_outcome": "ConnectError",
+          "guard_installed": true,
+          "handshake_status": 200,
+          "handshake_version": "0.0.0-probe",
+          "mode": "httpx",
+          "seen": [
+            "socket.connect",
+            "socket.getaddrinfo"
+          ],
+          "target_source": "nc"
+        },
+        "socket": {
+          "allowed": 3,
+          "allowed_outcome": "connected",
+          "blocked": 1,
+          "canary_allowed": 1,
+          "canary_foreign": 0,
+          "error": "",
+          "events": [
+            "socket.connect"
+          ],
+          "foreign_outcome": "blocked",
+          "guard_installed": true,
+          "mode": "socket",
+          "seen": [
+            "socket.connect",
+            "socket.getaddrinfo"
+          ],
+          "target_source": "nc",
+          "unix_allowed": true
+        },
+        "control": {
+          "allowed": 3,
+          "allowed_outcome": "connected",
+          "blocked": 0,
+          "canary_allowed": 1,
+          "canary_foreign": 1,
+          "error": "",
+          "events": [],
+          "foreign_outcome": "connected",
+          "guard_installed": false,
+          "mode": "control",
+          "seen": [
+            "socket.connect"
+          ],
+          "target_source": "nc",
+          "unix_allowed": true
+        },
+        "bind": {
+          "allowed": 1,
+          "bind_named_with": "bound",
+          "bind_named_without": "blocked",
+          "bind_numeric": "bound",
+          "blocked": 1,
+          "canary_allowed": 0,
+          "canary_foreign": 0,
+          "error": "",
+          "events": [
+            "socket.getaddrinfo"
+          ],
+          "guard_installed": true,
+          "mode": "bind",
+          "seen": [
+            "socket.getaddrinfo"
+          ],
+          "target_source": "nc"
+        }
+      },
+      "bench": {
+        "events": 100000,
+        "plain_ms": 2,
+        "guard_ms": 14,
+        "extra_ms": 12,
+        "target_calls": 0
+      }
     },
-    "httpx": {
-     "allowed": 3,
-     "blocked": 1,
-     "canary_allowed": 2,
-     "canary_foreign": 0,
-     "claim_ok": true,
-     "error": "",
-     "events": [
-      "socket.connect"
-     ],
-     "exit": 0,
-     "foreign_outcome": "ConnectError",
-     "guard_installed": true,
-     "handshake_status": 200,
-     "handshake_version": "0.0.0-probe",
-     "mode": "httpx",
-     "seen": [
-      "socket.connect",
-      "socket.getaddrinfo"
-     ],
-     "target_source": "nc"
-    },
-    "socket": {
-     "allowed": 3,
-     "allowed_outcome": "connected",
-     "blocked": 1,
-     "canary_allowed": 1,
-     "canary_foreign": 0,
-     "error": "",
-     "events": [
-      "socket.connect"
-     ],
-     "exit": 0,
-     "foreign_outcome": "blocked",
-     "guard_installed": true,
-     "mode": "socket",
-     "seen": [
-      "socket.connect",
-      "socket.getaddrinfo"
-     ],
-     "target_source": "nc",
-     "unix_allowed": true
+    "local_windows": {
+      "httpx": "not measurable: asyncio on Windows connects its self pipe over TCP loopback, which the guard blocks; the server runs on Linux only (measured, see the raw log of this plan)"
     }
-   },
-   "arm64": {
-    "bench": {
-     "events": 100000,
-     "exit": [
-      0,
-      0
-     ],
-     "extra_ms": 21,
-     "guard_ms": 25,
-     "plain_ms": 4
+  },
+  "gap_l_02_15": {
+    "note": "L-02-15 and AR-02-15 (plan 02-37). Measured on run 48936382421 on c8fa5e3f2eb19f2704f6b6cd1c59fbb630130b87, both container jobs green. canary_hits of a jail answer carries sha256[:16] fingerprints (tests/canaries.py, DIGEST_CHARS=16), never a value, which is why the plaintext counts below can be zero while a hit is shown. A canary value of this run is 32 hex characters (openssl rand -hex 16), a fingerprint is 16, so the two cannot be confused.",
+    "run": 48936382421,
+    "sha": "c8fa5e3f2eb19f2704f6b6cd1c59fbb630130b87",
+    "amd64": {
+      "job": 150510609870,
+      "control": "read",
+      "canary_hits": 0,
+      "profiles": [
+        "detect",
+        "ocr",
+        "precheck",
+        "render",
+        "sanitize",
+        "soffice"
+      ],
+      "plaintext_hits_output": 0,
+      "plaintext_hits_answers": 0,
+      "plaintext_hits_measurements": 0,
+      "plaintext_search_controls": {
+        "output": 1,
+        "answers": 1,
+        "measurements": 1
+      },
+      "searched_lines": 27,
+      "readable_canary_hit": {
+        "readable": "read",
+        "control": "read",
+        "canary_hits": 1,
+        "as_expected": true
+      },
+      "masked_canary_lines": 57,
+      "words_of_32_hex_in_job_log": 0,
+      "container_tests": "58 passed, 2002 deselected in 590.86s"
     },
-    "bind": {
-     "allowed": 1,
-     "bind_named_with": "bound",
-     "bind_named_without": "blocked",
-     "bind_numeric": "bound",
-     "blocked": 1,
-     "canary_allowed": 0,
-     "canary_foreign": 0,
-     "error": "",
-     "events": [
-      "socket.getaddrinfo"
-     ],
-     "exit": 0,
-     "guard_installed": true,
-     "mode": "bind",
-     "seen": [
-      "socket.getaddrinfo"
-     ],
-     "target_source": "nc"
+    "arm64": {
+      "job": 150510610093,
+      "control": "read",
+      "canary_hits": 0,
+      "profiles": [
+        "detect",
+        "ocr",
+        "precheck",
+        "render",
+        "sanitize",
+        "soffice"
+      ],
+      "plaintext_hits_output": 0,
+      "plaintext_hits_answers": 0,
+      "plaintext_hits_measurements": 0,
+      "plaintext_search_controls": {
+        "output": 1,
+        "answers": 1,
+        "measurements": 1
+      },
+      "searched_lines": 27,
+      "readable_canary_hit": {
+        "readable": "read",
+        "control": "read",
+        "canary_hits": 1,
+        "as_expected": true
+      },
+      "masked_canary_lines": 57,
+      "words_of_32_hex_in_job_log": 0,
+      "container_tests": "57 passed, 1 skipped, 2002 deselected in 573.00s; the skip is test_container_soffice_risk.py:121, risk proof on amd64 only (job budget, quick 261129-7ze)"
     },
-    "control": {
-     "allowed": 3,
-     "allowed_outcome": "connected",
-     "blocked": 0,
-     "canary_allowed": 1,
-     "canary_foreign": 1,
-     "error": "",
-     "events": [],
-     "exit": 0,
-     "foreign_outcome": "connected",
-     "guard_installed": false,
-     "mode": "control",
-     "seen": [
-      "socket.connect"
-     ],
-     "target_source": "nc",
-     "unix_allowed": true
+    "old_run_plaintext_hits": {
+      "per_run": 120,
+      "per_value": 40,
+      "values_per_run": 3,
+      "format": "canary-app-<run_id>, canary-hp-<run_id>, canary-key-<run_id>: derivable from the run number by any reader of the workflow file",
+      "runs": [
+        46288391893,
+        48879865787,
+        48801760397
+      ],
+      "note": "Counted in the job logs of all three runs on 2026-12-12 with grep -oF on the three values of each run. 48801760397 was found by the counter-measurement of this plan and was not in the plan text: it is the container proof of wave 9, which 02-29-SUMMARY.md cites for AR-02-02. The values were worthless dummies, so there is no damage; what was wrong is the description of the gap, which read as a risk for a failing step while it was the state of every green run."
     },
-    "httpx": {
-     "allowed": 3,
-     "blocked": 1,
-     "canary_allowed": 2,
-     "canary_foreign": 0,
-     "claim_ok": true,
-     "error": "",
-     "events": [
-      "socket.connect"
-     ],
-     "exit": 0,
-     "foreign_outcome": "ConnectError",
-     "guard_installed": true,
-     "handshake_status": 200,
-     "handshake_version": "0.0.0-probe",
-     "mode": "httpx",
-     "seen": [
-      "socket.connect",
-      "socket.getaddrinfo"
-     ],
-     "target_source": "nc"
-    },
-    "socket": {
-     "allowed": 3,
-     "allowed_outcome": "connected",
-     "blocked": 1,
-     "canary_allowed": 1,
-     "canary_foreign": 0,
-     "error": "",
-     "events": [
-      "socket.connect"
-     ],
-     "exit": 0,
-     "foreign_outcome": "blocked",
-     "guard_installed": true,
-     "mode": "socket",
-     "seen": [
-      "socket.connect",
-      "socket.getaddrinfo"
-     ],
-     "target_source": "nc",
-     "unix_allowed": true
+    "new_run_masked_only": true,
+    "masking_note": "*** in the job log shows that ::add-mask:: works. It is no proof of tightness: the mask would also hide a value that a step leaked on purpose. The tightness proof is the container case, where the test process knows the values and searches its own output, answers and measurements for them (plaintext_hits_* above).",
+    "grep_control": {
+      "pattern": "\\b[0-9a-f]{32}\\b",
+      "hits_in_the_job_log": 0,
+      "hits_after_one_such_word_was_appended": 1,
+      "note": "The positive control was needed: the same search on the old run 48879865787 also gives 0, because the old values were not 32 hex characters. Zero alone would have proven nothing."
     }
-   },
-   "run": "https://github.com/street1983nk/nextcloud-pii-redaction/actions/runs/48879865787",
-   "sha": "9afd29db35546766d4ef829b7e2dd49431c1938a",
-   "local_linux": {
-    "where": "docker python:3.13-slim-bookworm (linux/amd64, image sha256:f0fa218d5b06), not the image of the app",
-    "how": "python -s backend/tests/probes/server_guard_probe.py <out> <mode>, PYTHONPATH=/w/backend/src",
-    "probes": {
-     "httpx": {
-      "allowed": 3,
-      "blocked": 1,
-      "canary_allowed": 2,
-      "canary_foreign": 0,
-      "claim_ok": true,
-      "error": "",
-      "events": [
-       "socket.connect"
-      ],
-      "foreign_outcome": "ConnectError",
-      "guard_installed": true,
-      "handshake_status": 200,
-      "handshake_version": "0.0.0-probe",
-      "mode": "httpx",
-      "seen": [
-       "socket.connect",
-       "socket.getaddrinfo"
-      ],
-      "target_source": "nc"
-     },
-     "socket": {
-      "allowed": 3,
-      "allowed_outcome": "connected",
-      "blocked": 1,
-      "canary_allowed": 1,
-      "canary_foreign": 0,
-      "error": "",
-      "events": [
-       "socket.connect"
-      ],
-      "foreign_outcome": "blocked",
-      "guard_installed": true,
-      "mode": "socket",
-      "seen": [
-       "socket.connect",
-       "socket.getaddrinfo"
-      ],
-      "target_source": "nc",
-      "unix_allowed": true
-     },
-     "control": {
-      "allowed": 3,
-      "allowed_outcome": "connected",
-      "blocked": 0,
-      "canary_allowed": 1,
-      "canary_foreign": 1,
-      "error": "",
-      "events": [],
-      "foreign_outcome": "connected",
-      "guard_installed": false,
-      "mode": "control",
-      "seen": [
-       "socket.connect"
-      ],
-      "target_source": "nc",
-      "unix_allowed": true
-     },
-     "bind": {
-      "allowed": 1,
-      "bind_named_with": "bound",
-      "bind_named_without": "blocked",
-      "bind_numeric": "bound",
-      "blocked": 1,
-      "canary_allowed": 0,
-      "canary_foreign": 0,
-      "error": "",
-      "events": [
-       "socket.getaddrinfo"
-      ],
-      "guard_installed": true,
-      "mode": "bind",
-      "seen": [
-       "socket.getaddrinfo"
-      ],
-      "target_source": "nc"
-     }
+  },
+  "l_02_01_measure": {
+    "note": "Plan 02-26 Task 3. The l_02_01_* keys below are copied unchanged from the artifacts sandbox-measurements-amd64 and sandbox-measurements-arm64 of run 48994039492 ('Sandbox and network proof', green on both architectures) on cfd34d9 (fix(02-26): die gesenkte Schwelle gilt nur dem Kind, dessen Gruppe waechst). Entered 2026-12-12.",
+    "run": "https://github.com/street1983nk/nextcloud-pii-redaction/actions/runs/48994039492",
+    "amd64": {
+      "l_02_01_churn_detect": {
+        "cpu_limit_s": 1805,
+        "cpu_s": 77.8,
+        "end": "timeout",
+        "forked": 100000,
+        "heartbeat_ms": 9,
+        "key": "l_02_01_churn_detect",
+        "left": 0,
+        "limit": 64,
+        "peak": 2,
+        "profile": "detect",
+        "rounds": 100,
+        "samples": 1178,
+        "wall_s": 60.0,
+        "watch": "-",
+        "zombies": 0
+      },
+      "l_02_01_churn_soffice": {
+        "cpu_limit_s": 125,
+        "cpu_s": 77.4,
+        "end": "timeout",
+        "forked": 99000,
+        "heartbeat_ms": 9,
+        "key": "l_02_01_churn_soffice",
+        "left": 0,
+        "limit": 64,
+        "peak": 2,
+        "profile": "soffice",
+        "rounds": 99,
+        "samples": 1178,
+        "wall_s": 60.0,
+        "watch": "-",
+        "zombies": 0
+      },
+      "l_02_01_count_cost": {
+        "calls": 20,
+        "flood_group": 1001,
+        "flood_ms": 3.052,
+        "flood_worst_ms": 4.448,
+        "forked": 1000,
+        "group": 6,
+        "key": "l_02_01_count_cost",
+        "poll_s": 0.25,
+        "share": 1.221,
+        "small_ms": 0.433,
+        "small_worst_ms": 0.678,
+        "zombies": 0
+      },
+      "l_02_01_count_cross": {
+        "after_full": 0,
+        "after_watcher": 0,
+        "forked": 5,
+        "full": 6,
+        "key": "l_02_01_count_cross",
+        "pgid": 204772,
+        "watcher": 6
+      },
+      "l_02_01_count_cross_after": {
+        "full": 0,
+        "pgid": 204772,
+        "watcher": 0
+      },
+      "l_02_01_flood_watch_detect": {
+        "before_ms": 20149,
+        "end": "exit=-9/signal=9",
+        "forked": 1000,
+        "heartbeat_group": 264,
+        "heartbeat_ms": 11,
+        "key": "l_02_01_flood_watch_detect",
+        "kill_ms_log": 243,
+        "kill_ms_sampler": 271,
+        "left": 0,
+        "peak": 910,
+        "profile": "detect",
+        "reason": "over_limit",
+        "samples": 9,
+        "timeout_s": 60.0,
+        "zombies": 0
+      },
+      "l_02_01_flood_watch_soffice": {
+        "before_ms": 20149,
+        "end": "exit=-9/signal=9",
+        "forked": 1000,
+        "heartbeat_group": 278,
+        "heartbeat_ms": 11,
+        "key": "l_02_01_flood_watch_soffice",
+        "kill_ms_log": 133,
+        "kill_ms_sampler": 239,
+        "left": 0,
+        "peak": 981,
+        "profile": "soffice",
+        "reason": "over_limit",
+        "samples": 10,
+        "timeout_s": 60.0,
+        "zombies": 0
+      },
+      "l_02_01_group_peak_detect": {
+        "factor": 64,
+        "key": "l_02_01_group_peak_detect",
+        "left": 0,
+        "limit": 64,
+        "ms": 17325,
+        "peak": 1,
+        "profile": "detect",
+        "reason": "-",
+        "samples": 341,
+        "work": "detect",
+        "zombies": 0
+      },
+      "l_02_01_group_peak_ocr": {
+        "factor": 64,
+        "key": "l_02_01_group_peak_ocr",
+        "left": 0,
+        "limit": 64,
+        "ms": 226,
+        "peak": 1,
+        "profile": "ocr",
+        "reason": "-",
+        "samples": 4,
+        "work": "probe",
+        "zombies": 0
+      },
+      "l_02_01_group_peak_precheck": {
+        "factor": 64,
+        "key": "l_02_01_group_peak_precheck",
+        "left": 0,
+        "limit": 64,
+        "ms": 585,
+        "peak": 1,
+        "profile": "precheck",
+        "reason": "-",
+        "samples": 11,
+        "work": "precheck",
+        "zombies": 0
+      },
+      "l_02_01_group_peak_render": {
+        "factor": 64,
+        "key": "l_02_01_group_peak_render",
+        "left": 0,
+        "limit": 64,
+        "ms": 1210,
+        "peak": 1,
+        "profile": "render",
+        "reason": "-",
+        "samples": 23,
+        "work": "render,placeholder",
+        "zombies": 0
+      },
+      "l_02_01_group_peak_sanitize": {
+        "factor": 64,
+        "key": "l_02_01_group_peak_sanitize",
+        "left": 0,
+        "limit": 64,
+        "ms": 473,
+        "peak": 1,
+        "profile": "sanitize",
+        "reason": "-",
+        "samples": 9,
+        "work": "sanitize",
+        "zombies": 0
+      },
+      "l_02_01_group_peak_soffice": {
+        "factor": 12,
+        "key": "l_02_01_group_peak_soffice",
+        "left": 0,
+        "limit": 64,
+        "ms": 2254,
+        "peak": 5,
+        "profile": "soffice",
+        "reason": "-",
+        "samples": 44,
+        "work": "product/sh-1.docx",
+        "zombies": 0
+      },
+      "l_02_01_product_watch": {
+        "at_peak": 4,
+        "doc": "sh-1.docx",
+        "key": "l_02_01_product_watch",
+        "left": 0,
+        "limit": 64,
+        "log": 0,
+        "ms": 2280,
+        "pages": 9,
+        "peak": 5,
+        "reason": "-",
+        "result": "review",
+        "soffice": "pdf",
+        "watch": "-",
+        "zombies": 0
+      },
+      "l_02_01_sensitivity": {
+        "at_peak": 4,
+        "doc": "sh-1.docx",
+        "key": "l_02_01_sensitivity",
+        "left": 0,
+        "limit": 0,
+        "on": "soffice",
+        "peak": 5,
+        "reason": "render_failed",
+        "result": "failed",
+        "watch": "over_limit",
+        "zombies": 0
+      }
     },
-    "bench": {
-     "events": 100000,
-     "plain_ms": 2,
-     "guard_ms": 14,
-     "extra_ms": 12,
-     "target_calls": 0
+    "arm64": {
+      "l_02_01_churn_detect": {
+        "cpu_limit_s": 1805,
+        "cpu_s": 71.5,
+        "end": "timeout",
+        "forked": 68000,
+        "heartbeat_ms": 7,
+        "key": "l_02_01_churn_detect",
+        "left": 0,
+        "limit": 64,
+        "peak": 2,
+        "profile": "detect",
+        "rounds": 68,
+        "samples": 1182,
+        "wall_s": 60.0,
+        "watch": "-",
+        "zombies": 0
+      },
+      "l_02_01_churn_soffice": {
+        "cpu_limit_s": 125,
+        "cpu_s": 71.5,
+        "end": "timeout",
+        "forked": 69000,
+        "heartbeat_ms": 7,
+        "key": "l_02_01_churn_soffice",
+        "left": 0,
+        "limit": 64,
+        "peak": 2,
+        "profile": "soffice",
+        "rounds": 69,
+        "samples": 1182,
+        "wall_s": 60.0,
+        "watch": "-",
+        "zombies": 0
+      },
+      "l_02_01_count_cost": {
+        "calls": 20,
+        "flood_group": 1001,
+        "flood_ms": 3.557,
+        "flood_worst_ms": 4.214,
+        "forked": 1000,
+        "group": 6,
+        "key": "l_02_01_count_cost",
+        "poll_s": 0.25,
+        "share": 1.423,
+        "small_ms": 0.445,
+        "small_worst_ms": 0.551,
+        "zombies": 0
+      },
+      "l_02_01_count_cross": {
+        "after_full": 0,
+        "after_watcher": 0,
+        "forked": 5,
+        "full": 6,
+        "key": "l_02_01_count_cross",
+        "pgid": 143715,
+        "watcher": 6
+      },
+      "l_02_01_count_cross_after": {
+        "full": 0,
+        "pgid": 143715,
+        "watcher": 0
+      },
+      "l_02_01_flood_watch_detect": {
+        "before_ms": 20149,
+        "end": "exit=-9/signal=9",
+        "forked": 0,
+        "heartbeat_group": 97,
+        "heartbeat_ms": 7,
+        "key": "l_02_01_flood_watch_detect",
+        "kill_ms_log": 212,
+        "kill_ms_sampler": 306,
+        "left": 0,
+        "peak": 739,
+        "profile": "detect",
+        "reason": "over_limit",
+        "samples": 9,
+        "timeout_s": 60.0,
+        "zombies": 0
+      },
+      "l_02_01_flood_watch_soffice": {
+        "before_ms": 20149,
+        "end": "exit=-9/signal=9",
+        "forked": 0,
+        "heartbeat_group": 109,
+        "heartbeat_ms": 7,
+        "key": "l_02_01_flood_watch_soffice",
+        "kill_ms_log": 211,
+        "kill_ms_sampler": 317,
+        "left": 0,
+        "peak": 718,
+        "profile": "soffice",
+        "reason": "over_limit",
+        "samples": 9,
+        "timeout_s": 60.0,
+        "zombies": 0
+      },
+      "l_02_01_group_peak_detect": {
+        "factor": 64,
+        "key": "l_02_01_group_peak_detect",
+        "left": 0,
+        "limit": 64,
+        "ms": 15781,
+        "peak": 1,
+        "profile": "detect",
+        "reason": "-",
+        "samples": 310,
+        "work": "detect",
+        "zombies": 0
+      },
+      "l_02_01_group_peak_ocr": {
+        "factor": 64,
+        "key": "l_02_01_group_peak_ocr",
+        "left": 0,
+        "limit": 64,
+        "ms": 207,
+        "peak": 1,
+        "profile": "ocr",
+        "reason": "-",
+        "samples": 4,
+        "work": "probe",
+        "zombies": 0
+      },
+      "l_02_01_group_peak_precheck": {
+        "factor": 64,
+        "key": "l_02_01_group_peak_precheck",
+        "left": 0,
+        "limit": 64,
+        "ms": 551,
+        "peak": 1,
+        "profile": "precheck",
+        "reason": "-",
+        "samples": 10,
+        "work": "precheck",
+        "zombies": 0
+      },
+      "l_02_01_group_peak_render": {
+        "factor": 64,
+        "key": "l_02_01_group_peak_render",
+        "left": 0,
+        "limit": 64,
+        "ms": 1141,
+        "peak": 1,
+        "profile": "render",
+        "reason": "-",
+        "samples": 22,
+        "work": "render,placeholder",
+        "zombies": 0
+      },
+      "l_02_01_group_peak_sanitize": {
+        "factor": 64,
+        "key": "l_02_01_group_peak_sanitize",
+        "left": 0,
+        "limit": 64,
+        "ms": 441,
+        "peak": 1,
+        "profile": "sanitize",
+        "reason": "-",
+        "samples": 8,
+        "work": "sanitize",
+        "zombies": 0
+      },
+      "l_02_01_group_peak_soffice": {
+        "factor": 12,
+        "key": "l_02_01_group_peak_soffice",
+        "left": 0,
+        "limit": 64,
+        "ms": 2154,
+        "peak": 5,
+        "profile": "soffice",
+        "reason": "-",
+        "samples": 42,
+        "work": "product/sh-1.docx",
+        "zombies": 0
+      },
+      "l_02_01_product_watch": {
+        "at_peak": 4,
+        "doc": "sh-1.docx",
+        "key": "l_02_01_product_watch",
+        "left": 0,
+        "limit": 64,
+        "log": 0,
+        "ms": 2150,
+        "pages": 9,
+        "peak": 5,
+        "reason": "-",
+        "result": "review",
+        "soffice": "pdf",
+        "watch": "-",
+        "zombies": 0
+      },
+      "l_02_01_sensitivity": {
+        "at_peak": 4,
+        "doc": "sh-1.docx",
+        "key": "l_02_01_sensitivity",
+        "left": 0,
+        "limit": 0,
+        "on": "soffice",
+        "peak": 5,
+        "reason": "render_failed",
+        "result": "failed",
+        "watch": "over_limit",
+        "zombies": 0
+      }
     }
-   },
-   "local_windows": {
-    "httpx": "not measurable: asyncio on Windows connects its self pipe over TCP loopback, which the guard blocks; the server runs on Linux only (measured, see the raw log of this plan)"
-   }
-  },
- "gap_l_02_15": {
-  "note": "L-02-15 and AR-02-15 (plan 02-37). Measured on run 48936382421 on c8fa5e3f2eb19f2704f6b6cd1c59fbb630130b87, both container jobs green. canary_hits of a jail answer carries sha256[:16] fingerprints (tests/canaries.py, DIGEST_CHARS=16), never a value, which is why the plaintext counts below can be zero while a hit is shown. A canary value of this run is 32 hex characters (openssl rand -hex 16), a fingerprint is 16, so the two cannot be confused.",
-  "run": 48936382421,
-  "sha": "c8fa5e3f2eb19f2704f6b6cd1c59fbb630130b87",
-  "amd64": {
-   "job": 150510609870,
-   "control": "read",
-   "canary_hits": 0,
-   "profiles": [
-    "detect",
-    "ocr",
-    "precheck",
-    "render",
-    "sanitize",
-    "soffice"
-   ],
-   "plaintext_hits_output": 0,
-   "plaintext_hits_answers": 0,
-   "plaintext_hits_measurements": 0,
-   "plaintext_search_controls": {
-    "output": 1,
-    "answers": 1,
-    "measurements": 1
-   },
-   "searched_lines": 27,
-   "readable_canary_hit": {
-    "readable": "read",
-    "control": "read",
-    "canary_hits": 1,
-    "as_expected": true
-   },
-   "masked_canary_lines": 57,
-   "words_of_32_hex_in_job_log": 0,
-   "container_tests": "58 passed, 2002 deselected in 590.86s"
-  },
-  "arm64": {
-   "job": 150510610093,
-   "control": "read",
-   "canary_hits": 0,
-   "profiles": [
-    "detect",
-    "ocr",
-    "precheck",
-    "render",
-    "sanitize",
-    "soffice"
-   ],
-   "plaintext_hits_output": 0,
-   "plaintext_hits_answers": 0,
-   "plaintext_hits_measurements": 0,
-   "plaintext_search_controls": {
-    "output": 1,
-    "answers": 1,
-    "measurements": 1
-   },
-   "searched_lines": 27,
-   "readable_canary_hit": {
-    "readable": "read",
-    "control": "read",
-    "canary_hits": 1,
-    "as_expected": true
-   },
-   "masked_canary_lines": 57,
-   "words_of_32_hex_in_job_log": 0,
-   "container_tests": "57 passed, 1 skipped, 2002 deselected in 573.00s; the skip is test_container_soffice_risk.py:121, risk proof on amd64 only (job budget, quick 261129-7ze)"
-  },
-  "old_run_plaintext_hits": {
-   "per_run": 120,
-   "per_value": 40,
-   "values_per_run": 3,
-   "format": "canary-app-<run_id>, canary-hp-<run_id>, canary-key-<run_id>: derivable from the run number by any reader of the workflow file",
-   "runs": [
-    46288391893,
-    48879865787,
-    48801760397
-   ],
-   "note": "Counted in the job logs of all three runs on 2026-12-12 with grep -oF on the three values of each run. 48801760397 was found by the counter-measurement of this plan and was not in the plan text: it is the container proof of wave 9, which 02-29-SUMMARY.md cites for AR-02-02. The values were worthless dummies, so there is no damage; what was wrong is the description of the gap, which read as a risk for a failing step while it was the state of every green run."
-  },
-  "new_run_masked_only": true,
-  "masking_note": "*** in the job log shows that ::add-mask:: works. It is no proof of tightness: the mask would also hide a value that a step leaked on purpose. The tightness proof is the container case, where the test process knows the values and searches its own output, answers and measurements for them (plaintext_hits_* above).",
-  "grep_control": {
-   "pattern": "\\b[0-9a-f]{32}\\b",
-   "hits_in_the_job_log": 0,
-   "hits_after_one_such_word_was_appended": 1,
-   "note": "The positive control was needed: the same search on the old run 48879865787 also gives 0, because the old values were not 32 hex characters. Zero alone would have proven nothing."
   }
- }
 }

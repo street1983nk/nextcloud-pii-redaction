@@ -151,7 +151,7 @@ Plans:
 
 **Wave 11** *(blocked on Wave 10 completion)*
 
-- [ ] 02-26-PLAN.md: L-02-01 Wächter gegen Gabelflut im Elternprozess, fail closed (Welle 11)
+- [x] 02-26-PLAN.md: L-02-01 Wächter gegen Gabelflut im Elternprozess, fail closed (Welle 11; abgeschlossen 2026-12-12, Lauf 48994039492)
 - [ ] 02-31-PLAN.md: L-02-09 eigener Grund protection_broken statt render_failed (Welle 11)
 
 **Wave 12** *(blocked on Wave 11 completion)*

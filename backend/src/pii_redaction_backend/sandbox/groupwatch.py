@@ -62,15 +62,27 @@ PGRP_INDEX: Final = 2
 # each. The measured flood of run 46288391893 reached 1001 processes in one
 # group. The value stays at least eight times over the normal need measured per
 # profile in tests/test_container_groupwatch.py (l_02_01_group_peak_*), so a
-# normal job can never reach it; the measured values of both architectures, the
-# date and the run URL are written in here after the measurement (plan 02-26,
-# Task 3).
+# normal job can never reach it. Measured 2026-12-12 on both architectures in
+# run 48994039492 on cfd34d90 (l_02_01_group_peak_*): detect, render, precheck,
+# sanitize and ocr peak at 1 process, soffice at 5 (real corpus file
+# product/sh-1.docx, oosplash plus soffice.bin and their helpers), so 64 is
+# 12 times the highest normal need against the required factor of 8. The ocr
+# value comes from a one-process probe until Tesseract is in the image
+# (L-02-13).
+# https://github.com/street1983nk/nextcloud-pii-redaction/actions/runs/48994039492
 GROUP_LIMIT: Final = 64
 
 # POLL_S: how often the group is counted. The cost of one count is measured as
-# l_02_01_count_cost (plan 02-26, Task 3); at a quarter of a second the load
-# stays under one percent of one core, and the kill comes at most POLL_S plus
-# the time of one count after the limit was passed.
+# l_02_01_count_cost in run 48994039492 on cfd34d90 (2026-12-12): with a flood
+# group of 1001 processes one count takes 3.052 ms on amd64 and 3.557 ms on
+# arm64 (worst 4.448 ms and 4.214 ms), which is 1.221 and 1.423 percent of one
+# core at this quarter-second cadence; a small group costs 0.433 and 0.445 ms.
+# The gate of 25 ms per count in the test is deliberately coarse. The kill
+# comes at most POLL_S plus the time of one count after the limit was passed.
+# One known limit of the cadence (Grenze 1 of the sampling, see AR-02-01): a
+# group that sits on its peak for only 150 to 200 ms is not reliably seen by a
+# 250 ms cadence; at_peak differed between architectures (3 vs 4) in run
+# 48971066288 before the threshold was moved off that window.
 POLL_S: Final = 0.25
 
 # What the watch gives back when it stepped in; None means it never did.

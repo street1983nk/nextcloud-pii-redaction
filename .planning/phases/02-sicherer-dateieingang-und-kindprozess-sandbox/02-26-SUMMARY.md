@@ -163,20 +163,22 @@ grep nach dem Zurückschreiben).
 
 | Wahrheit | Stand |
 |---|---|
-| Flut endet am Wächter in unter 2 s, im Container für detect und soffice gemessen | **offen, Messung geschrieben, nicht gelaufen** (Task 3, Push-Freigabe fehlt) |
+| Flut endet am Wächter in unter 2 s, im Container für detect und soffice gemessen | **belegt**: Lauf 48994039492 (cfd34d90), `l_02_01_flood_watch_*`: Kill 133 bis 317 ms nach Überschreiten der Schwelle (statt 20149 ms), beide Architekturen, reason=over_limit |
 | Sichtverlust beendet die Gruppe, Auftrag endet als render_failed, Zeile ohne Inhalt | belegt lokal: `test_a_count_that_cannot_be_read_ends_the_group_as_well`, `test_the_watcher_ends_a_child_and_its_group[_not_observable-not_observable]`, Logzeilen-Gate über `logs.ALLOWED_EXTRA` (`test_the_log_lines_of_the_watch_carry_nothing_but_the_three_allowed_keys`) |
 | Ausnahme der Wächteraufgabe beendet die Gruppe, nie stumm verschluckt | belegt lokal: `test_an_exception_of_the_count_never_leaves_the_watch`, plus Mutationsprobe 2 |
-| Wächter löst im Normalbetrieb nie aus (echte Korpusdatei, voller Produktweg) | **offen** (Messung `l_02_01_product_watch` geschrieben); lokal belegt ist der kleine Fall: `test_positive_control_a_short_child_under_the_limit_ends_with_success` |
-| Empfindlichkeitskontrolle feuert in derselben Messung | **offen** (Messung `l_02_01_sensitivity` geschrieben, zweiter Lauf mit Schwelle `peak - 1`) |
-| Grenze gemessen: Gabel-und-Ende-Kette hält die Gruppe klein und endet an RLIMIT_CPU oder Wanduhr | **offen** (Messung `l_02_01_churn_*` geschrieben); die Betriebsart selbst ist lokal belegt (`test_positive_control_the_churn_mode_forks_in_rounds_and_keeps_no_child`, läuft auf Linux) |
-| Herzschlag antwortet während der Flut, Tor 50 ms | **offen** (in `l_02_01_flood_watch_*` enthalten, Zusicherung steht im Test) |
-| 0 Reste und 0 Zombies nach dem Gruppen-Kill, amd64 und arm64 | **offen** für die neuen Läufe (Zusicherungen stehen in allen fünf Messungen) |
+| Wächter löst im Normalbetrieb nie aus (echte Korpusdatei, voller Produktweg) | **belegt**: Lauf 48994039492 (cfd34d90), `l_02_01_product_watch`: watch=-, result=review, Spitze 5, at_peak 4, sh-1.docx über den vollen Produktweg |
+| Empfindlichkeitskontrolle feuert in derselben Messung | **belegt**: Lauf 48994039492 (cfd34d90), `l_02_01_sensitivity` mit Schwelle 0 nur für soffice: watch=over_limit, result=failed, reason=render_failed, beide Architekturen (Weg dorthin: drei Befunde in den Läufen 48959082601, 48971066288, 48983485693, Fixes 813d177, 888bfe4, cfd34d9) |
+| Grenze gemessen: Gabel-und-Ende-Kette hält die Gruppe klein und endet an RLIMIT_CPU oder Wanduhr | **belegt**: Lauf 48994039492 (cfd34d90), `l_02_01_churn_*`: 68000 bis 100000 Gabeln in 60 s bei Gruppenspitze 2, end=timeout, 0 Reste, 0 Zombies, beide Architekturen |
+| Herzschlag antwortet während der Flut, Tor 50 ms | **belegt**: Lauf 48994039492 (cfd34d90), 7 bis 11 ms in `l_02_01_flood_watch_*` und 7 bis 9 ms in `l_02_01_churn_*` |
+| 0 Reste und 0 Zombies nach dem Gruppen-Kill, amd64 und arm64 | **belegt**: Lauf 48994039492 (cfd34d90), left=0 und zombies=0 in allen fünfzehn `l_02_01_*`-Zeilen beider Architekturen |
 | RLIMIT_NPROC in keinem Profil, bestehender Test bleibt grün | belegt: grep 0, `test_no_profile_ever_sets_the_process_count` grün |
 | Anfrage an AppAPI/HaRP liegt als Entwurf im Repo, nicht versendet | belegt: `02-26-APPAPI-REQUEST.md`, nichts verschickt, kein Issue eröffnet |
 
-Nichts davon ist als gemessen behauptet, was nicht gemessen ist. Deshalb sind
-`02-MEASUREMENTS.json` und `02-ACCEPTED-RISKS.md` in diesem Plan **absichtlich unverändert**:
-beide tragen Messwerte, und die gibt es erst nach dem freigegebenen Lauf (Task 3).
+Nichts davon ist als gemessen behauptet, was nicht gemessen ist. `02-MEASUREMENTS.json`
+(Abschnitt `l_02_01_measure`) und `02-ACCEPTED-RISKS.md` (Nachtrag AR-02-01) sind am
+12.12.2026 in Task 3 mit den Werten des grünen Laufs 48994039492 nachgeführt; bis dahin
+waren beide absichtlich unverändert, weil es die Messwerte erst nach dem freigegebenen
+Lauf gab.
 
 ## Abweichungen vom Plan
 
@@ -223,6 +225,23 @@ beide tragen Messwerte, und die gibt es erst nach dem freigegebenen Lauf (Task 3
    bringt pytests eigene Fixtures zu Fall (`tmp_path` ruft off-Windows `os.getuid`, Lauf zeigte
    10 errors). Stattdessen bekommt `groupwatch.sys` einen kleinen Namensraum mit nur
    `platform`. Begründung steht als Kommentar im Test.
+
+7. **[CI-Befund, Fix 813d177] `WatchLog.install` las `groupwatch.watch` zur Laufzeit.**
+   Der zweite Einbau im selben Test erbte den ersten Ersatz, TypeError auf beiden
+   Architekturen, die Empfindlichkeitskontrolle lief nie (Lauf 48959082601). Fix: `_REAL_WATCH`
+   wird beim Import festgehalten.
+
+8. **[CI-Befund, Fix 888bfe4] Schwelle 0 statt `peak - 1`.**
+   Die Kontrolle mit Schwelle `peak - 1` = 4 griff nur auf arm64: die Gruppe von soffice steht
+   nur 150 bis 200 ms auf ihrer Spitze 5 (at_peak 3 auf amd64, 4 auf arm64), der Wächter zählt
+   alle 250 ms. Eine Kontrolle auf diesem Fenster prüft zwei Uhren, nicht den Wächter (Lauf
+   48971066288). Fix: Schwelle 0, und `GroupPeak` liefert `at_peak` als Messwert statt als
+   Annahme; die früher geplante at_peak-Zahl war damit korrigiert.
+
+9. **[CI-Befund, Fix cfd34d9] Profilfilter: die gesenkte Schwelle gilt nur dem Kind, dessen Gruppe wächst.**
+   Schwelle 0 für JEDES Kind tötete das erste Kind, also die Vorprüfung, und der Auftrag endete
+   als failed/damaged statt render_failed (Lauf 48983485693). Fix: Schwelle nur für
+   `SENSITIVE_PROFILE` (soffice), die Messzeile trägt `on=<profil>`.
 
 ## Offene Punkte (Task 3, Checkpoint)
 
