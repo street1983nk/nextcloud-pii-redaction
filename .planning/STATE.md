@@ -3,9 +3,9 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: "Welle 10 zur Hälfte: 02-30 (L-02-07 Hinweis Besitzerschutz an der Prüfseite) ist abgeschlossen und zusammengeführt, nächster Schritt ist 02-37 (L-02-15 Kanarienwerte nie im Klartext in die CI-Ausgabe). Welle 9 ist vollständig belegt (02-29 und 02-33, vier grüne Läufe auf 9afd29d, deploy-harp auf elf Beinen). Ungepusht liegen der Doku-Commit defe1cb und 02-30. 02-25 Task 3 wartet weiter auf die Bilder aus 02-39. Zum Phasenabschluss offen: AR-02-02 neu fassen (Restwirkung nur noch PDF-Weg) und den fertig formulierten AR-02-04-Befund in 02-ACCEPTED-RISKS.md eintragen"
-last_updated: "2026-12-12T09:30:00.000Z"
-last_activity: 2026-12-12 -- 02-30 abgeschlossen und zusammengeführt (e5191bc, Owner gibt die Gruppe 8 mit drei Sätzen frei, Tor erst rot dann grün, Gegenprobe mit nur fr.js zurückgesetzt ergibt genau einen Befund, 2043 Tests nach dem Merge grün). Offen an 02-30: PHP-Lint und zehn PHPUnit-Methoden sind lokal unbelegbar, weil kein PHP installiert ist, das trägt erst php.yml
+stopped_at: "Welle 10: 02-30 ist fertig, 02-37 ist gebaut und zusammengeführt, aber sein Task 3 ist offen und braucht den CI-Lauf (Messwert gap_l_02_15, Abschnitt 11 des Rohlogs, SUMMARY, REQUIREMENTS fuer SAFE-01 und SAFE-04). Nächster Schritt nach dem Push ist diese Auswertung, dann Welle 11. Welle 9 ist vollständig belegt (02-29 und 02-33, vier grüne Läufe auf 9afd29d, deploy-harp auf elf Beinen). Ungepusht liegen der Doku-Commit defe1cb und 02-30. 02-25 Task 3 wartet weiter auf die Bilder aus 02-39. Zum Phasenabschluss offen: AR-02-02 neu fassen (Restwirkung nur noch PDF-Weg) und den fertig formulierten AR-02-04-Befund in 02-ACCEPTED-RISKS.md eintragen"
+last_updated: "2026-12-12T12:00:00.000Z"
+last_activity: 2026-12-12 -- 02-37 gebaut und zusammengeführt (3d5c247, ein Leseort fuer die Kanarien, Antwort nur als Hash, sandbox.yml erzeugt sie je Lauf zufällig und maskiert sie; 2063 Tests nach dem Merge grün, Exit 0). Befund: die Kanarienwerte standen in JEDEM grünen sandbox-Lauf im öffentlichen Log, selbst nachgezählt 120 Treffer je Lauf in 48879865787 und 48801760397, Ursache ist der env-Block je Schritt, GITHUB_ENV allein hätte nicht geholfen (an CERTS belegt, 20 Treffer). Dazu der flatternde Trace-Test behoben (d86b175), Ursache war eine an eine halbe Dumpzeile geklebte MARK-Zeile, nicht der Dumptakt
 progress:
   total_phases: 15
   completed_phases: 1
@@ -26,9 +26,9 @@ See: .planning/PROJECT.md (updated 2026-11-07)
 ## Current Position
 
 Phase: 2 of 15 (Sicherer Dateieingang und Kindprozess-Sandbox)
-Plan: 27 of 40 in current phase (02-01 bis 02-24, 02-29, 02-33 und 02-30 abgeschlossen; 02-25 Task 1 und 2 erledigt, Task 3 wartet auf 02-39; nächster Schritt 02-37)
-Status: Executing, Welle 10 zur Hälfte
-Last activity: 2026-12-12 -- 02-30 abgeschlossen und zusammengeführt
+Plan: 28 of 40 in current phase (02-01 bis 02-24, 02-29, 02-33 und 02-30 abgeschlossen; 02-37 gebaut und zusammengeführt, Task 3 wartet auf den CI-Lauf; 02-25 Task 1 und 2 erledigt, Task 3 wartet auf 02-39)
+Status: Executing, Welle 10 gebaut, Auswertung von 02-37 offen
+Last activity: 2026-12-12 -- 02-37 zusammengeführt, Auswertung nach dem CI-Lauf offen
 
 Progress: [██████████] 96%
 
