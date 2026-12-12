@@ -66,6 +66,21 @@ Summiert über die Zähler in den SKIPPED-Zeilen:
    4 O_PATH needs Linux
   ... Summe 99
 
+Bestätigungslauf nach dem letzten Commit, derselbe Befehl:
+
+  $ uv run pytest -q -rs -p no:cacheprovider > full2.txt 2>&1
+  PYTEST_EXIT=0
+  $ tail -1 full2.txt
+  2062 passed, 99 skipped in 15693.55s (4:21:33)
+  $ grep -c "warning" full2.txt
+  0
+
+Gleiche Zahlen, gleicher Exit-Code. Die Wanduhr von 4:21:33 gegen 1:58 im ersten
+Lauf ist nicht erklärt; der Lauf lief im Hintergrund, die Maschine war in dieser
+Zeit offenbar ausgebremst oder im Standby. Die Zahl steht hier, weil sie
+gemessen ist, taugt aber nicht als Aussage über die Laufzeit der Suite. Als
+Laufzeitangabe gilt der erste Lauf.
+
 
 2. STATISCHE TORE
 -----------------
