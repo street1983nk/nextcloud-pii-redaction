@@ -2390,5 +2390,92 @@
    "local_windows": {
     "httpx": "not measurable: asyncio on Windows connects its self pipe over TCP loopback, which the guard blocks; the server runs on Linux only (measured, see the raw log of this plan)"
    }
+  },
+ "gap_l_02_15": {
+  "note": "L-02-15 and AR-02-15 (plan 02-37). Measured on run 48936382421 on c8fa5e3f2eb19f2704f6b6cd1c59fbb630130b87, both container jobs green. canary_hits of a jail answer carries sha256[:16] fingerprints (tests/canaries.py, DIGEST_CHARS=16), never a value, which is why the plaintext counts below can be zero while a hit is shown. A canary value of this run is 32 hex characters (openssl rand -hex 16), a fingerprint is 16, so the two cannot be confused.",
+  "run": 48936382421,
+  "sha": "c8fa5e3f2eb19f2704f6b6cd1c59fbb630130b87",
+  "amd64": {
+   "job": 150510609870,
+   "control": "read",
+   "canary_hits": 0,
+   "profiles": [
+    "detect",
+    "ocr",
+    "precheck",
+    "render",
+    "sanitize",
+    "soffice"
+   ],
+   "plaintext_hits_output": 0,
+   "plaintext_hits_answers": 0,
+   "plaintext_hits_measurements": 0,
+   "plaintext_search_controls": {
+    "output": 1,
+    "answers": 1,
+    "measurements": 1
+   },
+   "searched_lines": 27,
+   "readable_canary_hit": {
+    "readable": "read",
+    "control": "read",
+    "canary_hits": 1,
+    "as_expected": true
+   },
+   "masked_canary_lines": 57,
+   "words_of_32_hex_in_job_log": 0,
+   "container_tests": "58 passed, 2002 deselected in 590.86s"
+  },
+  "arm64": {
+   "job": 150510610093,
+   "control": "read",
+   "canary_hits": 0,
+   "profiles": [
+    "detect",
+    "ocr",
+    "precheck",
+    "render",
+    "sanitize",
+    "soffice"
+   ],
+   "plaintext_hits_output": 0,
+   "plaintext_hits_answers": 0,
+   "plaintext_hits_measurements": 0,
+   "plaintext_search_controls": {
+    "output": 1,
+    "answers": 1,
+    "measurements": 1
+   },
+   "searched_lines": 27,
+   "readable_canary_hit": {
+    "readable": "read",
+    "control": "read",
+    "canary_hits": 1,
+    "as_expected": true
+   },
+   "masked_canary_lines": 57,
+   "words_of_32_hex_in_job_log": 0,
+   "container_tests": "57 passed, 1 skipped, 2002 deselected in 573.00s; the skip is test_container_soffice_risk.py:121, risk proof on amd64 only (job budget, quick 261129-7ze)"
+  },
+  "old_run_plaintext_hits": {
+   "per_run": 120,
+   "per_value": 40,
+   "values_per_run": 3,
+   "format": "canary-app-<run_id>, canary-hp-<run_id>, canary-key-<run_id>: derivable from the run number by any reader of the workflow file",
+   "runs": [
+    46288391893,
+    48879865787,
+    48801760397
+   ],
+   "note": "Counted in the job logs of all three runs on 2026-12-12 with grep -oF on the three values of each run. 48801760397 was found by the counter-measurement of this plan and was not in the plan text: it is the container proof of wave 9, which 02-29-SUMMARY.md cites for AR-02-02. The values were worthless dummies, so there is no damage; what was wrong is the description of the gap, which read as a risk for a failing step while it was the state of every green run."
+  },
+  "new_run_masked_only": true,
+  "masking_note": "*** in the job log shows that ::add-mask:: works. It is no proof of tightness: the mask would also hide a value that a step leaked on purpose. The tightness proof is the container case, where the test process knows the values and searches its own output, answers and measurements for them (plaintext_hits_* above).",
+  "grep_control": {
+   "pattern": "\\b[0-9a-f]{32}\\b",
+   "hits_in_the_job_log": 0,
+   "hits_after_one_such_word_was_appended": 1,
+   "note": "The positive control was needed: the same search on the old run 48879865787 also gives 0, because the old values were not 32 hex characters. Zero alone would have proven nothing."
   }
+ }
 }

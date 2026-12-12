@@ -147,7 +147,7 @@ Plans:
 **Wave 10** *(blocked on Wave 9 completion)*
 
 - [x] 02-30-PLAN.md: L-02-07 Hinweis, dass die Kopie den Besitzerschutz der Quelle nicht übernimmt (Welle 10)
-- [ ] 02-37-PLAN.md: L-02-15 Kanarienwerte nie im Klartext in die CI-Ausgabe (Welle 10)
+- [x] 02-37-PLAN.md: L-02-15 Kanarienwerte nie im Klartext in die CI-Ausgabe (Welle 10)
 
 **Wave 11** *(blocked on Wave 10 completion)*
 

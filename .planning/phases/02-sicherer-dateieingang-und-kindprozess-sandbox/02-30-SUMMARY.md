@@ -149,7 +149,9 @@ Keine der von Plan 02-37 deklarierten Dateien ist angefasst.
 ## Was lokal nicht belegbar ist
 
 - **`php -l`**: auf dieser Maschine ist kein PHP installiert (`php --version` -> `command not found`). Die fünf geänderten PHP-Dateien sind **nicht** von einem Parser gelesen worden. Ersatz, der kein Ersatz ist: die Diffs sind von Hand gegen Tabulatoren und Klammern geprüft (67 neue Zeilen beginnen mit Tabulator, 0 mit Leerzeichen), und `test_php_gates` liest dieselben Dateien und ist grün.
-- **`vendor/bin/phpunit`**: nicht lauffähig, `php/vendor` existiert nicht und PHP fehlt ohnehin. **Es wird hier keine PHPUnit-Zahl behauptet.** Die zehn neuen beziehungsweise erweiterten Testmethoden (Liste im Rohlog Abschnitt 7.9) sind lokal nicht gelaufen. Belegen kann sie nur der PHPUnit-Job von `php.yml` im Lauf nach dem vom Owner freigegebenen Push; `php.yml` filtert auf `php/**`, dieser Plan ändert PHP-Dateien, der Lauf startet also. Dasselbe gilt für den Job `php -l`.
+- **`vendor/bin/phpunit`**: nicht lauffähig, `php/vendor` existiert nicht und PHP fehlt ohnehin. Lokal wurde hier keine PHPUnit-Zahl behauptet; die zehn neuen beziehungsweise erweiterten Testmethoden (Liste im Rohlog Abschnitt 7.9) sind lokal nicht gelaufen. **Nachgetragen am 12.12.2026 aus Lauf 48936382047** (`php.yml` auf `c8fa5e3`, success): `php -l` meldet "No syntax errors detected" für alle PHP-Dateien, und `PHPUnit over the PHP app` endet mit `OK (350 tests, 3089 assertions)`.
+
+  Die Zuordnung auf diesen Plan geht über die Zählung, weil der Job keine Methodennamen ausgibt: der Lauf davor (48801760530 auf `61709f9`, derselbe Workflow) zeigt `OK (346 tests, 3032 assertions)`. Also plus 4 Tests und plus 57 Zusicherungen. Vier ist genau die Zahl der neuen Methoden (`git diff` über `php/tests` zählt vier neue `public function test`-Zeilen), die 57 zusätzlichen Zusicherungen tragen die sechs erweiterten Methoden. Zwischen den beiden Läufen ändert nur dieser Plan PHP-Dateien, 02-37 fasst keine an, die Differenz ist also zuordenbar. Methodennamen belegt der Lauf nicht; das wäre erst mit `--testdox` zu haben.
 - **Die Karte im Browser**, in allen Breiten und Farbschemata: Plan 02-39 (so im Plan vorgesehen).
 - **Das Erscheinen ohne Neuladen an einer echten Instanz**: braucht `nextcloud/server`, also CI oder eine laufende Instanz.
 
@@ -165,13 +167,13 @@ Keine der von Plan 02-37 deklarierten Dateien ist angefasst.
 | `grep -c "Set them again in the copy before handing it out"` je Katalogdatei genau 1 | erfüllt, acht Dateien je 1 |
 | Karte zwischen Makro-Karte und Aktionsblock | erfüllt: 114 Makro, 124 neue Karte, 130 Aktionen, alle im isReady-Block |
 | `npm run build` ohne Fehler, test_ui_assets grün | erfüllt, Exit 0 |
-| PHPUnit-Job von php.yml grün, Lauf-Nummer ins SUMMARY | **offen**, braucht den Push nach Owner-Freigabe; keine Lauf-Nummer vorhanden und keine behauptet |
+| PHPUnit-Job von php.yml grün, Lauf-Nummer ins SUMMARY | erfüllt: Lauf **48936382047** auf `c8fa5e3`, success. `php -l` ohne Syntaxfehler über alle PHP-Dateien, `PHPUnit over the PHP app` `OK (350 tests, 3089 assertions)` |
 
 ## Erfolgskriterium des Plans
 
 "Eine Review einer nur besitzergeschützten PDF zeigt den freigegebenen Hinweis in der Sprache des Nutzers; ohne das Ereignis erscheint keine Karte; der Protokolleintrag bleibt."
 
-Der dritte Teil ist lokal belegt (das Ereignis ist unverändert, und der neue PHPUnit-Test prüft, dass es genau einmal im Protokoll steht). Die ersten zwei Teile sind in PHP und in der Vue gebaut und durch die PHPUnit-Tests und das Katalogtor abgedeckt, aber erst nach dem CI-Lauf von `php.yml` und nach dem Bild aus Plan 02-39 vollständig belegt. Bis dahin steht hier keine Behauptung mehr als das.
+Der dritte Teil ist lokal belegt (das Ereignis ist unverändert, und der neue PHPUnit-Test prüft, dass es genau einmal im Protokoll steht). Die ersten zwei Teile sind in PHP und in der Vue gebaut und durch die PHPUnit-Tests und das Katalogtor abgedeckt, Der CI-Lauf von `php.yml` ist nachgetragen (48936382047, `OK (350 tests, 3089 assertions)`, `php -l` sauber), die zwei Teile sind damit auf der Code- und Testebene belegt. Offen bleibt allein das Bild aus Plan 02-39: dass die Karte im Browser so aussieht und in allen Breiten und Farbschemata steht, zeigt kein PHPUnit-Lauf.
 
 ## Self-Check: PASSED
 

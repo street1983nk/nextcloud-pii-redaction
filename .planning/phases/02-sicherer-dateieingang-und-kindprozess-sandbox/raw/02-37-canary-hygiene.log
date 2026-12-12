@@ -7,7 +7,8 @@ WAS HIER STEHT
 Abschnitte 1 bis 7 sind am 12.12.2026 lokal gemessen, jeder mit Befehl und
 Ausgabe. Abschnitt 8 nennt ausdrücklich, was lokal NICHT belegbar ist und auf
 den CI-Lauf wartet; dort steht keine Zahl und keine Lauf-Nummer, solange der
-Lauf nicht existiert. Abschnitt 9 hält drei Planangaben fest, die die Messung
+Lauf nicht existiert. Abschnitt 11, am 12.12.2026 ergänzt, beantwortet die
+vier Punkte aus Abschnitt 8 am Lauf 48936382421, je Zeile mit Lauf-Nummer. Abschnitt 9 hält drei Planangaben fest, die die Messung
 widerlegt hat, darunter eine, die den Kern dieses Plans betrifft.
 
 In dieser Datei steht kein Kanarienwert. Wo ein Wert gemeint ist, steht seine
@@ -302,10 +303,10 @@ Gruppe mit. Beleg an einer Variablen, die sandbox.yml schon heute so setzt
 
 20 Vorkommen von CERTS, also je Schritt nach dem Setzen, genau wie beim
 env-Block des Jobs. Daraus folgt: das Verschieben der drei Werte aus dem
-env-Block in GITHUB_ENV allein würde das Leck NICHT schliessen. Tragend ist
+env-Block in GITHUB_ENV allein würde das Leck NICHT schließen. Tragend ist
 allein "::add-mask::"; danach steht in derselben Zeile *** statt des Werts.
 Darum macht dieser Plan beides, und darum ist die Maskierung nicht Beiwerk,
-sondern die Massnahme.
+sondern die Maßnahme.
 
 
 8. WAS LOKAL NICHT BELEGBAR IST
@@ -346,7 +347,7 @@ keine Zahl und keine Lauf-Nummer, bis der Lauf existiert.
 (2) Task 1 Aktion (4) schreibt wortwörtlich den Aufruf
     canaries.matches_environment("APP_SECRET", "PII_CANARY_SECRET") vor. Das
     widerspricht dem eigenen Abnahmekriterium desselben Tasks, nach dem
-    grep -rn "PII_CANARY" backend/tests ci ausserhalb von canaries.py und
+    grep -rn "PII_CANARY" backend/tests ci außerhalb von canaries.py und
     test_canary_hygiene.py 0 Zeilen melden muss: der vorgeschriebene Aufruf
     nennt den Namen und ergibt zwei Zeilen. Gelöst über das benannte Paar
     canaries.SERVER_SECRET_PAIR, das nur in canaries.py steht. Damit sind
@@ -368,7 +369,7 @@ keine Zahl und keine Lauf-Nummer, bis der Lauf existiert.
 10. EIGENE FEHLER WÄHREND DER AUSFÜHRUNG
 ----------------------------------------
 (1) Der erste Entwurf des Erzeugungsschritts trug den alten Wert als Beispiel
-    im Kommentar, einschliesslich des Ausdrucks github.run_id. Damit meldete
+    im Kommentar, einschließlich des Ausdrucks github.run_id. Damit meldete
     grep -c "github.run_id" sandbox.yml 1 statt 0, und die neue Regel (a)
     hätte angeschlagen. Kommentar umformuliert auf "built from the run number
     of the job"; danach 0 (Abschnitt 5).
@@ -386,5 +387,124 @@ keine Zahl und keine Lauf-Nummer, bis der Lauf existiert.
 
 11. ERGEBNISSE DES CI-LAUFS
 ---------------------------
-Offen. Dieser Abschnitt wird nach der Owner-Freigabe und dem Push ergänzt, je
-Zeile mit Lauf-Nummer. Bis dahin steht hier nichts, auch keine Lauf-Nummer.
+Gemessen am 12.12.2026 auf Lauf 48936382421 (Sandbox and network proof) auf
+SHA c8fa5e3f2eb19f2704f6b6cd1c59fbb630130b87. Jobs: 150510609870 amd64,
+150510610093 arm64, beide success. Das Log wurde einmal geholt und lokal
+ausgewertet:
+
+  $ gh run view 48936382421 --log > sb_c8fa5e3.log
+  $ wc -l sb_c8fa5e3.log
+  7187
+
+Auch hier steht kein Kanarienwert, nur Form und Zähler.
+
+(1) Der Schritt läuft auf beiden Runnern. Lauf 48936382421, beide Jobs grün;
+    der Schritt "Make the canaries for this run" steht im Log vor der
+    Zertifikatsablage und vor jedem docker run.
+
+      $ grep -nE "CANARY_(SECRET|HP|KEY): \*\*\*" sb_c8fa5e3.log | head -3
+      172:Container suite amd64 |   CANARY_SECRET: ***
+      173:Container suite amd64 |   CANARY_HP: ***
+      174:Container suite amd64 |   CANARY_KEY: ***
+
+(2) Die zwei neuen Containerfälle sind grün, auf beiden Architekturen. Je eine
+    Zeile aus Lauf 48936382421:
+
+      Zeile 3273 (amd64, Job 150510609870):
+        JAIL-CANARY-CONTROL profile=detect readable=read control=read
+        canary_hits=1 as_expected=ja
+      Zeile 3275 (amd64, Job 150510609870):
+        JAIL-PLAINTEXT output=0 answers=0 measurements=0 searched_lines=27
+        profiles=6 control=ja
+      Zeile 6844 (arm64, Job 150510610093):
+        JAIL-CANARY-CONTROL profile=detect readable=read control=read
+        canary_hits=1 as_expected=ja
+      Zeile 6846 (arm64, Job 150510610093):
+        JAIL-PLAINTEXT output=0 answers=0 measurements=0 searched_lines=27
+        profiles=6 control=ja
+
+    control=ja ist die Positivkontrolle im Test selbst: dieselbe Suche findet
+    den eingesetzten Wert in jedem der drei Texte genau einmal
+    (plaintext_search_controls: output 1, answers 1, measurements 1 in beiden
+    Messartefakten). Ohne diese Eins wären die drei Nullen wertlos.
+
+    canary_hits=1 der lesbaren Kanarie ist ein Fingerabdruck, kein Wert:
+    tests/canaries.py bildet sha256[:16], also 16 Hexzeichen, ein Kanarienwert
+    dieses Laufs hat 32 (openssl rand -hex 16). Deshalb kann in derselben
+    Messdatei ein Treffer stehen und plaintext_hits_measurements=0 gelten.
+
+    Testzahlen der Containerläufe:
+
+      Zeile 3332 (amd64): 58 passed, 2002 deselected in 590.86s (0:09:50)
+      Zeile 6905 (arm64): 57 passed, 1 skipped, 2002 deselected in 573.00s
+      Zeile 6904 (arm64): SKIPPED [1] tests/test_container_soffice_risk.py:121:
+        risk proof on amd64 only: job budget, quick 261129-7ze
+
+    Die Übersprungene ist der bekannte, gewollte amd64-Fall aus Quick
+    261129-7ze, nicht einer der beiden neuen. 58 statt der 56 vor diesem Plan:
+    genau die zwei neuen Fälle.
+
+(3) Die JAIL-READ-Zeilen tragen canary_hits=0 und control=read, sechs Profile
+    je Architektur, zwölf Zeilen:
+
+      $ grep -c "JAIL-READ" sb_c8fa5e3.log
+      12
+      $ grep -c "JAIL-READ.*control=read.*canary_hits=0" sb_c8fa5e3.log
+      12
+
+    Zeilen 3240, 3244, 3248, 3252, 3256, 3260 (amd64, Job 150510609870) und
+    6811, 6815, 6819, 6823, 6827, 6831 (arm64, Job 150510610093), in der
+    Reihenfolge detect, ocr, precheck, render, sanitize, soffice. Beispiel
+    Zeile 3240:
+
+      JAIL-READ profile=detect control=read frpc_environ=denied
+      server_environ=denied frpc_toml=denied client_key=denied
+      state_db=missing foreign_file=denied foreign_listing=denied env_ok=ja
+      canary_hits=0
+
+(4) MASKIERUNGSBELEG, NICHT DICHTHEITSBELEG. Im neuen Log steht die maskierte
+    Form, 57 Zeilen je Architektur, und kein Wort aus 32 Hexzeichen:
+
+      $ grep -c "CANARY_(SECRET|HP|KEY): \*\*\*" (je Job)
+      amd64: 57
+      arm64: 57
+      $ grep -cE "\b[0-9a-f]{32}\b" sb_c8fa5e3.log
+      0
+
+    Die Null allein belegt nichts, deshalb die Positivkontrolle: ein mit
+    openssl rand -hex 16 erzeugtes Wort an eine Kopie des Logs angehängt,
+    dieselbe Suche:
+
+      $ grep -cE "\b[0-9a-f]{32}\b" sb_kontrolle.log
+      1
+      $ grep -cE "\b[0-9a-f]{32}\b" sb_c8fa5e3.log
+      0
+
+    Diese Kontrolle war nötig und hat eine falsche Annahme aufgedeckt: die
+    gleiche Suche am ALTEN Lauf 48879865787 gibt ebenfalls 0, obwohl dort 120
+    Werte im Klartext stehen. Die alten Werte hatten nicht die Form von 32
+    Hexzeichen, sondern canary-app-{run}, canary-hp-{run}, canary-key-{run}.
+    Ein Scan auf die neue Form hätte die alte Lücke also nie gefunden.
+
+    Was die Maskierung nicht kann, bleibt wahr: GitHub ersetzt die Werte
+    strukturbedingt. Ein verseuchter Schritt würde im Log genauso *** zeigen.
+    Der Dichtheitsbeleg ist (2).
+
+(5) ZÄHLUNG DER ALTEN LÜCKE, mit der Form der alten Werte statt der neuen:
+
+      $ grep -oE "canary-(app|hp|key)-<run>" <log des Laufs> | wc -l
+      46288391893: 120   (6809 Zeilen)
+      48879865787: 120   (6899 Zeilen)
+      48801760397: 120   (6819 Zeilen)
+
+    Je Wert 40 Vorkommen, drei Werte, also 120 je Lauf. 48801760397 stand
+    nicht im Plan: das ist der Containerbeleg der Welle 9, auf den
+    02-29-SUMMARY.md für AR-02-02 verweist. Die Werte waren wertlose
+    Attrappen, der Schaden ist null; falsch war die Beschreibung der Lücke,
+    die wie ein Risiko für den Fehlerfall klang, während es der Zustand jedes
+    grünen Laufs war.
+
+(6) Die alte Form kommt im neuen Lauf nicht mehr vor:
+
+      $ grep -oE "canary-(app|hp|key)-[0-9]+" sb_c8fa5e3.log | sort -u | wc -l
+      0
