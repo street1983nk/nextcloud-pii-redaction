@@ -153,12 +153,14 @@ def test_the_flood_probe_refuses_wrong_arguments_and_any_limit_over_its_cap(argv
     assert _flood().parse(argv) is None
 
 
-def test_the_flood_probe_takes_a_bounded_limit_and_the_setsid_word() -> None:
+def test_the_flood_probe_takes_a_bounded_limit_and_its_two_mode_words() -> None:
     probe = _flood()
     assert probe.HARD_LIMIT == 2000
     assert FLOOD_LIMIT <= probe.HARD_LIMIT
-    assert probe.parse(["2000", "600", "/abs/out.json"]) == (2000, 600.0, "/abs/out.json", False)
-    assert probe.parse(["3", "0.5", "/abs/out.json", "setsid"]) == (3, 0.5, "/abs/out.json", True)
+    assert probe.parse(["2000", "600", "/abs/out.json"]) == (2000, 600.0, "/abs/out.json", False, False)
+    assert probe.parse(["3", "0.5", "/abs/out.json", "setsid"]) == (3, 0.5, "/abs/out.json", True, False)
+    # Plan 02-26: the fork and exit chain, the one mode the group watcher cannot see.
+    assert probe.parse(["3", "0.5", "/abs/out.json", "churn"]) == (3, 0.5, "/abs/out.json", False, True)
 
 
 @LINUX_ONLY
@@ -182,6 +184,23 @@ def test_positive_control_the_flood_probe_forks_exactly_its_limit(tmp_path: Path
     assert len(set(answer["children"])) == 3
     assert answer["pgid"] == answer["pid"]
     assert not out.with_name("flood.json.tmp").exists()
+
+
+@LINUX_ONLY
+def test_positive_control_the_churn_mode_forks_in_rounds_and_keeps_no_child(tmp_path: Path) -> None:
+    # Plan 02-26: every child ends at once and is collected, so the group of the
+    # probe never grows; the count of what it did still has to be there.
+    out = tmp_path / "churn.json"
+    argv = [sys.executable, "-I", str(FLOOD), "5", "0.5", str(out), "churn"]
+    result = subprocess.run(argv, check=False, timeout=120, start_new_session=True)  # noqa: S603 - the probe here
+    assert result.returncode == 0
+    answer = json.loads(out.read_text(encoding="utf-8"))
+    assert answer["done"] is True
+    assert answer["churn"] is True
+    assert answer["rounds"] >= 1
+    assert answer["forked"] >= answer["rounds"], answer
+    assert answer["error"] is None
+    assert answer["children"] == [], "a churn child is collected, never kept"
 
 
 @LINUX_ONLY

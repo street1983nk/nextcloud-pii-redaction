@@ -84,6 +84,7 @@ Lines in the job log:
 import asyncio
 import contextlib
 import errno
+import functools
 import json
 import logging
 import os
@@ -105,7 +106,7 @@ from fastapi import FastAPI
 
 from pii_redaction_backend import APP_ID, companion
 from pii_redaction_backend.api import status as status_api
-from pii_redaction_backend.sandbox import landlock, probe
+from pii_redaction_backend.sandbox import groupwatch, landlock, probe
 from pii_redaction_backend.sandbox.profiles import PROFILES
 from pii_redaction_backend.sandbox.reaper import become_subreaper
 from pii_redaction_backend.workers import child, soffice
@@ -142,6 +143,9 @@ DECOY_WAIT_S: Final = 1.0
 FLOOD_PROFILES: Final = ("detect", "soffice")
 # Bounded: the probe refuses more than 2000, this test asks for half of it.
 FLOOD_LIMIT: Final = 1000
+# The probe and its children: what the group watcher must stay above here, so
+# this test keeps measuring the group kill at the wall clock (plan 02-26).
+FLOOD_HEADROOM: Final = 2
 FLOOD_HOLD_S: Final = 120.0
 FLOOD_TIMEOUT_S: Final = 20.0
 FIRST_ANSWER_S: Final = 15.0
@@ -534,9 +538,17 @@ async def test_ar_02_03_a_jailed_child_signals_neither_the_server_nor_frpc(
 
 @pytest.mark.parametrize("profile", FLOOD_PROFILES)
 async def test_ar_02_01_a_fork_flood_in_the_jail_ends_at_the_group_kill(
-    profile: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    profile: str, tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     assert become_subreaper()
+    # This is the measurement without the watcher of plan 02-26: the group kill
+    # at the wall clock, the "before" value of L-02-01 (20149 ms in run
+    # 46288391893). The limit is lifted over the whole flood on purpose, so the
+    # watcher cannot end it earlier; what it does instead is measured in
+    # tests/test_container_groupwatch.py.
+    monkeypatch.setattr(
+        child.groupwatch, "watch", functools.partial(groupwatch.watch, limit=FLOOD_LIMIT + FLOOD_HEADROOM)
+    )
     out = tmp_path / "flood.json"
     args = [sys.executable, "-I", str(FLOOD), str(FLOOD_LIMIT), str(FLOOD_HOLD_S), str(out)]
     started = time.monotonic()
