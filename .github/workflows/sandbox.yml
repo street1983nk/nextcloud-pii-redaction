@@ -47,16 +47,34 @@ jobs:
             runner: ubuntu-24.04
           - arch: arm64
             runner: ubuntu-24.04-arm
-    env:
-      CANARY_SECRET: canary-app-${{ github.run_id }}
-      CANARY_HP: canary-hp-${{ github.run_id }}
-      CANARY_KEY: canary-key-${{ github.run_id }}
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The run only reads the tree; no token stays in .git/config.
           persist-credentials: false
+
+      # The three dummies the container proofs hunt for. Until plan 02-37 they were
+      # built from the run number of the job, so a reader of this file knew every
+      # value of every run without any leak at all (AR-02-15, T-02-97). Now openssl
+      # makes them per run, and ::add-mask:: tells the runner to replace them with ***
+      # wherever they would reach the log, so a red step shows the mask and not a value
+      # (L-02-15). No step echoes a value: the three lines below go into GITHUB_ENV,
+      # and the certificate folder writes the key into a file through sudo tee.
+      # This step stands before the certificate folder and before every docker run,
+      # because every container is started with these values.
+      - name: Make the canaries for this run
+        run: |
+          set -euo pipefail
+          CANARY_SECRET="$(openssl rand -hex 16)"
+          CANARY_HP="$(openssl rand -hex 16)"
+          CANARY_KEY="$(openssl rand -hex 16)"
+          echo "::add-mask::${CANARY_SECRET}"
+          echo "::add-mask::${CANARY_HP}"
+          echo "::add-mask::${CANARY_KEY}"
+          echo "CANARY_SECRET=${CANARY_SECRET}" >> "${GITHUB_ENV}"
+          echo "CANARY_HP=${CANARY_HP}" >> "${GITHUB_ENV}"
+          echo "CANARY_KEY=${CANARY_KEY}" >> "${GITHUB_ENV}"
 
       - name: Set up buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1

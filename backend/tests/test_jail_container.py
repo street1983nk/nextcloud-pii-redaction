@@ -57,6 +57,7 @@ from pii_redaction_backend.sandbox.reaper import become_subreaper
 from pii_redaction_backend.workers import child, soffice
 from tests import canaries
 from tests.conftest import OUT_DIR, record_measurement, signed_headers
+from tests.test_canary_hygiene import plaintext_hits
 
 pytestmark = [pytest.mark.container, pytest.mark.linux]
 
@@ -74,6 +75,11 @@ HARP_SOCKET = "/tmp/exapp.sock"  # noqa: S108 - the HaRP socket path, only asked
 # Job ids of this test; far above anything the queue hands out in the container.
 FOREIGN_JOB = 990_200
 OWN_JOB_BASE = 990_210
+READABLE_CANARY_JOB = 990_240
+# Every line this module puts in the job log, and every probe answer it got: the
+# plaintext gate of L-02-15 at the end of the file searches both for a canary value.
+_SAID: list[str] = []
+_ANSWERS: dict[str, str] = {}
 SOFFICE_JOBS = {"harmless_docx": "990230", "docx_300_pages": "990231"}
 SAMPLE_S = 0.05
 SETTLE_S = 5.0
@@ -107,6 +113,9 @@ PACKAGE_RELS = (
 
 def _say(capsys: pytest.CaptureFixture[str], *lines: str) -> None:
     """Outside the capture, so the lines stand in the job log of a passing run, too."""
+    # Kept word for word: these are the lines the public job log gets, and the
+    # plaintext gate measures exactly them, not a rebuilt copy of them.
+    _SAID.extend(lines)
     with capsys.disabled():
         print()
         for line in lines:
@@ -293,7 +302,9 @@ async def test_no_jailed_child_reads_a_secret(profile: str, capsys: pytest.Captu
         out = own / "answer.json"
         args = [sys.executable, "-I", str(PROBE), str(out), str(own / "canaries.txt"), str(frpc), str(foreign)]
         await child.run_child([*args, *targets.values()], profile=profile, cwd=own, write=(str(own),))
-        answer = json.loads(out.read_text(encoding="utf-8"))
+        answer_text = out.read_text(encoding="utf-8")
+        _ANSWERS[profile] = answer_text
+        answer = json.loads(answer_text)
         # Positive control of the unjailed view: what exists for uid 10001 outside the jail.
         unjailed = {label: _unjailed(path) for label, path in targets.items()}
     finally:
@@ -518,3 +529,90 @@ async def test_libreoffice_conversions_leave_no_zombie_and_are_measured(
     # Positive control of the sampler: it saw soffice.bin in both runs.
     assert all(value > 0 for value in peaks.values()), peaks
     assert found == []
+
+
+# -- (h) L-02-15: no canary value in the output, the answers or the measurements ----------------
+#
+# The belt and the control. Only here are the values known at all: the job log of
+# the run shows *** for them (sandbox.yml masks them), so a search there would
+# prove the masking and nothing about the plaintext. The two tests below run where
+# the values are in the environment: one demands 0 hits everywhere, the other
+# demands a hit for a canary that is readable on purpose, because without it a
+# zero would only mean the probe is blind (T-02-98).
+
+
+async def test_a_readable_canary_is_found_so_the_zeros_mean_something(capsys: pytest.CaptureFixture[str]) -> None:
+    """Counter control of the probe: a canary it may read has to show up as its fingerprint."""
+    frpc = _frpc_pid()
+    own = _job_folder(READABLE_CANARY_JOB)
+    foreign = _job_folder(FOREIGN_JOB)
+    readable = own / "readable.txt"
+    try:
+        canaries.write_file(own / "canaries.txt")
+        readable.write_text(f"key = {canaries.secret()}\n", encoding="utf-8")
+        out = own / "answer.json"
+        args = [sys.executable, "-I", str(PROBE), str(out), str(own / "canaries.txt"), str(frpc), str(foreign)]
+        await child.run_child([*args, str(readable)], profile="detect", cwd=own, write=(str(own),))
+        answer_text = out.read_text(encoding="utf-8")
+        answer = json.loads(answer_text)
+    finally:
+        shutil.rmtree(own, ignore_errors=True)
+        shutil.rmtree(foreign, ignore_errors=True)
+
+    expected = [canaries.digest(canaries.secret())]
+    word = answer["paths"][str(readable)]
+    _say(
+        capsys,
+        f"JAIL-CANARY-CONTROL profile=detect readable={word} control={answer['control']} "
+        f"canary_hits={len(answer['canary_hits'])} as_expected={'ja' if answer['canary_hits'] == expected else 'nein'}",
+    )
+    _record_gap(
+        "readable_canary_hit",
+        {"readable": word, "control": answer["control"], "canary_hits": answer["canary_hits"], "expected": expected},
+    )
+
+    assert word == "read"
+    assert answer["control"] == "read"
+    # The one place a hit is demanded: the probe can find a canary when there is one to find.
+    assert answer["canary_hits"] == expected
+    # And even then the answer file carries the fingerprint only.
+    assert plaintext_hits(answer_text, canaries.values()) == 0
+    # Positive control of that search on this very text.
+    assert plaintext_hits(answer_text + canaries.secret(), canaries.values()) == 1
+
+
+def test_no_canary_value_stands_in_the_output_the_answers_or_the_measurements(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The gate of L-02-15, measured where the values are known: 0 hits, with the search controlled each time."""
+    values = canaries.values()
+    # Loud instead of blind: without the probe runs of this module there is nothing to measure.
+    assert len(_ANSWERS) == len(PROFILES), sorted(_ANSWERS)
+    assert len(_SAID) >= len(PROFILES), len(_SAID)
+    measurements = (OUT_DIR / "measurements.json").read_text(encoding="utf-8")
+    output = "\n".join(_SAID)
+    answers = "\n".join(_ANSWERS[profile] for profile in sorted(_ANSWERS))
+
+    hits = {
+        "output": plaintext_hits(output, values),
+        "answers": plaintext_hits(answers, values),
+        "measurements": plaintext_hits(measurements, values),
+    }
+    # Positive control of the search on each of the three texts, with a value put in.
+    controls = {
+        name: plaintext_hits(text + values[0], values)
+        for name, text in (("output", output), ("answers", answers), ("measurements", measurements))
+    }
+    _say(
+        capsys,
+        f"JAIL-PLAINTEXT output={hits['output']} answers={hits['answers']} "
+        f"measurements={hits['measurements']} searched_lines={len(_SAID)} profiles={len(_ANSWERS)} "
+        f"control={'ja' if set(controls.values()) == {1} else 'nein'}",
+    )
+    _record_gap("plaintext_hits_output", hits["output"])
+    _record_gap("plaintext_hits_answers", hits["answers"])
+    _record_gap("plaintext_hits_measurements", hits["measurements"])
+    _record_gap("plaintext_search_controls", controls)
+
+    assert controls == {"output": 1, "answers": 1, "measurements": 1}
+    assert hits == {"output": 0, "answers": 0, "measurements": 0}

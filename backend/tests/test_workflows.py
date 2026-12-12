@@ -1152,3 +1152,98 @@ def test_self_the_image_size_rules_fire() -> None:
     assert image_size_problems(source.replace(IMAGE_SIZE_SUMMARY, 'echo "${line}"')) == [
         "the image size step does not write the step summary"
     ]
+
+
+# -- sandbox.yml: the canaries of a run (plan 02-37, L-02-15) ----------------------------
+
+CANARY_STEP = "Make the canaries for this run"
+CANARY_NAMES = ("CANARY_SECRET", "CANARY_HP", "CANARY_KEY")
+CANARY_RANDOM = "openssl rand -hex 16"
+# A value derived from the run is known without a leak: the finding of AR-02-15.
+GITHUB_CONTEXT = ("github.run_id", "github.sha", "github.ref", "github.run_number", "github.run_attempt")
+PRINTERS = ("echo", "printf", "cat")
+# Where a canary value may go: the masking call, the environment file of the job and a file.
+VALUE_SINKS = ('>> "${GITHUB_ENV}"', "> /dev/null")
+
+
+def _first_container(source: str) -> int:
+    """Where the first container really starts; a comment that names docker run is no start."""
+    offset = 0
+    for line in source.splitlines(keepends=True):
+        if line.strip().startswith("docker run"):
+            return offset
+        offset += len(line)
+    return -1
+
+
+def canary_problems(source: str) -> list[str]:
+    """The canaries of a run: random, masked, never printed, and made before the first container."""
+    found: list[str] = []
+    for line in source.splitlines():
+        if "CANARY" in line and any(needle in line for needle in GITHUB_CONTEXT):
+            found.append(f"a canary comes from the context of the run: {line.strip()[:60]}")
+    steps = [step for step in _steps(source) if step.startswith(f"{CANARY_STEP}\n")]
+    if len(steps) != 1:
+        found.append("the canaries are not made in exactly one step")
+    else:
+        step = steps[0]
+        if step.count(CANARY_RANDOM) != len(CANARY_NAMES):
+            found.append("the canaries are not made at random, one draw each")
+        if "set -euo pipefail" not in step:
+            found.append("the step that makes the canaries does not stop on a failing command")
+        for name in CANARY_NAMES:
+            if f'echo "::add-mask::${{{name}}}"' not in step:
+                found.append(f"{name} is not masked for the log")
+            if f'echo "{name}=${{{name}}}" >> "${{GITHUB_ENV}}"' not in step:
+                found.append(f"{name} is not handed on through the environment file")
+    for line in source.splitlines():
+        text = line.strip()
+        if "${CANARY" not in text or not any(text.startswith(word) for word in PRINTERS):
+            continue
+        if "::add-mask::" in text or any(sink in text for sink in VALUE_SINKS):
+            continue
+        found.append(f"a step prints a canary value: {text[:60]}")
+    made, first_container = source.find(f"- name: {CANARY_STEP}"), _first_container(source)
+    if made == -1 or (first_container != -1 and made > first_container):
+        found.append("the canaries are made after the first container starts")
+    return found
+
+
+def test_the_canaries_are_random_and_masked() -> None:
+    source = SANDBOX.read_text(encoding="utf-8")
+
+    assert canary_problems(source) == []
+    # Every container still gets all three, and the key still reaches the certificate folder.
+    for name in CANARY_NAMES:
+        assert f'"${{{name}}}"' in source, name
+
+
+def test_self_the_canary_rules_fire() -> None:
+    source = SANDBOX.read_text(encoding="utf-8")
+    derived = source.replace(f'CANARY_SECRET="$({CANARY_RANDOM})"', "CANARY_SECRET=canary-app-${{ github.run_id }}")
+    assert any("comes from the context of the run" in problem for problem in canary_problems(derived))
+    assert "the canaries are not made at random, one draw each" in canary_problems(
+        source.replace(f'CANARY_HP="$({CANARY_RANDOM})"', 'CANARY_HP="canary-hp-fixed"')
+    )
+    assert "CANARY_KEY is not masked for the log" in canary_problems(
+        source.replace('echo "::add-mask::${CANARY_KEY}"\n          ', "")
+    )
+    assert "CANARY_HP is not handed on through the environment file" in canary_problems(
+        source.replace('echo "CANARY_HP=${CANARY_HP}" >> "${GITHUB_ENV}"\n          ', "")
+    )
+    loose = source.replace(f'          set -euo pipefail\n          CANARY_SECRET="$({CANARY_RANDOM})"', "")
+    assert "the step that makes the canaries does not stop on a failing command" in canary_problems(loose)
+    printed = source.replace(
+        '          echo "::add-mask::${CANARY_SECRET}"\n',
+        '          echo "the secret is ${CANARY_SECRET}"\n',
+    )
+    assert any("prints a canary value" in problem for problem in canary_problems(printed))
+    # The line that writes the key into the certificate folder stays allowed: it ends in a file.
+    assert "printf '%s\\n' \"${CANARY_KEY}\" | sudo tee" in source
+    heading = f"      - name: {CANARY_STEP}\n"
+    assert canary_problems(source.replace(heading, "      - name: Something else\n")) == [
+        "the canaries are not made in exactly one step",
+        "the canaries are made after the first container starts",
+    ]
+    late = source.replace(heading, "").replace("      - name: Collect the measurements\n", heading)
+    assert "the canaries are made after the first container starts" in canary_problems(late)

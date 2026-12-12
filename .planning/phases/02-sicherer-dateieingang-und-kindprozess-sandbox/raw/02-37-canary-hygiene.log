@@ -1,0 +1,375 @@
+02-37 Kanarien nie im Klartext (L-02-15, AR-02-15, T-02-46, T-02-97, T-02-98, T-02-103)
+Lokal 12.12.2026 auf SHA 46969932cab35f4450bc763b97919d4aae47cb77, Zweig
+worktree-agent-a121d98aa239bc2fe (vorgespult auf main adb8f2d).
+
+WAS HIER STEHT
+--------------
+Abschnitte 1 bis 7 sind am 12.12.2026 lokal gemessen, jeder mit Befehl und
+Ausgabe. Abschnitt 8 nennt ausdrücklich, was lokal NICHT belegbar ist und auf
+den CI-Lauf wartet; dort steht keine Zahl und keine Lauf-Nummer, solange der
+Lauf nicht existiert. Abschnitt 9 hält drei Planangaben fest, die die Messung
+widerlegt hat, darunter eine, die den Kern dieses Plans betrifft.
+
+In dieser Datei steht kein Kanarienwert. Wo ein Wert gemeint ist, steht seine
+Form (zum Beispiel "canary-app-{run}") oder ein Zähler.
+
+UMGEBUNG DER LOKALEN MESSUNG
+----------------------------
+Windows 11, Python 3.13 aus dem uv-Cache, Arbeitsbaum
+.claude/worktrees/agent-a121d98aa239bc2fe. Kein Containerlauf nötig und keiner
+gestartet; Docker war leer:
+
+  $ docker ps
+  CONTAINER ID   IMAGE     COMMAND   CREATED   STATUS    PORTS     NAMES
+  $ docker ps -a --format '{{.Names}}' | wc -l
+  41
+
+Also 0 laufende Container, 41 alte gestoppte aus früheren Plänen. PHP ist auf
+dieser Maschine nicht installiert, deshalb steht hier keine PHP-Zahl; dieser
+Plan fasst die PHP-App ohnehin nicht an.
+
+
+1. VOLLSTÄNDIGER TESTLAUF
+-------------------------
+  $ cd backend
+  $ uv run pytest -q -rs -p no:cacheprovider > full.txt 2>&1
+  $ echo "PYTEST_EXIT=$?"
+  PYTEST_EXIT=0
+  $ tail -1 full.txt
+  2062 passed, 99 skipped in 118.98s (0:01:58)
+
+Echter Exit-Code 0, nicht durch tail abgeschnitten. Warnungen:
+
+  $ grep -c "warning" full.txt
+  0
+
+Vergleich mit dem Stand vor diesem Plan (2043 bestanden, 97 übersprungen):
+plus 19 bestanden, plus 2 übersprungen. Die 19 sind abgezählt, nicht geschätzt:
+
+  $ uv run pytest -q -p no:cacheprovider --collect-only tests/test_canary_hygiene.py
+  14 tests collected
+  $ uv run pytest -q -p no:cacheprovider --collect-only tests/test_jail_container_helpers.py
+  15 tests collected      (vorher 12, die neue Parametrisierung bringt 3)
+  $ uv run pytest -q -p no:cacheprovider --collect-only tests/test_workflows.py
+  47 tests collected      (vorher 45, zwei neue Kanarien-Tests)
+  14 + 3 + 2 = 19
+
+Die 2 zusätzlich übersprungenen sind die zwei neuen Containerfälle in
+tests/test_jail_container.py, die auf Windows der Marker-Haken aussortiert.
+Summiert über die Zähler in den SKIPPED-Zeilen:
+
+  58 container only        (vorher 56)
+  12 needs Linux
+   7 the jail needs Linux
+   4 kill and fork semantics of Linux
+   4 Unix sockets and uids
+   4 O_PATH needs Linux
+  ... Summe 99
+
+
+2. STATISCHE TORE
+-----------------
+  $ uv run ruff check --no-cache .
+  All checks passed!
+  RUFF=0
+  $ uv run ruff format --check --no-cache .
+  146 files already formatted
+  FMT=0
+  $ PYRIGHT_PYTHON_FORCE_VERSION=latest uv run pyright
+  0 errors, 0 warnings, 0 informations
+  PYRIGHT=0
+  $ uv run vulture
+  (keine Ausgabe)
+  VULTURE=0
+
+ruff format meldet 146 statt der 144 vor diesem Plan: zwei neue Dateien
+(tests/canaries.py, tests/test_canary_hygiene.py).
+
+
+3. SAMMLUNG DER CONTAINERTEILE
+------------------------------
+  $ uv run pytest -q -p no:cacheprovider --collect-only -m container \
+      tests/test_jail_container.py tests/test_container_smoke.py \
+      tests/test_container_ar_risks.py
+  29 tests collected in 0.65s
+  EXIT=0
+
+Die beiden neuen Fälle stehen am Ende des Moduls und werden gesammelt:
+
+  $ uv run pytest -q -p no:cacheprovider --collect-only -m container \
+      tests/test_jail_container.py | tail -4
+  tests/test_jail_container.py::test_a_readable_canary_is_found_so_the_zeros_mean_something
+  tests/test_jail_container.py::test_no_canary_value_stands_in_the_output_the_answers_or_the_measurements
+  13 tests collected in 0.17s
+
+
+4. ABNAHMEKRITERIEN VON TASK 1
+------------------------------
+  $ grep -c "canary_seen" backend/tests/probes/read_secrets.py \
+      backend/tests/test_jail_container.py
+  backend/tests/probes/read_secrets.py:0
+  backend/tests/test_jail_container.py:0
+
+  $ grep -rn --exclude-dir=__pycache__ "PII_CANARY" backend/tests ci \
+      | grep -v "tests/canaries.py" | grep -v "test_canary_hygiene.py" | wc -l
+  0
+
+  Ohne --exclude-dir meldet derselbe Befehl 3: drei nicht versionierte
+  .pyc-Dateien in backend/tests/__pycache__. Beleg, dass sie nicht im Repo
+  liegen:
+  $ grep -n "pycache\|\.pyc" .gitignore
+  3:__pycache__/
+  4:*.pyc
+  $ git ls-files backend/tests/__pycache__ | wc -l
+  0
+
+  $ grep -c 'os.environ\["APP_SECRET"\] == ' backend/tests/test_container_smoke.py
+  0
+  $ grep -n "assert.*matches_environment(" backend/tests/test_container_smoke.py | wc -l
+  0
+
+  Die vorgeschriebene Form in test_container_smoke.py, Zeilen 39 und 40:
+  $ sed -n '39,40p' backend/tests/test_container_smoke.py
+      same, _, _ = canaries.matches_environment(*canaries.SERVER_SECRET_PAIR)
+      assert same, canaries.mismatch_message(*canaries.SERVER_SECRET_PAIR)
+
+  Zum Namen SERVER_SECRET_PAIR: siehe Abschnitt 9, Punkt 2.
+
+
+5. ABNAHMEKRITERIEN VON TASK 2 (sandbox.yml)
+--------------------------------------------
+  $ grep -c "github.run_id" .github/workflows/sandbox.yml
+  0
+  $ grep -c "add-mask" .github/workflows/sandbox.yml
+  4
+
+  Vier, nicht drei: drei Maskierungsaufrufe plus eine Nennung im Kommentar des
+  Schritts. Der Erzeugungsschritt, Zeilen 66 bis 78 von sandbox.yml:
+  $ sed -n '66,78p' .github/workflows/sandbox.yml
+        - name: Make the canaries for this run
+          run: |
+            set -euo pipefail
+            CANARY_SECRET="$(openssl rand -hex 16)"
+            CANARY_HP="$(openssl rand -hex 16)"
+            CANARY_KEY="$(openssl rand -hex 16)"
+            echo "::add-mask::${CANARY_SECRET}"
+            echo "::add-mask::${CANARY_HP}"
+            echo "::add-mask::${CANARY_KEY}"
+            echo "CANARY_SECRET=${CANARY_SECRET}" >> "${GITHUB_ENV}"
+            echo "CANARY_HP=${CANARY_HP}" >> "${GITHUB_ENV}"
+            echo "CANARY_KEY=${CANARY_KEY}" >> "${GITHUB_ENV}"
+
+  Der Schritt steht vor jedem Containerstart:
+  $ grep -n "name: Make the canaries for this run" .github/workflows/sandbox.yml
+  66
+  $ grep -n "^ *docker run" .github/workflows/sandbox.yml | head -1
+  153
+
+  Die bestehenden Tore bleiben grün (sandbox_problems, tolerance_problems,
+  real_corpus_problems, real_diag_problems, image_size_problems, Pins):
+  $ uv run pytest -q -rs -p no:cacheprovider -m "not container" \
+      tests/test_workflows.py tests/test_workflow_pins.py
+  61 passed in 0.67s
+  PYTEST=0
+
+
+6. SCAN DES ALTEN LAUFS 46288391893 (historischer Messwert)
+-----------------------------------------------------------
+Die Werte dieses Laufs waren aus der Lauf-Nummer ableitbar, also kennt sie
+jeder Leser des Workflows auch ohne Leck. Gezählt mit derselben Funktion, die
+die Tore benutzen (tests.test_canary_hygiene.plaintext_hits), damit hier kein
+zweiter, ungeprüfter Zähler steht.
+
+  $ gh run view 46288391893 --json displayTitle,createdAt,conclusion,headSha
+  {"conclusion":"success","createdAt":"2026-11-29T17:13:25Z",
+   "displayTitle":"docs(quick-261129-ocx): summary",
+   "headSha":"794f015e383b3a104d051d9fb6a53917afdf8426"}
+
+  $ gh run view 46288391893 --log > run46288391893.log
+  GH_EXIT=0
+  $ wc -l run46288391893.log
+  6809
+  $ wc -c run46288391893.log
+  961507
+
+Das Messskript (scan_old_run.py), vollständig, damit die Zahlen
+nachvollziehbar sind:
+
+  """Scan one CI log for the derivable canaries of that run, with a positive control.
+
+      python -I scan_old_run.py <backend-dir> <log-file> <run-id>
+  """
+  import sys
+  from pathlib import Path
+  backend, log_file, run_id = sys.argv[1], sys.argv[2], sys.argv[3]
+  sys.path.insert(0, backend)
+  from tests.test_canary_hygiene import OLD_SHAPES, plaintext_hits
+  blob = Path(log_file).read_bytes()
+  text = blob.decode("utf-8", errors="replace")
+  print(f"run={run_id} lines={len(text.splitlines())} bytes={len(blob)}")
+  total = 0
+  for shape in OLD_SHAPES:
+      value = shape.format(run=run_id)
+      hits = plaintext_hits(blob, [value])
+      total += hits
+      print(f"shape={shape} hits={hits}")
+      control = plaintext_hits(blob + value.encode(), [value])
+      print(f"shape={shape} control_with_value_inserted={control}")
+  print(f"total_hits={total}")
+  print(f"masked_token_hits={plaintext_hits(blob, ['***'])}")
+
+  $ uv run python -I scan_old_run.py "." run46288391893.log 46288391893
+  run=46288391893 lines=6809 bytes=961507
+  shape=canary-app-{run} hits=40
+  shape=canary-app-{run} control_with_value_inserted=41
+  shape=canary-hp-{run} hits=40
+  shape=canary-hp-{run} control_with_value_inserted=41
+  shape=canary-key-{run} hits=40
+  shape=canary-key-{run} control_with_value_inserted=41
+  total_hits=120
+  masked_token_hits=10
+  EXIT=0
+
+Die Positivkontrolle der Suche steht in jeder Zeile daneben: derselbe Aufruf
+auf demselben Log mit einmal eingesetztem Wert meldet genau einen Treffer mehr
+(41 gegen 40). Eine Null wäre hier also eine belastbare Null gewesen. Sie ist
+es nicht: der Plan erwartete 0, gemessen sind 120.
+
+Wo die Werte stehen (Skript where_old_run.py, gleiche Funktion, Ausgabe
+geschwärzt durch Ersetzen des Werts mit <CANARY>):
+
+  $ uv run python -I where_old_run.py "." run46288391893.log 46288391893 | head -6
+  hits=3 where=Container suite arm64 | Check out the repository
+      first_line_redacted=2026-11-29T17:13:32.7327154Z   CANARY_SECRET: <CANARY>
+  hits=3 where=Container suite arm64 | Set up buildx
+      first_line_redacted=2026-11-29T17:13:33.7628115Z   CANARY_SECRET: <CANARY>
+  hits=3 where=Container suite arm64 | Build the test stage locally
+      first_line_redacted=2026-11-29T17:13:40.9077929Z   CANARY_SECRET: <CANARY>
+
+Die Ursache ist strukturell und hat nichts mit einem Fehlschlag zu tun: der
+Runner druckt zu JEDEM Schritt den env-Block des Jobs in die Gruppe "Run ...".
+20 Schritte mal 2 Architekturen mal 3 Werte ergeben die 120. Die Werte standen
+also in jedem grünen Lauf im öffentlichen Log, nicht erst in einem roten.
+
+
+7. DER LECKPFAD IST AKTUELL, UND GITHUB_ENV ALLEIN HILFT NICHT
+--------------------------------------------------------------
+Zwei Messungen, die der Plan nicht verlangt hat und die die Richtung der
+Lösung festlegen.
+
+(a) Der jüngste sandbox-Lauf vor diesem Plan trägt dieselben 120 Treffer:
+
+  $ gh run list --workflow sandbox.yml --limit 3 \
+      --json databaseId,createdAt,conclusion,headSha,headBranch
+  [{"conclusion":"success","createdAt":"2026-12-11T21:30:24Z","databaseId":48879865787,
+    "headBranch":"phase-02","headSha":"9afd29db35546766d4ef829b7e2dd49431c1938a"}, ...]
+  $ gh run view 48879865787 --log > run48879865787.log
+  GH_EXIT=0
+  $ uv run python -I scan_old_run.py "." run48879865787.log 48879865787
+  run=48879865787 lines=6899 bytes=927137
+  shape=canary-app-{run} hits=40
+  shape=canary-app-{run} control_with_value_inserted=41
+  shape=canary-hp-{run} hits=40
+  shape=canary-hp-{run} control_with_value_inserted=41
+  shape=canary-key-{run} hits=40
+  shape=canary-key-{run} control_with_value_inserted=41
+  total_hits=120
+  masked_token_hits=10
+
+(b) Werte, die über GITHUB_ENV gesetzt werden, druckt der Runner in derselben
+Gruppe mit. Beleg an einer Variablen, die sandbox.yml schon heute so setzt
+(CERTS, aus dem Schritt "Prepare the canary certificate folder"):
+
+  $ grep -c "CERTS:" run46288391893.log
+  20
+  $ grep -c "  CORPUS:" run46288391893.log
+  18
+
+20 Vorkommen von CERTS, also je Schritt nach dem Setzen, genau wie beim
+env-Block des Jobs. Daraus folgt: das Verschieben der drei Werte aus dem
+env-Block in GITHUB_ENV allein würde das Leck NICHT schliessen. Tragend ist
+allein "::add-mask::"; danach steht in derselben Zeile *** statt des Werts.
+Darum macht dieser Plan beides, und darum ist die Maskierung nicht Beiwerk,
+sondern die Massnahme.
+
+
+8. WAS LOKAL NICHT BELEGBAR IST
+-------------------------------
+Die folgenden vier Punkte kann nur ein echter Lauf zeigen; hier steht deshalb
+keine Zahl und keine Lauf-Nummer, bis der Lauf existiert.
+
+(1) Dass "openssl rand -hex 16" auf beiden Runnern läuft und der Schritt grün
+    ist. Lokal gibt es keinen GitHub-Runner.
+(2) Dass die beiden neuen Containerfälle grün sind: 0 Treffer in Ausgabe,
+    Antwortdateien und Messdatei, und canary_hits == [digest] für die lesbare
+    Kanarie. Lokal sind sie nur gesammelt (Abschnitt 3), nicht gelaufen; der
+    Marker container sortiert sie auf Windows aus.
+(3) Dass die JAIL-READ-Zeilen auf beiden Architekturen canary_hits=0 und
+    control=read tragen.
+(4) Dass im neuen Log die maskierte Form *** steht und kein 32-Hexzeichen-Wort
+    neben einem CANARY-Namen. Dieser Punkt belegt die MASKIERUNG, nicht die
+    Dichtheit: GitHub ersetzt die Werte strukturbedingt, ein Scan des neuen
+    Logs kann die Klartextfreiheit also nicht zeigen. Der belastbare Beweis
+    der Klartextfreiheit ist (2), weil die Werte dort in der Umgebung des
+    Tests bekannt sind und die Suche an denselben Texten mit eingesetztem Wert
+    kontrolliert wird.
+
+
+9. DREI PLANANGABEN, DIE DIE MESSUNG WIDERLEGT HAT
+--------------------------------------------------
+(1) Der Plan nennt den Leseort in test_container_ar_risks.py als Zeile 224. Er
+    stand in Zeile 245, in derselben Funktion _server_jail, die der Plan
+    richtig nennt:
+    $ grep -n 'PII_CANARY_SECRET' backend/tests/test_container_ar_risks.py
+    245:    headers = signed_headers(secret=os.environ["PII_CANARY_SECRET"])
+    (Stand vor der Änderung.)
+    $ grep -n "_server_jail" backend/tests/test_container_ar_risks.py | head -1
+    244:def _server_jail() -> str:
+    Die beiden anderen Zeilenangaben des Plans stimmten: test_container_smoke.py
+    33 und 46, test_jail_container.py 344.
+
+(2) Task 1 Aktion (4) schreibt wortwörtlich den Aufruf
+    canaries.matches_environment("APP_SECRET", "PII_CANARY_SECRET") vor. Das
+    widerspricht dem eigenen Abnahmekriterium desselben Tasks, nach dem
+    grep -rn "PII_CANARY" backend/tests ci ausserhalb von canaries.py und
+    test_canary_hygiene.py 0 Zeilen melden muss: der vorgeschriebene Aufruf
+    nennt den Namen und ergibt zwei Zeilen. Gelöst über das benannte Paar
+    canaries.SERVER_SECRET_PAIR, das nur in canaries.py steht. Damit sind
+    beide Vorgaben erfüllt: die Form der Zusicherung bleibt wie vorgeschrieben
+    (Wahrheitswert eine Zeile vorher, kein Tupel und keine Entpackung in der
+    assert-Zeile, matches_environment nicht in der assert-Zeile), und der grep
+    meldet 0 (Abschnitt 4). Nebenwirkung, die erwünscht ist: der grep bleibt
+    eine zweite Probe mit einem anderen Muster als das AST-Tor.
+
+(3) Task 2 Aktion (4) erwartet für den Scan des alten Laufs "je Wert die
+    Trefferzahl (erwartet 0)". Gemessen: 40 je Wert, 120 zusammen, und ebenso
+    im jüngsten Lauf vor diesem Plan (Abschnitte 6 und 7). Die Erwartung war
+    falsch, und der Befund ist der stärkste Beleg für L-02-15: die Attrappen
+    standen in jedem grünen Lauf im öffentlichen Log, nicht nur in einem
+    roten. Der Messwert bleibt wie geplant als historischer Wert stehen, nur
+    mit der gemessenen Zahl statt der erwarteten.
+
+
+10. EIGENE FEHLER WÄHREND DER AUSFÜHRUNG
+----------------------------------------
+(1) Der erste Entwurf des Erzeugungsschritts trug den alten Wert als Beispiel
+    im Kommentar, einschliesslich des Ausdrucks github.run_id. Damit meldete
+    grep -c "github.run_id" sandbox.yml 1 statt 0, und die neue Regel (a)
+    hätte angeschlagen. Kommentar umformuliert auf "built from the run number
+    of the job"; danach 0 (Abschnitt 5).
+(2) Die erste Fassung der Reihenfolge-Regel suchte den ersten Containerstart
+    mit source.find("docker run") und fand damit meinen eigenen Kommentar in
+    Zeile 64, also vor dem Schritt selbst.
+    test_the_canaries_are_random_and_masked scheiterte mit "the canaries are
+    made after the first container starts". Berichtigt:
+    _first_container(source) zählt nur Zeilen, deren Text mit "docker run"
+    beginnt, ein Kommentar zählt nicht.
+(3) Die erste Fassung von test_jail_container.py importierte plaintext_hits
+    schon in Task 1, benutzte es dort aber erst in Task 2; ruff meldete F401.
+    Import in Task 1 entfernt und in Task 2 wieder eingefügt.
+
+
+11. ERGEBNISSE DES CI-LAUFS
+---------------------------
+Offen. Dieser Abschnitt wird nach der Owner-Freigabe und dem Push ergänzt, je
+Zeile mit Lauf-Nummer. Bis dahin steht hier nichts, auch keine Lauf-Nummer.
