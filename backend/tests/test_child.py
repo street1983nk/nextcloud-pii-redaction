@@ -6,7 +6,9 @@ environment, argument and profile rules are checked everywhere.
 """
 
 import asyncio
+import functools
 import json
+import logging
 import os
 import sys
 import time
@@ -15,6 +17,7 @@ from typing import Any
 
 import pytest
 
+from pii_redaction_backend.sandbox import groupwatch
 from pii_redaction_backend.workers import child
 
 SECRETS = {
@@ -257,16 +260,17 @@ async def test_a_failed_child_carries_the_cpu_seconds_it_burnt(tmp_path: Path) -
 
 
 class _FakeProcess:
-    """A process that ends with exit 1 once its event is set; nothing really runs."""
+    """A process that ends with its exit code (1 unless the caller names one) once its event is set."""
 
-    def __init__(self, pid: int, release: asyncio.Event) -> None:
+    def __init__(self, pid: int, release: asyncio.Event, exit_code: int = 1) -> None:
         self.pid = pid
         self.stderr = None
+        self.exit_code = exit_code
         self._release = release
 
     async def wait(self) -> int:
         await self._release.wait()
-        return 1
+        return self.exit_code
 
 
 class _FakeStarts:
@@ -282,11 +286,21 @@ class _FakeStarts:
         monkeypatch.setattr(child.asyncio, "create_subprocess_exec", self._exec)
         monkeypatch.setattr(child, "reap_group", lambda _pid: None)
         monkeypatch.setattr(child, "_children_cpu_s", lambda: 1.5 * next(readings))
+        # The pid of a fake process is no child of ours: a real count would read
+        # the /proc entry of a stranger and a real kill would hit its group.
+        monkeypatch.setattr(child.groupwatch, "watch", _never_watch)
 
     async def _exec(self, *_args: str, **_kwargs: object) -> _FakeProcess:
         number, self._next = self._next, self._next + 1
         self.started[number].set()
         return _FakeProcess(4000 + number, self.release[number])
+
+
+async def _never_watch(pgid: int, *, profile: str) -> str | None:
+    """A watch that counts nothing and waits to be cancelled, for a child that does not exist."""
+    del pgid, profile
+    await asyncio.sleep(3600)
+    return None
 
 
 async def _failure(run: asyncio.Future[None]) -> child.ChildFailed:
@@ -473,3 +487,111 @@ def test_no_caller_hands_a_thread_variable_through_extra(profile: str | None) ->
     for key in ("OMP_NUM_THREADS", "OMP_THREAD_LIMIT"):
         with pytest.raises(ValueError, match="not allowed"):
             child.child_env({key: "8"}, profile=profile)
+
+
+# -- the group watcher of a running child (plan 02-26, L-02-01) ---------------------------
+
+# The count is injected in every test here: no real fork flood, no real /proc,
+# no real killpg. The fake process ends only when the injected kill releases
+# it, so "the watcher ended the child" is what the test measures, not a race.
+WATCH_PID = 4711
+WATCH_LIMIT = 8
+
+
+class _WatchedStart:
+    """One fake child whose group count the test dictates; the kill is what ends it."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, size: Any, *, exit_code: int = -9) -> None:
+        self.release = asyncio.Event()
+        self.killed: list[int] = []
+        self.reaped: list[int] = []
+        self.exit_code = exit_code
+        watch = functools.partial(groupwatch.watch, limit=WATCH_LIMIT, poll_s=0.01, size=size, kill=self._kill)
+        monkeypatch.setattr(child, "jail_argv", lambda _profile, args, **_paths: args)
+        monkeypatch.setattr(child.asyncio, "create_subprocess_exec", self._exec)
+        monkeypatch.setattr(child, "reap_group", self.reaped.append)
+        monkeypatch.setattr(child.groupwatch, "watch", watch)
+
+    def _kill(self, pgid: int) -> None:
+        self.killed.append(pgid)
+        self.release.set()
+
+    async def _exec(self, *_args: str, **_kwargs: object) -> _FakeProcess:
+        return _FakeProcess(WATCH_PID, self.release, exit_code=self.exit_code)
+
+
+def _over_limit(pgid: int, *, limit: int) -> int:
+    del pgid
+    return limit + 1
+
+
+def _not_observable(pgid: int, *, limit: int) -> int | None:
+    del pgid, limit
+    return None
+
+
+def _broken_count(pgid: int, *, limit: int) -> int | None:
+    del pgid, limit
+    msg = "the count broke"
+    raise RuntimeError(msg)
+
+
+@pytest.mark.parametrize(
+    ("size", "reason"),
+    [
+        (_over_limit, groupwatch.OVER_LIMIT),
+        (_not_observable, groupwatch.NOT_OBSERVABLE),
+        (_broken_count, groupwatch.WATCH_FAILED),
+    ],
+)
+async def test_the_watcher_ends_a_child_and_its_group(
+    size: Any, reason: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = _WatchedStart(monkeypatch, size)
+
+    with pytest.raises(child.ChildFailed) as failure:
+        await child.run_child(["a"], profile="render", cwd=tmp_path)
+
+    assert (failure.value.exit_code, failure.value.signal) == (-9, 9), reason
+    assert fake.killed == [WATCH_PID], "the group of the child was killed once"
+    # Nothing of the group is left: reap_group ran for its pgid, as on every way out.
+    assert fake.reaped == [WATCH_PID]
+
+
+async def test_a_child_that_won_the_race_against_the_kill_is_still_a_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The child was already done when the kill arrived: exit 0 from a watched
+    # run must never pass as a success.
+    fake = _WatchedStart(monkeypatch, _over_limit, exit_code=0)
+
+    with pytest.raises(child.ChildFailed) as failure:
+        await child.run_child(["a"], profile="render", cwd=tmp_path)
+
+    assert (failure.value.exit_code, failure.value.signal) == (-9, 9)
+    assert fake.killed == [WATCH_PID]
+
+
+async def test_positive_control_a_short_child_under_the_limit_ends_with_success(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    counted: list[int] = []
+    fake: _WatchedStart
+
+    def size(pgid: int, *, limit: int) -> int:
+        del limit
+        counted.append(pgid)
+        # The child ends only once the watcher has counted it: the control is
+        # worthless if the watcher never ran.
+        fake.release.set()
+        return 1
+
+    fake = _WatchedStart(monkeypatch, size, exit_code=0)
+
+    with caplog.at_level(logging.DEBUG):
+        await child.run_child(["a"], profile="render", cwd=tmp_path)
+
+    assert counted == [WATCH_PID], "the watcher counted the group of the child"
+    assert fake.killed == []
+    assert fake.reaped == [WATCH_PID]
+    assert [record.message for record in caplog.records] == []

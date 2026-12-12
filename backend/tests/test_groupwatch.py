@@ -1,0 +1,302 @@
+"""The watcher of a child's process group: counting, loss of sight, and the kill it triggers (plan 02-26, L-02-01).
+
+Every count here runs against a made /proc tree below tmp_path and an injected
+reader, so the cases that matter (an unreadable entry, an entry that vanishes
+between the listing and the reading, a command name with brackets) are
+deterministic and run on every machine, Windows included. ``sys.platform`` is
+set to ``linux`` by the autouse fixture for the same reason: the real platform
+of the test machine must not decide what is measured. One test sets it to
+``win32`` on purpose and proves that nothing is read there at all.
+
+Each finding has its positive control: an unreadable group leader is a loss of
+sight (None), a group leader that is gone is the honest count 0; a count over
+the limit kills the group, a count under it leaves the child alone.
+"""
+
+import asyncio
+import logging
+import time
+from collections.abc import Callable, Mapping
+from pathlib import Path
+
+import pytest
+
+from pii_redaction_backend import logs
+from pii_redaction_backend.sandbox import groupwatch
+
+LEADER = 100
+# Three members of the group of LEADER, five processes of other groups.
+GROUP = {100: 100, 101: 100, 102: 100}
+FOREIGN = {200: 200, 201: 200, 202: 202, 203: 1, 204: 1}
+# The tail of str.rpartition(")"): what stands behind the command name.
+TAIL = 2
+
+
+@pytest.fixture(autouse=True)
+def on_linux(monkeypatch: pytest.MonkeyPatch) -> None:
+    """/proc is a Linux thing; the platform of the test machine must not decide the count."""
+    monkeypatch.setattr(groupwatch.sys, "platform", "linux")
+
+
+def _stat(pid: int, pgrp: int, comm: str = "python3") -> str:
+    """A /proc/<pid>/stat line in the real shape: pid, comm in brackets, state, ppid, pgrp, more."""
+    return f"{pid} ({comm}) S 1 {pgrp} {pgrp} 0 -1 4194560 1234 0 0 0 1 2 0 0 20 0 1 0 99 1000 0\n"
+
+
+def _tree(root: Path, members: Mapping[int, int], comm: str = "python3") -> Path:
+    """A made /proc: one folder with a stat file per pid, plus an entry that is no pid."""
+    for pid, pgrp in members.items():
+        folder = root / str(pid)
+        folder.mkdir()
+        (folder / "stat").write_text(_stat(pid, pgrp, comm), encoding="ascii")
+    (root / "uptime").write_text("1234.5 1234.5\n", encoding="ascii")
+    return root
+
+
+def _reader(reads: list[str], *, fails: Mapping[str, type[OSError]] | None = None) -> Callable[[Path], str]:
+    """A reader that records every path it opened and raises where the caller asked for it."""
+
+    def read(path: Path) -> str:
+        reads.append(path.parent.name)
+        error = (fails or {}).get(path.parent.name)
+        if error is not None:
+            raise error
+        return path.read_text(encoding="ascii")
+
+    return read
+
+
+# -- counting the group ------------------------------------------------------------------
+
+
+def test_the_group_is_counted_and_a_foreign_process_is_not(tmp_path: Path) -> None:
+    proc = _tree(tmp_path, {**GROUP, **FOREIGN})
+
+    assert groupwatch.group_size(LEADER, limit=64, proc=proc) == len(GROUP)
+
+
+def test_the_count_stops_at_the_limit_and_reads_no_further(tmp_path: Path) -> None:
+    # Every process in the tree belongs to the group, so the early stop is
+    # deterministic whatever order the listing has.
+    members = {LEADER + number: LEADER for number in range(6)}
+    proc = _tree(tmp_path, members)
+    reads: list[str] = []
+
+    counted = groupwatch.group_size(LEADER, limit=2, proc=proc, read=_reader(reads))
+
+    assert counted == 3, "the answer over the limit is limit + 1"
+    # The leader is read once before the listing, then three members are enough.
+    assert len(reads) <= 4, reads
+
+
+def test_positive_control_without_a_limit_in_the_way_every_member_is_read(tmp_path: Path) -> None:
+    members = {LEADER + number: LEADER for number in range(6)}
+    proc = _tree(tmp_path, members)
+    reads: list[str] = []
+
+    counted = groupwatch.group_size(LEADER, limit=64, proc=proc, read=_reader(reads))
+
+    assert counted == len(members)
+    assert len(reads) == len(members) + 1, reads
+
+
+def test_an_unreadable_group_leader_is_a_loss_of_sight(tmp_path: Path) -> None:
+    proc = _tree(tmp_path, {**GROUP, **FOREIGN})
+    read = _reader([], fails={str(LEADER): PermissionError})
+
+    assert groupwatch.group_size(LEADER, limit=64, proc=proc, read=read) is None
+
+
+def test_positive_control_a_group_leader_that_is_gone_counts_zero(tmp_path: Path) -> None:
+    # The child ended: that is an honest 0 and never a loss of sight.
+    proc = _tree(tmp_path, {**GROUP, **FOREIGN})
+    read = _reader([], fails={str(LEADER): FileNotFoundError})
+
+    assert groupwatch.group_size(LEADER, limit=64, proc=proc, read=read) == 0
+
+
+def test_a_listing_that_cannot_be_read_is_a_loss_of_sight(tmp_path: Path) -> None:
+    # The leader answers, the listing does not: /proc itself is not there.
+    read = _reader([])
+    gone = tmp_path / "no-proc"
+
+    def leader_only(path: Path) -> str:
+        return _stat(LEADER, LEADER) if path.parent.name == str(LEADER) else read(path)
+
+    assert groupwatch.group_size(LEADER, limit=64, proc=gone, read=leader_only) is None
+
+
+def test_an_entry_that_vanishes_between_the_listing_and_the_reading_is_skipped(tmp_path: Path) -> None:
+    proc = _tree(tmp_path, GROUP)
+    read = _reader([], fails={"102": FileNotFoundError})
+
+    assert groupwatch.group_size(LEADER, limit=64, proc=proc, read=read) == len(GROUP) - 1
+
+
+def test_a_command_with_brackets_and_spaces_does_not_shift_the_group_field(tmp_path: Path) -> None:
+    proc = _tree(tmp_path, GROUP, comm="(we ird) x")
+
+    assert groupwatch.group_size(LEADER, limit=64, proc=proc) == len(GROUP)
+
+
+def test_a_stat_without_a_group_field_is_skipped(tmp_path: Path) -> None:
+    proc = _tree(tmp_path, GROUP)
+    (proc / "101" / "stat").write_text("101 (python3) S\n", encoding="ascii")
+
+    assert groupwatch.group_size(LEADER, limit=64, proc=proc) == len(GROUP) - 1
+
+
+def test_on_windows_nothing_is_read_and_no_child_is_counted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(groupwatch.sys, "platform", "win32")
+
+    def never(path: Path) -> str:
+        pytest.fail(f"the count read {path} on win32, where no product child runs")
+
+    assert groupwatch.group_size(LEADER, limit=64, proc=tmp_path, read=never) == 0
+
+
+def test_the_group_field_is_the_third_one_behind_the_brackets() -> None:
+    # The index the module uses, read off a real shaped line (ppid 1, pgrp 100).
+    assert _stat(101, 100).rpartition(")")[TAIL].split()[groupwatch.PGRP_INDEX] == "100"
+
+
+# -- the watcher -------------------------------------------------------------------------
+
+
+class _Counts:
+    """A count the test dictates: a number, None, or an exception; every call recorded."""
+
+    def __init__(self, *answers: object, repeat: object = None) -> None:
+        self.answers = list(answers)
+        self.repeat = repeat
+        self.calls: list[int] = []
+
+    def __call__(self, pgid: int, *, limit: int) -> int | None:
+        del limit
+        self.calls.append(pgid)
+        answer = self.answers.pop(0) if self.answers else self.repeat
+        if isinstance(answer, BaseException):
+            raise answer
+        assert answer is None or isinstance(answer, int)
+        return answer
+
+
+def _kills() -> tuple[list[int], Callable[[int], None]]:
+    killed: list[int] = []
+    return killed, killed.append
+
+
+async def test_a_group_over_the_limit_is_killed_once_and_named_in_the_log(caplog: pytest.LogCaptureFixture) -> None:
+    killed, kill = _kills()
+    counts = _Counts(65)
+
+    with caplog.at_level(logging.DEBUG):
+        word = await groupwatch.watch(LEADER, profile="soffice", limit=64, size=counts, kill=kill)
+
+    assert word == groupwatch.OVER_LIMIT
+    assert killed == [LEADER], "the group is killed exactly once"
+    (record,) = caplog.records
+    assert record.levelno == logging.WARNING
+    assert (record.child, record.group_size, record.group_limit) == ("soffice", 65, 64)  # pyright: ignore[reportAttributeAccessIssue]
+
+
+async def test_a_count_that_cannot_be_read_ends_the_group_as_well(caplog: pytest.LogCaptureFixture) -> None:
+    killed, kill = _kills()
+
+    with caplog.at_level(logging.DEBUG):
+        word = await groupwatch.watch(LEADER, profile="detect", limit=64, size=_Counts(None), kill=kill)
+
+    assert (word, killed) == (groupwatch.NOT_OBSERVABLE, [LEADER])
+    (record,) = caplog.records
+    assert record.levelno == logging.ERROR
+
+
+async def test_an_exception_of_the_count_never_leaves_the_watch(caplog: pytest.LogCaptureFixture) -> None:
+    killed, kill = _kills()
+    counts = _Counts(RuntimeError("the count broke"))
+
+    with caplog.at_level(logging.DEBUG):
+        word = await groupwatch.watch(LEADER, profile="render", limit=64, size=counts, kill=kill)
+
+    assert (word, killed) == (groupwatch.WATCH_FAILED, [LEADER])
+    (record,) = caplog.records
+    assert record.levelno == logging.ERROR
+
+
+async def test_the_log_lines_of_the_watch_carry_nothing_but_the_three_allowed_keys(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    allowed = {"child", "group_size", "group_limit"}
+    assert allowed <= set(logs.ALLOWED_EXTRA), "a key the formatter drops would never reach a log line"
+    killed, kill = _kills()
+    seen: set[str] = set()
+    for counts in (_Counts(65), _Counts(None), _Counts(RuntimeError("x"))):
+        caplog.clear()
+        with caplog.at_level(logging.DEBUG):
+            await groupwatch.watch(LEADER, profile="soffice", limit=64, size=counts, kill=kill)
+        (record,) = caplog.records
+        seen |= {key for key in vars(record) if key in logs.ALLOWED_EXTRA}
+        assert "/" not in str(record.msg), "a message with a path would carry a file name"
+    assert seen == allowed
+    assert killed == [LEADER, LEADER, LEADER], "each of the three ways out kills the group once"
+
+
+async def test_the_first_count_comes_at_once_and_waits_for_no_tick() -> None:
+    killed, kill = _kills()
+    started = time.monotonic()
+
+    word = await groupwatch.watch(LEADER, profile="render", limit=64, poll_s=3600.0, size=_Counts(65), kill=kill)
+
+    assert word == groupwatch.OVER_LIMIT
+    assert time.monotonic() - started < 5.0, "the watch waited for its first tick"
+
+
+async def test_positive_control_a_group_under_the_limit_is_counted_again_and_never_killed(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    killed, kill = _kills()
+    counts = _Counts(repeat=1)
+
+    with caplog.at_level(logging.DEBUG):
+        watcher = asyncio.ensure_future(
+            groupwatch.watch(LEADER, profile="render", limit=64, poll_s=0.01, size=counts, kill=kill)
+        )
+        deadline = time.monotonic() + 5.0
+        while len(counts.calls) < 3 and time.monotonic() < deadline:
+            await asyncio.sleep(0.01)
+        watcher.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await watcher
+
+    assert len(counts.calls) >= 3, "the watch counted once and then stopped counting"
+    assert killed == []
+    assert caplog.records == []
+
+
+async def test_a_cancelled_watch_kills_nothing_and_is_no_failure() -> None:
+    # The cancellation of run_child's finally must not look like a watch that
+    # failed: CancelledError is no Exception the watch may swallow.
+    killed, kill = _kills()
+
+    def size(pgid: int, *, limit: int) -> int | None:
+        del pgid, limit
+        # Short on purpose: a thread of to_thread is joined at interpreter exit.
+        time.sleep(0.3)
+        return 1
+
+    watcher = asyncio.ensure_future(groupwatch.watch(LEADER, profile="render", limit=64, size=size, kill=kill))
+    await asyncio.sleep(0.05)
+    watcher.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await watcher
+
+    assert killed == []
+
+
+# -- the three limits of the watcher are written down, so a later reader finds them -------
+
+
+def test_the_docstring_names_its_three_limits() -> None:
+    text = groupwatch.__doc__ or ""
+
+    assert text.count("LIMIT: Grenze") == 3, "every limit of the watcher is marked in the docstring"

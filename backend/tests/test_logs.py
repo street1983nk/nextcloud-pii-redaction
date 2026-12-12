@@ -52,6 +52,9 @@ SKELETON_EXTRA = frozenset(
         "stderr_tail",
         # Quick 261128-st4: the CPU seconds of a failed child (a number), for render_timeout.
         "cpu_s",
+        # Plan 02-26 (L-02-01): Größe der Prozessgruppe eines Kindes und ihre Schwelle, zwei Zahlen.
+        "group_size",
+        "group_limit",
     }
 )
 
