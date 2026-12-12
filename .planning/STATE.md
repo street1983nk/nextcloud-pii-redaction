@@ -3,9 +3,9 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: "Welle 10 ist abgeschlossen und ausgewertet: 02-30 und 02-37 fertig, Lauf 48936382421 traegt gap_l_02_15 (zwei neue Containerfaelle gruen, zwoelf JAIL-READ-Zeilen mit canary_hits=0 und control=read, Maskierung belegt, Dichtheit im Container gemessen), Lauf 48936382047 traegt den PHPUnit-Nachweis von 02-30 (350 Tests gegen 346 davor). Der rote Python-Lauf 48936381856 ist behoben (492a3ca): der Fake-/proc-Ordner von test_soffice_risks entstand an seinem Platz, der Zaehlerthread sah ihn ohne Identitaet, gemessen 7 von 200 gegen 0 von 200 nach dem Umbenennen. Dieser Fix und die Auswertung sind NICHT gepusht und warten auf die Owner-Freigabe. Naechster Schritt danach ist Welle 11 (02-26 und 02-31). 02-25 Task 3 wartet weiter auf die Bilder aus 02-39. Zum Phasenabschluss offen: AR-02-02 neu fassen (Restwirkung nur noch PDF-Weg), AR-02-15 neu fassen (drei alte Laeufe tragen Attrappen im Klartext, kuenftige nicht mehr) und den fertig formulierten AR-02-04-Befund in 02-ACCEPTED-RISKS.md eintragen"
+stopped_at: "Welle 10 ist abgeschlossen, ausgewertet und gepusht: 492a3ca und b72bc96 liegen auf origin/phase-02 (Owner-Freigabe am 12.12.). Alle vier Laeufe auf b72bc96 sind erfolgreich: Python gates 48945604729 (2100 Tests bestanden, 5 uebersprungen, 0 fehlgeschlagen; davor 2098 bestanden und 1 fehlgeschlagen, plus der neue Waechtertest ergibt genau 2100, der Fake-/proc-Fix ist damit in der CI belegt), Sandbox and network proof 48945604698, Deploy through HaRP 48945604908, Security scans 48945605871. php.yml startete nicht, weil kein PHP-Pfad beruehrt war. Welle 11 laeuft: von 02-26 (L-02-01 Gabelflut-Waechter) sind Task 1 und 2 verbucht, HEAD 9095b04 (Waechter, 14 Containermessungen, churn-Betriebsart der Probe, Anfrage-Entwurf an AppAPI/HaRP); Tore unabhaengig nachgefahren, 2090 bestanden, 114 uebersprungen, Exit 0, ruff, format, vulture und pyright gruen. Task 3 ist die Auswertung des CI-Laufs und wartet darauf: ohne Lauf hat L-02-01 keinen Messwert. 02-31 (L-02-09 protection_broken) folgt danach, seriell wegen der Containerarbeit. 02-25 Task 3 wartet weiter auf die Bilder aus 02-39. Zum Phasenabschluss offen: AR-02-02 neu fassen (Restwirkung nur noch PDF-Weg), AR-02-15 neu fassen (drei alte Laeufe tragen Attrappen im Klartext, kuenftige nicht mehr) und den fertig formulierten AR-02-04-Befund in 02-ACCEPTED-RISKS.md eintragen"
 last_updated: "2026-12-12T12:00:00.000Z"
-last_activity: 2026-12-12 -- Welle 10 ausgewertet. 02-37 Task 3 auf Lauf 48936382421 belegt (gap_l_02_15, Abschnitt 11 des Rohlogs, SUMMARY, SAFE-01 und SAFE-04); die Nullmessung steht als Messung mit Positivkontrolle da, der *** -Beleg ausdruecklich nur als Maskierungsbeleg. Nachgezaehlt: der Klartext stand in drei alten Laeufen, 120 Vorkommen je Lauf (46288391893, 48879865787, 48801760397), die Form war canary-app-{run}, deshalb findet ein Scan auf 32 Hexzeichen sie nicht. 02-30 hat seine php.yml-Nummer (48936382047, 350 Tests, 3089 Zusicherungen, Zuordnung ueber die Differenz zu 346/3032). Der rote Python-Lauf lag an einem Rennen im Fake-/proc der Tests, behoben und mit deterministischem Waechter belegt (492a3ca); Gesamtlauf 2064 Tests, Exit 0, ruff, format, pyright und vulture gruen
+last_activity: 2026-12-12 -- Welle 10 gepusht und in der CI gruen. Der rote Test aus Lauf 48936381856 ist weg: Lauf 48945604729 auf b72bc96 meldet 2100 bestandene Tests ohne Fehlschlag, die Zuordnung laeuft ueber die Differenz (2098 bestanden + 1 fehlgeschlagen + 1 neuer Waechtertest). Damit ist das Rennen im Fake-/proc der Tests nicht nur lokal, sondern in der CI geschlossen. Welle 11 beginnt mit 02-26, seriell
 progress:
   total_phases: 15
   completed_phases: 1
@@ -26,9 +26,9 @@ See: .planning/PROJECT.md (updated 2026-11-07)
 ## Current Position
 
 Phase: 2 of 15 (Sicherer Dateieingang und Kindprozess-Sandbox)
-Plan: 29 of 40 in current phase (02-01 bis 02-24, 02-29, 02-33, 02-30 und 02-37 abgeschlossen; 02-25 Task 1 und 2 erledigt, Task 3 wartet auf 02-39)
-Status: Executing, Welle 10 abgeschlossen, Welle 11 als nächstes
-Last activity: 2026-12-12 -- Welle 10 ausgewertet, ein roter CI-Test behoben, Push wartet auf die Owner-Freigabe
+Plan: 30 of 40 in current phase (02-01 bis 02-24, 02-29, 02-33, 02-30 und 02-37 abgeschlossen; 02-25 Task 1 und 2 erledigt, Task 3 wartet auf 02-39)
+Status: Executing, Welle 11 läuft (02-26 Task 1 und 2 verbucht, Task 3 wartet auf den Lauf; dann 02-31)
+Last activity: 2026-12-12 -- 02-26 Task 1 und 2 verbucht (9095b04), Wächter gegen Gabelflut gebaut und lokal belegt, CI-Messung angestoßen
 
 Progress: [██████████] 96%
 
