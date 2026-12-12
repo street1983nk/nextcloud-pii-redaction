@@ -21,16 +21,19 @@ tests/out/measurements.json (the artifact sandbox.yml uploads):
     group kill of the wall clock (run 46288391893, SHA 794f015).
 (c) l_02_01_product_watch: the whole product path of a real corpus file with
     the watcher live. Expected: no intervention at all.
-(d) l_02_01_sensitivity: the very same work, with the threshold lowered under
-    every group the job can have (0). Expected: the watcher steps in and the
-    job ends as render_failed. Without this control a quiet (c) could also mean
-    a dead watcher. Why 0 and not the peak of (c) minus one: that first form
-    held only on arm64 (run 48971066288, limit 4 against peak 5, amd64 watch=-,
-    arm64 watch=over_limit), because the group stands at its peak for a single
-    sample of 50 ms while the watch counts every 250 ms. The control asks
-    whether the watcher is awake, so its threshold must not depend on that
-    window; the window itself is measured as at_peak in (c) and belongs to
-    Grenze 1 of sandbox/groupwatch.py.
+(d) l_02_01_sensitivity: the very same work, with the threshold lowered to 0
+    for the soffice child alone. Expected: the watcher steps in and the job ends
+    as render_failed. Without this control a quiet (c) could also mean a dead
+    watcher. Two things were measured into this form, both from red runs:
+    - Why 0 and not the peak of (c) minus one: that form held only on arm64
+      (run 48971066288, limit 4 against peak 5, amd64 watch=-, arm64
+      watch=over_limit), because the group stands at its peak for 3 samples of
+      50 ms on amd64 and 4 on arm64 (at_peak in (c)) while the watch counts
+      every 250 ms. A control that has to hit that window measures two clocks;
+      the miss itself belongs to Grenze 1 of sandbox/groupwatch.py.
+    - Why the soffice child alone: a threshold of 0 for every child ends the
+      pre-check first, and the job reads failed/damaged instead of
+      render_failed (run 48983485693, both architectures).
 (e) l_02_01_churn_<profile>: the fork and exit chain (churn mode of the probe),
     the one flood the watcher cannot see (T-02-62). Expected: no intervention,
     and the child still ends, at the wall clock or at RLIMIT_CPU. This is the
@@ -52,8 +55,8 @@ Lines in the job log:
         heartbeat_ms=<n> heartbeat_group=<n> reason=<word>
     AR-MEASURE ar=L-02-01 key=l_02_01_product_watch doc=<name> result=<word> reason=<word|->
         peak=<n> at_peak=<n> watch=<word|-> log=<n> left=<n> zombies=<n>
-    AR-MEASURE ar=L-02-01 key=l_02_01_sensitivity doc=<name> limit=0 peak=<n> at_peak=<n>
-        result=<word> reason=<word|-> watch=<word|-> left=<n> zombies=<n>
+    AR-MEASURE ar=L-02-01 key=l_02_01_sensitivity doc=<name> on=<profile> limit=0 peak=<n>
+        at_peak=<n> result=<word> reason=<word|-> watch=<word|-> left=<n> zombies=<n>
     AR-MEASURE ar=L-02-01 key=l_02_01_churn_<p> profile=<p> forked=<n> rounds=<n> peak=<n>
         watch=<word|-> end=<word> cpu_s=<s> left=<n> zombies=<n> heartbeat_ms=<n>
     AR-MEASURE ar=L-02-01 key=l_02_01_count_cross pgid=<n> full=<n> watcher=<n|-> after_full=<n>
@@ -110,6 +113,10 @@ pytestmark = [pytest.mark.container, pytest.mark.linux]
 PEAK_JOB: Final = 990_940
 PRODUCT_JOB: Final = 990_941
 SENSITIVE_JOB: Final = 990_942
+# The child of the sensitivity control: the one whose group really grows (peak 5,
+# l_02_01_group_peak_soffice), and the only one whose failure the runner names
+# render_failed as long as it is not out of time (runner/runner.py, _child_failure_reason).
+SENSITIVE_PROFILE: Final = "soffice"
 
 MEASURE: Final = "L-02-01"
 
@@ -175,17 +182,25 @@ class WatchLog:
 
     limit is handed to the real watch only where it is not None: the
     sensitivity control lowers it, the cost measurement lifts it, and every
-    other measurement here runs on the threshold the product ships.
+    other measurement here runs on the threshold the product ships. With
+    profile set, the changed limit reaches that one child only and every other
+    child of the same run keeps the threshold of the product. The sensitivity
+    control needs that: a product run starts several children, and a threshold
+    that holds for all of them ends the first one, which is the pre-check, so
+    the job reads damaged and never reaches the renderer whose group grows
+    (measured in run 48983485693: result=failed reason=damaged on amd64 and
+    arm64, where the plan asks for render_failed).
     """
 
     limit: int | None = None
+    profile: str | None = None
     reasons: list[str] = field(default_factory=list)
     pgids: list[int] = field(default_factory=list)
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
         async def watch(pgid: int, *, profile: str, **passed: Any) -> str | None:
             self.pgids.append(pgid)
-            if self.limit is not None:
+            if self.limit is not None and self.profile in (None, profile):
                 passed["limit"] = self.limit
             word = await _REAL_WATCH(pgid, profile=profile, **passed)
             if word is not None:
@@ -562,19 +577,22 @@ async def test_l_02_01_the_product_path_runs_untouched_and_the_watcher_is_still_
     lines.append(measure_line(MEASURE, product))
     record_measurement("l_02_01_product_watch", product)
 
-    # (d) the sensitivity control: a threshold under every group, so that what answers
-    # here is the watcher and not the sampling clock. One step under the measured peak
-    # was the first try and it held only on arm64: in run 48971066288, from the same
-    # code and with limit 4 against peak 5, amd64 answered watch=- and arm64
-    # watch=over_limit. The reason is measured and stands in the line above as
-    # at_peak: the group reaches its peak in a single sample of SAMPLE_S = 50 ms,
-    # while the watch counts every POLL_S = 250 ms. That miss is Grenze 1 of the
-    # module docstring of sandbox/groupwatch.py, not the question of this control.
-    # With 0 the group of this very job lies over the threshold from the first count
-    # on, so a quiet watcher here would be a silent one.
+    # (d) the sensitivity control: a threshold under every group of the one child whose
+    # group grows, so that what answers here is the watcher and not the sampling clock.
+    # One step under the measured peak was the first try and it held only on arm64: in
+    # run 48971066288, from the same code and with limit 4 against peak 5, amd64
+    # answered watch=- and arm64 watch=over_limit. The window is measured and stands
+    # in the line above as at_peak: 3 samples of SAMPLE_S = 50 ms on amd64 and 4 on
+    # arm64, so 150 to 200 ms against a watch that counts every POLL_S = 250 ms. A
+    # threshold that depends on hitting that window measures two clocks, not the
+    # watcher; the miss itself is Grenze 1 of the module docstring of
+    # sandbox/groupwatch.py. With 0 the group lies over the threshold from the first
+    # count on, so a quiet watcher here would be a silent one. The threshold reaches
+    # SENSITIVE_PROFILE alone, because the children before it keep the product
+    # threshold and the job has to end in the renderer, not in the pre-check.
     lowered = 0
     caplog.clear()
-    sensitive = WatchLog(limit=lowered)
+    sensitive = WatchLog(limit=lowered, profile=SENSITIVE_PROFILE)
     sensitive.install(monkeypatch)
     sensitive_watched = WatchedConvert()
     with caplog.at_level(logging.DEBUG):
@@ -584,6 +602,7 @@ async def test_l_02_01_the_product_path_runs_untouched_and_the_watcher_is_still_
     control: dict[str, object] = {
         "key": "l_02_01_sensitivity",
         "doc": source.name,
+        "on": SENSITIVE_PROFILE,
         "limit": lowered,
         "peak": sampler.peak,
         "at_peak": sampler.at_peak,

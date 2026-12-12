@@ -369,10 +369,11 @@ async def test_the_threshold_zero_of_the_sensitivity_control_trips_at_the_first_
 
     The control (d) in tests/test_container_groupwatch.py lowers the threshold
     to 0 and no longer to the measured peak minus one. The reason is measured:
-    the peak of a real soffice group stands for one sample of 50 ms while the
-    watch counts every POLL_S, so in run 48971066288 the form with limit 4
-    against peak 5 held on arm64 (watch=over_limit) and missed on amd64
-    (watch=-), from the same code. This guard holds the new form where it runs
+    the peak of a real soffice group stands for 3 samples of 50 ms on amd64 and
+    4 on arm64 (at_peak in run 48983485693) while the watch counts every
+    POLL_S = 250 ms, so in run 48971066288 the form with limit 4 against peak 5
+    held on arm64 (watch=over_limit) and missed on amd64 (watch=-), from the
+    same code. This guard holds the new form where it runs
     on every machine: the leader alone is the count 1, 1 is over 0, and the
     watch answers at its first count, so no poll window can decide the control.
     """
@@ -406,3 +407,37 @@ async def test_the_threshold_zero_of_the_sensitivity_control_trips_at_the_first_
     assert len(counts) >= 2, "the watch must count again after its poll, not answer once"
     assert set(counts) == {1}, "nothing changed in the made tree, so every count is 1"
     assert killed == [LEADER], "a group under the threshold must not be killed"
+
+
+async def test_the_lowered_threshold_reaches_only_the_profile_it_names(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """WatchLog(profile=...) hands the lowered threshold to that one child and to no other.
+
+    The sensitivity control of the container measurements lowers the threshold
+    to 0 for the soffice child alone. A 0 for every child ends the pre-check
+    first, and the job reads failed/damaged instead of render_failed: measured
+    in run 48983485693 on amd64 and arm64. The filter is logic of the helper,
+    so it is guarded here, where it runs on every machine, and not only in the
+    container stage. The count is a fake that answers one over whatever
+    threshold arrived, so both watches end at their first count and the
+    threshold each child got is the whole measurement.
+    """
+    watched = WatchLog(limit=0, profile="soffice")
+    watched.install(monkeypatch)
+    received: list[int] = []
+    killed: list[int] = []
+
+    def size(pgid: int, *, limit: int) -> int:
+        received.append(limit)
+        return limit + 1
+
+    before = await child.groupwatch.watch(11, profile="precheck", size=size, kill=killed.append)
+    named = await child.groupwatch.watch(22, profile="soffice", size=size, kill=killed.append)
+
+    assert before == groupwatch.OVER_LIMIT
+    assert named == groupwatch.OVER_LIMIT
+    assert received == [groupwatch.GROUP_LIMIT, 0], "the lowered threshold reached the wrong child"
+    assert killed == [11, 22]
+    assert watched.pgids == [11, 22]
+    assert watched.reasons == [groupwatch.OVER_LIMIT, groupwatch.OVER_LIMIT]
