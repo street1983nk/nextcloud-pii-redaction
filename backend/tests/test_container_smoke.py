@@ -12,6 +12,7 @@ import os
 import httpx
 import pytest
 
+from tests import canaries
 from tests.conftest import record_measurement, signed_headers
 
 pytestmark = [pytest.mark.container, pytest.mark.linux]
@@ -30,7 +31,13 @@ def test_the_tests_see_the_environment_of_the_server() -> None:
     # conftest.appapi_environment leaves container tests alone: the secret the
     # signed headers use is the canary the server got, and behind HaRP the
     # client takes the unix socket, not a test port.
-    assert os.environ["APP_SECRET"] == os.environ["PII_CANARY_SECRET"]
+    # AR-02-15: until 11.12.2026 this line compared the two values directly, so a
+    # failure would have written both into the public job log. The comparison now
+    # happens in tests/canaries.py; the truth value stands here alone, because
+    # pytest prints every expression of the assert line, and the message carries
+    # fingerprints only.
+    same, _, _ = canaries.matches_environment(*canaries.SERVER_SECRET_PAIR)
+    assert same, canaries.mismatch_message(*canaries.SERVER_SECRET_PAIR)
     assert os.environ.get("HP_SHARED_KEY")
     assert os.environ["APP_PORT"] != "23000"
 
@@ -43,7 +50,7 @@ def test_the_heartbeat_answers() -> None:
 
 
 def test_status_shows_the_sandbox_state() -> None:
-    headers = signed_headers(secret=os.environ["PII_CANARY_SECRET"])
+    headers = signed_headers(secret=canaries.secret())
     with _client() as client:
         response = client.get("/status", headers=headers)
     assert response.status_code == 200

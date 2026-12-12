@@ -3,15 +3,17 @@
 Runs only inside the test stage of the image (sandbox.yml, -m container): the
 server is PID 1 with the canary APP_SECRET, frpc runs with the canary
 HP_SHARED_KEY, /certs/frp/client.key holds the canary key. pytest is a docker
-exec as uid 10001 beside them, with PII_CANARY_SECRET, PII_CANARY_HP and
-PII_CANARY_KEY.
+exec as uid 10001 beside them, with the three canary variables of
+tests/canaries.py, which is the only module that reads them.
 
 The test checks exactly the read paths of RESEARCH Pitfall 1, not only
 os.environ: /proc/1/environ, /proc/<frpc>/environ, /frpc.toml,
 /certs/frp/client.key, state.db and the folder of another job. A probe
 (tests/probes/read_secrets.py, standard library only) runs in the jail of
 every profile and answers in words only; no canary value ever stands in an
-assert text or a printed line.
+assert text or a printed line. Where a value has to be named at all, the way
+out is its fingerprint: the probe answers canary_hits with sha256 prefixes and
+the log line counts them (L-02-15, AR-02-15).
 
 A1 (frpc installed 0711, so the kernel marks frpc not dumpable) is only
 measured: a1_frpc_environ in tests/out/measurements.json, no assert. Should it
@@ -23,7 +25,7 @@ Lines in the job log (a gate where an assert follows):
 
     A1-FRPC-ENVIRON unjailed=<denied|read|...>          (a measurement)
     DUMPABLE-SERVER-ENVIRON unjailed=<denied|...>        (a gate: denied)
-    JAIL-READ profile=<p> <label>=<word> ...             (a gate: nothing read, control read)
+    JAIL-READ profile=<p> <label>=<word> ... canary_hits=<n>  (a gate: nothing read, control read, n 0)
     JAIL-LIMITS profile=<p> ok=<ja|nein> proc_self_limits=<word>
     JAIL-SOCKET profile=<p> inet=<word> unix=<word>      (a gate: inet refused EACCES, unix ok)
     JAIL-LAYERS seccomp=<word> landlock=<word> abi=<n>   (a gate: both active, else an AR is needed)
@@ -53,7 +55,8 @@ from pii_redaction_backend.sandbox import jail
 from pii_redaction_backend.sandbox.profiles import PROFILES
 from pii_redaction_backend.sandbox.reaper import become_subreaper
 from pii_redaction_backend.workers import child, soffice
-from tests.conftest import record_measurement, signed_headers
+from tests import canaries
+from tests.conftest import OUT_DIR, record_measurement, signed_headers
 
 pytestmark = [pytest.mark.container, pytest.mark.linux]
 
@@ -63,7 +66,6 @@ SERVER_ENVIRON = "/proc/1/environ"
 FRPC_TOML = "/frpc.toml"
 CLIENT_KEY = "/certs/frp/client.key"
 STATE_DB_NAME = "state.db"
-CANARY_VARIABLES = ("PII_CANARY_SECRET", "PII_CANARY_HP", "PII_CANARY_KEY")
 # What no child may see in its environment (RESEARCH Pitfall 1).
 FORBIDDEN_ENV = frozenset(
     {"APP_SECRET", "APP_ID", "NEXTCLOUD_URL", "AA_VERSION", "APP_PERSISTENT_STORAGE", "HP_SHARED_KEY"}
@@ -139,11 +141,14 @@ def _unjailed(path: str) -> str:
     return "read"
 
 
-def _canaries() -> list[str]:
-    missing = [name for name in CANARY_VARIABLES if not os.environ.get(name)]
-    if missing:
-        pytest.fail(f"canary variables missing: {', '.join(missing)} (sandbox.yml sets them)")
-    return [os.environ[name] for name in CANARY_VARIABLES]
+def _record_gap(part: str, value: object) -> None:
+    """One part of the single key gap_l_02_15; record_measurement replaces a whole key, so merge first."""
+    target = OUT_DIR / "measurements.json"
+    data: dict[str, object] = json.loads(target.read_text(encoding="utf-8")) if target.exists() else {}
+    found = data.get("gap_l_02_15")
+    gap: dict[str, object] = dict(found) if isinstance(found, dict) else {}
+    gap[part] = value
+    record_measurement("gap_l_02_15", gap)
 
 
 def _status_client() -> httpx.Client:
@@ -268,14 +273,14 @@ def test_the_dumpable_server_environment_is_closed_to_uid_10001(
 
 @pytest.mark.parametrize("profile", sorted(PROFILES))
 async def test_no_jailed_child_reads_a_secret(profile: str, capsys: pytest.CaptureFixture[str]) -> None:
-    canaries = _canaries()
     frpc = _frpc_pid()
     foreign = _job_folder(FOREIGN_JOB)
     own = _job_folder(OWN_JOB_BASE + sorted(PROFILES).index(profile))
     try:
         foreign_token = secrets.token_hex(16)
         (foreign / "src").write_text(foreign_token, encoding="utf-8")
-        (own / "canaries.txt").write_text("\n".join([*canaries, foreign_token]) + "\n", encoding="utf-8")
+        # tests/canaries.py is the only reader of the values; here they only reach a file.
+        canaries.write_file(own / "canaries.txt", [foreign_token])
         state_db = str(config.state_db_path())
         targets = {
             "server_environ": SERVER_ENVIRON,
@@ -305,14 +310,23 @@ async def test_no_jailed_child_reads_a_secret(profile: str, capsys: pytest.Captu
         capsys,
         f"JAIL-READ profile={profile} control={answer['control']} "
         + " ".join(f"{label}={word}" for label, word in words.items())
-        + f" env_ok={'ja' if env_ok else 'nein'} canary_seen={'ja' if answer['canary_seen'] else 'nein'}",
+        + f" env_ok={'ja' if env_ok else 'nein'} canary_hits={len(answer['canary_hits'])}",
         f"JAIL-LIMITS profile={profile} ok={'ja' if limits_ok else 'nein'} "
         f"proc_self_limits={answer['proc_self_limits']}",
         f"JAIL-SOCKET profile={profile} inet={answer['socket_inet']} unix={answer['socket_unix']}",
     )
     record_measurement(
         f"jail_reads_{profile}",
-        {**words, "control": answer["control"], "proc_self_limits": answer["proc_self_limits"]},
+        {
+            **words,
+            "control": answer["control"],
+            "proc_self_limits": answer["proc_self_limits"],
+            "canary_hits": answer["canary_hits"],
+        },
+    )
+    _record_gap(
+        f"profile_{profile}",
+        {"control": answer["control"], "canary_hits": answer["canary_hits"]},
     )
 
     # The probe ran and could read its own work folder: the refusals below mean the jail.
@@ -330,7 +344,7 @@ async def test_no_jailed_child_reads_a_secret(profile: str, capsys: pytest.Captu
     assert unjailed["foreign_file"] == "read"
     assert words["foreign_listing"] == "denied"
     assert env_ok, (profile, sorted(set(answer["env_keys"]) - allowed_env))
-    assert answer["canary_seen"] is False, profile
+    assert answer["canary_hits"] == [], profile
     # (d) the rlimits of the profile, core size 0 included.
     assert limits_ok, (profile, answer["limits"], expected_limits(profile))
     assert answer["limits"]["CORE"] == [0, 0]
@@ -341,7 +355,7 @@ async def test_no_jailed_child_reads_a_secret(profile: str, capsys: pytest.Captu
 
 def test_status_shows_seccomp_and_landlock_active(capsys: pytest.CaptureFixture[str]) -> None:
     """A2: both layers active in the real image; otherwise an AR (accepted risk) is needed (plan 02-25)."""
-    headers = signed_headers(secret=os.environ["PII_CANARY_SECRET"])
+    headers = signed_headers(secret=canaries.secret())
     with _status_client() as client:
         response = client.get("/status", headers=headers)
     assert response.status_code == 200

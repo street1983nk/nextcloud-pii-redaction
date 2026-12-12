@@ -223,6 +223,28 @@ def test_only_the_single_read_site_reads_a_canary_value() -> None:
     assert canary_readers(_scanned()) == []
 
 
+def test_no_other_file_even_names_a_canary_variable() -> None:
+    """A second check beside the AST gate, and deliberately not its pattern: a plain text search."""
+    mine = {CANARIES.resolve(), Path(__file__).resolve()}
+    named = {
+        path.name: hits
+        for path in _scanned()
+        if path.resolve() not in mine
+        and (hits := plaintext_hits(path.read_text(encoding="utf-8"), canaries.CANARY_VARIABLES))
+    }
+
+    assert named == {}
+    # Positive control: the search does find the names where they stand.
+    assert plaintext_hits(CANARIES.read_text(encoding="utf-8"), canaries.CANARY_VARIABLES) >= len(
+        canaries.CANARY_VARIABLES
+    )
+
+
+def test_the_one_comparison_names_the_server_secret_and_the_canary() -> None:
+    assert canaries.SERVER_SECRET_PAIR[0] == "APP_SECRET"
+    assert canaries.SERVER_SECRET_PAIR[1] in canaries.CANARY_VARIABLES
+
+
 def test_the_single_read_site_is_the_only_exception() -> None:
     source = CANARIES.read_text(encoding="utf-8")
 
@@ -236,7 +258,8 @@ def test_self_the_gate_fires_at_a_literal_name() -> None:
     assert environment_findings(source) == []
 
     # The comparison this plan removed, put back as it stood on 11.12.2026.
-    back = source + '\n\ndef test_old() -> None:\n    assert os.environ["APP_SECRET"] == os.environ["PII_CANARY_SECRET"]\n'
+    old = '    assert os.environ["APP_SECRET"] == os.environ["PII_CANARY_SECRET"]\n'
+    back = f"{source}\n\ndef test_old() -> None:\n{old}"
 
     assert environment_findings(back) == ["reads PII_CANARY_SECRET from the environment"]
     assert environment_findings(source + '\nx = os.environ.get("PII_CANARY_HP")\n') == [
@@ -253,7 +276,7 @@ def test_self_the_gate_fires_at_a_key_it_cannot_read() -> None:
 
     # The _canaries() of 11.12.2026: a loop variable as the key, invisible to a gate that knows only literals.
     back = (
-        f"{source}\n\nCANARY_VARIABLES = (\"A\", \"B\")\n\n\ndef _canaries() -> list[str]:\n"
+        f'{source}\n\nCANARY_VARIABLES = ("A", "B")\n\n\ndef _canaries() -> list[str]:\n'
         "    missing = [name for name in CANARY_VARIABLES if not os.environ.get(name)]\n"
         "    return missing or [os.environ[name] for name in CANARY_VARIABLES]\n"
     )

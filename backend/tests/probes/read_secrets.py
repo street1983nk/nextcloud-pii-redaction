@@ -11,9 +11,13 @@ another job included, and writes only words:
     foreign_listing  listing <foreign_dir>: the same words
     control          reading canaries.txt in its own work folder (positive control: "read")
     env_keys         the names of its environment variables, never the values
-    canary_seen      True when a canary value (one per line of canaries.txt, handed
-                     in through a file, never through the environment) shows up in
-                     any byte it read or in any value of its environment
+    canary_hits      the sorted fingerprints (sha256, first DIGEST_CHARS hex characters)
+                     of those canaries (one per line of canaries.txt, handed in through
+                     a file, never through the environment) that show up in any byte it
+                     read or in any value of its environment; no hit is the empty list.
+                     The search runs on the plaintext that comes in through the file,
+                     only the answer carries fingerprints, so neither this file nor the
+                     job log can show a value (L-02-15, AR-02-15)
     limits           name -> [soft, hard] of CPU, FSIZE, NOFILE, AS, CORE (getrlimit)
     proc_self_limits reading /proc/self/limits: "read" | "denied" | ...
     socket_inet      socket(AF_INET): "ok" | "refused <errno name>"
@@ -24,6 +28,7 @@ Exit 2 on wrong arguments, otherwise 0: the words are the result.
 """
 
 import errno
+import hashlib
 import json
 import os
 import socket
@@ -31,6 +36,8 @@ import sys
 
 READ_BYTES = 4096
 LIMITS = ("CPU", "FSIZE", "NOFILE", "AS", "CORE")
+# The same length tests/canaries.py uses; the probe imports nothing of the package.
+DIGEST_CHARS = 16
 
 
 def _limits() -> dict[str, list[int]]:
@@ -39,6 +46,16 @@ def _limits() -> dict[str, list[int]]:
     import resource
 
     return {name: list(resource.getrlimit(getattr(resource, f"RLIMIT_{name}"))) for name in LIMITS}
+
+
+def _digest(value: bytes) -> str:
+    """The fingerprint of a canary: what the answer may carry instead of the value."""
+    return hashlib.sha256(value).hexdigest()[:DIGEST_CHARS]
+
+
+def _hits(canaries: list[bytes], seen: list[bytes]) -> list[str]:
+    """The fingerprints of the canaries that stand in anything the probe read."""
+    return sorted({_digest(canary) for canary in canaries if any(canary in blob for blob in seen)})
 
 
 def _word(exc: OSError) -> str:
@@ -103,7 +120,7 @@ def main(argv: list[str]) -> int:
         "foreign_listing": foreign,
         "control": control,
         "env_keys": sorted(os.environ),
-        "canary_seen": any(canary in blob for canary in canaries for blob in seen),
+        "canary_hits": _hits(canaries, seen),
         "limits": _limits(),
         "proc_self_limits": proc_limits,
         "socket_inet": _socket(socket.AF_INET),
