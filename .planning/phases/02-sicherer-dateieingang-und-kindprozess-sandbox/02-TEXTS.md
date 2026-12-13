@@ -166,7 +166,7 @@ Hinweise:
 
 ## Gruppe 10: Grenze für gleichzeitige und gescheiterte Umwandlungen (L-02-11)
 
-Entwurf vom 2026-12-13, Freigabe steht aus (Task 2 von Plan 02-32). Grund `too_many_conversions`. Der Satz erscheint als Start-Toast (`refusal()` in startToast.ts) wie `e2e_encrypted` in Gruppe 2, Typ Fehler, bleibt stehen bis zum Schließen. Eine Dateikarte zu diesem Wort entsteht nicht, weil die Ablehnung in `JobService::start()` vor dem Anlegen eines Auftrags fällt; aus demselben Grund steht das Wort nicht in `isPrecheckRefusal()` und es entsteht keine Benachrichtigung (das Wort erreicht `toFailed` nie).
+Entwurf vom 2026-12-13, **freigegeben am 2026-12-13** (Wortlaut der Freigabe unten unter "Freigabe", Task 2 von Plan 02-32). Grund `too_many_conversions`. Der Satz erscheint als Start-Toast (`refusal()` in startToast.ts) wie `e2e_encrypted` in Gruppe 2, Typ Fehler, bleibt stehen bis zum Schließen. Eine Dateikarte zu diesem Wort entsteht nicht, weil die Ablehnung in `JobService::start()` vor dem Anlegen eines Auftrags fällt; aus demselben Grund steht das Wort nicht in `isPrecheckRefusal()` und es entsteht keine Benachrichtigung (das Wort erreicht `toFailed` nie).
 
 | Grund | EN (Quelltext) | DE | de_DE | FR |
 |---|---|---|---|---|
@@ -188,6 +188,8 @@ Hinweise:
 - Gemessen am 2026-12-13 mit `backend/tests/out/measure_g10.py` (Werte von Hand im Messskript, nicht aus dem Katalog gelesen), Befehl, Ausgabe und Gegenprobe in `raw/02-32-texts.log`: EN 164, DE 189, de_DE 189, FR 185 Zeichen, je zwei Sätze, alle unter 240, kein Gedankenstrich, kein geschütztes Leerzeichen, kein geschützter Bindestrich, EN nur ASCII, DE und de_DE wortgleich. Die Zahlen im Plan (DE 188, EN 162, FR 183) waren geschätzt und sind damit berichtigt.
 - Deutsch unpersönlich im Infinitiv ("Abwarten", "speichern", "analysieren"), Französisch mit "vous" im Imperativ ("Attendez", "enregistrez", "analysez"), wie in den Regeln oben.
 - Französisch ohne Bindestrich zwischen Verb und Pronomen ("enregistrez le document", "analysez ce fichier"), die U+2011-Regel vom 29.11.2026 greift hier also nicht; kein `:`, `;`, `?` oder `!` im Satz, also kein geschütztes Leerzeichen nötig. Apostroph wie im übrigen Katalog ASCII.
+
+Freigabe: Owner am 2026-12-13, über den Checkpoint der Hauptsitzung (Task 2 von Plan 02-32). Gewählt wörtlich: **"summe-drei (Empfohlen)"** für die Zählweise und **"Freigeben (Empfohlen)"** für Text und Restwirkung. Damit freigegeben: die Summenzählung (offene Analyse-Aufträge mit status queued oder analyzing plus render_timeout-beendete Aufträge der letzten 3600 s, als eine Summe), Schwelle MAX_OWN_LOAD = 3, Fenster TIMEOUT_WINDOW_SECONDS = 3600, nur für Starts auf DOCX und ODT; der Wortlaut der Toast-Zeile bleibt in allen drei Sprachen unverändert wie entworfen. Die Restwirkung von bis zu sechs Minuten Belegung des einzigen Arbeitsprozesses je Nutzer und Stunde ist am 2026-12-13 akzeptiert und bleibt als accept T-02-80 im Threat-Modell.
 
 ## Freigabe
 
@@ -266,3 +268,24 @@ der Backend-Container neu startet; der Admin-Hinweis der Gruppe 6 (Zeile `jail`)
 
 Damit gilt für Gruppe 9 dasselbe wie für Gruppe 7 und 8: kein Wort hat sich zwischen Entwurf und
 Freigabe geändert. Der englische Satz ist der Katalogschlüssel in allen acht Katalogdateien.
+
+### Freigabe der Gruppe 10: erteilt am 2026-12-13
+
+Vorlage: Task 2 von Plan 02-32 (Toast-Zeile in drei Sprachen, Zählweise, Schwelle, Fenster und
+Restwirkung in einer Nachricht). Antwort des Owners vom 13.12.2026 über den Checkpoint der
+Hauptsitzung, im Wortlaut der gewählten Optionen:
+
+1. **Zählweise: "summe-drei (Empfohlen)".** Die Grenze bleibt bei drei, als Summe aus den
+   offenen Analyse-Aufträgen des Startenden (status queued oder analyzing) und seinen mit
+   render_timeout beendeten Aufträgen der letzten 3600 s, nur für Starts auf DOCX und ODT.
+   PDF-Starts und andere Nutzer bleiben unberührt, die Sperre endet nach einer Stunde von
+   selbst.
+2. **Text und Restwirkung: "Freigeben (Empfohlen)".** Der Toast-Text bleibt in EN, DE, de_DE
+   und FR wortgleich wie entworfen. Die Restwirkung (bis zu drei solcher Dateien je Nutzer und
+   Stunde, also bis zu sechs Minuten Belegung des einzigen Arbeitsprozesses) ist akzeptiert und
+   steht als accept T-02-80 im Threat-Modell von Plan 02-32.
+
+Damit gilt für Gruppe 10 dasselbe wie für die Gruppen 7 bis 9: kein Wort hat sich zwischen
+Entwurf und Freigabe geändert. Der englische Satz ist der Katalogschlüssel in allen acht
+Katalogdateien; die Konstanten MAX_OWN_LOAD = 3 und TIMEOUT_WINDOW_SECONDS = 3600 gehen so in
+Task 3.
