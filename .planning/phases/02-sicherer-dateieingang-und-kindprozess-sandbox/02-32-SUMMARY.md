@@ -85,11 +85,36 @@ Ab drei eigenen Lasten (offene Analyse-Aufträge plus in den letzten 60 Minuten 
 
 Sonst wie geplant.
 
-## CI-Zusicherung (offen, nach dem vom Owner freigegebenen Push)
+## CI-Zusicherung (erbracht, Push mit Owner-Freigabe 13.12.)
 
-- PHPUnit-Job von php.yml mit den neun Fällen (JobServiceTest a bis i, JobControllerTest 429) und php -l; lokal kein PHP, Ersatzprüfungen siehe raw-Log Abschnitt 7.7. Lauf-Nummer hier nachtragen.
+- Gepusht als origin/phase-02 = 94b635f.
+- **PHPUnit-Job von php.yml, Lauf 49094244242: OK (360 tests, 3202 assertions), Ergebnis success.**
+  Das sind genau zehn Tests und 111 Zusicherungen mehr als im Lauf davor auf 1822a2b
+  (49063311036: OK 350 tests, 3091 assertions), also die neun Fälle JobServiceTest a bis i
+  plus JobControllerTest 429. php -l meldet für JobServiceTest.php keinen Syntaxfehler.
+- Python gates 49094244152, Security scans 49094244151: success.
 - Das Bild des Toasts und die Textprüfung am Bild liefert Plan 02-39.
-- NICHT gepusht (stehende Regel: Push nur nach Owner-Freigabe).
+
+### Befund am selben Lauf, NICHT aus diesem Plan
+
+Die Containersuite (sandbox.yml, Lauf 49094244223) ist auf amd64 rot, auf arm64 grün. Der
+Fehlschlag liegt in `backend/tests/test_server_guard.py:687`, Modus socket: "the allowed canary
+counted 0 connections". Dieser Plan fasst weder den Wächter noch diesen Test an, und die
+Entscheidung des Wächters ist unverändert: `allowed=3 blocked=1` steht wortgleich im grünen
+Vorlauf auf 1822a2b. Abweichend ist allein der Zähler der Kanarie, dort 1, jetzt 0.
+
+Ursache gelesen, nicht vermutet: `Canary.connected()` zählt in
+`backend/tests/probes/server_guard_probe.py` im `setup()` des Handlers, also erst im
+Arbeitsfaden des `ThreadingHTTPServer`. Im Modus socket verbindet die Probe roh und wartet auf
+keine Antwort, der `connect()` kehrt schon nach dem Handschlag im Kern zurück. Liest die Probe
+`allowed_canary.connections`, bevor der Arbeitsfaden `setup()` erreicht hat, steht dort 0,
+obwohl die Verbindung zugelassen und aufgebaut war. Im Modus httpx gibt es dieses Loch nicht,
+weil der Client eine echte Antwort abwartet (`canary_allowed=2`, stabil in beiden Läufen).
+
+Richtung: Die Lücke erzeugt nur falsche Rote, keine falschen Grünen, denn eine blockierte
+Verbindung würde `allowed` senken und `blocked` heben. Das Produkt braucht hier keinen Fix, die
+Messkette braucht ein begrenztes Warten auf den Zähler vor dem Lesen, die Schwelle >= 1 bleibt.
+Eigene kleine Aufgabe, siehe Offen.
 
 ## Threat Flags
 
@@ -101,7 +126,9 @@ Keine.
 
 ## Offen
 
-- CI-Zusicherung (siehe oben), danach ROADMAP-Haken durch die Hauptsitzung.
+- Keine offenen Punkte dieses Plans: CI-Zusicherung erbracht, ROADMAP-Haken gesetzt.
+- Fremder Befund zur Nacharbeit (eigene Aufgabe, nicht Teil von 02-32): das Wettrennen im
+  Kanarien-Zähler von `server_guard_probe.py` im Modus socket, siehe Abschnitt oben.
 
 ## Self-Check
 

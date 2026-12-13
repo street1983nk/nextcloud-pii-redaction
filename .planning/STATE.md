@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: "Welle 11 KOMPLETT: 02-26 (Lauf 48994039492) und 02-31 (Lauf 49063311005 auf 1822a2b, AR-02-09 misst protection_broken auf beiden Architekturen). Naechste Welle 12: 02-32 (L-02-11 Grenze je Nutzer) und 02-34 (L-02-10 SVG/EMF-Bombe), SERIELL, Ausfuehrer erst nach Owner-Freigabe. 02-25 Task 3 wartet weiter auf die Bilder aus 02-39. Zum Phasenabschluss offen: AR-02-02 und AR-02-15 neu fassen, AR-02-04-Befund eintragen"
+stopped_at: "02-32 KOMPLETT (13.12., Push 94b635f, PHPUnit 49094244242 mit 360 Tests gegen 350 im Vorlauf). 02-34 RUHT: die Sicherheitsfilter des Modells stoppten den Ausfuehrer, weil der Plan SVG/EMF-Speicherbomben baut; Owner-Entscheid 13.12.: Welle 13 vorziehen, Wiederaufnahme nur ueber Defense Access oder durch den Owner. LAEUFT: 02-27 (Signalfenster im seccomp-Filter), Task 1 verbucht als deba44f, Task 2 ist die Owner-Textfreigabe D-02-03. NEUER FREMDER BEFUND: Kanarien-Zaehler in server_guard_probe.py zaehlt im Modus socket erst im Arbeitsfaden, dadurch amd64 falsch rot (Lauf 49094244223); nur falsche Rote, eigene kleine Aufgabe. 02-25 Task 3 wartet weiter auf die Bilder aus 02-39. Zum Phasenabschluss offen: AR-02-02 und AR-02-15 neu fassen, AR-02-04-Befund eintragen"
 last_updated: "2026-12-13T05:30:00.000Z"
 last_activity: 2026-12-12 -- Drei Reparaturen an der Empfindlichkeitskontrolle von 02-26, jede aus einem gemessenen CI-Befund und jede mit einem lokalen Waechter plus Gegenprobe abgesichert (813d177, 888bfe4, cfd34d9, alle gepusht). Der Containerlauf auf cfd34d9 laeuft noch
 progress:
   total_phases: 15
   completed_phases: 1
   total_plans: 61
-  completed_plans: 50
+  completed_plans: 51
   percent: 7
 ---
 
@@ -27,8 +27,8 @@ See: .planning/PROJECT.md (updated 2026-11-07)
 
 Phase: 2 of 15 (Sicherer Dateieingang und Kindprozess-Sandbox)
 Plan: 31 of 40 in current phase (02-01 bis 02-24, 02-26, 02-29, 02-30, 02-33 und 02-37 abgeschlossen; 02-25 Task 1 und 2 erledigt, Task 3 wartet auf 02-39)
-Status: Executing, Welle 12: 02-32 GEBAUT (13.12., Commits abe04da/b2f2b32/44d985c; Owner-Freigabe 13.12. "summe-drei" und "Freigeben", Toast-Tor vor der Umsetzung rot belegt, lokal alle Gates grün, voller Lauf 2102 passed). OFFEN: Push-Freigabe für die CI-Zusicherung (PHPUnit mit den neun Fällen), danach SUMMARY-Nachtrag und Haken; danach 02-34, SERIELL
-Last activity: 2026-12-13 -- 02-32 Tasks 1 bis 3: too_many_conversions in beiden geschlossenen Listen, Summengrenze 3 je Nutzer (offene plus render_timeout-beendete der letzten 3600 s) als Tor in start() vor dem Auftrag, 429, Toast in acht Katalogen, Tests a bis i; wartet auf Push-Freigabe für die CI-Zusicherung
+Status: Executing, Welle 12 abgeschlossen soweit möglich: 02-32 KOMPLETT (13.12., Push 94b635f mit Owner-Freigabe "Ok go"; PHPUnit 49094244242 OK 360 Tests und 3202 Zusicherungen gegen 350 und 3091 im Vorlauf, also die zehn neuen Fälle belegt). 02-34 ruht hinter den Sicherheitsfiltern des Modells, Welle 13 vorgezogen (Owner 13.12.). LÄUFT: 02-27, Task 1 verbucht als deba44f, hält an Task 2 (Owner-Textfreigabe D-02-03 für die neue Zeile in den Administrationseinstellungen)
+Last activity: 2026-12-13 -- 02-32 gepusht und verbucht (PHPUnit 49094244242), ROADMAP-Haken gesetzt; am selben Lauf ein fremder Befund gelesen und belegt: der Kanarien-Zähler in server_guard_probe.py zählt im Modus socket erst im Arbeitsfaden des ThreadingHTTPServer, deshalb kann amd64 falsch rot werden, obwohl der Wächter wortgleich wie im grünen Vorlauf entscheidet
 
 Progress: [██████████] 96%
 

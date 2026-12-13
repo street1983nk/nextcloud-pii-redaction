@@ -156,7 +156,7 @@ Plans:
 
 **Wave 12** *(blocked on Wave 11 completion)*
 
-- [ ] 02-32-PLAN.md: L-02-11 Grenze je Nutzer über offene und gescheiterte Umwandlungen (Welle 12)
+- [x] 02-32-PLAN.md: L-02-11 Grenze je Nutzer über offene und gescheiterte Umwandlungen (Welle 12) -- komplett 13.12., PHPUnit 49094244242 (360 Tests) auf 94b635f
 - [ ] 02-34-PLAN.md: L-02-10 SVG- und EMF-Bombe gegen den Speicherdeckel messen (Welle 12)
 
 **Wave 13** *(blocked on Wave 12 completion)*
