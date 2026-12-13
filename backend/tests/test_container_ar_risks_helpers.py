@@ -9,9 +9,11 @@ forked nothing would make the group kill look complete.
 
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from types import ModuleType
@@ -123,7 +125,17 @@ def test_positive_control_the_signal_probe_reaches_kill(tmp_path: Path) -> None:
         argv = [str(out), f"gone={NO_SUCH_PID}:0", f"decoy={decoy.pid}:15"]
         assert _signals().main(argv) == 0
         answer = json.loads(out.read_text(encoding="utf-8"))
-        assert answer == {"self": "ok", "targets": {"gone": "ESRCH", "decoy": "ok"}}
+        assert answer["self"] == "ok"
+        assert answer["targets"] == {"gone": "ESRCH", "decoy": "ok"}
+        # Every way of plan 02-27 was really walked: a pid that is gone answers
+        # ESRCH in each of them, a section the probe skipped would be missing.
+        for section in ("targets_tkill", "targets_prlimit", "targets_setown"):
+            assert answer[section]["gone"] == "ESRCH", section
+        # The own ways answer ok here, nothing forbids them in this process.
+        own = answer["own"]
+        assert [own[name] for name in ("self_kill", "self_tkill", "prlimit_self", "fcntl_getown")] == ["ok"] * 4
+        assert [answer["pid"], answer["tid"]] == [os.getpid(), threading.get_native_id()]
+        assert answer["pgid"] > 0
         # SIGTERM really arrived: the probe can end a process where nothing forbids it.
         assert decoy.wait(timeout=10) == -15
     finally:
