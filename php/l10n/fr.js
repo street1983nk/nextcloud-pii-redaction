@@ -123,6 +123,8 @@ OC.L10N.register(
     "The signed PDF was not analysed. To redact it, analyse it again and confirm the notice.": "Le PDF signé n'a pas été analysé. Pour le caviarder, relancez l'analyse et confirmez l'avertissement.",
     "Word and ODT files cannot be analysed on this server": "Les fichiers Word et ODT ne peuvent pas être analysés sur ce serveur",
     "A protection for the conversion is missing. Save the document as PDF and analyse that file, or tell your administrators.": "Une protection pour la conversion est absente. Enregistrez le document en PDF et analysez ce fichier, ou informez votre administration.",
+    "The analysis is not possible right now": "L'analyse n'est pas possible pour le moment",
+    "A protection for the analysis could not be started. Tell your administrators and analyse the file again afterwards.": "Une protection de l'analyse n'a pas pu démarrer. Informez votre administration, puis relancez l'analyse.",
     "End-to-end encrypted files cannot be analysed on the server.": "Les fichiers chiffrés de bout en bout ne peuvent pas être analysés sur le serveur.",
     "The PDF is signed": "Le PDF est signé",
     "The signature is lost when redacting. The original stays signed. Continue?": "La signature est perdue lors du caviardage. L'original reste signé. Continuer ?",

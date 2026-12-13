@@ -811,8 +811,11 @@ async def test_another_crash_in_precheck_or_sanitize_is_damaged(fake: Fake, kind
     assert fake.jail_marks == 0
 
 
-@pytest.mark.parametrize("kind", ["precheck", "sanitize", "render"])
-async def test_exit_71_is_render_failed_and_marks_the_jail_once(fake: Fake, kind: str) -> None:
+# L-02-09 (plan 02-31): exit 71 means an offered jail layer could not be loaded.
+# In every way that can see it, the job ends failed/protection_broken and the
+# jail is marked failed exactly once; the file itself is not judged.
+@pytest.mark.parametrize("kind", ["precheck", "sanitize"])
+async def test_exit_71_of_a_check_child_is_protection_broken_and_marks_the_jail_once(fake: Fake, kind: str) -> None:
     fake.source = _docx_bytes()
     fake.verdict = _docx_verdict()
     fake.cleaned = _cleaned()
@@ -820,11 +823,12 @@ async def test_exit_71_is_render_failed_and_marks_the_jail_once(fake: Fake, kind
     fake.claims = [_claim(expected="docx")]
     await fake.runner().run_once()
 
-    assert fake.acks() == [("ack", "failed", {"reason": Reason.RENDER_FAILED})]
+    assert fake.acks() == [("ack", "failed", {"reason": Reason.PROTECTION_BROKEN})]
+    assert fake.acks()[0][2]["reason"].value == "protection_broken"
     assert fake.jail_marks == 1
 
 
-async def test_exit_71_of_soffice_marks_the_jail_too(fake: Fake) -> None:
+async def test_exit_71_of_soffice_is_protection_broken_and_marks_the_jail_once(fake: Fake) -> None:
     fake.source = _docx_bytes()
     fake.verdict = _docx_verdict()
     fake.cleaned = _cleaned()
@@ -832,7 +836,63 @@ async def test_exit_71_of_soffice_marks_the_jail_too(fake: Fake) -> None:
     fake.claims = [_claim(expected="docx")]
     await fake.runner().run_once()
 
-    assert fake.acks() == [("ack", "failed", {"reason": Reason.RENDER_FAILED})]
+    assert fake.acks() == [("ack", "failed", {"reason": Reason.PROTECTION_BROKEN})]
+    assert fake.jail_marks == 1
+
+
+@pytest.mark.parametrize("expected", ["pdf", "docx"])
+async def test_exit_71_of_the_render_step_is_protection_broken_and_marks_the_jail_once(
+    fake: Fake, expected: str
+) -> None:
+    # The render step of the analysis has its own except block (not _child_failure_reason).
+    if expected == "docx":
+        fake.source = _docx_bytes()
+        fake.verdict = _docx_verdict()
+        fake.cleaned = _cleaned()
+    fake.child_errors = {"render": child.ChildFailed(71)}
+    fake.claims = [_claim(expected=expected)]
+    await fake.runner().run_once()
+
+    assert fake.acks() == [("ack", "failed", {"reason": Reason.PROTECTION_BROKEN})]
+    assert fake.jail_marks == 1
+
+
+# Positive control: the same child failing in another way keeps its old word and
+# marks nothing, so the new word is bound to exit 71 and not to the child.
+@pytest.mark.parametrize(
+    ("kind", "word"),
+    [
+        ("precheck", Reason.DAMAGED),
+        ("sanitize", Reason.DAMAGED),
+        ("render", Reason.RENDER_FAILED),
+        ("placeholder", Reason.RENDER_FAILED),
+    ],
+)
+async def test_another_failure_of_the_same_child_keeps_its_word(fake: Fake, kind: str, word: Reason) -> None:
+    fake.source = _docx_bytes()
+    fake.verdict = _docx_verdict()
+    fake.cleaned = _cleaned()
+    fake.child_errors = {kind: child.ChildFailed(70)}
+    fake.claims = [_claim(Task.APPLY)] if kind == "placeholder" else [_claim(expected="docx")]
+    await fake.runner().run_once()
+
+    assert fake.acks() == [("ack", "failed", {"reason": word})]
+    assert fake.jail_marks == 0
+
+
+async def test_exit_71_of_soffice_at_its_cpu_limit_is_not_render_timeout(fake: Fake) -> None:
+    # Positive control for the order in _child_failure_reason: the CPU seconds of
+    # run 46177278034 at the limit would read render_timeout for a SIGKILL; the
+    # layer failure has to win before the time mapping is asked.
+    fake.source = _docx_bytes()
+    fake.verdict = _docx_verdict()
+    fake.cleaned = _cleaned()
+    fake.convert_error = child.ChildFailed(71, cpu_s=125.2)
+    fake.claims = [_claim(expected="docx")]
+    await fake.runner().run_once()
+
+    assert fake.acks() == [("ack", "failed", {"reason": Reason.PROTECTION_BROKEN})]
+    assert fake.acks()[0][2]["reason"] is not Reason.RENDER_TIMEOUT
     assert fake.jail_marks == 1
 
 
@@ -893,12 +953,12 @@ async def test_soffice_stopped_by_its_wall_clock_or_cpu_limit_is_render_timeout(
 
 @pytest.mark.parametrize(
     "word",
-    ["sigkill_exit_low_cpu", "sigkill_exit_no_cpu", "abort_exit", "abort_signal", "exit1", "sigxfsz", "exit71"],
+    ["sigkill_exit_low_cpu", "sigkill_exit_no_cpu", "abort_exit", "abort_signal", "exit1", "sigxfsz"],
 )
 async def test_every_other_soffice_failure_stays_render_failed(fake: Fake, word: str) -> None:
     await _soffice_ends(fake, word)
     assert fake.acks() == [("ack", "failed", {"reason": Reason.RENDER_FAILED})]
-    assert fake.jail_marks == (1 if word == "exit71" else 0)
+    assert fake.jail_marks == 0
 
 
 async def test_a_soffice_failure_logs_its_cpu_seconds_and_word(fake: Fake, caplog: pytest.LogCaptureFixture) -> None:
@@ -910,11 +970,11 @@ async def test_a_soffice_failure_logs_its_cpu_seconds_and_word(fake: Fake, caplo
     assert record.__dict__["reason"] == "render_timeout"
 
 
-async def test_exit_71_of_the_placeholder_marks_the_jail(fake: Fake) -> None:
+async def test_exit_71_of_the_placeholder_is_protection_broken_and_marks_the_jail_once(fake: Fake) -> None:
     fake.child_errors = {"placeholder": child.ChildFailed(71)}
     fake.claims = [_claim(Task.APPLY)]
     await fake.runner().run_once()
-    assert fake.acks() == [("ack", "failed", {"reason": Reason.RENDER_FAILED})]
+    assert fake.acks() == [("ack", "failed", {"reason": Reason.PROTECTION_BROKEN})]
     assert fake.jail_marks == 1
 
 
@@ -923,15 +983,18 @@ def test_the_child_failure_words() -> None:
     assert reason("precheck", child.ChildTimeout()) is Reason.TOO_LARGE
     assert reason("sanitize", child.ChildFailed(-SIGXFSZ)) is Reason.TOO_LARGE
     assert reason("precheck", child.ChildFailed(-SIGXCPU)) is Reason.TOO_LARGE
-    assert reason("precheck", child.ChildFailed(71)) is Reason.RENDER_FAILED
+    for kind in ("precheck", "sanitize", "render", "soffice"):
+        assert reason(kind, child.ChildFailed(71)) is Reason.PROTECTION_BROKEN, kind
+    assert reason("soffice", child.ChildFailed(71, cpu_s=125.2)) is Reason.PROTECTION_BROKEN
     assert reason("sanitize", child.ChildFailed(1)) is Reason.DAMAGED
     assert reason("render", child.ChildTimeout()) is Reason.RENDER_FAILED
     assert reason("soffice", child.ChildFailed(-SIGXFSZ)) is Reason.RENDER_FAILED
     timeout = Reason["RENDER_TIMEOUT"]
     for word in ("timeout", "sigxcpu_signal", "sigxcpu_exit", "sigkill_exit_at_limit", "sigkill_signal_at_limit"):
         assert reason("soffice", _ended(word)) is timeout, word
-    for word in ("sigkill_exit_low_cpu", "sigkill_exit_no_cpu", "abort_exit", "abort_signal", "exit1", "exit71"):
+    for word in ("sigkill_exit_low_cpu", "sigkill_exit_no_cpu", "abort_exit", "abort_signal", "exit1"):
         assert reason("soffice", _ended(word)) is Reason.RENDER_FAILED, word
+    assert reason("soffice", _ended("exit71")) is Reason.PROTECTION_BROKEN
     # Only soffice knows render_timeout; render keeps render_failed, the checks keep their words.
     assert reason("render", _ended("sigxcpu_signal")) is Reason.RENDER_FAILED
     assert reason("render", _ended("sigkill_exit_at_limit")) is Reason.RENDER_FAILED

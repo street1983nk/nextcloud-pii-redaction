@@ -170,11 +170,23 @@ class Cleaned:
     external_links_removed: int
 
 
+def _layer_failed(exc: BaseException) -> bool:
+    """True for a child that ended with exit 71: a jail layer was offered but not loadable.
+
+    The one place that decides it (plan 02-31, L-02-09): _child_failure_reason,
+    _note_jail, the render step of the analysis and the placeholder child ask here.
+    """
+    return isinstance(exc, child.ChildFailed) and exc.exit_code == _EXIT_LAYER_FAILED
+
+
 def _child_failure_reason(kind: str, exc: Exception) -> Reason:
     """The word for a child that did not end well.
 
-    Exit 71 is the jail, not the file: render_failed (the runner marks the jail
-    as failed besides). In precheck and sanitize, the time limit and the
+    Exit 71 is the jail, not the file: protection_broken (L-02-09, plan 02-31),
+    in every kind of child and before any other mapping, so a layer failure of
+    soffice never reads render_timeout. The user text points to the
+    administration; the runner marks the jail as failed besides and the log
+    line names only the word. In precheck and sanitize, the time limit and the
     rlimit signals SIGXCPU and SIGXFSZ mean the file asks for more than a safe
     analysis gives: too_large; any other crash there is a file the parsers
     could not take: damaged. In render every failure stays render_failed.
@@ -199,8 +211,8 @@ def _child_failure_reason(kind: str, exc: Exception) -> Reason:
     the rare case that it used more than one core within its wall clock (see
     _soffice_out_of_time); both words leave nothing behind.
     """
-    if isinstance(exc, child.ChildFailed) and exc.exit_code == _EXIT_LAYER_FAILED:
-        return Reason.RENDER_FAILED
+    if _layer_failed(exc):
+        return Reason.PROTECTION_BROKEN
     if kind == "soffice":
         return Reason.RENDER_TIMEOUT if _soffice_out_of_time(exc) else Reason.RENDER_FAILED
     if kind not in _CHECK_CHILDREN:
@@ -520,7 +532,7 @@ class Runner:
                     "reason": exc.reason if isinstance(exc, soffice.ProfileTemplateMissing) else None,
                 },
             )
-            await self._fail(job, Reason.RENDER_FAILED)
+            await self._fail(job, Reason.PROTECTION_BROKEN if _layer_failed(exc) else Reason.RENDER_FAILED)
             return
 
         # Only the page image stays; the source and the converted PDF go now.
@@ -610,7 +622,7 @@ class Runner:
 
     def _note_jail(self, exc: BaseException) -> None:
         """Exit 71: a jail layer was offered but not loadable; /status shows jail failed from now on."""
-        if isinstance(exc, child.ChildFailed) and exc.exit_code == _EXIT_LAYER_FAILED:
+        if _layer_failed(exc):
             self._mark_jail_failed()
 
     # -- apply --------------------------------------------------------------------
@@ -639,7 +651,7 @@ class Runner:
                     "signal": getattr(exc, "signal", None),
                 },
             )
-            await self._fail(job, Reason.RENDER_FAILED)
+            await self._fail(job, Reason.PROTECTION_BROKEN if _layer_failed(exc) else Reason.RENDER_FAILED)
             return
         await self._db(lambda db: repo.upsert_job(db, job.job_id, task=job.task, stage=Stage.DONE, now=self._now()))
         await self._db(lambda db: repo.set_output(db, job.job_id, sha256=digest, size=size, now=self._now()))

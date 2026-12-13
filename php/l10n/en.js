@@ -123,6 +123,8 @@ OC.L10N.register(
     "The signed PDF was not analysed. To redact it, analyse it again and confirm the notice.": "The signed PDF was not analysed. To redact it, analyse it again and confirm the notice.",
     "Word and ODT files cannot be analysed on this server": "Word and ODT files cannot be analysed on this server",
     "A protection for the conversion is missing. Save the document as PDF and analyse that file, or tell your administrators.": "A protection for the conversion is missing. Save the document as PDF and analyse that file, or tell your administrators.",
+    "The analysis is not possible right now": "The analysis is not possible right now",
+    "A protection for the analysis could not be started. Tell your administrators and analyse the file again afterwards.": "A protection for the analysis could not be started. Tell your administrators and analyse the file again afterwards.",
     "End-to-end encrypted files cannot be analysed on the server.": "End-to-end encrypted files cannot be analysed on the server.",
     "The PDF is signed": "The PDF is signed",
     "The signature is lost when redacting. The original stays signed. Continue?": "The signature is lost when redacting. The original stays signed. Continue?",

@@ -337,6 +337,11 @@ function failure(reason: string | null): [string, string] {
 		return [t('pii_redaction', 'The file could not be displayed'), t('pii_redaction', 'It may be damaged. Save it as PDF and analyse that.')]
 	case 'render_timeout':
 		return [t('pii_redaction', 'The document is too complex to convert'), t('pii_redaction', 'Save it as PDF, upload it and check again.')]
+	// L-02-09: an offered protection layer could not be loaded in the child (exit 71),
+	// fail closed until the backend restarts. The text names no layer and no exit
+	// code (T-02-74); the technical word stands in the admin notice only.
+	case 'protection_broken':
+		return [t('pii_redaction', 'The analysis is not possible right now'), t('pii_redaction', 'A protection for the analysis could not be started. Tell your administrators and analyse the file again afterwards.')]
 	case 'out_of_memory':
 		return [t('pii_redaction', 'Not enough memory'), t('pii_redaction', 'The analysis was stopped. Start it again later.')]
 	case 'repeatedly_stuck':

@@ -122,6 +122,8 @@
         "The signed PDF was not analysed. To redact it, analyse it again and confirm the notice.": "Die signierte PDF wurde nicht analysiert. Zum Schwärzen neu analysieren und den Hinweis bestätigen.",
         "Word and ODT files cannot be analysed on this server": "Word- und ODT-Dateien lassen sich auf diesem Server nicht analysieren",
         "A protection for the conversion is missing. Save the document as PDF and analyse that file, or tell your administrators.": "Ein Schutz für die Umwandlung fehlt. Das Dokument als PDF speichern und diese Datei analysieren, oder die Verwaltung informieren.",
+        "The analysis is not possible right now": "Die Analyse ist gerade nicht möglich",
+        "A protection for the analysis could not be started. Tell your administrators and analyse the file again afterwards.": "Ein Schutz für die Analyse ließ sich nicht starten. Die Verwaltung informieren und die Datei danach neu analysieren.",
         "End-to-end encrypted files cannot be analysed on the server.": "Ende-zu-Ende-verschlüsselte Dateien lassen sich auf dem Server nicht analysieren.",
         "The PDF is signed": "Die PDF ist signiert",
         "The signature is lost when redacting. The original stays signed. Continue?": "Die Signatur geht bei der Schwärzung verloren. Das Original bleibt signiert. Fortfahren?",

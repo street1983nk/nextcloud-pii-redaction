@@ -13,9 +13,10 @@ LibreOffice (runner.layers_complete and the gate in runner._analyze). The
 answer of this module is therefore a product decision, not only a status field.
 
 Exit 71 of a child later means "a layer was offered but could not be loaded"
-(sandbox/jail.py). The job ends as render_failed and nothing in the job says
-why; mark_jail_failed() turns the state to jail failed for good, so the admin
-sees it in /status and in the admin notice of plan 02-20. The runner calls it
+(sandbox/jail.py). Der Auftrag endet als protection_broken, der Nutzertext
+verweist auf die Administration; die Logzeile nennt weiter nur das Wort
+(L-02-09, plan 02-31). mark_jail_failed() turns the state to jail failed for
+good, so the admin sees it in /status and in the admin notice of plan 02-20. The runner calls it
 on ChildFailed(71) (plan 02-19). The log line names the word, never a path or
 a job.
 """

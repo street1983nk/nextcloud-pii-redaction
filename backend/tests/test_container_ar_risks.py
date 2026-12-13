@@ -37,11 +37,12 @@ exit 71 before the command starts. Test code only: the read path goes in
 through the read argument of run_child, no product switch. Positive control:
 the same call with the folder readable runs /bin/true. Then the product path
 (tests/product_path.py) with that read path added to every child: ChildFailed(71)
--> failed/render_failed -> the real probe.mark_jail_failed -> probe in state
-jail failed -> GET /status of the real route (api/status.py, in this process)
-says jail failed -> one log line "jail layer failed" with no path. The probe
-state of this process is replaced for the test (monkeypatch) and restored
-after it; the server (PID 1) keeps jail ok, which the test asks it as well.
+-> failed/protection_broken (L-02-09, plan 02-31; render_failed before) -> the
+real probe.mark_jail_failed -> probe in state jail failed -> GET /status of the
+real route (api/status.py, in this process) says jail failed -> one log line
+"jail layer failed" with no path. The probe state of this process is replaced
+for the test (monkeypatch) and restored after it; the server (PID 1) keeps
+jail ok, which the test asks it as well.
 
 AR-02-02, fail closed without a layer (L-02-02, owner 2026-12-11, replaces
 D-02-11). The probe of this process is isolated (monkeypatch on probe._STATE)
@@ -761,6 +762,8 @@ async def test_ar_02_09_an_offered_layer_that_cannot_load_is_a_real_exit_71(
             "status": sandbox["jail"],
             "result": run.result,
             "reason": run.reason,
+            # L-02-09 (plan 02-31): the word this run has to show; runs before 02-31 measured render_failed.
+            "expected_reason": "protection_broken",
             "marks": run.jail_marks,
             "log": len(jail_lines),
             "server_jail": server_jail,
@@ -768,7 +771,7 @@ async def test_ar_02_09_an_offered_layer_that_cannot_load_is_a_real_exit_71(
     )
 
     assert exit_code == 71, line
-    assert (run.result, run.reason) == ("failed", "render_failed"), line
+    assert (run.result, run.reason) == ("failed", "protection_broken"), line
     assert run.jail_marks == 1, line
     assert after is not None, line
     assert after.jail == probe.JAIL_FAILED, line

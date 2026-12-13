@@ -767,3 +767,95 @@ def test_self_the_owner_protection_check_fires_on_a_dropped_and_on_an_untranslat
         )
     }
     assert len(owner_protection_findings(without_third, "de")) == 1
+
+
+# -- L-02-09: the card of protection_broken ---------------------------------------------------
+#
+# Owner approval 2026-12-12 (plan 02-31, task 2, "Freigeben"): exit 71 of a child
+# (an offered protection layer could not be loaded) has its own card. The text
+# names no layer, no exit code and no host (T-02-74); the technical word stays in
+# the admin notice of group 6. The card sits directly after render_timeout.
+
+BROKEN_CARD_TITLE = "The analysis is not possible right now"
+BROKEN_CARD_REMEDY = (
+    "A protection for the analysis could not be started. "
+    "Tell your administrators and analyse the file again afterwards."
+)
+BROKEN_TEXTS: dict[str, tuple[str, str]] = {
+    "de": (
+        "Die Analyse ist gerade nicht möglich",
+        (
+            "Ein Schutz für die Analyse ließ sich nicht starten. "
+            "Die Verwaltung informieren und die Datei danach neu analysieren."
+        ),
+    ),
+    "en": (BROKEN_CARD_TITLE, BROKEN_CARD_REMEDY),
+    "fr": (
+        "L'analyse n'est pas possible pour le moment",
+        "Une protection de l'analyse n'a pas pu démarrer. Informez votre administration, puis relancez l'analyse.",
+    ),
+}
+BROKEN_TEXTS["de_DE"] = BROKEN_TEXTS["de"]
+BROKEN_KEYS = (BROKEN_CARD_TITLE, BROKEN_CARD_REMEDY)
+# T-02-74: words the user text must not carry in any language.
+BROKEN_FORBIDDEN = ("seccomp", "landlock", "jail", "71", "exit", "kernel", "host")
+
+
+def broken_findings(catalogue: dict[str, Value], language: str) -> list[str]:
+    """Each of the two keys missing, empty, reworded, left in English or naming the layer."""
+    findings = []
+    for key, wanted in zip(BROKEN_KEYS, BROKEN_TEXTS[language], strict=True):
+        value = catalogue.get(key)
+        if not isinstance(value, str) or not value.strip():
+            findings.append(f"{language}: {key!r} is missing or empty")
+            continue
+        if value != wanted:
+            findings.append(f"{language}: {key!r} is {value!r}, expected {wanted!r}")
+        if language != "en" and value == key:
+            findings.append(f"{language}: {key!r} is still the English source text")
+        named = [word for word in BROKEN_FORBIDDEN if word in value.lower()]
+        if named:
+            findings.append(f"{language}: {key!r} names {named}")
+    return findings
+
+
+def test_the_protection_broken_card_is_in_every_language() -> None:
+    vue = (PHP_ROOT / "src" / "ReviewPlaceholder.vue").read_text(encoding="utf-8")
+    assert vue.count("case 'protection_broken':") == 1
+    timeout = vue.index("case 'render_timeout':")
+    broken = vue.index("case 'protection_broken':")
+    # Directly after render_timeout: no other case between the two.
+    assert timeout < broken
+    assert "case '" not in vue[timeout + len("case 'render_timeout':") : broken]
+    case = vue[broken:]
+    case = case[: case.index("case '", len("case 'protection_broken':"))]
+    assert f"'{BROKEN_CARD_TITLE}'" in case
+    assert f"'{BROKEN_CARD_REMEDY}'" in case
+
+    catalogues = load_php_catalogues()
+    findings = []
+    for language in PHP_LANGUAGES:
+        for source, catalogue in (
+            (f"{language}.json", catalogues[language]),
+            (f"{language}.js", _js_catalogue(language)),
+        ):
+            findings += [f"{source} {finding}" for finding in broken_findings(catalogue, language)]
+    assert findings == []
+    assert catalogues["de"] == catalogues["de_DE"]
+
+
+def test_self_the_protection_broken_check_fires_on_a_dropped_an_untranslated_and_a_named_key() -> None:
+    good: dict[str, Value] = dict(zip(BROKEN_KEYS, BROKEN_TEXTS["de"], strict=True))
+    assert broken_findings(good, "de") == []
+    assert broken_findings(dict(zip(BROKEN_KEYS, BROKEN_TEXTS["en"], strict=True)), "en") == []
+    assert broken_findings(dict(zip(BROKEN_KEYS, BROKEN_TEXTS["fr"], strict=True)), "fr") == []
+    dropped = {key: value for key, value in good.items() if key != BROKEN_CARD_TITLE}
+    assert broken_findings(dropped, "de") == [f"de: {BROKEN_CARD_TITLE!r} is missing or empty"]
+    empty: dict[str, Value] = {**good, BROKEN_CARD_TITLE: "  "}
+    assert broken_findings(empty, "de") == [f"de: {BROKEN_CARD_TITLE!r} is missing or empty"]
+    english: dict[str, Value] = {**good, BROKEN_CARD_REMEDY: BROKEN_CARD_REMEDY}
+    assert len(broken_findings(english, "de")) == 2
+    named: dict[str, Value] = {**good, BROKEN_CARD_TITLE: "Landlock ließ sich nicht laden (Exit 71)"}
+    findings = broken_findings(named, "de")
+    assert len(findings) == 2
+    assert "['landlock', '71', 'exit']" in findings[1]
