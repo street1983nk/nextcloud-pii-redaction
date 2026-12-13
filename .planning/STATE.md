@@ -27,8 +27,8 @@ See: .planning/PROJECT.md (updated 2026-11-07)
 
 Phase: 2 of 15 (Sicherer Dateieingang und Kindprozess-Sandbox)
 Plan: 31 of 40 in current phase (02-01 bis 02-24, 02-26, 02-29, 02-30, 02-33 und 02-37 abgeschlossen; 02-25 Task 1 und 2 erledigt, Task 3 wartet auf 02-39)
-Status: Executing, Welle 11: 02-26 KOMPLETT (Task 3 am 12.12. verbucht, Lauf 48994039492 gruen auf beiden Architekturen, Messwerte in 02-MEASUREMENTS.json l_02_01_measure, AR-02-01 fortgeschrieben); naechster Plan 02-31, seriell, Ausfuehrer erst nach Owner-Freigabe
-Last activity: 2026-12-12 -- 02-26 Task 3 verbucht: l_02_01_measure eingetragen (15 Schluessel je Architektur, unveraendert aus den Artefakten von Lauf 48994039492), GROUP_LIMIT 64 (Spitze 5, Faktor 12) und POLL_S (3.052/3.557 ms je Zaehlung, 1.221/1.423 Prozent, Werte des gruenen Laufs statt der aelteren 1.092/1.492 aus 48971066288) in groupwatch.py belegt, AR-02-01 Nachtrag inkl. Grenze 1 der Abtastung, APPAPI-Entwurf gefuellt, Must-have-Tabelle belegt, drei CI-Befunde als Abweichungen 7 bis 9 im SUMMARY
+Status: Executing, Welle 11: 02-26 KOMPLETT (12.12., Lauf 48994039492; CI auf dem Push d7473cc komplett gruen, Laeufe 49019257652/49019257773/49019257672/49019257573). 02-31 GEBAUT (13.12., Commits 96641f5/914b583/3079999, Textfreigabe Owner 12.12., lokal alle Gates gruen, Gegenprobe gegen alte runner.py belegt); OFFEN: Push-Freigabe fuer die CI-Zusicherung (Containersuite + PHPUnit), danach SUMMARY-Nachtrag und Haken
+Last activity: 2026-12-13 -- 02-31 Tasks 1 bis 3: protection_broken in beiden geschlossenen Listen und vier Abbildungsstellen (_layer_failed), Karte in acht Katalogen, Tests mit Gegenprobe; wartet auf Push-Freigabe fuer die CI-Zusicherung
 
 Progress: [██████████] 96%
 
