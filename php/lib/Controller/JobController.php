@@ -33,6 +33,9 @@ final class JobController extends Controller {
 		'download_blocked' => Http::STATUS_FORBIDDEN,
 		'not_readable' => Http::STATUS_NOT_FOUND,
 		'unsupported_format' => Http::STATUS_UNSUPPORTED_MEDIA_TYPE,
+		// L-02-11: 429 is the honest answer of a limit; without this entry
+		// the fallback below would answer 404, which would be wrong.
+		'too_many_conversions' => Http::STATUS_TOO_MANY_REQUESTS,
 	];
 
 	/**

@@ -125,6 +125,7 @@
         "The analysis is not possible right now": "The analysis is not possible right now",
         "A protection for the analysis could not be started. Tell your administrators and analyse the file again afterwards.": "A protection for the analysis could not be started. Tell your administrators and analyse the file again afterwards.",
         "End-to-end encrypted files cannot be analysed on the server.": "End-to-end encrypted files cannot be analysed on the server.",
+        "Several of your documents are still waiting for the analysis or did not finish in time. Wait until they are done, or save the document as PDF and analyse that file.": "Several of your documents are still waiting for the analysis or did not finish in time. Wait until they are done, or save the document as PDF and analyse that file.",
         "The PDF is signed": "The PDF is signed",
         "The signature is lost when redacting. The original stays signed. Continue?": "The signature is lost when redacting. The original stays signed. Continue?",
         "Continue": "Continue",

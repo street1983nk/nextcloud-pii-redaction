@@ -58,6 +58,11 @@ function refusal(reason: unknown): [string, ToastType] {
 		return [t('pii_redaction', 'Only PDF, DOCX and ODT can be analysed.'), ToastType.ERROR]
 	case 'e2e_encrypted':
 		return [t('pii_redaction', 'End-to-end encrypted files cannot be analysed on the server.'), ToastType.ERROR]
+	case 'too_many_conversions':
+		// L-02-11: the limit per user refused the start before a job was
+		// created; the sentence names both situations (waiting or failed at
+		// the time limit) because the limit counts their sum.
+		return [t('pii_redaction', 'Several of your documents are still waiting for the analysis or did not finish in time. Wait until they are done, or save the document as PDF and analyse that file.'), ToastType.ERROR]
 	default:
 		return [t('pii_redaction', 'The analysis could not start. Try again later.'), ToastType.ERROR]
 	}

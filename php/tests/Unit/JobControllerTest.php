@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace OCA\PiiRedaction\Tests\Unit;
 
 use OCA\PiiRedaction\Controller\JobController;
+use OCA\PiiRedaction\Model\Lang;
+use OCA\PiiRedaction\Model\Mode;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\AppFramework\Http\Response;
@@ -119,6 +121,18 @@ final class JobControllerTest extends TestCase {
 		$response = $this->controller()->create(42);
 		self::assertSame(Http::STATUS_UNSUPPORTED_MEDIA_TYPE, $response->getStatus());
 		self::assertSame(['reason' => 'unsupported_format'], $this->body($response));
+	}
+
+	public function testTooManyConversionsAnswers429WithTheReasonOnly(): void {
+		// L-02-11: three open analyze jobs of alice, then a DOCX start.
+		$this->mime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+		for ($i = 0; $i < 3; $i++) {
+			$this->mapper->enqueue(1000 + $i, 'alice', 'etag-open-' . $i, Mode::Redact, Lang::En);
+		}
+		$response = $this->controller()->create(42);
+		self::assertSame(Http::STATUS_TOO_MANY_REQUESTS, $response->getStatus());
+		self::assertSame(['reason' => 'too_many_conversions'], $this->body($response));
+		self::assertNoStore($response);
 	}
 
 	public function testWithoutASessionTheStartAnswers401(): void {

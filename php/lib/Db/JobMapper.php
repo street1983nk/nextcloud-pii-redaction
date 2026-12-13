@@ -279,6 +279,46 @@ final class JobMapper extends QBMapper {
 	}
 
 	/**
+	 * How many open analyze jobs (queued or analyzing) the user holds, for
+	 * the limit per user (L-02-11). These two states claim work of the
+	 * single worker right now, so they count without an age; confirm waits
+	 * on the user and does not count, apply and purge never reach soffice.
+	 * No format filter: the format is not stored in pii_jobs (the container
+	 * reads it from the file at claim time), and a node lookup per row would
+	 * be expensive and belongs to FileAccess only (gate rule 4).
+	 */
+	public function countOpenAnalyze(string $uid): int {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select($qb->func()->count('id'))
+			->from(self::TABLE_NAME)
+			->where($qb->expr()->eq('initiator_uid', $qb->createNamedParameter($uid)))
+			->andWhere($qb->expr()->eq('task', $qb->createNamedParameter(Task::Analyze->value)))
+			->andWhere($qb->expr()->in('status', $qb->createNamedParameter(
+				[Status::Queued->value, Status::Analyzing->value],
+				IQueryBuilder::PARAM_STR_ARRAY,
+			)));
+		return $this->countFrom($qb);
+	}
+
+	/**
+	 * How many jobs of the user ended as failed/render_timeout since $since,
+	 * for the limit per user (L-02-11). Such a job occupied the single worker
+	 * for about 120 s. The rows stay in pii_jobs (toPurged only ends the
+	 * task, nothing is deleted), so counting over updated_at holds; the
+	 * caller passes $since, no clock runs here (gate rule 20).
+	 */
+	public function countRecentTimeouts(string $uid, int $since): int {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select($qb->func()->count('id'))
+			->from(self::TABLE_NAME)
+			->where($qb->expr()->eq('initiator_uid', $qb->createNamedParameter($uid)))
+			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter(Status::Failed->value)))
+			->andWhere($qb->expr()->eq('reason', $qb->createNamedParameter(Reason::RenderTimeout->value)))
+			->andWhere($qb->expr()->gte('updated_at', $qb->createNamedParameter($since, IQueryBuilder::PARAM_INT)));
+		return $this->countFrom($qb);
+	}
+
+	/**
 	 * @return array{job: Job, token: string, lease: int}|null
 	 */
 	private function claimPurge(int $now, string $token): ?array {

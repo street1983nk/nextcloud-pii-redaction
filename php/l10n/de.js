@@ -126,6 +126,7 @@ OC.L10N.register(
     "The analysis is not possible right now": "Die Analyse ist gerade nicht möglich",
     "A protection for the analysis could not be started. Tell your administrators and analyse the file again afterwards.": "Ein Schutz für die Analyse ließ sich nicht starten. Die Verwaltung informieren und die Datei danach neu analysieren.",
     "End-to-end encrypted files cannot be analysed on the server.": "Ende-zu-Ende-verschlüsselte Dateien lassen sich auf dem Server nicht analysieren.",
+    "Several of your documents are still waiting for the analysis or did not finish in time. Wait until they are done, or save the document as PDF and analyse that file.": "Mehrere eigene Dokumente warten noch auf die Analyse oder sind an der Zeitgrenze gescheitert. Abwarten, bis sie fertig sind, oder das Dokument als PDF speichern und diese Datei analysieren.",
     "The PDF is signed": "Die PDF ist signiert",
     "The signature is lost when redacting. The original stays signed. Continue?": "Die Signatur geht bei der Schwärzung verloren. Das Original bleibt signiert. Fortfahren?",
     "Continue": "Fortfahren",

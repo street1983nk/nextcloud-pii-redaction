@@ -859,3 +859,86 @@ def test_self_the_protection_broken_check_fires_on_a_dropped_an_untranslated_and
     findings = broken_findings(named, "de")
     assert len(findings) == 2
     assert "['landlock', '71', 'exit']" in findings[1]
+
+
+# -- L-02-11: the start toast of too_many_conversions -----------------------------------------
+#
+# Owner approval 2026-12-13 (plan 02-32, task 2, "summe-drei" and "Freigeben"):
+# the limit per user refuses a DOCX or ODT start before a job exists, so the
+# sentence appears as a start toast like e2e_encrypted (group 2 of 02-TEXTS.md),
+# never as a file card. The text names both situations (waiting or failed at the
+# time limit) because the limit counts their sum; a text about failed
+# conversions alone would be untrue for a batch start.
+
+CONVERSIONS_TOAST = (
+    "Several of your documents are still waiting for the analysis or did not finish in time. "
+    "Wait until they are done, or save the document as PDF and analyse that file."
+)
+CONVERSIONS_TEXTS: dict[str, str] = {
+    "en": CONVERSIONS_TOAST,
+    "de": (
+        "Mehrere eigene Dokumente warten noch auf die Analyse oder sind an der Zeitgrenze gescheitert. "
+        "Abwarten, bis sie fertig sind, oder das Dokument als PDF speichern und diese Datei analysieren."
+    ),
+    "fr": (
+        "Plusieurs de vos documents attendent encore l'analyse ou n'ont pas abouti dans le temps imparti. "
+        "Attendez la fin du traitement, ou enregistrez le document en PDF et analysez ce fichier."
+    ),
+}
+CONVERSIONS_TEXTS["de_DE"] = CONVERSIONS_TEXTS["de"]
+
+
+def conversions_findings(catalogue: dict[str, Value], language: str) -> list[str]:
+    """The toast missing, empty, reworded or left in English where it must be translated."""
+    findings = []
+    wanted = CONVERSIONS_TEXTS[language]
+    value = catalogue.get(CONVERSIONS_TOAST)
+    if not isinstance(value, str) or not value.strip():
+        findings.append(f"{language}: the conversions toast is missing or empty")
+        return findings
+    if value != wanted:
+        findings.append(f"{language}: the toast is {value!r}, expected {wanted!r}")
+    if language != "en" and value == CONVERSIONS_TOAST:
+        findings.append(f"{language}: the toast is still the English source text")
+    return findings
+
+
+def test_the_too_many_conversions_toast_is_in_every_language() -> None:
+    toast = (PHP_ROOT / "src" / "startToast.ts").read_text(encoding="utf-8")
+    assert toast.count("case 'too_many_conversions':") == 1
+    start = toast.index("case 'too_many_conversions':")
+    case = toast[start : toast.index("default:", start)]
+    assert f"'{CONVERSIONS_TOAST}'" in case
+    # An error toast stays until it is closed (group 2: the refusal must not vanish).
+    assert "ToastType.ERROR" in case
+
+    catalogues = load_php_catalogues()
+    findings = []
+    for language in PHP_LANGUAGES:
+        for source, catalogue in (
+            (f"{language}.json", catalogues[language]),
+            (f"{language}.js", _js_catalogue(language)),
+        ):
+            findings += [f"{source} {finding}" for finding in conversions_findings(catalogue, language)]
+    assert findings == []
+    assert catalogues["de"] == catalogues["de_DE"]
+    # Two sentences inside the hard limit, measured here so a reword cannot slip past.
+    for language in PHP_LANGUAGES:
+        text = CONVERSIONS_TEXTS[language]
+        assert brevity_findings(text) == [], language
+        assert len(SENTENCE_END.findall(text)) == 2, language
+    assert french_spacing_findings(CONVERSIONS_TEXTS["fr"]) == []
+    assert breakable_hyphen_findings(CONVERSIONS_TEXTS["fr"]) == []
+
+
+def test_self_the_conversions_check_fires_on_a_dropped_and_on_an_untranslated_toast() -> None:
+    good: dict[str, Value] = {CONVERSIONS_TOAST: CONVERSIONS_TEXTS["de"]}
+    assert conversions_findings(good, "de") == []
+    assert conversions_findings({CONVERSIONS_TOAST: CONVERSIONS_TOAST}, "en") == []
+    # The dropped key is the case the gate exists for.
+    assert conversions_findings({}, "de") == ["de: the conversions toast is missing or empty"]
+    assert conversions_findings({CONVERSIONS_TOAST: "  "}, "de") == ["de: the conversions toast is missing or empty"]
+    english: dict[str, Value] = {CONVERSIONS_TOAST: CONVERSIONS_TOAST}
+    assert len(conversions_findings(english, "de")) == 2
+    reworded: dict[str, Value] = {CONVERSIONS_TOAST: "Zu viele Umwandlungen. Später erneut versuchen."}
+    assert len(conversions_findings(reworded, "de")) == 1

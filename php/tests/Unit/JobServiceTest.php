@@ -14,6 +14,7 @@ use OCA\PiiRedaction\Model\Status;
 use OCA\PiiRedaction\Model\Task;
 use OCA\PiiRedaction\Service\JobService;
 use OCA\PiiRedaction\Service\NotificationSender;
+use OCP\DB\QueryBuilder\IQueryBuilder;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -139,6 +140,109 @@ final class JobServiceTest extends TestCase {
 		self::assertTrue($second['created']);
 		self::assertNotSame($first['job']?->getId(), $second['job']?->getId());
 		self::assertSame(1, $second['ahead']);
+	}
+
+	// -- L-02-11: the limit per user on DOCX and ODT starts -----------------------------------
+
+	private const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+	/** A queued analyze job of $uid, straight in the table: it claims work right now. */
+	private function openAnalyze(string $uid, int $fileId): void {
+		$this->mapper->enqueue($fileId, $uid, 'etag-open-' . $fileId, Mode::Redact, Lang::En);
+	}
+
+	/** A job of $uid that ended as failed/$reason, with updated_at at $endedAt. */
+	private function endedWith(string $uid, int $fileId, Reason $reason, int $endedAt): void {
+		$job = $this->mapper->enqueue($fileId, $uid, 'etag-end-' . $fileId, Mode::Redact, Lang::En);
+		$qb = $this->db->getQueryBuilder();
+		$qb->update('pii_jobs')
+			->set('status', $qb->createNamedParameter(Status::Failed->value))
+			->set('reason', $qb->createNamedParameter($reason->value))
+			->set('task', $qb->createNamedParameter(Task::Purge->value))
+			->set('updated_at', $qb->createNamedParameter($endedAt, IQueryBuilder::PARAM_INT))
+			->where($qb->expr()->eq('id', $qb->createNamedParameter($job->getId(), IQueryBuilder::PARAM_INT)));
+		self::assertSame(1, $qb->executeStatement());
+	}
+
+	private function countJobs(): int {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select($qb->func()->count('id'))->from('pii_jobs');
+		$result = $qb->executeQuery();
+		$count = $result->fetchOne();
+		$result->closeCursor();
+		return is_numeric($count) ? (int)$count : 0;
+	}
+
+	/**
+	 * The table of the limit (L-02-11): the open analyze jobs of the starter
+	 * plus their render_timeout endings of the last hour count as ONE sum of
+	 * three. Columns: open jobs, timeouts inside the window, timeouts older
+	 * than the window, endings with another reason, rows belong to another
+	 * user, the mime of the start, and the expected refusal (null starts).
+	 */
+	public static function ownLoadCases(): iterable {
+		yield 'a: two ended timeouts inside the window still start a DOCX' => [0, 2, 0, 0, false, self::DOCX, null];
+		yield 'b: three ended timeouts inside the window refuse a DOCX' => [0, 3, 0, 0, false, self::DOCX, Reason::TooManyConversions];
+		yield 'c: the batch start (Stapelstart): three OPEN analyze jobs refuse a DOCX although not one has ended' => [3, 0, 0, 0, false, self::DOCX, Reason::TooManyConversions];
+		yield 'd: the sum counts: two open jobs plus one ended timeout refuse a DOCX' => [2, 1, 0, 0, false, self::DOCX, Reason::TooManyConversions];
+		yield 'e: three ended timeouts leave a PDF start alone' => [0, 3, 0, 0, false, 'application/pdf', null];
+		yield 'f: three timeouts older than the window still start a DOCX' => [0, 0, 3, 0, false, self::DOCX, null];
+		yield 'g: three jobs of ANOTHER user still start a DOCX' => [3, 3, 0, 0, true, self::DOCX, null];
+		yield 'h: three endings with another reason still start a DOCX' => [0, 0, 0, 3, false, self::DOCX, null];
+	}
+
+	#[DataProvider('ownLoadCases')]
+	public function testTheLimitCountsOpenAndTimedOutJobsAsOneSum(int $open, int $recent, int $old, int $other, bool $foreign, string $mime, ?Reason $expected): void {
+		$uid = $foreign ? 'bob' : 'alice';
+		$fileId = 1000;
+		for ($i = 0; $i < $open; $i++) {
+			$this->openAnalyze($uid, $fileId++);
+		}
+		for ($i = 0; $i < $recent; $i++) {
+			$this->endedWith($uid, $fileId++, Reason::RenderTimeout, $this->clock - 1800);
+		}
+		for ($i = 0; $i < $old; $i++) {
+			// One second outside the window of 3600 s: gte($since) misses it.
+			$this->endedWith($uid, $fileId++, Reason::RenderTimeout, $this->clock - 3601);
+		}
+		for ($i = 0; $i < $other; $i++) {
+			$this->endedWith($uid, $fileId++, Reason::RenderFailed, $this->clock - 60);
+		}
+		$this->mime = $mime;
+
+		$rows = $this->countJobs();
+		$result = $this->service->start('alice', 42);
+
+		if ($expected === null) {
+			self::assertTrue($result['created']);
+			self::assertNull($result['reason']);
+			return;
+		}
+		self::assertNull($result['job']);
+		self::assertSame($expected, $result['reason']);
+		self::assertSame($rows, $this->countJobs(), 'a refused start must not create a job row');
+		self::assertSame([], $this->sent);
+	}
+
+	/** i: the order at the gate: a running analysis on the same file wins over the limit. */
+	public function testARunningAnalysisOnTheSameFileWinsOverTheLimit(): void {
+		$this->mime = self::DOCX;
+		$first = $this->service->start('alice', 42);
+		self::assertTrue($first['created']);
+		$this->openAnalyze('alice', 1000);
+		$this->openAnalyze('alice', 1001);
+
+		// Three own open jobs, but the click hits the file whose analysis
+		// already runs: the running job answers (the more precise sentence
+		// wins), not the limit.
+		$second = $this->service->start('alice', 42);
+		self::assertFalse($second['created']);
+		self::assertNull($second['reason']);
+		self::assertSame($first['job']?->getId(), $second['job']?->getId());
+
+		// The same file with a changed etag is a new start and hits the limit.
+		$this->etag = 'etag-2';
+		self::assertSame(Reason::TooManyConversions, $this->service->start('alice', 42)['reason']);
 	}
 
 	public function testGermanUserLanguageGivesDe(): void {

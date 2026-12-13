@@ -49,6 +49,26 @@ final class JobService {
 		'application/vnd.oasis.opendocument.text' => 'odt',
 	];
 
+	/**
+	 * The limit per user on DOCX and ODT starts (L-02-11, T-02-05): the open
+	 * analyze jobs of the starter (queued, analyzing) PLUS their jobs that
+	 * ended as failed/render_timeout inside the window count as ONE sum.
+	 * Measured (run 46177278034, commit 1dee877): soffice is killed after
+	 * 125.2 CPU-s, the wall clock gate fires after about 120 000 ms, and
+	 * without the jail the same file needs over 900 CPU-s, so more time
+	 * would not help. Both ways count because only the sum stops a batch
+	 * start: several DOCX placed before the first runs out are open jobs,
+	 * not ended ones, and the global queue works one job at a time. Three
+	 * times about 120 s is six of sixty minutes, at most a tenth of the
+	 * single worker per user and hour, whether that time is already spent
+	 * or claimed right now; three leaves two honest retries or two waiting
+	 * documents. One hour lets the block end by itself, without an admin
+	 * and without a state table. Fixed constants with a test, no admin
+	 * switch (D-02-07); owner approval 2026-12-13 ("summe-drei").
+	 */
+	private const MAX_OWN_LOAD = 3;
+	private const TIMEOUT_WINDOW_SECONDS = 3600;
+
 	public function __construct(
 		private JobMapper $jobs,
 		private JobEventMapper $events,
@@ -105,6 +125,23 @@ final class JobService {
 			// The column holds 40 characters and the container refuses longer
 			// ones; a file without a usable etag cannot be bound to a job.
 			return self::refused(Reason::NotReadable);
+		}
+
+		// L-02-11: the limit per user, only for starts that reach soffice
+		// (DOCX and ODT; a PDF start cannot cause render_timeout, same line
+		// as the PDF path of 02-29). The refusal falls BEFORE a job exists:
+		// the point of the limit is to keep the single worker free, so no
+		// job row, no card and no notification, only the start toast. The
+		// gate sits behind findOpenFor: a click on a file whose analysis
+		// already runs answers the running job (the more precise sentence
+		// wins), the limit only refuses a start that would create a new
+		// job. No own log line: the controller logs every refused start
+		// with its reason.
+		if (self::FORMATS[$mime] !== 'pdf' && $this->jobs->findOpenFor($fileId, $uid, $etag) === null) {
+			$since = $this->time->getTime() - self::TIMEOUT_WINDOW_SECONDS;
+			if ($this->jobs->countOpenAnalyze($uid) + $this->jobs->countRecentTimeouts($uid, $since) >= self::MAX_OWN_LOAD) {
+				return self::refused(Reason::TooManyConversions);
+			}
 		}
 
 		// The transaction reads first and writes after; on SQLite a writer in
