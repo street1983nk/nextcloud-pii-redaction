@@ -538,13 +538,39 @@ def test_the_product_work_line() -> None:
     )
 
 
+def test_the_product_work_line_carries_the_measured_facts() -> None:
+    """The ocr line of plan 02-35: its numbers stand on the same line, one token each."""
+    work = diag.Work(diag.OCR_PROFILE, diag.OCR_WORK, (), ())
+    product = {"ok": True, "result": "result=ok events=-", "tail": "", "exit": 0}
+    facts = {"version": "tesseract5.5.0", "marker": True, "ms": 1271, "samples": 227, "fd_readable": False}
+    line = diag.product_work_line(work, product, facts)
+
+    assert line == (
+        "PROFILE-WORK profile=ocr work=tesseract product_ok=ja result=ok events=- "
+        "version=tesseract5.5.0 marker=true ms=1271 samples=227 fd_readable=false tail=-"
+    )
+    # A bool never reaches the log as True or False, and nothing carries a space.
+    words = {key: value for key, _, value in (part.partition("=") for part in line.split()[1:])}
+    assert words["marker"] == "true"
+    assert words["fd_readable"] == "false"
+    assert diag._word(None) == "-"
+    assert diag._word("refused EACCES") == "refused_EACCES"
+
+
 def test_with_models_and_tesseract_detect_and_ocr_are_work(tmp_path: Path) -> None:
     (tmp_path / "gliner2").mkdir()
     works = diag.profile_works(
         tmp_path / "a.pdf", tmp_path / "a.docx", tmp_path / "a.png", tmp_path, "/usr/bin/tesseract"
     )
     ocr = next(work for work in works if isinstance(work, diag.Work) and work.profile == "ocr")
-    assert ocr.argv(tmp_path / "out") == ["/usr/bin/tesseract", str(tmp_path / "a.png"), f"{tmp_path / 'out'}/text"]
+    # Since plan 02-35 the work names its language: the marker on the page is German.
+    assert ocr.argv(tmp_path / "out") == [
+        "/usr/bin/tesseract",
+        str(tmp_path / "a.png"),
+        f"{tmp_path / 'out'}/{diag.OCR_STEM}",
+        "-l",
+        diag.OCR_LANGUAGE,
+    ]
     detect = next(work for work in works if isinstance(work, diag.Work) and work.profile == "detect")
     assert detect.argv(tmp_path / "out")[-4:] == [
         "detect",
@@ -560,7 +586,96 @@ def test_with_models_and_tesseract_detect_and_ocr_are_work(tmp_path: Path) -> No
     assert ocr.trace(tmp_path / "out") is None
 
 
-# -- why a run hangs: the trace of profile_work.py and what the test reads of it ----------------
+# -- the gates of the ocr measurement (plan 02-35, L-02-13) ---------------------------------
+
+# One real run, word for word out of the throwaway container on the pinned base
+# image (13.12.2026, amd64, A4 with 32 lines at 300 dpi, outside the jail):
+# this is the measurement the gates have to let through.
+OCR_RUN: dict[str, object] = {
+    "ok": True,
+    "result": "result=ok events=-",
+    "version": "tesseract5.5.0",
+    "marker": True,
+    "ms": 1271,
+    "vmpeak_kb": 149240,
+    "vmhwm_kb": 127220,
+    "samples": 227,
+    "sample_interval_ms": 5,
+    "socket_fds_peak": 0,
+    "fd_readable": True,
+    "processes_peak": 1,
+    "threads_peak": 1,
+    "text_bytes": 2070,
+    "address_space_limit": ["1073741824"],
+}
+
+
+def test_the_ocr_cap_comes_from_the_profile() -> None:
+    """The memory gate reads the profile, so a changed profile moves the gate with it."""
+    cap = profiles.PROFILES[diag.OCR_PROFILE].address_space
+    assert cap is not None
+    assert diag.ocr_cap_kb() == cap // 1024 == 1024 * 1024
+
+
+def test_the_ocr_gates_let_a_real_measurement_through() -> None:
+    assert diag.ocr_gate_findings(OCR_RUN) == []
+
+
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        ({"ok": False, "result": "result=fail:exit1 events=-"}, "the tesseract run did not work: result=fail:exit1"),
+        ({"marker": False}, "the marker is not in the recognised text"),
+        # 13 is what the old 150 dpi page really produced in the same container:
+        # the number this plan changed the page for.
+        ({"samples": 13}, "only 13 samples of the child, 20 needed"),
+        ({"samples": 19}, "only 19 samples of the child, 20 needed"),
+        ({"fd_readable": False}, "/proc/<pid>/fd of the child could not be read"),
+        # A sampler that saw nothing answers zero, and zero must never pass.
+        ({"vmpeak_kb": 0}, "VmPeak 0 kB is not between 0 and the profile cap"),
+        ({"vmpeak_kb": 1024 * 1024}, "VmPeak 1048576 kB is not between 0 and the profile cap"),
+        ({"vmpeak_kb": 2 * 1024 * 1024}, "VmPeak 2097152 kB is not between 0 and the profile cap"),
+        ({"socket_fds_peak": 1}, "the child held 1 sockets"),
+    ],
+)
+def test_negative_every_ocr_gate_fires_on_its_own(change: dict[str, object], expected: str) -> None:
+    """Each gate alone, so none of them can be the one that never fires."""
+    findings = diag.ocr_gate_findings({**OCR_RUN, **change})
+
+    assert len(findings) == 1, findings
+    assert findings[0].startswith(expected), findings
+
+
+def test_the_ocr_measurement_names_the_limits_of_its_numbers() -> None:
+    """The zero of the descriptor count never travels without the sentence that bounds it."""
+    measurement = diag.ocr_measurement(OCR_RUN, "refused EACCES")
+
+    assert measurement["net_statement"] == "no open sockets observed, refusal proven by the jail probe"
+    # The proxy is named a proxy: it comes from the read probe, not from this child.
+    assert measurement["socket_connect_proxy"] == "refused EACCES"
+    assert measurement["vmpeak_cap_kb"] == 1024 * 1024
+    assert measurement["sample_interval_ms"] == 5
+    assert measurement["page"] == f"a4-{diag.OCR_LINES}-lines-{diag.OCR_DPI}dpi"
+    # Every key plan 02-35 asks for, so a missing one is caught before the run.
+    for key in ("version", "ms", "vmpeak_kb", "vmhwm_kb", "samples", "fd_readable", "marker", "text_bytes"):
+        assert measurement[key] == OCR_RUN[key], key
+    # "no network" is exactly what the sentence must not say.
+    assert "no network" not in str(measurement["net_statement"])
+
+
+def test_the_page_image_is_long_enough_and_carries_the_marker_only_once(tmp_path: Path) -> None:
+    """A4 at 300 dpi, and the filler says nothing: a marker hit can only come from the marker line."""
+    path = diag._png(tmp_path / "page.png")
+    pixmap = pymupdf.Pixmap(path)
+
+    # A4 is 595 x 842 pt, so 300 dpi is about 2480 x 3508 pixels.
+    assert pixmap.width > 2400, pixmap.width
+    assert pixmap.height > 3400, pixmap.height
+    assert diag.OCR_MARKER not in diag.OCR_FILLER
+    # The lines fit on the page instead of running off its bottom edge.
+    assert 120 + (diag.OCR_LINES - 1) * 22 < 842
+    assert diag.OCR_WORK_MS_MIN == 500
+
 
 FAULTHANDLER_SAMPLE = """MARK t=0.0s step=start torch=nein rss=-
 MARK t=4.2s step=offline_configured torch=nein rss=-

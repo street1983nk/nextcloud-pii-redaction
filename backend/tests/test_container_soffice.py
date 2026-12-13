@@ -36,6 +36,10 @@ the lasting checks:
     SOCKET-CONNECT <test-process|profile>=<ok|refused <errno>|absent>
     SOCKET-CONNECT-DENY <profile>=<refused EACCES|...>
     PROFILE-WORK profile=<p> work=<w> product_ok=<ja|nein> result=<word> events=<...> tail=<...>
+        (for ocr with the facts of the real Tesseract run after events=: version= marker= ms=
+        vmpeak_kb= vmhwm_kb= samples= socket_fds_peak= fd_readable= text_bytes=; a gate, see below)
+    TESSERACT-IMAGE binary=<path|absent> tessdata=<path|absent> langs=<deu,eng,fra|missing:...>
+        (a gate: the pinned package really is in the test stage)
     PROFILE-DENY-CONNECT profile=<p> work=<w> ok=<ja|nein|-> product_ok=<ja|nein|-> result=<word>
         events=<...> tail=<...>
     PROFILE-PRODUCT profile=<p> work=<w> result=<word> tail=<...>   (only when the product run failed)
@@ -67,7 +71,13 @@ connect() now (SOCKET-CONNECT refused EACCES, a gate) and their work must run
 in it (PROFILE-WORK, a gate). detect followed on 28.11. after the sandbox run
 46123496042 (PROFILE-DENY-CONNECT ok with the models loaded) and ocr with it,
 closed before Tesseract is in the image; both now run as PROFILE-WORK in the
-product jail (a gate; its control SOCKET-CONNECT-DENY stays a gate).
+product jail (a gate; its control SOCKET-CONNECT-DENY stays a gate). Since
+plan 02-35 the ocr line is a measurement as well: Tesseract is in the image,
+exactly pinned, and its run on a real page image carries the recognised
+marker, the time, the peak memory and the socket descriptors of the child out
+of /proc (gap_l_02_13, L-02-13, AR-02-13). Only the profile is measured there;
+scan detection, the text layer and the leak OCR are phase 12 (owner
+11.12.2026), so no product path of this phase starts Tesseract.
 
 Why a fresh profile restarts and a copy should not, from the LibreOffice
 25.2.3.2 sources: desktop/source/app/app.cxx cleanExtensionCache() returns
@@ -111,6 +121,7 @@ from pii_redaction_backend.sandbox.profiles import PROFILES
 from pii_redaction_backend.sandbox.reaper import become_subreaper, reap_group
 from pii_redaction_backend.workers import child, soffice
 from tests.conftest import record_measurement
+from tests.proc_sample import SAMPLE_S, PeakSampler
 from tests.profile_work import BENCH_FILE, BENCH_STEP_S, BENCH_STEPS, TRACE_FILE
 
 pytestmark = [pytest.mark.container, pytest.mark.linux]
@@ -1058,12 +1069,27 @@ def work_line(work: Work, product: Mapping[str, object], denied: Mapping[str, ob
     )
 
 
-def product_work_line(work: Work, product: Mapping[str, object]) -> str:
-    """The PROFILE-WORK line: the work of a profile whose product jail already refuses connect()."""
+def _word(value: object) -> str:
+    """One token for a greppable line: a bool as true or false, None as a dash, no spaces inside."""
+    if value is None:
+        return "-"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value).replace(" ", "_")
+
+
+def product_work_line(work: Work, product: Mapping[str, object], facts: Mapping[str, object] | None = None) -> str:
+    """The PROFILE-WORK line: the work of a profile whose product jail already refuses connect().
+
+    facts are the extra measured values of this work, one token each; the ocr
+    work carries them (plan 02-35), every other work has none.
+    """
     result, _, events = str(product["result"]).partition(" events=")
+    measured = "".join(f"{key}={_word(value)} " for key, value in (facts or {}).items())
     return (
         f"PROFILE-WORK profile={work.profile} work={work.name} product_ok={_ja(product['ok'])} "
-        f"result={result.removeprefix('result=')} events={events or '-'} tail={product['tail'] or '-'}"
+        f"result={result.removeprefix('result=')} events={events or '-'} {measured}"
+        f"tail={product['tail'] or '-'}"
     )
 
 
@@ -1288,15 +1314,176 @@ async def _run_work(
     }
 
 
+# -- the ocr profile: Tesseract on a real page image (plan 02-35, L-02-13) ------------------
+
+# The page of the ocr work is A4 at OCR_DPI with OCR_LINES lines of text, not
+# the postage stamp the earlier probe image was. The reason is the sampling,
+# not the recognition: the peak memory and the socket descriptors of the real
+# child are read from /proc every proc_sample.SAMPLE_S (5 ms), and a zero that
+# no sample ever looked at proves nothing (T-02-102). Measured in a throwaway
+# container on the pinned base image on 13.12.2026 (amd64, outside the jail):
+# the old 150 dpi page took 71 ms and gave 13 samples, below the 20 this gate
+# asks for; A4 with 32 lines at 300 dpi took 1271 ms, gave 227 samples and
+# peaked at 149240 kB, a seventh of the profile cap. OCR_WORK_MS_MIN is the
+# design target that follows from it, deliberately not a gate: what the
+# evidence rests on is the samples count, and a wall clock gate would turn a
+# fast runner red without losing a single piece of evidence.
+OCR_PROFILE = "ocr"
+OCR_WORK = "tesseract"
+# The comm of the child after execv, which is what the sampler matches on.
+OCR_COMM = "tesseract"
+OCR_LANGUAGE = "deu"
+OCR_DPI = 300
+OCR_LINES = 32
+OCR_STEM = "text"
+OCR_WORK_MS_MIN = 500
+# A sample every 5 ms, so twenty of them need at least 100 ms of a visible
+# child; below that the run was too short to say anything about its sockets.
+OCR_SAMPLES_MIN = 20
+OCR_MARKER = "Containerprobe 4711"
+OCR_FILLER = "Dieser Satz steht nur im Testbild und nennt das Merkwort nicht."
+# The sentence that travels with the measurement, so nobody reads the zero as a
+# proof that the jail refuses the network. That proof stays with the jail probe
+# (SOCKET-CONNECT of the ocr profile, quoted as a proxy), and a connect that
+# begins and ends between two samples is invisible to a descriptor count.
+OCR_NET_STATEMENT = "no open sockets observed, refusal proven by the jail probe"
+# What goes onto the PROFILE-WORK line of the ocr work, in this order.
+OCR_FACTS = (
+    "version",
+    "marker",
+    "ms",
+    "vmpeak_kb",
+    "vmhwm_kb",
+    "samples",
+    "socket_fds_peak",
+    "fd_readable",
+    "text_bytes",
+)
+# The three language packages of the pin, and where their files lie.
+TESSDATA_PREFIX = "/usr/share/tesseract-ocr/5/tessdata"
+TESSDATA_LANGUAGES = ("deu", "eng", "fra")
+
+
+def _harp_socket_path() -> str:
+    """The socket the connect probe asks for: the one the container names, else the known path."""
+    return os.environ.get("HP_EXAPP_SOCK", HARP_SOCKET)
+
+
+def ocr_cap_kb() -> int:
+    """The address space of the ocr profile in KiB: the cap the measured peak has to stay under."""
+    cap = PROFILES[OCR_PROFILE].address_space
+    if cap is None:
+        msg = "the ocr profile lost its address space limit; the memory gate of L-02-13 rests on it"
+        raise AssertionError(msg)
+    return cap // 1024
+
+
+async def _tesseract_version(binary: str) -> str:
+    """The first line of "tesseract --version" without spaces; a word for every failure."""
+    try:
+        process = await asyncio.create_subprocess_exec(
+            binary, "--version", stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT
+        )
+    except OSError as error:
+        return type(error).__name__
+    out, _ = await process.communicate()
+    lines = out.decode("ascii", errors="replace").splitlines()
+    return lines[0].replace(" ", "") if lines else "unknown"
+
+
 async def _run_tesseract(work: Work, out: Path, build: str) -> dict[str, object]:
-    """Tesseract has no result line: ok is exit 0 and a text file."""
+    """Tesseract has no result line: ok is exit 0, a text file AND the marker inside its text.
+
+    The peak memory comes out of /proc of the real child while it runs
+    (proc_sample.PeakSampler on comm=OCR_COMM), never out of a difference of
+    the resident peak the kernel keeps for ended children (RUSAGE_CHILDREN):
+    that number is the maximum over every child this suite has already ended,
+    and the soffice runs before this one pass a gibibyte, so a difference
+    around this run would be practically zero and would decide nothing (plan
+    checker 11.12.2026, L-02-13).
+    """
     argv = work.argv(out)
     command = (jail_argv if build == "product" else deny_connect_argv)(
         work.profile, argv, read=work.read, write=(str(out),)
     )
-    run = await _run_work(command, work.profile, work.timeout_s)
-    ok = run["exit"] == 0 and (out / "text.txt").is_file()
-    return {**run, "ok": ok, "result": f"result={'ok' if ok else 'fail:exit' + str(run['exit'])} events=-"}
+    started = time.monotonic()
+    with PeakSampler(comm=OCR_COMM) as sampler:
+        run = await _run_work(command, work.profile, work.timeout_s)
+    ms = int((time.monotonic() - started) * 1000)
+    written = out / f"{OCR_STEM}.txt"
+    text = written.read_text(encoding="utf-8", errors="replace") if written.is_file() else ""
+    marker = OCR_MARKER in " ".join(text.split())
+    if run["exit"] != 0:
+        word = f"fail:exit{run['exit']}"
+    elif not written.is_file():
+        word = "fail:no_text_file"
+    elif not marker:
+        word = "fail:no_marker"
+    else:
+        word = "ok"
+    return {
+        **run,
+        "ok": word == "ok",
+        "result": f"result={word} events=-",
+        "ms": ms,
+        "marker": marker,
+        "text_bytes": len(text.encode("utf-8")),
+        "version": await _tesseract_version(work.args[0]),
+        "vmpeak_kb": sampler.vmpeak_kb,
+        "vmhwm_kb": sampler.vmhwm_kb,
+        "samples": sampler.samples,
+        "sample_interval_ms": int(SAMPLE_S * 1000),
+        "socket_fds_peak": sampler.socket_fds_peak,
+        "fd_readable": sampler.fd_readable,
+        "processes_peak": sampler.processes_peak,
+        "threads_peak": sampler.threads_peak,
+        "address_space_limit": sorted(sampler.as_limits),
+    }
+
+
+def ocr_gate_findings(run: Mapping[str, object]) -> list[str]:
+    """Every reason the ocr measurement is not evidence; an empty list is the gate.
+
+    A zero or a missing number is a red test here and never a quiet pass: a
+    VmPeak of 0 or two samples would mean the sampler saw nothing, and a
+    /proc/<pid>/fd that cannot be read would make the socket count zero before
+    the child even started (T-02-102).
+    """
+    findings: list[str] = []
+    cap = ocr_cap_kb()
+    samples = int(str(run["samples"]))
+    vmpeak = int(str(run["vmpeak_kb"]))
+    if not run["ok"]:
+        findings.append(f"the tesseract run did not work: {run['result']}")
+    if run["marker"] is not True:
+        findings.append("the marker is not in the recognised text")
+    if samples < OCR_SAMPLES_MIN:
+        findings.append(f"only {samples} samples of the child, {OCR_SAMPLES_MIN} needed")
+    if run["fd_readable"] is not True:
+        findings.append("/proc/<pid>/fd of the child could not be read, so its socket count says nothing")
+    if not 0 < vmpeak < cap:
+        findings.append(f"VmPeak {vmpeak} kB is not between 0 and the profile cap of {cap} kB")
+    if run["socket_fds_peak"] != 0:
+        findings.append(f"the child held {run['socket_fds_peak']} sockets")
+    return findings
+
+
+def ocr_measurement(run: Mapping[str, object], proxy: str) -> dict[str, object]:
+    """The gap_l_02_13 measurement of this architecture, with the limits of the numbers named in it."""
+    facts = {key: run[key] for key in (*OCR_FACTS, "sample_interval_ms", "processes_peak", "threads_peak")}
+    return {
+        **facts,
+        "result": run["result"],
+        "address_space_limit": run["address_space_limit"],
+        "vmpeak_cap_kb": ocr_cap_kb(),
+        "net_statement": OCR_NET_STATEMENT,
+        # The value of the jail probe of this very run, named a proxy because it
+        # comes from the read probe and not from the Tesseract child.
+        "socket_connect_proxy": proxy,
+        "work_ms_target": OCR_WORK_MS_MIN,
+        "page": f"a4-{OCR_LINES}-lines-{OCR_DPI}dpi",
+        "language": OCR_LANGUAGE,
+    }
 
 
 def _pdf(path: Path) -> Path:
@@ -1307,10 +1494,18 @@ def _pdf(path: Path) -> Path:
 
 
 def _png(path: Path) -> Path:
+    """An A4 page image with the marker and OCR_LINES lines of text, rendered at OCR_DPI.
+
+    Long enough that the /proc sampling of the run has something to look at
+    (see the constants above); the filler line says nothing and carries the
+    marker nowhere, so a hit of the marker can only come from its own line.
+    """
     with pymupdf.open() as document:
-        page = document.new_page(width=400, height=120)
-        page.insert_text((20, 60), "Containerprobe 4711", fontsize=24)
-        page.get_pixmap(dpi=150).save(path)
+        page = document.new_page()
+        page.insert_text((60, 80), OCR_MARKER, fontsize=18)
+        for number in range(OCR_LINES):
+            page.insert_text((60, 120 + number * 22), OCR_FILLER, fontsize=12)
+        page.get_pixmap(dpi=OCR_DPI).save(path)
     return path
 
 
@@ -1336,9 +1531,19 @@ def profile_works(pdf: Path, docx: Path, png: Path, models: Path, tesseract: str
     else:
         works.append(absent_line("detect", "detect", "no-models"))
     if tesseract is None:
-        works.append(absent_line("ocr", "tesseract", "absent"))
+        # A measurement has to say what it did not measure; the gate that makes
+        # a test stage without Tesseract red is a test of its own below.
+        works.append(absent_line(OCR_PROFILE, OCR_WORK, "absent"))
     else:
-        works.append(Work("ocr", "tesseract", (tesseract, str(png), f"{OUT}/text"), (str(png),), python=False))
+        works.append(
+            Work(
+                OCR_PROFILE,
+                OCR_WORK,
+                (tesseract, str(png), f"{OUT}/{OCR_STEM}", "-l", OCR_LANGUAGE),
+                (str(png),),
+                python=False,
+            )
+        )
     return works
 
 
@@ -1360,6 +1565,14 @@ async def test_each_profile_does_its_work_with_connect_denied(
     is that it really ran (a result line, no jail failure), so a broken jail
     or driver cannot pass as a measurement. The product run of every work
     must work; for the profiles in DENY_GATED the deny-connect run as well.
+
+    The ocr work is a measurement on top of that (L-02-13, plan 02-35): its
+    PROFILE-WORK line is a gate on product_ok, on the result file and on the
+    marker standing in the recognised text, and ocr_gate_findings adds the four
+    gates that make its numbers mean anything, on the samples count, on a
+    readable /proc/<pid>/fd, on a VmPeak above zero and under the profile cap,
+    and on socket_fds_peak. The measurement gap_l_02_13 carries them with the
+    sentence that the zero is "no open sockets observed", not "no network".
     """
     models = Path(os.environ.get("PII_MODELS", "/models"))
     works = profile_works(
@@ -1373,6 +1586,9 @@ async def test_each_profile_does_its_work_with_connect_denied(
     measured: dict[str, object] = {}
     not_run: list[str] = []
     failed: list[str] = []
+    # The runs of the ocr work, kept apart because its numbers carry gates of
+    # their own below; None while the image has no Tesseract (absent_line).
+    ocr_runs: dict[str, dict[str, object]] | None = None
     for work in works:
         if isinstance(work, str):
             lines.append(work)
@@ -1390,7 +1606,8 @@ async def test_each_profile_does_its_work_with_connect_denied(
         if work.traced:
             lines += [trace_line(work, build, run) for build, run in runs.items()]
         if "deny" not in runs:
-            lines.append(product_work_line(work, runs["product"]))
+            facts = {key: runs["product"][key] for key in OCR_FACTS if key in runs["product"]}
+            lines.append(product_work_line(work, runs["product"], facts))
             if not runs["product"]["ok"]:
                 failed.append(f"{work.profile}/{work.name}")
         else:
@@ -1405,7 +1622,20 @@ async def test_each_profile_does_its_work_with_connect_denied(
         if work.profile in DENY_GATED and "deny" in runs and not runs["deny"]["ok"]:
             failed.append(f"{work.profile}/{work.name}/deny")
         measured[f"{work.profile}/{work.name}"] = runs
+        if work.profile == OCR_PROFILE:
+            ocr_runs = runs
         not_run += [f"{work.name}/{build}" for build, run in runs.items() if not really_ran(run)]
+    ocr_findings: list[str] = []
+    if ocr_runs is not None:
+        # The proxy of this very run: the same read probe the SOCKET-CONNECT
+        # gate uses, asked again here so the measurement carries a value it
+        # measured itself instead of quoting one from another test.
+        proxy = await _probe(
+            jail_argv(OCR_PROFILE, [sys.executable, "-I", str(DRIVER), "connect", _harp_socket_path()])
+        )
+        ocr_findings = ocr_gate_findings(ocr_runs["product"])
+        record_measurement("gap_l_02_13", ocr_measurement(ocr_runs["product"], proxy))
+        lines.append(f"PROFILE-WORK-PROXY profile={OCR_PROFILE} socket_connect_proxy={_word(proxy)}")
     with capsys.disabled():
         print()
         for line in lines:
@@ -1415,6 +1645,33 @@ async def test_each_profile_does_its_work_with_connect_denied(
     assert not_run == [], report
     # Every product run does its work; detect also with connect() refused.
     assert failed == [], report
+    # L-02-13: the ocr line is only evidence when every number behind it is one.
+    assert ocr_findings == [], f"{ocr_findings}\n{report}"
+
+
+def test_the_test_stage_carries_the_pinned_tesseract(capsys: pytest.CaptureFixture[str]) -> None:
+    """TESSERACT-IMAGE: a stage without Tesseract is a red run, never a quiet note (plan 02-35).
+
+    profile_works keeps its absent_line for an image without the binary,
+    because a measurement has to say what it did not measure; this test is what
+    turns that absence into a failure. It asks for the three language files as
+    well: a binary without them would answer an empty text and the marker gate
+    would then name the wrong cause. The tessdata folder is the one the ENV of
+    the runtime stage names, so this also shows that line reached the image.
+    """
+    binary = shutil.which("tesseract")
+    folder = Path(os.environ.get("TESSDATA_PREFIX", TESSDATA_PREFIX))
+    missing = [name for name in TESSDATA_LANGUAGES if not (folder / f"{name}.traineddata").is_file()]
+    langs = ",".join(TESSDATA_LANGUAGES) if not missing else f"missing:{','.join(missing)}"
+    line = f"TESSERACT-IMAGE binary={binary or 'absent'} tessdata={folder} langs={langs}"
+    with capsys.disabled():
+        print()
+        print(line)
+    record_measurement("tesseract_in_image", {"binary": binary, "tessdata": str(folder), "langs": langs})
+
+    assert binary is not None, line
+    assert os.environ.get("TESSDATA_PREFIX") == TESSDATA_PREFIX, line
+    assert missing == [], line
 
 
 # -- detect on every architecture: a gate in fixed time, and one negative control -------------

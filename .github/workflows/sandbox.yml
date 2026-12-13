@@ -112,6 +112,39 @@ jobs:
           echo "${line}"
           echo "${line}" >> "${GITHUB_STEP_SUMMARY}"
 
+      # Plan 02-35 asks for the size of the Tesseract layer, and for it in the
+      # same run as the total above: a comparison with run 46253756805 or
+      # 46288391893 would mix the new package with the LibreOffice drift from
+      # u8 to u12, so only a layer of this very build may be called a growth.
+      # --human=false is what makes the sizes byte counts; with the default
+      # format docker prints "107MB" and the check below would never see a
+      # number (measured in a throwaway container on 13.12.2026). The command
+      # of each layer comes last on the line, because it carries spaces.
+      - name: Log the layer sizes of the test stage
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          layers=$(docker image history --human=false --no-trunc --format '{{.Size}} {{.CreatedBy}}' pii-sandbox:test)
+          if [ -z "${layers}" ]; then
+            echo "::error::docker image history printed no layer of pii-sandbox:test"
+            exit 1
+          fi
+          while IFS= read -r layer; do
+            bytes=${layer%% *}
+            made_by=${layer#* }
+            case "${bytes}" in
+              ''|*[!0-9]*)
+                echo "::error::a layer of pii-sandbox:test has no byte count: '${bytes}'"
+                exit 1
+                ;;
+            esac
+            short=$(printf '%s' "${made_by}" | tr -s '[:space:]' ' ' | cut -c1-160)
+            line="IMAGE-LAYER stage=test arch=${ARCH} bytes=${bytes} by=${short}"
+            echo "${line}"
+            echo "${line}" >> "${GITHUB_STEP_SUMMARY}"
+          done <<< "${layers}"
+
       - name: Restore the models
         id: models
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

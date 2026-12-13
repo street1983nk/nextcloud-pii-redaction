@@ -77,6 +77,21 @@ RUN apt-get update \
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libreoffice-writer-nogui fonts-liberation2 fonts-dejavu-core fonts-crosextra-carlito fonts-crosextra-caladea \
     && rm -rf /var/lib/apt/lists/*
+# Tesseract, pinned exactly to package and version, unlike LibreOffice above:
+# the version decides the recognition result, so it is pinned (STACK.md and
+# CLAUDE.md, owner line "Version entscheidet das Ergebnis, also Pin"); the
+# Debian version in trixie practically never moves, and a package change must
+# not pass quietly, so ci/soffice_gate.py runs a real OCR on the pushed digest.
+# The three language packages carry the tessdata set for German, English and
+# French, the three languages of this app; tesseract-ocr-osd comes with the
+# engine as a dependency. No hadolint ignore here: exact pins are what DL3008
+# asks for. Phase 2 uses the binary for one thing only, the real run of the
+# ocr profile under its jail (L-02-13, AR-02-13, owner 11.12.2026); scan
+# detection, the text layer and the leak OCR are phase 12, so no product path
+# of this phase starts tesseract.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tesseract-ocr=5.5.0-1+b1 tesseract-ocr-deu=1:4.1.0-2 tesseract-ocr-eng=1:4.1.0-2 tesseract-ocr-fra=1:4.1.0-2 \
+    && rm -rf /var/lib/apt/lists/*
 # The empty LibreOffice profile every job starts from (plan 02-16, owner
 # decision 17.11.2026). With an empty profile soffice initialises it and
 # restarts itself once; in the child jail the second process cannot get past
@@ -126,13 +141,20 @@ COPY l10n /app/l10n
 # transformers never ask the network and send no telemetry. The worker sets
 # the same in its process (plan 02-10); this layer holds even for a library
 # imported before that.
+# TESSDATA_PREFIX names the folder of the three language files for both OCR
+# users: the tesseract binary (which also has it compiled in) and the OCR built
+# into PyMuPDF, which only reads the variable (STACK.md). A child of the jail
+# gets an environment of its own (workers/child.py), where the key is allowed
+# but not set by default; this layer is the setting for everything else in the
+# image.
 ENV PATH="/app/.venv/bin:${PATH}" \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     TLDEXTRACT_PUBLIC_SUFFIX_LIST_URLS="" \
     HF_HUB_OFFLINE=1 \
     TRANSFORMERS_OFFLINE=1 \
-    HF_HUB_DISABLE_TELEMETRY=1
+    HF_HUB_DISABLE_TELEMETRY=1 \
+    TESSDATA_PREFIX=/usr/share/tesseract-ocr/5/tessdata
 WORKDIR /app
 USER 10001:10001
 HEALTHCHECK --interval=10s --timeout=5s --start-period=20s --retries=6 CMD ["/healthcheck.sh"]

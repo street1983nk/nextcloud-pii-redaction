@@ -246,6 +246,83 @@ def test_the_libreoffice_rule_fires() -> None:
     assert libreoffice_findings("USER 10001\n") == ["0 RUN lines install libreoffice-writer-nogui"]
 
 
+# -- Tesseract, pinned exactly (plan 02-35, L-02-13, STACK.md) ------------------------------
+
+TESSERACT_PACKAGES = (
+    "tesseract-ocr=5.5.0-1+b1",
+    "tesseract-ocr-deu=1:4.1.0-2",
+    "tesseract-ocr-eng=1:4.1.0-2",
+    "tesseract-ocr-fra=1:4.1.0-2",
+)
+TESSDATA_NAME = "TESSDATA_PREFIX"
+TESSDATA_VALUE = "/usr/share/tesseract-ocr/5/tessdata"
+
+
+def run_lines(dockerfile: str) -> list[str]:
+    """Every RUN of the file as one line, comment lines dropped first.
+
+    The comments matter here: the lines above the Tesseract RUN name the
+    packages and tesseract-ocr-osd, and a rule that counted them would see two
+    install lines where there is one.
+    """
+    source = "\n".join(line for line in dockerfile.splitlines() if not line.lstrip().startswith("#"))
+    blocks = re.split(r"(?m)^(?=[A-Z]+ )", source)
+    return [" ".join(block.split()) for block in blocks if block.startswith("RUN ")]
+
+
+def tesseract_findings(dockerfile: str) -> list[str]:
+    """What is wrong with the Tesseract install: one RUN, four exact pins, no recommends, tessdata named."""
+    findings = []
+    holding = [run for run in run_lines(dockerfile) if "tesseract-ocr" in run]
+    if len(holding) != 1:
+        findings.append(f"{len(holding)} RUN lines install tesseract-ocr")
+    else:
+        run = holding[0]
+        findings += [f"{name} missing from the install line" for name in TESSERACT_PACKAGES if name not in run]
+        if "--no-install-recommends" not in run:
+            findings.append("recommends are installed")
+    found = dict(re.findall(r"^\s+(\w+)=(\S+?)(?: \\)?$", stage_block(dockerfile, "runtime"), re.MULTILINE))
+    if found.get(TESSDATA_NAME) != TESSDATA_VALUE:
+        findings.append(f"{TESSDATA_NAME}={TESSDATA_VALUE} missing")
+    return findings
+
+
+def test_tesseract_is_pinned_exactly_with_its_languages() -> None:
+    assert tesseract_findings(read_dockerfile()) == []
+
+
+def test_the_tesseract_rule_fires() -> None:
+    good = (
+        "FROM base AS runtime\n"
+        "RUN apt-get update \\\n"
+        "    && apt-get install -y --no-install-recommends " + " ".join(TESSERACT_PACKAGES) + " \\\n"
+        "    && rm -rf /var/lib/apt/lists/*\n"
+        'ENV PATH="/app/.venv/bin" \\\n'
+        f"    {TESSDATA_NAME}={TESSDATA_VALUE}\n"
+        "USER 10001\n"
+    )
+    assert tesseract_findings(good) == []
+    # A package without its version: the pin is what this rule is for.
+    assert tesseract_findings(good.replace("tesseract-ocr=5.5.0-1+b1", "tesseract-ocr")) == [
+        "tesseract-ocr=5.5.0-1+b1 missing from the install line"
+    ]
+    assert tesseract_findings(good.replace(" tesseract-ocr-fra=1:4.1.0-2", "")) == [
+        "tesseract-ocr-fra=1:4.1.0-2 missing from the install line"
+    ]
+    assert tesseract_findings(good.replace("--no-install-recommends ", "")) == ["recommends are installed"]
+    assert tesseract_findings(good.replace(f"    {TESSDATA_NAME}={TESSDATA_VALUE}\n", "")) == [
+        f"{TESSDATA_NAME}={TESSDATA_VALUE} missing"
+    ]
+    # A second install line, the way a careless merge would leave it.
+    assert tesseract_findings(good + "RUN apt-get install -y tesseract-ocr\n")[0] == (
+        "2 RUN lines install tesseract-ocr"
+    )
+    assert tesseract_findings("FROM base AS runtime\nUSER 10001\n")[0] == "0 RUN lines install tesseract-ocr"
+    # A comment that names the packages is not an install line.
+    commented = good + "# tesseract-ocr=5.5.0-1+b1 and tesseract-ocr-osd come with the engine\n"
+    assert tesseract_findings(commented) == []
+
+
 # -- the LibreOffice profile template (plan 02-16, owner decision 17.11.) -------------------
 
 # What the RUN that makes the template must hold, each with the reason it matters.

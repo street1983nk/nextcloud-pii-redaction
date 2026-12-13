@@ -867,6 +867,10 @@ SANDBOX_NEEDS = (
     "python3 ci/make_corpus.py",
     '-v "${CORPUS}:/corpus:ro"',
     "-e PII_CORPUS=/corpus",
+    # The layer sizes of the test stage, in the same run as IMAGE-SIZE: only a
+    # layer of this build may be called a growth (plan 02-35, L-02-13).
+    "docker image history",
+    "IMAGE-LAYER",
 )
 _TOLERANCE = (
     "|| true",
@@ -916,6 +920,31 @@ def test_self_the_sandbox_rules_fire() -> None:
     assert "missing '--network none'" in sandbox_problems(source.replace("--network none", "--network bridge"))
     assert "pushes the test stage" in sandbox_problems(source.replace("push: false", "push: true"))
     assert "names a secret" in sandbox_problems(source + "\n# ${{ secrets.TOKEN }}\n")
+
+
+# The step of plan 02-35 and the step right after it, so the self test below can cut it out.
+LAYER_STEP = "      - name: Log the layer sizes of the test stage"
+STEP_AFTER_LAYERS = "      - name: Restore the models"
+
+
+def test_the_layer_step_asks_for_byte_counts() -> None:
+    """Without --human=false docker prints "107MB" and the number check of the step would never fire."""
+    source = SANDBOX.read_text(encoding="utf-8")
+    step = source.partition(LAYER_STEP)[2].partition(STEP_AFTER_LAYERS)[0]
+    assert "--human=false" in step
+    assert "pii-sandbox:test" in step
+    # The size check and the empty-output check both end the step.
+    assert step.count("exit 1") == 2
+
+
+def test_self_the_sandbox_rules_fire_without_the_layer_step() -> None:
+    """A source without the whole step, not just without the word: the gate has to notice it is gone."""
+    source = SANDBOX.read_text(encoding="utf-8")
+    head, _, rest = source.partition(LAYER_STEP)
+    without = head + STEP_AFTER_LAYERS + rest.partition(STEP_AFTER_LAYERS)[2]
+
+    assert LAYER_STEP not in without
+    assert sorted(sandbox_problems(without)) == ["missing 'IMAGE-LAYER'", "missing 'docker image history'"]
 
 
 CORPUS_MOUNT = '-v "${CORPUS}:/corpus:ro"'
