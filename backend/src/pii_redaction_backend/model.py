@@ -52,6 +52,9 @@ class Reason(StrEnum):
     PROTECTION_MISSING = "protection_missing"
     # L-02-09: angebotene Schutzschicht nicht ladbar (Kind-Exit 71), fail closed.
     PROTECTION_BROKEN = "protection_broken"
+    # L-02-11: Grenze je Nutzer über offene Analyse-Aufträge plus beendete
+    # render_timeout-Aufträge im Fenster, abgelehnt vor dem Auftrag.
+    TOO_MANY_CONVERSIONS = "too_many_conversions"
 
 
 class Task(StrEnum):

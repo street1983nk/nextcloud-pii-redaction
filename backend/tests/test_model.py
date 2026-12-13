@@ -44,6 +44,7 @@ def test_reason_is_the_skeleton_list() -> None:
         "render_timeout",
         "protection_missing",
         "protection_broken",
+        "too_many_conversions",
     ]
 
 

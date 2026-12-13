@@ -65,6 +65,7 @@ CLOSED_LISTS = {
         "render_timeout",
         "protection_missing",
         "protection_broken",
+        "too_many_conversions",
     ],
     "Stage": ["waiting", "fetching", "checking", "converting", "rendering", "done"],
     "Task": ["analyze", "apply", "purge"],

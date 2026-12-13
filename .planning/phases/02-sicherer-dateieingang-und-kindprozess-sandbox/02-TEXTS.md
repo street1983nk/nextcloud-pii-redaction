@@ -164,6 +164,31 @@ Hinweise:
 - Benachrichtigung: `protection_broken` ist kein Fall von `isPrecheckRefusal()`, denn es ist ein Fehler des Hosts, kein Urteil über die Datei. Der Auftrag sendet weiter `job_failed` mit dem bestehenden, bereits freigegebenen Text; ein neuer Benachrichtigungstext entsteht nicht.
 - Französisch ohne Bindestrich zwischen Verb und Pronomen, damit die U+2011-Regel vom 29.11.2026 nicht greift; kein `:`, `;`, `?` oder `!` im Satz, also kein geschütztes Leerzeichen nötig. Deutsch unpersönlich im Infinitiv ("informieren", "neu analysieren"), Französisch mit Imperativ ("Informez", "relancez").
 
+## Gruppe 10: Grenze für gleichzeitige und gescheiterte Umwandlungen (L-02-11)
+
+Entwurf vom 2026-12-13, Freigabe steht aus (Task 2 von Plan 02-32). Grund `too_many_conversions`. Der Satz erscheint als Start-Toast (`refusal()` in startToast.ts) wie `e2e_encrypted` in Gruppe 2, Typ Fehler, bleibt stehen bis zum Schließen. Eine Dateikarte zu diesem Wort entsteht nicht, weil die Ablehnung in `JobService::start()` vor dem Anlegen eines Auftrags fällt; aus demselben Grund steht das Wort nicht in `isPrecheckRefusal()` und es entsteht keine Benachrichtigung (das Wort erreicht `toFailed` nie).
+
+| Grund | EN (Quelltext) | DE | de_DE | FR |
+|---|---|---|---|---|
+| `too_many_conversions` | Several of your documents are still waiting for the analysis or did not finish in time. Wait until they are done, or save the document as PDF and analyse that file. | Mehrere eigene Dokumente warten noch auf die Analyse oder sind an der Zeitgrenze gescheitert. Abwarten, bis sie fertig sind, oder das Dokument als PDF speichern und diese Datei analysieren. | Mehrere eigene Dokumente warten noch auf die Analyse oder sind an der Zeitgrenze gescheitert. Abwarten, bis sie fertig sind, oder das Dokument als PDF speichern und diese Datei analysieren. | Plusieurs de vos documents attendent encore l'analyse ou n'ont pas abouti dans le temps imparti. Attendez la fin du traitement, ou enregistrez le document en PDF et analysez ce fichier. |
+
+Begründung von Zählweise, Schwelle und Fenster, aus der Messung (Lauf 46177278034, Commit 1dee877: exit 137 nach 125,2 CPU-s, SOFFICE-GATE-RUN nach rund 120 000 ms; ohne Jail über 900 CPU-s, mehr Zeit hilft also nicht):
+
+- Gezählt wird BEIDES, als eine Summe: (a) die offenen Analyse-Aufträge des Startenden (status queued oder analyzing) und (b) seine Aufträge mit status failed und reason render_timeout, deren updated_at im Fenster liegt. Grund: eine Zählung nur über beendete Aufträge greift beim Stapelstart nicht, weil der Nutzer fünf DOCX einstellen kann, bevor die erste nach rund 120 s ausläuft; die Warteschlange ist global und arbeitet einen Auftrag zur Zeit, ein solcher Stapel sperrt also alle anderen Nutzer für Minuten.
+- MAX_OWN_LOAD = 3: drei mal rund 120 s sind sechs von sechzig Minuten, also höchstens ein Zehntel der Arbeitszeit des einzigen Arbeitsprozesses je Nutzer und Stunde, ob diese Zeit schon verbraucht ist (a) oder gerade beansprucht wird (b). Drei lässt zwei ehrliche Wiederholungen oder zwei wartende Dokumente zu, bevor die Grenze greift.
+- TIMEOUT_WINDOW_SECONDS = 3600: eine Stunde, weil die Sperre damit von selbst endet, ohne Admin-Eingriff und ohne Zustandstabelle. Die offenen Aufträge zählen ohne Alter, weil sie jetzt Arbeit beanspruchen.
+- Offene Aufträge werden ohne Formatfilter gezählt: das Format steht nicht in pii_jobs (der Container bekommt es beim Claim aus der Datei), und ein Lookup je offener Zeile wäre teuer und verstößt gegen die Regel, dass der Knoten-Lookup nur in FileAccess liegt (test_php_gates Regel 4). Der Text nennt deshalb beide Lagen; deswegen heißt das Wort too_many_conversions und nicht too_many_timeouts.
+- Die Grenze greift nur beim START auf DOCX oder ODT: render_timeout kann nur im soffice-Schritt entstehen, ein PDF-Start kann das Problem nicht auslösen und wird nicht bestraft (gleiche Linie wie der PDF-Weg in 02-29). Andere Nutzer bleiben unberührt, beide Abfragen filtern auf den Startenden.
+- Schwelle und Fenster sind feste, begründete Konstanten mit Test (D-02-07), kein Admin-Schalter.
+- Restwirkung, die bleibt: bis zu drei solcher Dateien je Nutzer und Stunde, also bis zu sechs Minuten Belegung des einzigen Arbeitsprozesses. Steht im Threat-Modell als accept (T-02-80) und liegt dem Owner in Task 2 als eigener Punkt vor.
+
+Hinweise:
+
+- Zwei Sätze je Sprache: Lage (beide Fälle ehrlich benannt, wartend oder an der Zeitgrenze gescheitert) und Abhilfe mit zwei Wegen (abwarten oder als PDF speichern). Ein Text nur über gescheiterte Umwandlungen wäre beim Stapelstart unwahr, weil die Summe auch wartende Aufträge zählt.
+- Gemessen am 2026-12-13 mit `backend/tests/out/measure_g10.py` (Werte von Hand im Messskript, nicht aus dem Katalog gelesen), Befehl, Ausgabe und Gegenprobe in `raw/02-32-texts.log`: EN 164, DE 189, de_DE 189, FR 185 Zeichen, je zwei Sätze, alle unter 240, kein Gedankenstrich, kein geschütztes Leerzeichen, kein geschützter Bindestrich, EN nur ASCII, DE und de_DE wortgleich. Die Zahlen im Plan (DE 188, EN 162, FR 183) waren geschätzt und sind damit berichtigt.
+- Deutsch unpersönlich im Infinitiv ("Abwarten", "speichern", "analysieren"), Französisch mit "vous" im Imperativ ("Attendez", "enregistrez", "analysez"), wie in den Regeln oben.
+- Französisch ohne Bindestrich zwischen Verb und Pronomen ("enregistrez le document", "analysez ce fichier"), die U+2011-Regel vom 29.11.2026 greift hier also nicht; kein `:`, `;`, `?` oder `!` im Satz, also kein geschütztes Leerzeichen nötig. Apostroph wie im übrigen Katalog ASCII.
+
 ## Freigabe
 
 Freigabe: erteilt am 2026-11-16

@@ -84,6 +84,7 @@ export const REASONS = [
 	'render_timeout',
 	'protection_missing',
 	'protection_broken',
+	'too_many_conversions',
 ] as const;
 export type JobStatus = (typeof STATUSES)[number];
 export type JobStage = (typeof STAGES)[number];

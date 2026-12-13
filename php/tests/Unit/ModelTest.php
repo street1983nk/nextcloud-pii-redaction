@@ -38,7 +38,7 @@ final class ModelTest extends TestCase {
 
 	public function testReasonIsTheClosedList(): void {
 		self::assertSame(
-			['encrypted_pdf', 'unsupported_format', 'too_many_pages', 'out_of_memory', 'repeatedly_stuck', 'leak_detected', 'check_error', 'original_changed', 'original_deleted', 'target_not_writable', 'backend_state_lost', 'download_blocked', 'not_readable', 'render_failed', 'backend_unavailable', 'e2e_encrypted', 'encrypted_document', 'wrong_type', 'damaged', 'too_large', 'unsafe_content', 'signature_declined', 'render_timeout', 'protection_missing', 'protection_broken'],
+			['encrypted_pdf', 'unsupported_format', 'too_many_pages', 'out_of_memory', 'repeatedly_stuck', 'leak_detected', 'check_error', 'original_changed', 'original_deleted', 'target_not_writable', 'backend_state_lost', 'download_blocked', 'not_readable', 'render_failed', 'backend_unavailable', 'e2e_encrypted', 'encrypted_document', 'wrong_type', 'damaged', 'too_large', 'unsafe_content', 'signature_declined', 'render_timeout', 'protection_missing', 'protection_broken', 'too_many_conversions'],
 			self::values(Reason::cases()),
 		);
 	}
@@ -52,6 +52,9 @@ final class ModelTest extends TestCase {
 	 * host and only the administration can fix it. protection_broken (L-02-09)
 	 * sits in the second list as well: an offered layer that cannot be loaded
 	 * is an error of the host, not a verdict on the file (plan 02-31).
+	 * too_many_conversions (L-02-11) sits in the second list too, but it
+	 * never reaches toFailed: the refusal falls in start() before a job
+	 * exists, so no notification can arise (plan 02-32).
 	 */
 	public function testEveryReasonIsARefusalOfThePrecheckOrNot(): void {
 		$refusals = array_values(array_filter(Reason::cases(), static fn (Reason $r): bool => $r->isPrecheckRefusal()));
@@ -62,7 +65,7 @@ final class ModelTest extends TestCase {
 			self::values($refusals),
 		);
 		self::assertSame(
-			['out_of_memory', 'repeatedly_stuck', 'leak_detected', 'check_error', 'original_changed', 'original_deleted', 'target_not_writable', 'backend_state_lost', 'download_blocked', 'not_readable', 'render_failed', 'backend_unavailable', 'e2e_encrypted', 'signature_declined', 'render_timeout', 'protection_missing', 'protection_broken'],
+			['out_of_memory', 'repeatedly_stuck', 'leak_detected', 'check_error', 'original_changed', 'original_deleted', 'target_not_writable', 'backend_state_lost', 'download_blocked', 'not_readable', 'render_failed', 'backend_unavailable', 'e2e_encrypted', 'signature_declined', 'render_timeout', 'protection_missing', 'protection_broken', 'too_many_conversions'],
 			self::values($others),
 		);
 	}

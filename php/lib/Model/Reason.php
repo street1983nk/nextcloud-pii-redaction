@@ -40,6 +40,9 @@ enum Reason: string {
 	case ProtectionMissing = 'protection_missing';
 	// L-02-09: angebotene Schutzschicht nicht ladbar (Kind-Exit 71), fail closed.
 	case ProtectionBroken = 'protection_broken';
+	// L-02-11: Grenze je Nutzer über offene Analyse-Aufträge plus beendete
+	// render_timeout-Aufträge im Fenster, abgelehnt vor dem Auftrag.
+	case TooManyConversions = 'too_many_conversions';
 
 	/**
 	 * True for the words the pre-check of the container answers for a file
@@ -63,6 +66,11 @@ enum Reason: string {
 	 * layer was offered but could not be loaded in the child (exit 71). That
 	 * is an error of the host, not a verdict on the file, so the job notifies
 	 * with job_failed as before and stays fail closed for every format.
+	 *
+	 * too_many_conversions (L-02-11) is NOT in this list because it never
+	 * reaches toFailed at all: the refusal falls in JobService::start()
+	 * before a job is created, so no job fails and no notification arises.
+	 * The word only travels in the refused start answer, as a start toast.
 	 */
 	public function isPrecheckRefusal(): bool {
 		return match ($this) {

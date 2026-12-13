@@ -1,0 +1,234 @@
+02-32 Grenze je Nutzer für Umwandlungen (L-02-11, AR-02-11, T-02-05)
+Task 1: Grund too_many_conversions und Textentwurf der Gruppe 10, gemessen am 13.12.2026
+
+WAS HIER STEHT
+--------------
+Alle Zahlen, die im SUMMARY und im Handback von Task 1 stehen, mit Befehl,
+Ausgabe und Exit-Code. Gemessen im Haupt-Checkout auf main über SHA 58e2c07
+(Stand nach 02-31); der einzige Unterschied zu diesem SHA sind die Änderungen
+von Task 1 selbst und dieses Log.
+
+Die beiden Messskripte liegen unter backend/tests/out/ und sind damit nicht im
+Repository (der Ordner steht in .gitignore). Ihr Quelltext steht in Abschnitt 5,
+damit jede Zahl hier nachrechenbar ist, ohne dass die Shell-Sitzung noch
+existiert. Das dauerhafte Tor für dieselbe Zeile baut Task 3 in
+backend/tests/test_trilingual.py ein (nach der Owner-Freigabe aus Task 2).
+
+UMGEBUNG
+--------
+Windows 11, Git Bash. Python 3.13 aus dem uv-Umfeld (backend/.venv).
+Kein PHP und kein composer-vendor auf dieser Maschine, siehe Abschnitt 4.6.
+
+
+1. ZEICHEN UND SÄTZE DER VIER WERTE, VON HAND GETIPPT
+-----------------------------------------------------
+Richtung: die vier Werte stehen von Hand im Skript, nicht aus dem Katalog und
+nicht aus 02-TEXTS.md gelesen. Damit folgt die Messung nicht dem Muster der
+Umsetzung.
+
+Befehl:
+  cd backend && uv run python -I tests/out/measure_g10.py
+
+Ausgabe:
+  EN: 164 Zeichen, 2 Saetze
+  DE: 189 Zeichen, 2 Saetze
+  de_DE: 189 Zeichen, 2 Saetze
+  FR: 185 Zeichen, 2 Saetze
+  DE == de_DE: ja
+  DE echte Umlaute/Eszett: 0
+  Alle Pruefungen bestanden.
+  MEASURE_EXIT=0
+
+Das Skript prüft je Wert: unter 240 Zeichen, genau zwei Sätze, keines der vier
+verbotenen Zeichen U+2014 (Gedankenstrich), U+2013 (Halbgeviertstrich), U+00A0
+(geschütztes Leerzeichen), U+2011 (geschützter Bindestrich), EN nur ASCII,
+DE wortgleich de_DE. Der deutsche Satz enthält von Natur aus kein Umlautwort
+(null ist hier kein Befund, nur eine Feststellung).
+
+Berichtigung gegenüber dem Plan: 02-32-PLAN.md nennt DE 188, EN 162, FR 183
+Zeichen. Gemessen sind DE 189, EN 164, FR 185. Die Planzahlen waren geschätzt;
+die Grenze von 240 reißt keine davon. Der Wortlaut ist unverändert der des
+Plans (Task 1, Entwurf), kein Zeichen weicht ab (Abschnitt 2 belegt das für
+die Fassung in 02-TEXTS.md).
+
+
+2. DIE ZEILE AUS 02-TEXTS.MD GEGEN DIE ERWARTUNG, MIT POSITIVKONTROLLE
+----------------------------------------------------------------------
+Richtung: jetzt umgekehrt, aus der Datei gelesen und gegen die von Hand
+getippte Erwartung verglichen. Die Positivkontrolle verfälscht die DE-Zelle
+und muss anschlagen, sonst ist die Prüfung wertlos.
+
+Befehl:
+  cd backend && uv run python -I tests/out/check_g10_row.py \
+    ../.planning/phases/02-sicherer-dateieingang-und-kindprozess-sandbox/02-TEXTS.md
+
+Ausgabe:
+  EN: gleich der Erwartung = True, chars=164
+  DE: gleich der Erwartung = True, chars=189
+  de_DE: gleich der Erwartung = True, chars=189
+  FR: gleich der Erwartung = True, chars=185
+  Positivkontrolle, erwartet Befunde: ['DE: weicht von der Erwartung ab', 'DE und de_DE nicht wortgleich']
+  ERGEBNIS: GRUEN
+  CHECK_EXIT=0
+
+
+3. GEGENPROBE OHNE DIE UMSETZUNG
+--------------------------------
+Dieselbe Prüfung auf einer Kopie von 02-TEXTS.md, aus der genau die eine neue
+Tabellenzeile entfernt ist. Sie muss rot werden, sonst belegt Abschnitt 2
+nichts.
+
+Befehl:
+  grep -v '^| `too_many_conversions` |' .planning/.../02-TEXTS.md \
+    > backend/tests/out/02-TEXTS-ohne-gruppe10.md
+  wc -l < .planning/.../02-TEXTS.md                      -> 268
+  wc -l < backend/tests/out/02-TEXTS-ohne-gruppe10.md    -> 267
+  cd backend && uv run python -I tests/out/check_g10_row.py \
+    tests/out/02-TEXTS-ohne-gruppe10.md
+
+Ausgabe:
+  AssertionError: keine Zeile too_many_conversions in der Gruppe 10
+  GEGENPROBE_EXIT=1
+
+Genau eine Zeile Unterschied, und die Prüfung kippt von GRUEN/0 auf ROT/1.
+
+
+4. TORE
+-------
+Alle Befehle im Haupt-Checkout, am 13.12.2026, nach allen Änderungen von Task 1.
+
+4.1 Verifikation des Plans (pytest mit -p no:xdist, stehende Owner-Regel)
+  cd backend && uv run pytest -q -p no:xdist tests/test_model.py \
+    tests/test_php_schema.py tests/test_playwright_contract.py
+    49 passed in 2.87s
+    PYTEST_EXIT=0
+  Darin: test_reason_is_the_skeleton_list (Reihenfolge model.py),
+  test_every_enum_carries_the_closed_list (Reason.php gegen CLOSED_LISTS),
+  test_every_value_fits_its_column (too_many_conversions = 20 Zeichen,
+  Spalte 32) und closed_list_problems(helpers.ts) == [].
+
+4.2 ruff
+  cd backend && uv run ruff check --no-cache .
+    All checks passed!
+    RUFF_EXIT=0
+  cd backend && uv run ruff format --check .
+    149 files already formatted
+    FMT_EXIT=0
+
+4.3 pyright (auf den drei angefassten Python-Dateien)
+  cd backend && PYRIGHT_PYTHON_FORCE_VERSION=latest uv run pyright \
+    --pythonpath ./.venv/Scripts/python.exe \
+    src/pii_redaction_backend/model.py tests/test_model.py tests/test_php_schema.py
+    0 errors, 0 warnings, 0 informations
+    PYRIGHT_EXIT=0
+
+4.4 vulture
+  cd backend && uv run vulture
+    (keine Ausgabe)
+    VULTURE_EXIT=0
+
+4.5 Abnahmekriterien des Plans, Befehl und Ausgabe
+  grep -c "too_many_conversions" ...
+    php/lib/Model/Reason.php:2
+    backend/src/pii_redaction_backend/model.py:1
+    ci/playwright/helpers.ts:1
+    backend/tests/test_php_schema.py:1
+    backend/tests/test_model.py:1
+    php/tests/Unit/ModelTest.php:3
+    GREP1_EXIT=0
+  grep -c "Gruppe 10" .planning/.../02-TEXTS.md
+    1
+    GREP2_EXIT=0
+  ModelTest.php: das Wort steht in testReasonIsTheClosedList (geschlossene
+  Liste) und in der zweiten literalen Liste von
+  testEveryReasonIsARefusalOfThePrecheckOrNot (Fehlerliste, $others), NICHT
+  in der Ablehnungsliste ($refusals). Begründungskommentar in Reason.php am
+  case und im Docstring von isPrecheckRefusal().
+  Gedankenstrich-Prüfung (U+2014, U+2013) auf dem Gruppe-10-Abschnitt,
+  Reason.php und model.py: keine.
+
+4.6 php -l und PHPUnit
+  Kein PHP auf dieser Maschine (php: command not found). Task 1 ändert zwei
+  PHP-Dateien (Reason.php, ModelTest.php); ein Parserlauf ist lokal nicht
+  möglich. Ersatzprüfungen: test_php_schema liest Reason.php und besteht
+  (4.1), der Diff ist von Hand gegengelesen (nur ein case, zwei
+  Kommentarblöcke, zwei Listeneinträge, Tab-Einrückung wie die
+  Nachbarzeilen). Die PHPUnit-Last trägt der Job von php.yml in CI nach dem
+  vom Owner freigegebenen Push.
+
+4.7 npm run build
+  Nicht gelaufen: Task 1 fasst kein php/src-Frontend an, helpers.ts gehört zu
+  ci/playwright und wird von test_playwright_contract (4.1) gegen die
+  PHP-Listen gehalten. Der Build läuft in Task 3 (startToast.ts, Kataloge).
+
+
+5. QUELLTEXT DER BEIDEN MESSSKRIPTE
+-----------------------------------
+5.1 backend/tests/out/measure_g10.py (Abschnitt 1)
+
+    TEXTS = {
+        "EN": "Several of your documents are still waiting for the analysis or did not finish in time. Wait until they are done, or save the document as PDF and analyse that file.",
+        "DE": "Mehrere eigene Dokumente warten noch auf die Analyse oder sind an der Zeitgrenze gescheitert. Abwarten, bis sie fertig sind, oder das Dokument als PDF speichern und diese Datei analysieren.",
+        "de_DE": "Mehrere eigene Dokumente warten noch auf die Analyse oder sind an der Zeitgrenze gescheitert. Abwarten, bis sie fertig sind, oder das Dokument als PDF speichern und diese Datei analysieren.",
+        "FR": "Plusieurs de vos documents attendent encore l'analyse ou n'ont pas abouti dans le temps imparti. Attendez la fin du traitement, ou enregistrez le document en PDF et analysez ce fichier.",
+    }
+
+    FORBIDDEN = {
+        "—": "Gedankenstrich U+2014",
+        "–": "Halbgeviertstrich U+2013",
+        " ": "geschuetztes Leerzeichen U+00A0",
+        "‑": "geschuetzter Bindestrich U+2011",
+    }
+
+    problems = []
+    for lang, text in TEXTS.items():
+        sentences = text.count(". ") + (1 if text.endswith(".") else 0)
+        chars = len(text)
+        print(f"{lang}: {chars} Zeichen, {sentences} Saetze")
+        if chars >= 240:
+            problems.append(f"{lang}: {chars} Zeichen, Grenze 240")
+        if sentences != 2:
+            problems.append(f"{lang}: {sentences} Saetze, erwartet 2")
+        for char, name in FORBIDDEN.items():
+            if char in text:
+                problems.append(f"{lang}: enthaelt {name}")
+        if lang == "EN" and not text.isascii():
+            problems.append("EN: nicht reines ASCII")
+
+    assert TEXTS["DE"] == TEXTS["de_DE"], "DE und de_DE muessen wortgleich sein"
+    print("DE == de_DE: ja")
+    umlauts = sum(TEXTS["DE"].count(c) for c in "äöüÄÖÜß")
+    print(f"DE echte Umlaute/Eszett: {umlauts}")
+    assert not problems, problems
+    print("Alle Pruefungen bestanden.")
+
+5.2 backend/tests/out/check_g10_row.py (Abschnitte 2 und 3)
+
+    Die Erwartung EXPECTED ist dieselbe Liste wie TEXTS in 5.1, ebenfalls von
+    Hand getippt. Kern des Skripts:
+
+    def row_of_group_ten(path):
+        lines = path.read_text(encoding="utf-8").splitlines()
+        start = next(i for i, line in enumerate(lines) if line.startswith("## Gruppe 10"))
+        end = next(i for i, line in enumerate(lines[start + 1 :], start + 1) if line.startswith("## "))
+        for line in lines[start:end]:
+            if line.startswith("| `too_many_conversions` |"):
+                cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+                return cells[1:]
+        raise AssertionError("keine Zeile too_many_conversions in der Gruppe 10")
+
+    def problems_of(cells):
+        out = []
+        if len(cells) != 4:
+            return [f"{len(cells)} Zellen statt 4"]
+        for lang, cell in zip(ORDER, cells):
+            if cell != EXPECTED[lang]:
+                out.append(f"{lang}: weicht von der Erwartung ab")
+        if cells[1] != cells[2]:
+            out.append("DE und de_DE nicht wortgleich")
+        if not cells[0].isascii():
+            out.append("EN nicht reines ASCII")
+        return out
+
+    Positivkontrolle: forged = [cells[0], cells[1] + " Extra.", cells[2], cells[3]]
+    muss mindestens einen Befund liefern, sonst ERGEBNIS ROT.
