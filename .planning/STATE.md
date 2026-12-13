@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: "02-27 KOMPLETT (13.12., Push 05fe9bf mit Owner-Freigabe Ja; Lauf 49099875903 gruen auf amd64 UND arm64, 144 von 144 EPERM im Produkt-Jail, scope-off ohne Filter 12 von 12 ok und mit Filter 12 von 12 EPERM, beide Produkttore offen; PHPUnit 49099875873 OK 371 Tests gegen 360 im Vorlauf). Task 1 liegt als 5a2c280 (der fruehere Hash deba44f ist durch die Umlaut-Korrektur im Docstring ersetzt). 02-34 RUHT weiter hinter den Sicherheitsfiltern des Modells, Wiederaufnahme nur ueber Defense Access oder durch den Owner. 02-25 Task 3 wartet weiter auf die Bilder aus 02-39; das neue Banner data-sandbox=scope gehoert mit in die Liste von L-02-18. FREMDER BEFUND offen: Kanarien-Zaehler in server_guard_probe.py zaehlt im Modus socket erst im Arbeitsfaden, dadurch kann amd64 falsch rot werden; im Lauf 49099875903 nicht aufgetreten, also sprunghaft, eigene kleine Aufgabe. Zum Phasenabschluss offen: AR-02-02 und AR-02-15 neu fassen, AR-02-04-Befund eintragen"
-last_updated: "2026-12-13T11:48:01.000Z"
-last_activity: 2026-12-13 -- 02-27 vollstaendig: Signalfenster im seccomp-Filter (kill, tkill, tgkill, rt_sigqueueinfo, rt_tgsigqueueinfo, pidfd, prlimit64, fcntl F_SETOWN), elf Containermessungen mit Positivkontrolle ueber scope-off und zwei Produkttoren, Admin-Zeile landlock_scope dreisprachig; gepusht als 05fe9bf, Laeufe 49099875903 und 49099875873 gruen
+stopped_at: "02-35 KOMPLETT (13.12., Push 0b39771 mit Owner-Freigabe 'push 0b39771'; Lauf 49149333774 conclusion success auf amd64 UND arm64). Tesseract exakt gepinnt im Image, erster echter Lauf im ocr-Jail: Merkwort erkannt, ms 2082/2202, vmpeak_kb 149256/151764 gegen den Deckel 1048576, samples 307/357 im 5-ms-Takt, fd_readable true, socket_fds_peak 0, address_space_limit des Kindes 1073741824 (also wirklich im Jail); Tesseract-Schicht 30216058/30803818 Byte, Gesamtgroesse 3985242999/3687106424 Byte. OFFEN aus diesem Plan: OCR-GATE am gepushten Digest laeuft nur in docker.yml, Beleg gehoert zu L-02-14 (Plan 02-36); Push des Buchfuehrungs-Commits braucht eine eigene Owner-Frage. FREIGEGEBENE ABWEICHUNG: proc_sample.py und test_proc_sample.py wurden nach der Spezifikation von 02-34 hier gebaut, 02-34 ueberspringt beide bei seiner Wiederaufnahme und baut nur noch die Bombenbauer. 02-34 RUHT weiter hinter den Sicherheitsfiltern des Modells. 02-25 Task 3 wartet weiter auf die Bilder aus 02-39. FREMDE BEFUNDE, in Versuch 1 des Laufs beide rot und in Versuch 2 auf identischem Code gruen, also sprunghaft: Gabelflut detect in test_container_groupwatch (250-ms-Takt des Testabtasters sah die Spitze nicht, Waechter selbst griff) und der Kanarien-Zaehler in test_server_guard. Zum Phasenabschluss offen: AR-02-02 und AR-02-15 neu fassen, AR-02-04-Befund eintragen, der ueberholte Kommentar am ocr-Profil in sandbox/profiles.py"
+last_updated: "2026-12-13T20:35:00.000Z"
+last_activity: 2026-12-13 -- 02-35 vollstaendig: Tesseract 5.5.0-1+b1 mit deu/eng/fra 1:4.1.0-2 exakt gepinnt ins Image, OCR-GATE als zweite Haelfte des Produkttors, PROFILE-WORK ocr als Gate mit Merkwort, Zeit und Spitzenspeicher aus der /proc-Abtastung des echten Kindes, IMAGE-LAYER je Schicht der Teststufe; gepusht als 0b39771, Lauf 49149333774 success auf beiden Architekturen, Messwert gap_l_02_13 verbucht
 progress:
   total_phases: 15
   completed_phases: 1
   total_plans: 61
-  completed_plans: 52
+  completed_plans: 53
   percent: 7
 ---
 
@@ -26,9 +26,9 @@ See: .planning/PROJECT.md (updated 2026-11-07)
 ## Current Position
 
 Phase: 2 of 15 (Sicherer Dateieingang und Kindprozess-Sandbox)
-Plan: 32 of 40 in current phase (02-01 bis 02-24, 02-26, 02-27, 02-29, 02-30, 02-31, 02-32, 02-33 und 02-37 abgeschlossen; 02-25 Task 1 und 2 erledigt, Task 3 wartet auf 02-39)
-Status: Executing, Welle 13 vorgezogen und abgeschlossen: 02-27 KOMPLETT (13.12., Commits 5a2c280, b4ec990 und 05fe9bf, gepusht nach Owner-Freigabe "Ja"; Owner-Textfreigabe D-02-03 am 13.12. "freigegeben, Variante B, Nummer ja"). Lauf 49099875903 grün auf beiden Architekturen, PHPUnit 49099875873 OK 371 Tests. OFFEN in Welle 12: 02-34 ruht weiter hinter den Sicherheitsfiltern des Modells; danach Welle 14 mit 02-35
-Last activity: 2026-12-13 -- 02-32 gepusht und verbucht (PHPUnit 49094244242), ROADMAP-Haken gesetzt; am selben Lauf ein fremder Befund gelesen und belegt: der Kanarien-Zähler in server_guard_probe.py zählt im Modus socket erst im Arbeitsfaden des ThreadingHTTPServer, deshalb kann amd64 falsch rot werden, obwohl der Wächter wortgleich wie im grünen Vorlauf entscheidet
+Plan: 33 of 40 in current phase (02-01 bis 02-24, 02-26, 02-27, 02-29, 02-30, 02-31, 02-32, 02-33, 02-35 und 02-37 abgeschlossen; 02-25 Task 1 und 2 erledigt, Task 3 wartet auf 02-39)
+Status: Executing, Welle 14 abgeschlossen: 02-35 KOMPLETT (13.12., Commit 0b39771 plus Buchfuehrung, gepusht nach Owner-Freigabe "push 0b39771"). L-02-13 geschlossen bis auf das Produkttor am gepushten Digest, das zu L-02-14 gehoert. OFFEN in Welle 12: 02-34 ruht weiter hinter den Sicherheitsfiltern des Modells, baut bei Wiederaufnahme nur noch die Bombenbauer
+Last activity: 2026-12-13 -- 02-35 gepusht und verbucht (Lauf 49149333774, beide Architekturen success); die zwei roten Tests aus Versuch 1 sind fremd und auf identischem Code in Versuch 2 gruen, also sprunghaft, nicht behoben und in raw/02-35-tesseract.log belegt
 
 Progress: [██████████] 96%
 
@@ -131,6 +131,10 @@ Recent decisions affecting current work:
 - [Phase 02-27]: Das Signalfenster ist ein Zahlenfenster von der eigenen pgid bis zur pid-Obergrenze, weil seccomp nur Registerwerte sieht; prlimit64 trägt eine Regel (pid ungleich 0) statt zweier Bedingungen auf demselben Argument, die libseccomp mit EINVAL abweist, und ist damit strenger als geplant
 - [Phase 02-27]: fcntl-Befehle werden maskiert verglichen (Maske 0xFFFFFFFF), weil der Kernel den Befehl als unsigned int liest und ein Roh-Syscall mit gesetzten oberen Bits eine EQ-Regel umgeht; dieselbe Falle gilt für jeden Argumentvergleich des Filters (Querprüfung in 02-40)
 - [Phase 02-27]: Eine Landlock-ABI unter 6 ist eine eigene Schicht landlock_scope mit eigenem Banner; geprüft wird allein die ABI (MIN_SCOPE_ABI), nie eine Kernel-Nummer, und ein fehlendes Landlock meldet nie zusätzlich die alte Fassung
+- [Phase 02-35]: Der Spitzenspeicher eines Kindes wird aus /proc/<pid>/status des laufenden Kindes abgetastet (PeakSampler, Takt 5 ms), nie aus einer Differenz des Maximums über alle beendeten Kinder: in dieser Suite enden vorher soffice-Kinder über einem Gibibyte, die Differenz wäre praktisch 0 und würde nichts entscheiden
+- [Phase 02-35]: Eine Null bei socket_fds_peak gilt nur zusammen mit samples und fd_readable als Beleg, und sie heisst 'keine offenen Sockets beobachtet', nicht 'kein Netz'; die Netzverweigerung belegt weiter die Jail-Probe, die im Messwert ausdrücklich socket_connect_proxy heisst
+- [Phase 02-35]: Die Grösse des Seitenbilds bestimmt die Abtastung, nicht die Erkennung: das alte 150-dpi-Bild gab 13 Abtastungen und damit weniger als die geforderten 20, deshalb A4 mit 32 Zeilen bei 300 dpi; die Zielzeit von 500 ms steht als begründete Konstante und bewusst nicht als Tor
+- [Phase 02-35]: Image-Grössen werden nur innerhalb eines Laufs verglichen: als Zuwachs gilt allein die Schichtgrösse aus docker image history (mit --human=false, sonst sind es keine Zahlen), die Gesamtgrösse steht als Zustand daneben, weil LibreOffice zwischen den Läufen ungepinnt von u8 auf u12 gewandert ist
 
 ### Pending Todos
 

@@ -4738,5 +4738,64 @@
         "tkill_server": "EPERM"
       }
     }
+  },
+  "gap_l_02_13": {
+    "note": "L-02-13, AR-02-13: Tesseract exakt gepinnt im Image und ein echter Lauf im ocr-Jail. Jede Zahl stammt aus den Artefakten sandbox-measurements-<arch> und den Logzeilen PROFILE-WORK, IMAGE-SIZE und IMAGE-LAYER desselben Laufs. address_space_limit ist der Deckel, den /proc/<pid>/limits des echten Kindes zeigte, also 1 GiB des Profils. socket_connect_proxy stammt aus der Jail-Leseprobe desselben Laufs und ist ausdruecklich ein Proxy, nicht der Tesseract-Lauf. amd64 kommt aus Versuch 2 des Laufs, arm64 aus Versuch 1; Versuch 1 war auf amd64 rot wegen zweier fremder Tests (test_container_groupwatch Gabelflut detect und test_server_guard Kanarien-Zaehler), beide ohne Bezug zu diesem Plan, auf identischem Code in Versuch 2 gruen. Die Gesamtgroesse steht als Zustand, nur tesseract_layer_bytes ist der Zuwachs: ein Vergleich mit 46253756805 oder 46288391893 waere durch die LibreOffice-Wanderung von u8 auf u12 verfaelscht.",
+    "amd64": {
+      "address_space_limit": [
+        "1073741824"
+      ],
+      "fd_readable": true,
+      "language": "deu",
+      "marker": true,
+      "ms": 2082,
+      "net_statement": "no open sockets observed, refusal proven by the jail probe",
+      "page": "a4-32-lines-300dpi",
+      "processes_peak": 1,
+      "result": "result=ok events=-",
+      "sample_interval_ms": 5,
+      "samples": 307,
+      "socket_connect_proxy": "refused EACCES",
+      "socket_fds_peak": 0,
+      "text_bytes": 2070,
+      "threads_peak": 1,
+      "version": "tesseract5.5.0",
+      "vmhwm_kb": 127084,
+      "vmpeak_cap_kb": 1048576,
+      "vmpeak_kb": 149256,
+      "work_ms_target": 500,
+      "image_size_bytes": 3985242999,
+      "tesseract_layer_bytes": 30216058,
+      "attempt": 2
+    },
+    "arm64": {
+      "address_space_limit": [
+        "1073741824"
+      ],
+      "fd_readable": true,
+      "language": "deu",
+      "marker": true,
+      "ms": 2202,
+      "net_statement": "no open sockets observed, refusal proven by the jail probe",
+      "page": "a4-32-lines-300dpi",
+      "processes_peak": 1,
+      "result": "result=ok events=-",
+      "sample_interval_ms": 5,
+      "samples": 357,
+      "socket_connect_proxy": "refused EACCES",
+      "socket_fds_peak": 0,
+      "text_bytes": 2070,
+      "threads_peak": 1,
+      "version": "tesseract5.5.0",
+      "vmhwm_kb": 126644,
+      "vmpeak_cap_kb": 1048576,
+      "vmpeak_kb": 151764,
+      "work_ms_target": 500,
+      "image_size_bytes": 3687106424,
+      "tesseract_layer_bytes": 30803818,
+      "attempt": 1
+    },
+    "run": "https://github.com/street1983nk/nextcloud-pii-redaction/actions/runs/49149333774",
+    "sha": "0b3977169472c7ef558e525a6a858882c64ea9c7"
   }
 }

@@ -1,0 +1,215 @@
+02-35 Tesseract im Image und das ocr-Profil mit echter Arbeit (L-02-13, AR-02-13, T-02-04, T-02-05, T-02-102)
+Task 3: Auswertung des Sandbox-Laufs, gemessen am 13.12.2026
+
+WAS HIER STEHT
+--------------
+Jede Zahl, die im SUMMARY von Plan 02-35 und im Schluessel gap_l_02_13 von
+02-MEASUREMENTS.json steht, mit Befehl, Ausgabe und Herkunft. Zeilen mit
+"[amd64]" oder "[arm64]" sind wortgleich aus dem Joblog, nur um den Praefix
+"Container suite <arch>\tRun the container tests\t<Zeitstempel>" gekuerzt, den
+"gh run view --log" jeder Zeile voranstellt.
+
+LAUF UND STAND
+--------------
+SHA            0b3977169472c7ef558e525a6a858882c64ea9c7 (Zweig phase-02, Push nach
+               Owner-Freigabe "push 0b39771" vom 13.12.2026)
+Lauf           49149333774 "Sandbox and network proof"
+URL            https://github.com/street1983nk/nextcloud-pii-redaction/actions/runs/49149333774
+Ergebnis       conclusion success, Container suite amd64 success, Container suite arm64 success
+Versuche       Versuch 1: arm64 success (83 passed, 1 skipped), amd64 failure
+               (2 failed, 82 passed). Beide Fehlschlaege sind fremd, siehe
+               Abschnitt 6. Versuch 2 (nur der rote Job, identischer Code):
+               amd64 success, 84 passed, 2111 deselected in 900.01s.
+Herkunft       amd64-Zahlen aus Versuch 2, arm64-Zahlen aus Versuch 1; beides
+               sind echte Laeufe, keiner ist ausgelassen.
+Artefakte      sandbox-measurements-amd64 (6953 Byte), sandbox-measurements-arm64
+               (7329 Byte), je 93 Schluessel, darunter gap_l_02_13
+
+
+1 DER ECHTE TESSERACT-LAUF IM ocr-JAIL (PROFILE-WORK, ein Tor)
+--------------------------------------------------------------
+$ grep "PROFILE-WORK profile=ocr" <Joblog>
+
+[amd64] PROFILE-WORK profile=ocr work=tesseract product_ok=ja result=ok events=- version=tesseract5.5.0 marker=true ms=2082 vmpeak_kb=149256 vmhwm_kb=127084 samples=307 socket_fds_peak=0 fd_readable=true text_bytes=2070 tail=-
+[arm64] PROFILE-WORK profile=ocr work=tesseract product_ok=ja result=ok events=- version=tesseract5.5.0 marker=true ms=2202 vmpeak_kb=151764 vmhwm_kb=126644 samples=357 socket_fds_peak=0 fd_readable=true text_bytes=2070 tail=-
+
+Zum Vergleich dieselbe Zeile aus Versuch 1 auf amd64 (der Lauf, dessen Job an
+zwei fremden Tests scheiterte; die ocr-Zeile war auch dort gruen):
+
+[amd64, Versuch 1] PROFILE-WORK profile=ocr work=tesseract product_ok=ja result=ok events=- version=tesseract5.5.0 marker=true ms=1556 vmpeak_kb=149256 vmhwm_kb=127848 samples=248 socket_fds_peak=0 fd_readable=true text_bytes=2070 tail=-
+
+vmpeak_kb ist auf amd64 in beiden Versuchen exakt 149256; die Messung ist also
+wiederholbar und nicht die Momentaufnahme eines einzelnen Laufs.
+
+Die sechs Tore dieser Zeile und ihr Ergebnis:
+
+  Tor                                   amd64       arm64       verlangt
+  product_ok                            ja          ja          ja
+  Merkwort im erkannten Text (marker)   true        true        true
+  samples                               307         357         mindestens 20
+  fd_readable                           true        true        true
+  vmpeak_kb                             149256      151764      groesser 0, unter 1048576
+  socket_fds_peak                       0           0           0
+
+Der Deckel 1048576 kB ist nicht eingetippt, sondern kommt aus
+PROFILES["ocr"].address_space (ocr_cap_kb in test_container_soffice.py).
+
+
+2 DASS ES WIRKLICH DAS JAIL WAR
+-------------------------------
+Aus dem Artefakt, Schluessel gap_l_02_13:
+
+  "address_space_limit": ["1073741824"]
+
+Das ist die weiche Grenze "Max address space" aus /proc/<pid>/limits des
+abgetasteten tesseract-Kindes, also exakt der 1-GiB-Deckel des ocr-Profils.
+Die lokale Vormessung im Wegwerf-Container (ohne Jail, 13.12.2026) zeigte an
+derselben Stelle "unlimited"; die Zahl trennt die beiden Faelle.
+
+Dazu die Jail-Probe desselben Laufs, der Proxy fuer die Netzverweigerung:
+
+$ grep -o "SOCKET-CONNECT ocr=[a-zA-Z ]*" <Joblog> | sort -u
+SOCKET-CONNECT ocr=refused EACCES
+$ grep -o "SOCKET-CONNECT-DENY ocr=[a-zA-Z ]*" <Joblog> | sort -u
+SOCKET-CONNECT-DENY ocr=refused EACCES
+
+Und derselbe Wert, in der Messung dieses Tests selbst erhoben:
+
+[amd64] PROFILE-WORK-PROXY profile=ocr socket_connect_proxy=refused_EACCES
+[arm64] PROFILE-WORK-PROXY profile=ocr socket_connect_proxy=refused_EACCES
+
+WORTLAUT ZUM NETZ, so und nicht anders (Feld net_statement in gap_l_02_13):
+
+  "no open sockets observed, refusal proven by the jail probe"
+
+Also: am echten Kind wurden ueber 307 bzw. 357 Abtastungen im Abstand von 5 ms
+KEINE offenen Sockets beobachtet. Das ist kein Beweis, dass kein Netz moeglich
+waere. Ein connect-Versuch, der zwischen zwei Abtastungen beginnt und endet,
+bleibt fuer eine Deskriptorzaehlung unsichtbar. Die Verweigerung selbst belegt
+weiter die Jail-Probe oben, und die ist als Proxy gekennzeichnet, weil sie aus
+der Leseprobe stammt und nicht aus dem Tesseract-Lauf.
+
+
+3 TESSERACT WIRKLICH IM IMAGE (TESSERACT-IMAGE, ein Tor)
+--------------------------------------------------------
+[amd64] TESSERACT-IMAGE binary=/usr/bin/tesseract tessdata=/usr/share/tesseract-ocr/5/tessdata langs=deu,eng,fra
+[arm64] TESSERACT-IMAGE binary=/usr/bin/tesseract tessdata=/usr/share/tesseract-ocr/5/tessdata langs=deu,eng,fra
+
+Der Test verlangt zusaetzlich, dass die Umgebung des Images TESSDATA_PREFIX auf
+genau diesen Pfad setzt; damit belegt die Zeile auch, dass die neue ENV-Zeile
+der Laufzeitstufe angekommen ist. Die gemeldete Version steht in Abschnitt 1:
+version=tesseract5.5.0, also die erste Zeile von "tesseract --version" ohne
+Leerzeichen, auf beiden Architekturen gleich.
+
+
+4 GROESSE, DRIFTFREI (IMAGE-SIZE und IMAGE-LAYER im selben Lauf)
+----------------------------------------------------------------
+$ grep "IMAGE-SIZE stage=test" <Joblog>
+[amd64] IMAGE-SIZE stage=test arch=amd64 bytes=3985242999 mib=3800
+[arm64] IMAGE-SIZE stage=test arch=arm64 bytes=3687106424 mib=3516
+
+$ grep "IMAGE-LAYER" <Joblog> | grep "tesseract-ocr="
+[amd64] IMAGE-LAYER stage=test arch=amd64 bytes=30216058 by=RUN /bin/sh -c apt-get update && apt-get install -y --no-install-recommends tesseract-ocr=5.5.0-1+b1 tesseract-ocr-deu=1:4.1.0-2 tesseract-ocr-eng=1:4.1.0-2 tes
+[arm64] IMAGE-LAYER stage=test arch=arm64 bytes=30803818 by=RUN /bin/sh -c apt-get update && apt-get install -y --no-install-recommends tesseract-ocr=5.5.0-1+b1 tesseract-ocr-deu=1:4.1.0-2 tesseract-ocr-eng=1:4.1.0-2 tes
+
+$ grep -c "IMAGE-LAYER stage=test arch=<arch>" <Joblog>
+amd64 29
+arm64 29
+
+Zur Einordnung die LibreOffice-Schicht desselben Laufs, gleiche Messung:
+[amd64] IMAGE-LAYER stage=test arch=amd64 bytes=369945327 by=RUN /bin/sh -c apt-get update && apt-get install -y --no-in...
+[arm64] IMAGE-LAYER stage=test arch=arm64 bytes=378344033 by=RUN /bin/sh -c apt-get update && apt-get install -y --no-in...
+
+ZUWACHS IST NUR DIE SCHICHT: 30216058 Byte (28,8 MiB) auf amd64 und 30803818
+Byte (29,4 MiB) auf arm64. Die Gesamtgroesse steht daneben als Zustand. Ein
+Vergleich mit Lauf 46253756805 oder 46288391893 wird NICHT als Zuwachs genannt,
+weil LibreOffice dazwischen ungepinnt von u8 auf u12 gewandert ist.
+
+Warum die Schicht so klein ist, lokal gemessen (Abschnitt 5): dieselben vier
+Pakete kosten auf einer nackten Basis 106860544 Byte, nach LibreOffice nur noch
+rund 30 MB, weil libtiff, libpng, libwebp, Pango, Cairo und die Schriften schon
+da sind.
+
+Hinweis zum Befehl: "docker image history --format '{{.Size}}'" liefert ohne
+"--human=false" die Zeichenkette "107MB" und nie eine Zahl; die Zahlenpruefung
+des Schritts waere damit bei jedem Lauf rot geworden. Siehe deferred-items.md,
+Eintrag vom 13.12.2026, auch zur Frage, was "docker image inspect .Size" zaehlt.
+
+
+5 LOKALE VORMESSUNG, mit der die Konstanten gewaehlt wurden
+-----------------------------------------------------------
+Wegwerf-Container aus dem gepinnten Basis-Digest
+python:3.13-slim-trixie@sha256:ffb752e139c0a19692a43af8d8523b274222dd68eebad5d583b45c2201c6e30a,
+amd64, 13.12.2026, OHNE Jail, Umgebung wie SAFE_ENV, derselbe PeakSampler:
+
+  Seitenbild                     ms     vmpeak_kb  samples  socket_fds_peak
+  400x120 pt, 150 dpi (alt)      71     54776      13       0
+  A4, 16 Zeilen, 300 dpi         845    146168     150      0
+  A4, 32 Zeilen, 300 dpi (neu)   1271   149240     227      0
+
+Das alte Bild liefert 13 Abtastungen und damit weniger als die geforderten 20:
+genau deshalb liegt dem ocr-Work jetzt eine A4-Seite mit 32 Zeilen bei 300 dpi
+zugrunde. Die lokale Vorhersage 149240 kB trifft die spaetere Messung im Jail
+(149256 kB auf amd64) auf 0,01 Prozent.
+
+Pins, nicht angenommen sondern installiert (derselbe Basis-Digest, 13.12.2026):
+amd64 und arm64 (arm64 per Emulation) melden je Kandidat 5.5.0-1+b1 bzw.
+1:4.1.0-2 und installieren alle vier Pakete; "tesseract --version" meldet
+tesseract 5.5.0, "tesseract --list-langs" meldet deu, eng, fra, osd.
+tesseract-ocr-osd kommt als Abhaengigkeit mit, auch mit --no-install-recommends.
+
+
+6 NEGATIVPROBEN, mit Befehl und Ergebnis
+----------------------------------------
+$ grep "PROFILE-" <Joblog> | grep -c "result=absent"
+0
+
+(grep -c druckt die 0 und endet mit Status 1, wenn es keinen Treffer gibt;
+genau das ist hier das gewuenschte Ergebnis. Die frueher geschriebene Zeile
+"PROFILE-DENY-CONNECT profile=ocr work=tesseract ok=- product_ok=- result=absent"
+kommt im ganzen Lauf kein einziges Mal mehr vor.)
+
+$ grep -c "PROFILE-WORK profile=ocr.*socket_fds_peak=0 fd_readable=true" <Joblog>
+amd64 1
+arm64 1
+
+$ grep -c "PROFILE-WORK profile=ocr" <Joblog>
+amd64 1
+arm64 1
+(genau eine Zeile je Architektur, also keine zweite Messung, die die erste
+ueberdeckt)
+
+FREMDE FEHLSCHLAEGE IN VERSUCH 1, nicht behoben, ohne Bezug zu diesem Plan:
+
+  a) tests/test_container_groupwatch.py::test_l_02_01_a_fork_flood_ends_at_the_watcher_in_under_two_seconds[detect]
+     "no sample saw the group over the limit: AR-MEASURE ar=L-02-01
+     key=l_02_01_flood_watch_detect profile=detect forked=0 peak=25
+     kill_ms_sampler=- kill_ms_log=- before_ms=20149 end=exit=-9/signal=9 left=0
+     zombies=0 heartbeat_ms=18 heartbeat_group=7 reason=over_limit samples=5
+     timeout_s=60.0". Der Waechter selbst hat gegriffen (reason=over_limit, im
+     Log "child group over the limit", left=0, zombies=0); nicht gegriffen hat
+     der 250-ms-Takt des Testabtasters, der in diesem Lauf nur 5 Abtastungen
+     schaffte. Das ist wortgleich die Grenze 1, die AR-02-01 im Nachtrag vom
+     12.12.2026 schon nennt. Datei aus Plan 02-26, von 02-35 nicht beruehrt.
+  b) tests/test_server_guard.py::test_the_guard_lets_the_nextcloud_address_through_and_nothing_else
+     "the allowed canary counted 0 connections" im Modus control. Das ist der
+     fremde Befund, den STATE.md und das SUMMARY von 02-27 als sprunghaft
+     fuehren. Datei aus Plan 02-33, von 02-35 nicht beruehrt.
+
+  Beide auf identischem Code in Versuch 2 gruen (84 passed). Damit ist belegt,
+  dass sie sprunghaft sind und nicht an diesem Commit haengen. Was dieser
+  Wiederholungslauf NICHT belegt: dass der laengere Containerlauf (der
+  Tesseract-Lauf kostet rund 2 s, das groessere Seitenbild etwas Renderzeit)
+  die Wahrscheinlichkeit von a) nicht leicht erhoeht hat. Die Ursache von a)
+  ist ein Takt im Test, nicht der Produktcode.
+
+
+7 WAS DIESER LAUF NICHT BELEGT
+------------------------------
+  - OCR-GATE am gepushten Digest. Die zweite Torhaelfte in ci/soffice_gate.py
+    laeuft nur in docker.yml auf main, Release-Tags und im Monatslauf; dieser
+    Lauf ist sandbox.yml. Der Beleg gehoert zu L-02-14 und Plan 02-36.
+  - Irgendeinen OCR-Produktweg. Scan-Erkennung, Textebene und Leck-OCR bleiben
+    Phase 12 (Owner 11.12.2026). Gemessen ist allein das Profil.
+  - Dass die vier Pins in Zukunft installierbar bleiben. Belegt ist der Bau vom
+    13.12.2026.

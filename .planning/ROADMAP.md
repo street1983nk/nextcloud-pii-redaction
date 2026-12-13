@@ -165,7 +165,7 @@ Plans:
 
 **Wave 14** *(blocked on Wave 13 completion)*
 
-- [ ] 02-35-PLAN.md: L-02-13 Tesseract ins Image, ocr-Profil mit echter Arbeit messen (Welle 14)
+- [x] 02-35-PLAN.md: L-02-13 Tesseract ins Image, ocr-Profil mit echter Arbeit messen (Welle 14) -- komplett 13.12., Lauf 49149333774 (Sandbox, amd64 und arm64 success) auf 0b39771; Tesseract-Schicht 30216058 Byte (amd64) und 30803818 Byte (arm64)
 
 **Wave 15** *(blocked on Wave 14 completion)*
 
