@@ -27,8 +27,8 @@ See: .planning/PROJECT.md (updated 2026-11-07)
 
 Phase: 2 of 15 (Sicherer Dateieingang und Kindprozess-Sandbox)
 Plan: 31 of 40 in current phase (02-01 bis 02-24, 02-26, 02-29, 02-30, 02-33 und 02-37 abgeschlossen; 02-25 Task 1 und 2 erledigt, Task 3 wartet auf 02-39)
-Status: Executing, Welle 11 KOMPLETT: 02-26 (Lauf 48994039492) und 02-31 (13.12., Push 1822a2b mit Owner-Freigabe; Lauf 49063311005 misst ar_02_09_exit_71 mit reason=protection_broken auf amd64 und arm64, PHPUnit 49063311036 OK 350 Tests). Naechste Welle 12: 02-32 und 02-34, SERIELL, Ausfuehrer erst nach Owner-Freigabe
-Last activity: 2026-12-13 -- 02-31 abgeschlossen: Push 1822a2b, alle fuenf Workflows gruen, AR-MEASURE-Zeile und Laufnummern im SUMMARY nachgetragen, ROADMAP-Haken gesetzt
+Status: Executing, Welle 12: 02-32 GEBAUT (13.12., Commits abe04da/b2f2b32/44d985c; Owner-Freigabe 13.12. "summe-drei" und "Freigeben", Toast-Tor vor der Umsetzung rot belegt, lokal alle Gates grün, voller Lauf 2102 passed). OFFEN: Push-Freigabe für die CI-Zusicherung (PHPUnit mit den neun Fällen), danach SUMMARY-Nachtrag und Haken; danach 02-34, SERIELL
+Last activity: 2026-12-13 -- 02-32 Tasks 1 bis 3: too_many_conversions in beiden geschlossenen Listen, Summengrenze 3 je Nutzer (offene plus render_timeout-beendete der letzten 3600 s) als Tor in start() vor dem Auftrag, 429, Toast in acht Katalogen, Tests a bis i; wartet auf Push-Freigabe für die CI-Zusicherung
 
 Progress: [██████████] 96%
 

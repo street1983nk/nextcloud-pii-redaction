@@ -232,3 +232,90 @@ Alle Befehle im Haupt-Checkout, am 13.12.2026, nach allen Änderungen von Task 1
 
     Positivkontrolle: forged = [cells[0], cells[1] + " Extra.", cells[2], cells[3]]
     muss mindestens einen Befund liefern, sonst ERGEBNIS ROT.
+
+
+6. TASK 2: FREIGABE (13.12.2026)
+--------------------------------
+Owner-Antwort ueber den Checkpoint der Hauptsitzung, gewaehlte Optionen
+woertlich: "summe-drei (Empfohlen)" und "Freigeben (Empfohlen)". In 02-TEXTS.md
+unter Gruppe 10 und als eigener Freigabe-Abschnitt festgehalten (Commit b2f2b32).
+Kein Wort der vier Zeilen hat sich zwischen Entwurf und Freigabe geaendert.
+
+
+7. TASK 3: TOR, CODE, KATALOGE UND TESTS, AM 13.12.2026
+-------------------------------------------------------
+Reihenfolge mit Absicht: erst das Tor in test_trilingual.py, dann der Code.
+
+7.1 Das neue Tor war rot, bevor es Code gab
+  cd backend && uv run pytest -q -p no:xdist tests/test_trilingual.py -k "conversions"
+    FAILED tests/test_trilingual.py::test_the_too_many_conversions_toast_is_in_every_language
+      assert toast.count("case 'too_many_conversions':") == 1 -> assert 0 == 1
+    1 failed, 1 passed, 34 deselected
+    RED_EXIT=1
+  Der Selbsttest war schon gruen, weil er die Prueffunktion gegen erfundene
+  Kataloge haelt und nicht das Repository liest.
+
+7.2 Nach der Umsetzung gruen
+  dieselbe Zeile: 2 passed, 34 deselected, GREEN_EXIT=0
+
+7.3 Verifikation des Plans (pytest mit -p no:xdist, stehende Owner-Regel)
+  cd backend && uv run pytest -q -p no:xdist tests/test_trilingual.py \
+    tests/test_php_gates.py tests/test_php_schema.py
+    103 passed, PYTEST3_EXIT=0
+  cd php && npm run build
+    260 modules transformed, built in 3.38s, BUILD_EXIT=0
+    (dieselben zwei alten vite-Hinweise wie vor dem Plan: cssCodeSplit-
+    Uebersteuerung und outDir gleich root; nicht von diesem Plan)
+  cd backend && uv run pytest -q -p no:xdist tests/test_ui_assets.py tests/test_public_texts.py
+    37 passed, PYTEST_UI_EXIT=0
+  cd backend && uv run pytest -q -p no:xdist tests/test_model.py tests/test_playwright_contract.py
+    29 passed, PYTEST_MC_EXIT=0
+
+7.4 Abnahmekriterien des Plans, Befehl und Ausgabe
+  grep -c "countOpenAnalyze"  JobMapper.php:1  JobService.php:1
+  grep -c "countRecentTimeouts"  JobMapper.php:1  JobService.php:1
+  grep -v "^\s*//" JobService.php | grep -c "MAX_OWN_LOAD"  -> 2
+  grep -c "3600" JobService.php  -> 1
+  grep -c "STATUS_TOO_MANY_REQUESTS" JobController.php  -> 1
+  grep -c "too_many_conversions" startToast.ts  -> 1
+  grep -c "Several of your documents are still waiting" auf allen acht
+    Katalogdateien  -> je 1
+  GREPS_EXIT=0
+  JobServiceTest: Faelle a bis h als DataProvider-Tabelle (Fall c nennt den
+  Stapelstart und lehnt ohne einen einzigen beendeten Auftrag ab, Fall d ist
+  die Summe aus zwei offenen plus einem gescheiterten), Fall i als eigener
+  Test testARunningAnalysisOnTheSameFileWinsOverTheLimit.
+
+7.5 Tore
+  ruff check --no-cache .          All checks passed!   EXIT=0
+  ruff format --check .            zuerst EXIT=1 (ein assert in
+    test_trilingual.py umgebrochen), nach `ruff format tests/test_trilingual.py`
+    149 files already formatted, EXIT=0; das Tor blieb danach gruen (2 passed)
+  PYRIGHT_PYTHON_FORCE_VERSION=latest uv run pyright \
+    --pythonpath ./.venv/Scripts/python.exe tests/test_trilingual.py
+    0 errors, EXIT=0
+  uv run vulture                   (keine Ausgabe)       EXIT=0
+  Gedankenstrich-Audit (U+2014, U+2013) ueber php/src php/lib php/l10n
+    php/tests backend/tests/test_trilingual.py: keine Treffer, EXIT=1 (grep
+    ohne Fund)
+
+7.6 Voller Python-Testlauf auf dem Endstand
+  cd backend && uv run pytest -q -rs -p no:xdist > tests/out/pytest-02-32-task3.log 2>&1
+    2102 passed, 114 skipped in 126.42s
+    FULL_EXIT=0, Warnungen: 0
+  2102 = Stand vor diesem Plan plus die zwei neuen trilingual-Tests.
+
+7.7 Was Task 3 lokal NICHT belegen kann
+  php -l: kein PHP auf dieser Maschine. Task 3 aendert vier PHP-Quelldateien
+    und zwei PHP-Testdateien; alle neuen Zeilen beginnen mit Tabulator
+    (git diff gegengeprueft), test_php_gates liest dieselben Dateien und ist
+    gruen. Ein echter Parserlauf ist das nicht.
+  vendor/bin/phpunit: nicht lauffaehig. Die neuen PHPUnit-Tests sind hier
+    NICHT gelaufen:
+      JobServiceTest::testTheLimitCountsOpenAndTimedOutJobsAsOneSum (a bis h)
+      JobServiceTest::testARunningAnalysisOnTheSameFileWinsOverTheLimit (i)
+      JobControllerTest::testTooManyConversionsAnswers429WithTheReasonOnly
+    Belegen kann sie nur der PHPUnit-Job von php.yml im Lauf nach dem vom
+    Owner freigegebenen Push. php.yml filtert auf php/**, dieser Plan aendert
+    PHP-Dateien, der Lauf startet also.
+  Das Bild des Toasts und die Textpruefung am Bild liefert Plan 02-39.
