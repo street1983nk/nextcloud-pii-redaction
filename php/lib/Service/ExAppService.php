@@ -96,9 +96,20 @@ class ExAppService {
 	/** The words of /status sandbox for the jail of the child processes. */
 	public const SANDBOX_JAIL_VALUES = ['ok', 'failed'];
 	/** The layers the admin section can name as missing, in display order. */
-	public const SANDBOX_LAYERS = ['seccomp', 'landlock', 'jail'];
+	public const SANDBOX_LAYERS = ['seccomp', 'landlock', 'landlock_scope', 'jail'];
 	/** The highest Landlock ABI that is still taken for a number of the contract. */
 	private const MAX_LANDLOCK_ABI = 64;
+	/**
+	 * From this Landlock ABI on, a ruleset also scopes signals to processes
+	 * outside the domain and abstract Unix sockets (SCOPE_SIGNAL and
+	 * SCOPE_ABSTRACT_UNIX_SOCKET, handled_access in
+	 * backend/src/pii_redaction_backend/sandbox/landlock.py sets scoped only
+	 * from 6 on). Below it the file rules still hold, so the protection is
+	 * reduced and not missing: L-02-03, owner decision of 2026-12-11.
+	 * The check stands on the ABI alone and never on a kernel version, because
+	 * distributions backport the feature (landlock(7), section VERSIONS).
+	 */
+	private const MIN_SCOPE_ABI = 6;
 
 	/**
 	 * What a version has to look like before it is compared or stored: major
@@ -165,6 +176,10 @@ class ExAppService {
 		}
 		if ($sandbox['landlock'] !== 'active') {
 			$missing[] = 'landlock';
+		} elseif ($sandbox['landlockAbi'] < self::MIN_SCOPE_ABI) {
+			// One statement per state: a Landlock that is missing says so, a
+			// Landlock that is only old says that instead, never both.
+			$missing[] = 'landlock_scope';
 		}
 		if ($sandbox['jail'] !== 'ok') {
 			$missing[] = 'jail';

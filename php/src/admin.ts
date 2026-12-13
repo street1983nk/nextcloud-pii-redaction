@@ -19,12 +19,13 @@
  *   #pii-checked-at                 <time> of the last check
  *   #pii-recheck, #pii-recheck-label         the button and its text
  *   #pii-sandbox-state              reduced protection (plan 02-20, D-02-11)
- *   [data-sandbox="layers|jail"]    a banner with its remedy, inside it
- *   [data-layer="seccomp|landlock|jail"]     one line per missing layer
+ *   [data-sandbox="layers|scope|jail"]       a banner with its remedy, inside it
+ *   [data-layer="seccomp|landlock|landlock_scope|jail"]   one line per missing layer
  *
  * Every answer of admin/state carries sandboxDegraded: a list of the fixed
- * words seccomp, landlock and jail, empty for full isolation, null when
- * unknown. Each answer redraws the area, so a jail that failed in operation
+ * words seccomp, landlock, landlock_scope and jail, empty for full isolation,
+ * null when unknown. landlock_scope is the old Landlock version (ABI below 6,
+ * L-02-03): its own banner data-sandbox="scope". Each answer redraws the area, so a jail that failed in operation
  * (exit 71 of a child) shows on the next check without a reload.
  */
 import axios from '@nextcloud/axios'
@@ -32,7 +33,7 @@ import { t } from '@nextcloud/l10n'
 import { generateUrl } from '@nextcloud/router'
 
 const STATES = ['ok', 'version_patch_differs', 'version_drift', 'backend_missing', 'backend_disabled', 'backend_unreachable', 'no_app_api']
-const LAYERS = ['seccomp', 'landlock', 'jail']
+const LAYERS = ['seccomp', 'landlock', 'landlock_scope', 'jail']
 
 type Answer = {
 	state?: unknown

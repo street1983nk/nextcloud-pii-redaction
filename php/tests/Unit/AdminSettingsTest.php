@@ -168,7 +168,12 @@ final class AdminSettingsTest extends TestCase {
 		yield 'no seccomp' => [['seccomp'], ['seccomp']];
 		yield 'no landlock' => [['landlock'], ['landlock']];
 		yield 'jail failed' => [['jail'], ['jail']];
+		yield 'old landlock' => [['landlock_scope'], ['landlock_scope']];
 		yield 'everything' => [['jail', 'seccomp', 'landlock'], ['seccomp', 'landlock', 'jail']];
+		yield 'everything plus the old version' => [
+			['jail', 'seccomp', 'landlock', 'landlock_scope'],
+			['seccomp', 'landlock', 'landlock_scope', 'jail'],
+		];
 		yield 'unknown state' => [null, []];
 		yield 'foreign words only' => [['<script>', 'net'], []];
 	}
@@ -182,19 +187,51 @@ final class AdminSettingsTest extends TestCase {
 	}
 
 	public function testEachBannerCarriesItsRemedyAndNoForeignText(): void {
-		$dom = $this->renderTemplate('ok', self::FIRST, ['landlock', 'jail', '<b>x</b>']);
+		$dom = $this->renderTemplate('ok', self::FIRST, ['landlock', 'landlock_scope', 'jail', '<b>x</b>']);
 		$layers = $dom->query("//div[@data-sandbox='layers' and not(@hidden)]//p[contains(@class, 'pii-banner__remedy')]");
+		$scope = $dom->query("//div[@data-sandbox='scope' and not(@hidden)]//p[contains(@class, 'pii-banner__remedy')]");
 		$jail = $dom->query("//div[@data-sandbox='jail' and not(@hidden)]//p[contains(@class, 'pii-banner__remedy')]");
 		self::assertNotFalse($layers);
+		self::assertNotFalse($scope);
 		self::assertNotFalse($jail);
 		self::assertSame(1, $layers->length);
+		self::assertSame(1, $scope->length);
 		self::assertSame(1, $jail->length);
 		self::assertStringContainsString('seccomp and Landlock enabled', (string)$layers->item(0)?->textContent);
+		// L-02-03: the remedy of the old version names the ABI, the kernel
+		// number only as orientation (owner 2026-12-13).
+		self::assertSame(
+			'Run the container on a Linux kernel with Landlock ABI 6 or newer (Linux 6.12 or newer).',
+			$scope->item(0)?->textContent,
+		);
 		self::assertSame('Restart the backend container and check its log.', $jail->item(0)?->textContent);
 
 		$html = $dom->document->saveHTML();
 		self::assertIsString($html);
 		self::assertStringNotContainsString('<b>x</b>', $html);
+	}
+
+	public function testTheOldLandlockVersionShowsOneLineInItsOwnBanner(): void {
+		// L-02-03: the only visible line is landlock_scope, in the banner
+		// data-sandbox="scope"; the lines of the other banners stay hidden and
+		// their banners with them.
+		$dom = $this->renderTemplate('ok', self::FIRST, ['landlock_scope']);
+		self::assertSame(['landlock_scope'], self::visibleLayers($dom));
+
+		$banners = $dom->query('//div[@id=\'pii-sandbox-state\' and not(@hidden)]//div[@data-sandbox and not(@hidden)]');
+		self::assertNotFalse($banners);
+		self::assertSame(1, $banners->length);
+		$banner = $banners->item(0);
+		self::assertInstanceOf(\DOMElement::class, $banner);
+		self::assertSame('scope', $banner->getAttribute('data-sandbox'));
+		self::assertStringContainsString('pii-banner--warning', $banner->getAttribute('class'));
+
+		$line = $dom->query("//div[@data-sandbox='scope']//p[@data-layer='landlock_scope']");
+		self::assertNotFalse($line);
+		self::assertSame(
+			'File access restriction for helper processes outdated (Landlock ABI below 6). Analyses run with reduced protection.',
+			$line->item(0)?->textContent,
+		);
 	}
 
 	public function testTheFormPassesCodesVersionsAndTimeOnly(): void {

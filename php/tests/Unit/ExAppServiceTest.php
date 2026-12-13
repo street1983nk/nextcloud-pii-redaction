@@ -144,11 +144,25 @@ final class ExAppServiceTest extends TestCase {
 	 * @return iterable<string, array{array<string, mixed>, list<string>}>
 	 */
 	public static function degradations(): iterable {
-		yield 'full isolation' => [['seccomp' => 'active', 'landlock' => 'active', 'landlockAbi' => 4, 'jail' => 'ok'], []];
-		yield 'no seccomp' => [['seccomp' => 'unavailable', 'landlock' => 'active', 'landlockAbi' => 4, 'jail' => 'ok'], ['seccomp']];
+		// Every case names its Landlock ABI, because from plan 02-27 on an ABI
+		// below 6 is a degradation of its own (landlock_scope, L-02-03): only
+		// from 6 on does a ruleset scope signals and abstract Unix sockets.
+		yield 'full isolation' => [['seccomp' => 'active', 'landlock' => 'active', 'landlockAbi' => 6, 'jail' => 'ok'], []];
+		yield 'full isolation, newer kernel' => [['seccomp' => 'active', 'landlock' => 'active', 'landlockAbi' => 8, 'jail' => 'ok'], []];
+		yield 'no seccomp' => [['seccomp' => 'unavailable', 'landlock' => 'active', 'landlockAbi' => 6, 'jail' => 'ok'], ['seccomp']];
 		yield 'no landlock' => [self::SANDBOX, ['landlock']];
-		yield 'jail failed' => [['seccomp' => 'active', 'landlock' => 'active', 'landlockAbi' => 4, 'jail' => 'failed'], ['jail']];
+		yield 'jail failed' => [['seccomp' => 'active', 'landlock' => 'active', 'landlockAbi' => 6, 'jail' => 'failed'], ['jail']];
 		yield 'everything gone' => [['seccomp' => 'unavailable', 'landlock' => 'unavailable', 'landlockAbi' => 0, 'jail' => 'failed'], ['seccomp', 'landlock', 'jail']];
+		// The old Landlock version, the three ABI numbers below the scope.
+		yield 'old landlock, abi 1' => [['seccomp' => 'active', 'landlock' => 'active', 'landlockAbi' => 1, 'jail' => 'ok'], ['landlock_scope']];
+		yield 'old landlock, abi 4' => [['seccomp' => 'active', 'landlock' => 'active', 'landlockAbi' => 4, 'jail' => 'ok'], ['landlock_scope']];
+		yield 'old landlock, abi 5' => [['seccomp' => 'active', 'landlock' => 'active', 'landlockAbi' => 5, 'jail' => 'ok'], ['landlock_scope']];
+		// The order of the words stays seccomp, landlock, landlock_scope, jail.
+		yield 'old landlock and no seccomp' => [['seccomp' => 'unavailable', 'landlock' => 'active', 'landlockAbi' => 5, 'jail' => 'ok'], ['seccomp', 'landlock_scope']];
+		yield 'old landlock and a failed jail' => [['seccomp' => 'active', 'landlock' => 'active', 'landlockAbi' => 5, 'jail' => 'failed'], ['landlock_scope', 'jail']];
+		// One statement per state: a Landlock that is missing never also counts
+		// as old, whatever ABI the container reports beside it.
+		yield 'no landlock, abi 4 reported' => [['seccomp' => 'active', 'landlock' => 'unavailable', 'landlockAbi' => 4, 'jail' => 'ok'], ['landlock']];
 	}
 
 	/**
@@ -179,12 +193,22 @@ final class ExAppServiceTest extends TestCase {
 		// (probe.mark_jail_failed, plan 02-19). The next fresh check shows it.
 		$jail = 'ok';
 		$service = $this->service(self::INFO, function () use (&$jail) {
-			return $this->statusAnswer(['companion' => 'ok', 'sandbox' => ['seccomp' => 'active', 'landlock' => 'active', 'landlockAbi' => 4, 'jail' => $jail]]);
+			return $this->statusAnswer(['companion' => 'ok', 'sandbox' => ['seccomp' => 'active', 'landlock' => 'active', 'landlockAbi' => 6, 'jail' => $jail]]);
 		});
 		self::assertSame([], $service->backendState(true)['sandboxDegraded']);
 
 		$jail = 'failed';
 		self::assertSame(['jail'], $service->backendState(true)['sandboxDegraded']);
+	}
+
+	public function testTheOldLandlockVersionSurvivesAsARememberedWord(): void {
+		// layerList has to take landlock_scope out of a stored state as well,
+		// or a page load without a fresh check would lose the banner.
+		$sandbox = ['seccomp' => 'active', 'landlock' => 'active', 'landlockAbi' => 5, 'jail' => 'ok'];
+		$service = $this->service(self::INFO, fn () => $this->statusAnswer(['companion' => 'ok', 'sandbox' => $sandbox]));
+		$service->backendState(true);
+		self::assertSame(['landlock_scope'], $service->backendState()['sandboxDegraded']);
+		self::assertCount(1, $this->calls);
 	}
 
 	public function testARememberedVerdictKeepsTheListAndDropsForeignWords(): void {

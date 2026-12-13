@@ -139,8 +139,10 @@ OC.L10N.register(
     "A safety check runs before the analysis.": "A safety check runs before the analysis.",
     "Network block for helper processes not available (seccomp). Word and ODT files are not analysed; PDF files run with reduced protection.": "Network block for helper processes not available (seccomp). Word and ODT files are not analysed; PDF files run with reduced protection.",
     "File access restriction for helper processes not available (Landlock). Word and ODT files are not analysed; PDF files run with reduced protection.": "File access restriction for helper processes not available (Landlock). Word and ODT files are not analysed; PDF files run with reduced protection.",
+    "File access restriction for helper processes outdated (Landlock ABI below 6). Analyses run with reduced protection.": "File access restriction for helper processes outdated (Landlock ABI below 6). Analyses run with reduced protection.",
     "The protection layer for helper processes could not be loaded. Analyses fail until this is fixed.": "The protection layer for helper processes could not be loaded. Analyses fail until this is fixed.",
     "Run the container with seccomp and Landlock enabled (current Linux kernel, default security profile of the container runtime).": "Run the container with seccomp and Landlock enabled (current Linux kernel, default security profile of the container runtime).",
+    "Run the container on a Linux kernel with Landlock ABI 6 or newer (Linux 6.12 or newer).": "Run the container on a Linux kernel with Landlock ABI 6 or newer (Linux 6.12 or newer).",
     "Restart the backend container and check its log.": "Restart the backend container and check its log."
 },
 "nplurals=2; plural=(n != 1);");

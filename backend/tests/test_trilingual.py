@@ -556,7 +556,17 @@ PROTECTION_ADMIN_LANDLOCK = (
     "File access restriction for helper processes not available (Landlock). "
     "Word and ODT files are not analysed; PDF files run with reduced protection."
 )
+# Before plan 02-29 the two lines above ended with this sentence; since the
+# owner decision of 2026-12-11 they name the fail closed gate instead (L-02-02).
+# The sentence itself is not forbidden, and that is a decision of 2026-12-13: the
+# landlock_scope line of L-02-03 carries it again, because an old Landlock
+# version really does leave every analysis running, only with less protection.
+# What must never come back are the two old lines themselves.
 OLD_ADMIN_SECOND_SENTENCE = "Analyses run with reduced protection."
+OLD_ADMIN_LINES = (
+    f"Network block for helper processes not available (seccomp). {OLD_ADMIN_SECOND_SENTENCE}",
+    f"File access restriction for helper processes not available (Landlock). {OLD_ADMIN_SECOND_SENTENCE}",
+)
 PROTECTION_TEXTS: dict[str, tuple[str, str, str, str]] = {
     "de": (
         "Word- und ODT-Dateien lassen sich auf diesem Server nicht analysieren",
@@ -614,6 +624,17 @@ def protection_findings(catalogue: dict[str, Value], language: str) -> list[str]
     return findings
 
 
+def old_admin_findings(catalogue: dict[str, Value], source: str) -> list[str]:
+    """One of the two old admin lines back as a key, or the old second sentence back in a reworded value."""
+    findings = [f"{source}: the old line {key!r} is still a key" for key in OLD_ADMIN_LINES if key in catalogue]
+    findings += [
+        f"{source}: {key!r} still carries the old second sentence"
+        for key in (PROTECTION_ADMIN_SECCOMP, PROTECTION_ADMIN_LANDLOCK)
+        if OLD_ADMIN_SECOND_SENTENCE in " ".join(forms(catalogue.get(key, "")))
+    ]
+    return findings
+
+
 def test_the_protection_missing_card_and_admin_lines_are_in_every_language() -> None:
     vue = (PHP_ROOT / "src" / "ReviewPlaceholder.vue").read_text(encoding="utf-8")
     assert "case 'protection_missing':" in vue
@@ -624,7 +645,8 @@ def test_the_protection_missing_card_and_admin_lines_are_in_every_language() -> 
     admin = (PHP_ROOT / "templates" / "admin.php").read_text(encoding="utf-8")
     assert PROTECTION_ADMIN_SECCOMP in admin
     assert PROTECTION_ADMIN_LANDLOCK in admin
-    assert OLD_ADMIN_SECOND_SENTENCE not in admin
+    for line in OLD_ADMIN_LINES:
+        assert line not in admin
 
     catalogues = load_php_catalogues()
     findings = []
@@ -634,10 +656,30 @@ def test_the_protection_missing_card_and_admin_lines_are_in_every_language() -> 
             (f"{language}.js", _js_catalogue(language)),
         ):
             findings += [f"{source} {finding}" for finding in protection_findings(catalogue, language)]
-            left = [key for key, value in catalogue.items() if OLD_ADMIN_SECOND_SENTENCE in " ".join(forms(value))]
-            findings += [f"{source}: {key!r} still carries the old second sentence" for key in left]
+            findings += old_admin_findings(catalogue, source)
     assert findings == []
     assert catalogues["de"] == catalogues["de_DE"]
+
+
+def test_self_the_old_admin_lines_are_still_caught_after_the_narrowing() -> None:
+    """Positive control of the gate narrowed in plan 02-27.
+
+    Plan 02-29 forbade the sentence "Analyses run with reduced protection."
+    anywhere in admin.php and in every catalogue value. The landlock_scope line
+    of L-02-03 carries that sentence again (owner 2026-12-13), so the gate names
+    the two old lines instead of the bare sentence. Without this control the
+    narrowing could have switched the gate off unnoticed.
+    """
+    assert old_admin_findings({}, "de.json") == []
+    back: dict[str, Value] = {OLD_ADMIN_LINES[1]: "egal"}
+    assert old_admin_findings(back, "de.json") == [f"de.json: the old line {OLD_ADMIN_LINES[1]!r} is still a key"]
+    stale: dict[str, Value] = {PROTECTION_ADMIN_SECCOMP: f"Netzsperre fehlt. {OLD_ADMIN_SECOND_SENTENCE}"}
+    assert old_admin_findings(stale, "fr.js") == [
+        f"fr.js: {PROTECTION_ADMIN_SECCOMP!r} still carries the old second sentence"
+    ]
+    # And the new line is allowed to use the sentence: that is the whole point.
+    assert OLD_ADMIN_SECOND_SENTENCE in SCOPE_TEXTS["en"][SCOPE_LINE]
+    assert old_admin_findings({SCOPE_LINE: SCOPE_TEXTS["en"][SCOPE_LINE]}, "en.json") == []
 
 
 def test_self_the_protection_check_fires_on_a_dropped_and_on_an_untranslated_key() -> None:
@@ -942,3 +984,117 @@ def test_self_the_conversions_check_fires_on_a_dropped_and_on_an_untranslated_to
     assert len(conversions_findings(english, "de")) == 2
     reworded: dict[str, Value] = {CONVERSIONS_TOAST: "Zu viele Umwandlungen. Später erneut versuchen."}
     assert len(conversions_findings(reworded, "de")) == 1
+
+
+# -- Gruppe 6, the old Landlock version (plan 02-27, L-02-03, AR-02-03) ---------------------
+
+# The two keys of the banner data-sandbox="scope": the line and its remedy. The
+# English source text is the key, as everywhere in php/l10n.
+SCOPE_LINE = (
+    "File access restriction for helper processes outdated (Landlock ABI below 6). "
+    "Analyses run with reduced protection."
+)
+SCOPE_REMEDY = "Run the container on a Linux kernel with Landlock ABI 6 or newer (Linux 6.12 or newer)."
+SCOPE_KEYS = (SCOPE_LINE, SCOPE_REMEDY)
+SCOPE_TEXTS: dict[str, dict[str, str]] = {
+    "en": {SCOPE_LINE: SCOPE_LINE, SCOPE_REMEDY: SCOPE_REMEDY},
+    "de": {
+        SCOPE_LINE: (
+            "Dateizugriffssperre für Hilfsprozesse veraltet (Landlock ABI unter 6). "
+            "Analysen laufen mit geminderter Schutzwirkung."
+        ),
+        SCOPE_REMEDY: (
+            "Den Container auf einem Linux-Kernel mit Landlock ABI 6 oder neuer betreiben (Linux 6.12 oder neuer)."
+        ),
+    },
+    "fr": {
+        SCOPE_LINE: (
+            "Restriction d'accès aux fichiers des processus auxiliaires obsolète "
+            "(ABI Landlock inférieure à 6). Les analyses fonctionnent avec une protection réduite."
+        ),
+        SCOPE_REMEDY: "Exécutez le conteneur sur un noyau Linux avec Landlock ABI 6 ou plus récent "
+        "(Linux 6.12 ou plus récent).",
+    },
+}
+SCOPE_TEXTS["de_DE"] = SCOPE_TEXTS["de"]
+# How many sentences each of the two values has, measured on 2026-12-13
+# (raw/02-27-texts.log): the line two, the remedy one.
+SCOPE_SENTENCES = {SCOPE_LINE: 2, SCOPE_REMEDY: 1}
+
+
+def scope_findings(catalogue: dict[str, Value], language: str) -> list[str]:
+    """The two lines missing, empty, reworded, left in English, or naming signal behaviour."""
+    findings = []
+    for key in SCOPE_KEYS:
+        short = key[:40]
+        value = catalogue.get(key)
+        if not isinstance(value, str) or not value.strip():
+            findings.append(f"{language}: {short!r} is missing or empty")
+            continue
+        wanted = SCOPE_TEXTS[language][key]
+        if value != wanted:
+            findings.append(f"{language}: {short!r} is {value!r}, expected {wanted!r}")
+        if language != "en" and value == key:
+            findings.append(f"{language}: {short!r} is still the English source text")
+        if "signal" in value.casefold():
+            findings.append(f"{language}: {short!r} names signal behaviour")
+    return findings
+
+
+def test_the_landlock_scope_lines_name_no_signal_behaviour() -> None:
+    """The two lines of the old Landlock version, and neither says a word about signals.
+
+    Why the signal check (owner approval of 2026-12-13, Variante B): the first
+    draft of the line said that signals were not blocked at this ABI. Since
+    plan 02-27 Task 1 that would claim more than holds, because the seccomp
+    filter of every profile refuses signals out of the jail, only inside the
+    window from the own process group to the pid ceiling. Whoever rewords these
+    two values has to leave signals out of them, in all four catalogues.
+    """
+    admin = (PHP_ROOT / "templates" / "admin.php").read_text(encoding="utf-8")
+    assert admin.count('data-sandbox="scope"') == 1
+    assert admin.count('data-layer="landlock_scope"') == 1
+    for key in SCOPE_KEYS:
+        assert admin.count(f"$l->t('{key}')") == 1, key
+
+    catalogues = load_php_catalogues()
+    findings = []
+    for language in PHP_LANGUAGES:
+        for source, catalogue in (
+            (f"{language}.json", catalogues[language]),
+            (f"{language}.js", _js_catalogue(language)),
+        ):
+            findings += [f"{source} {finding}" for finding in scope_findings(catalogue, language)]
+    assert findings == []
+    assert catalogues["de"] == catalogues["de_DE"]
+    for language in PHP_LANGUAGES:
+        for key, sentences in SCOPE_SENTENCES.items():
+            text = SCOPE_TEXTS[language][key]
+            assert brevity_findings(text) == [], f"{language} {key[:40]!r}"
+            assert len(SENTENCE_END.findall(text)) == sentences, f"{language} {key[:40]!r}"
+    for key in SCOPE_KEYS:
+        assert french_spacing_findings(SCOPE_TEXTS["fr"][key]) == []
+        assert breakable_hyphen_findings(SCOPE_TEXTS["fr"][key]) == []
+
+
+def test_self_the_landlock_scope_lines_name_no_signal_check_fires_on_every_break() -> None:
+    good: dict[str, Value] = {key: SCOPE_TEXTS["de"][key] for key in SCOPE_KEYS}
+    assert scope_findings(good, "de") == []
+    assert scope_findings({key: key for key in SCOPE_KEYS}, "en") == []
+    # The dropped and the empty value are the cases the gate exists for.
+    assert scope_findings({SCOPE_REMEDY: SCOPE_TEXTS["de"][SCOPE_REMEDY]}, "de") == [
+        f"de: {SCOPE_LINE[:40]!r} is missing or empty"
+    ]
+    assert len(scope_findings({**good, SCOPE_LINE: "   "}, "de")) == 1
+    # Still English where it has to be translated: reworded plus untranslated.
+    assert len(scope_findings({**good, SCOPE_LINE: SCOPE_LINE}, "de")) == 2
+    # A sentence about signals fires, in German and in English, with and without
+    # a capital letter: that is the one rule this gate was added for.
+    with_signal_de = f"{SCOPE_TEXTS['de'][SCOPE_LINE]} Signale sperrt sie nicht."
+    with_signal_en = f"{SCOPE_LINE} It does not block signals."
+    assert len(scope_findings({**good, SCOPE_LINE: with_signal_de}, "de")) == 2
+    english: dict[str, Value] = {SCOPE_LINE: with_signal_en, SCOPE_REMEDY: SCOPE_REMEDY}
+    assert scope_findings(english, "en") == [
+        f"en: {SCOPE_LINE[:40]!r} is {with_signal_en!r}, expected {SCOPE_LINE!r}",
+        f"en: {SCOPE_LINE[:40]!r} names signal behaviour",
+    ]

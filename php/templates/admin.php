@@ -55,7 +55,7 @@ $checkedAtIso = is_string($_['checkedAtIso'] ?? null) ? $_['checkedAtIso'] : '';
 // An unknown state (null) shows no line either; the state banners say why.
 $reported = is_array($_['sandboxDegraded'] ?? null) ? $_['sandboxDegraded'] : [];
 $degraded = array_values(array_filter(
-	['seccomp', 'landlock', 'jail'],
+	['seccomp', 'landlock', 'landlock_scope', 'jail'],
 	static fn (string $layer): bool => in_array($layer, $reported, true),
 ));
 $shows = static fn (string $layer): bool => in_array($layer, $degraded, true);
@@ -147,6 +147,14 @@ $banners = [
 					<p class="pii-banner__text" data-layer="seccomp"<?php if (!$shows('seccomp')) { ?> hidden<?php } ?>><?php p($l->t('Network block for helper processes not available (seccomp). Word and ODT files are not analysed; PDF files run with reduced protection.')); ?></p>
 					<p class="pii-banner__text" data-layer="landlock"<?php if (!$shows('landlock')) { ?> hidden<?php } ?>><?php p($l->t('File access restriction for helper processes not available (Landlock). Word and ODT files are not analysed; PDF files run with reduced protection.')); ?></p>
 					<p class="pii-banner__text pii-banner__remedy"><?php p($l->t('Run the container with seccomp and Landlock enabled (current Linux kernel, default security profile of the container runtime).')); ?></p>
+				</div>
+			</div>
+			<div class="pii-banner pii-banner--warning" data-sandbox="scope"<?php if (!$shows('landlock_scope')) { ?> hidden<?php } ?>>
+				<span class="pii-banner__icon"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path fill="currentColor" d="<?php p($icons['warning']); ?>"/></svg></span>
+				<div class="pii-banner__body">
+					<?php // L-02-03 (owner 2026-12-13, Gruppe 6 of 02-TEXTS.md): a Landlock below ABI 6 scopes neither signals nor abstract Unix sockets, the file rules hold on. ?>
+					<p class="pii-banner__text" data-layer="landlock_scope"<?php if (!$shows('landlock_scope')) { ?> hidden<?php } ?>><?php p($l->t('File access restriction for helper processes outdated (Landlock ABI below 6). Analyses run with reduced protection.')); ?></p>
+					<p class="pii-banner__text pii-banner__remedy"><?php p($l->t('Run the container on a Linux kernel with Landlock ABI 6 or newer (Linux 6.12 or newer).')); ?></p>
 				</div>
 			</div>
 			<div class="pii-banner pii-banner--error" data-sandbox="jail"<?php if (!$shows('jail')) { ?> hidden<?php } ?>>
