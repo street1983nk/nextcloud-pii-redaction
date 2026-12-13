@@ -161,7 +161,7 @@ Plans:
 
 **Wave 13** *(blocked on Wave 12 completion)*
 
-- [ ] 02-27-PLAN.md: L-02-03 Signalsperre nach außen und Admin-Hinweis bei Landlock-ABI unter 6 (Welle 13)
+- [x] 02-27-PLAN.md: L-02-03 Signalsperre nach außen und Admin-Hinweis bei Landlock-ABI unter 6 (Welle 13) -- komplett 13.12., Lauf 49099875903 (Sandbox, amd64 und arm64 grün) und 49099875873 (PHPUnit, 371 Tests) auf 05fe9bf
 
 **Wave 14** *(blocked on Wave 13 completion)*
 
@@ -400,7 +400,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 →
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Zwei-App-Gerüst und Integrationsbeweis | 21/21 | Complete | 2026-11-15 |
-| 2. Sicherer Dateieingang und Kindprozess-Sandbox | 25/40 | In Progress|  |
+| 2. Sicherer Dateieingang und Kindprozess-Sandbox | 26/40 | In Progress|  |
 | 3. Positionsindex und Dokumentmodell | 0/TBD | Not started | - |
 | 4. Testsatz, Leck-Zoo und Eval-Harness | 0/TBD | Not started | - |
 | 5. Unabhängiger Leck-Prüfer | 0/TBD | Not started | - |

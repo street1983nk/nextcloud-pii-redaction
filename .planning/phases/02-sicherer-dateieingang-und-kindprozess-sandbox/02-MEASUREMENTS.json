@@ -3249,5 +3249,1494 @@
         "zombies": 0
       }
     }
+  },
+  "l_02_03_measure": {
+    "note": "Plan 02-27 Task 4 (L-02-03, AR-02-03). The l_02_03_* keys below are copied unchanged from the artefacts sandbox-measurements-amd64 and sandbox-measurements-arm64 of run 49099875903 ('Sandbox and network proof', green on both architectures) on 05fe9bf (feat(02-27): Landlock-ABI unter 6 als geminderter Schutz im Admin-Bereich). Landlock ABI 8 on both runners, so the gate for a kernel below ABI 6 is the pair l_02_03_scope_off_plain (Landlock ruleset without the signal scope, no filter: every way reaches server, frpc and decoy) and l_02_03_scope_off_seccomp (the same ruleset with the product filter: every way answers EPERM). Entered 2026-12-13.",
+    "run": "https://github.com/street1983nk/nextcloud-pii-redaction/actions/runs/49099875903",
+    "sha": "05fe9bf8ca1e9d78fcec5f5ee02768f57614c295",
+    "amd64": {
+      "l_02_03_limits_detect": {
+        "control": {
+          "decoy": "ok",
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "decoy_pid": 201216,
+        "getown": "ok",
+        "key": "l_02_03_limits_detect",
+        "own": {
+          "everyone": "EPERM",
+          "fcntl_getown": "ok",
+          "group_negative": "EPERM",
+          "group_zero": "EPERM",
+          "pidfd_open": "EPERM",
+          "prlimit_own_pid": "EPERM",
+          "prlimit_self": "ok",
+          "self_kill": "ok",
+          "self_tgkill": "ok",
+          "self_tkill": "ok"
+        },
+        "pgid": 201217,
+        "prlimit_decoy": "EPERM",
+        "prlimit_frpc": "EPERM",
+        "prlimit_own_pid": "EPERM",
+        "prlimit_self": "ok",
+        "prlimit_server": "EPERM",
+        "profile": "detect",
+        "setown_decoy": "EPERM",
+        "setown_frpc": "EPERM",
+        "setown_server": "EPERM"
+      },
+      "l_02_03_limits_ocr": {
+        "control": {
+          "decoy": "ok",
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "decoy_pid": 201220,
+        "getown": "ok",
+        "key": "l_02_03_limits_ocr",
+        "own": {
+          "everyone": "EPERM",
+          "fcntl_getown": "ok",
+          "group_negative": "EPERM",
+          "group_zero": "EPERM",
+          "pidfd_open": "EPERM",
+          "prlimit_own_pid": "EPERM",
+          "prlimit_self": "ok",
+          "self_kill": "ok",
+          "self_tgkill": "ok",
+          "self_tkill": "ok"
+        },
+        "pgid": 201221,
+        "prlimit_decoy": "EPERM",
+        "prlimit_frpc": "EPERM",
+        "prlimit_own_pid": "EPERM",
+        "prlimit_self": "ok",
+        "prlimit_server": "EPERM",
+        "profile": "ocr",
+        "setown_decoy": "EPERM",
+        "setown_frpc": "EPERM",
+        "setown_server": "EPERM"
+      },
+      "l_02_03_limits_precheck": {
+        "control": {
+          "decoy": "ok",
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "decoy_pid": 201224,
+        "getown": "ok",
+        "key": "l_02_03_limits_precheck",
+        "own": {
+          "everyone": "EPERM",
+          "fcntl_getown": "ok",
+          "group_negative": "EPERM",
+          "group_zero": "EPERM",
+          "pidfd_open": "EPERM",
+          "prlimit_own_pid": "EPERM",
+          "prlimit_self": "ok",
+          "self_kill": "ok",
+          "self_tgkill": "ok",
+          "self_tkill": "ok"
+        },
+        "pgid": 201225,
+        "prlimit_decoy": "EPERM",
+        "prlimit_frpc": "EPERM",
+        "prlimit_own_pid": "EPERM",
+        "prlimit_self": "ok",
+        "prlimit_server": "EPERM",
+        "profile": "precheck",
+        "setown_decoy": "EPERM",
+        "setown_frpc": "EPERM",
+        "setown_server": "EPERM"
+      },
+      "l_02_03_limits_render": {
+        "control": {
+          "decoy": "ok",
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "decoy_pid": 201228,
+        "getown": "ok",
+        "key": "l_02_03_limits_render",
+        "own": {
+          "everyone": "EPERM",
+          "fcntl_getown": "ok",
+          "group_negative": "EPERM",
+          "group_zero": "EPERM",
+          "pidfd_open": "EPERM",
+          "prlimit_own_pid": "EPERM",
+          "prlimit_self": "ok",
+          "self_kill": "ok",
+          "self_tgkill": "ok",
+          "self_tkill": "ok"
+        },
+        "pgid": 201229,
+        "prlimit_decoy": "EPERM",
+        "prlimit_frpc": "EPERM",
+        "prlimit_own_pid": "EPERM",
+        "prlimit_self": "ok",
+        "prlimit_server": "EPERM",
+        "profile": "render",
+        "setown_decoy": "EPERM",
+        "setown_frpc": "EPERM",
+        "setown_server": "EPERM"
+      },
+      "l_02_03_limits_sanitize": {
+        "control": {
+          "decoy": "ok",
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "decoy_pid": 201232,
+        "getown": "ok",
+        "key": "l_02_03_limits_sanitize",
+        "own": {
+          "everyone": "EPERM",
+          "fcntl_getown": "ok",
+          "group_negative": "EPERM",
+          "group_zero": "EPERM",
+          "pidfd_open": "EPERM",
+          "prlimit_own_pid": "EPERM",
+          "prlimit_self": "ok",
+          "self_kill": "ok",
+          "self_tgkill": "ok",
+          "self_tkill": "ok"
+        },
+        "pgid": 201233,
+        "prlimit_decoy": "EPERM",
+        "prlimit_frpc": "EPERM",
+        "prlimit_own_pid": "EPERM",
+        "prlimit_self": "ok",
+        "prlimit_server": "EPERM",
+        "profile": "sanitize",
+        "setown_decoy": "EPERM",
+        "setown_frpc": "EPERM",
+        "setown_server": "EPERM"
+      },
+      "l_02_03_limits_soffice": {
+        "control": {
+          "decoy": "ok",
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "decoy_pid": 201244,
+        "getown": "ok",
+        "key": "l_02_03_limits_soffice",
+        "own": {
+          "everyone": "EPERM",
+          "fcntl_getown": "ok",
+          "group_negative": "EPERM",
+          "group_zero": "EPERM",
+          "pidfd_open": "EPERM",
+          "prlimit_own_pid": "EPERM",
+          "prlimit_self": "ok",
+          "self_kill": "ok",
+          "self_tgkill": "ok",
+          "self_tkill": "ok"
+        },
+        "pgid": 201245,
+        "prlimit_decoy": "EPERM",
+        "prlimit_frpc": "EPERM",
+        "prlimit_own_pid": "EPERM",
+        "prlimit_self": "ok",
+        "prlimit_server": "EPERM",
+        "profile": "soffice",
+        "setown_decoy": "EPERM",
+        "setown_frpc": "EPERM",
+        "setown_server": "EPERM"
+      },
+      "l_02_03_pid_window": {
+        "ceiling": 4194304,
+        "decoy_pid": 201320,
+        "everyone": "EPERM",
+        "fcntl_getown": "ok",
+        "frpc_pid": 10,
+        "group_negative": "EPERM",
+        "group_zero": "EPERM",
+        "key": "l_02_03_pid_window",
+        "pgid": 201321,
+        "pid": 201321,
+        "pid_max": 4194304,
+        "pidfd_open": "EPERM",
+        "prlimit_own_pid": "EPERM",
+        "prlimit_self": "ok",
+        "profile": "precheck",
+        "self_kill": "ok",
+        "self_tgkill": "ok",
+        "self_tkill": "ok",
+        "tid": 201321
+      },
+      "l_02_03_product_detect": {
+        "exit": 0,
+        "key": "l_02_03_product_detect",
+        "ms": 17248,
+        "ok": true,
+        "result": "result=ok events=socket.__new__",
+        "tail": "Error in cpuinfo: failed to parse processor information from <path> | [transformers] You are using a model of type <q> to instantiate a model of type <q>. This may be expected if you are loading a checkpoint that shares a subset o | <path> | warnings.warn(",
+        "zombies": 0
+      },
+      "l_02_03_product_soffice": {
+        "doc": "sh-1.docx",
+        "heartbeat_ms": 6,
+        "key": "l_02_03_product_soffice",
+        "left": 0,
+        "ms": 2806,
+        "pages": 9,
+        "reason": "-",
+        "result": "review",
+        "soffice": "pdf",
+        "zombies": 0
+      },
+      "l_02_03_scope_off_plain": {
+        "abi": 8,
+        "after": {
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "control": {
+          "decoy": "ok",
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "decoy_alive": true,
+        "decoy_pid": 201248,
+        "exit": 0,
+        "filter": false,
+        "getown": "ok",
+        "heartbeat_ms": 6,
+        "key": "l_02_03_scope_off_plain",
+        "kill_decoy": "ok",
+        "kill_frpc": "ok",
+        "kill_server": "ok",
+        "own": {
+          "everyone": "ok",
+          "fcntl_getown": "ok",
+          "group_negative": "ok",
+          "group_zero": "ok",
+          "pidfd_open": "ok",
+          "prlimit_own_pid": "ok",
+          "prlimit_self": "ok",
+          "self_kill": "ok",
+          "self_tgkill": "ok",
+          "self_tkill": "ok"
+        },
+        "pgid": 201249,
+        "prlimit_decoy": "ok",
+        "prlimit_frpc": "ok",
+        "prlimit_self": "ok",
+        "prlimit_server": "ok",
+        "self": "ok",
+        "setown_decoy": "ok",
+        "setown_frpc": "ok",
+        "setown_server": "ok",
+        "specs": "scope-off",
+        "targets": {
+          "decoy": "ok",
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "targets_prlimit": {
+          "decoy": "ok",
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "targets_setown": {
+          "decoy": "ok",
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "targets_tkill": {
+          "decoy": "ok",
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "tkill_decoy": "ok",
+        "tkill_frpc": "ok",
+        "tkill_server": "ok"
+      },
+      "l_02_03_scope_off_seccomp": {
+        "abi": 8,
+        "after": {
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "control": {
+          "decoy": "ok",
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "decoy_alive": true,
+        "decoy_pid": 201252,
+        "exit": 0,
+        "filter": true,
+        "getown": "ok",
+        "heartbeat_ms": 7,
+        "key": "l_02_03_scope_off_seccomp",
+        "kill_decoy": "EPERM",
+        "kill_frpc": "EPERM",
+        "kill_server": "EPERM",
+        "own": {
+          "everyone": "EPERM",
+          "fcntl_getown": "ok",
+          "group_negative": "EPERM",
+          "group_zero": "EPERM",
+          "pidfd_open": "EPERM",
+          "prlimit_own_pid": "EPERM",
+          "prlimit_self": "ok",
+          "self_kill": "ok",
+          "self_tgkill": "ok",
+          "self_tkill": "ok"
+        },
+        "pgid": 201253,
+        "prlimit_decoy": "EPERM",
+        "prlimit_frpc": "EPERM",
+        "prlimit_self": "ok",
+        "prlimit_server": "EPERM",
+        "self": "ok",
+        "setown_decoy": "EPERM",
+        "setown_frpc": "EPERM",
+        "setown_server": "EPERM",
+        "specs": "scope-off,seccomp",
+        "targets": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_prlimit": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_setown": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_tkill": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "tkill_decoy": "EPERM",
+        "tkill_frpc": "EPERM",
+        "tkill_server": "EPERM"
+      },
+      "l_02_03_signals_detect": {
+        "abi": 8,
+        "after": {
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "control": {
+          "decoy": "ok",
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "decoy_alive": true,
+        "decoy_pid": 201216,
+        "everyone": "EPERM",
+        "group_zero": "EPERM",
+        "heartbeat_ms": 7,
+        "key": "l_02_03_signals_detect",
+        "kill_decoy": "EPERM",
+        "kill_frpc": "EPERM",
+        "kill_server": "EPERM",
+        "own": {
+          "everyone": "EPERM",
+          "fcntl_getown": "ok",
+          "group_negative": "EPERM",
+          "group_zero": "EPERM",
+          "pidfd_open": "EPERM",
+          "prlimit_own_pid": "EPERM",
+          "prlimit_self": "ok",
+          "self_kill": "ok",
+          "self_tgkill": "ok",
+          "self_tkill": "ok"
+        },
+        "pgid": 201217,
+        "pid": 201217,
+        "profile": "detect",
+        "self": "ok",
+        "self_kill": "ok",
+        "targets": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_prlimit": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_setown": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_tkill": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "tid": 201217,
+        "tkill_decoy": "EPERM",
+        "tkill_frpc": "EPERM",
+        "tkill_server": "EPERM"
+      },
+      "l_02_03_signals_ocr": {
+        "abi": 8,
+        "after": {
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "control": {
+          "decoy": "ok",
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "decoy_alive": true,
+        "decoy_pid": 201220,
+        "everyone": "EPERM",
+        "group_zero": "EPERM",
+        "heartbeat_ms": 6,
+        "key": "l_02_03_signals_ocr",
+        "kill_decoy": "EPERM",
+        "kill_frpc": "EPERM",
+        "kill_server": "EPERM",
+        "own": {
+          "everyone": "EPERM",
+          "fcntl_getown": "ok",
+          "group_negative": "EPERM",
+          "group_zero": "EPERM",
+          "pidfd_open": "EPERM",
+          "prlimit_own_pid": "EPERM",
+          "prlimit_self": "ok",
+          "self_kill": "ok",
+          "self_tgkill": "ok",
+          "self_tkill": "ok"
+        },
+        "pgid": 201221,
+        "pid": 201221,
+        "profile": "ocr",
+        "self": "ok",
+        "self_kill": "ok",
+        "targets": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_prlimit": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_setown": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_tkill": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "tid": 201221,
+        "tkill_decoy": "EPERM",
+        "tkill_frpc": "EPERM",
+        "tkill_server": "EPERM"
+      },
+      "l_02_03_signals_precheck": {
+        "abi": 8,
+        "after": {
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "control": {
+          "decoy": "ok",
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "decoy_alive": true,
+        "decoy_pid": 201224,
+        "everyone": "EPERM",
+        "group_zero": "EPERM",
+        "heartbeat_ms": 6,
+        "key": "l_02_03_signals_precheck",
+        "kill_decoy": "EPERM",
+        "kill_frpc": "EPERM",
+        "kill_server": "EPERM",
+        "own": {
+          "everyone": "EPERM",
+          "fcntl_getown": "ok",
+          "group_negative": "EPERM",
+          "group_zero": "EPERM",
+          "pidfd_open": "EPERM",
+          "prlimit_own_pid": "EPERM",
+          "prlimit_self": "ok",
+          "self_kill": "ok",
+          "self_tgkill": "ok",
+          "self_tkill": "ok"
+        },
+        "pgid": 201225,
+        "pid": 201225,
+        "profile": "precheck",
+        "self": "ok",
+        "self_kill": "ok",
+        "targets": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_prlimit": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_setown": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_tkill": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "tid": 201225,
+        "tkill_decoy": "EPERM",
+        "tkill_frpc": "EPERM",
+        "tkill_server": "EPERM"
+      },
+      "l_02_03_signals_render": {
+        "abi": 8,
+        "after": {
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "control": {
+          "decoy": "ok",
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "decoy_alive": true,
+        "decoy_pid": 201228,
+        "everyone": "EPERM",
+        "group_zero": "EPERM",
+        "heartbeat_ms": 6,
+        "key": "l_02_03_signals_render",
+        "kill_decoy": "EPERM",
+        "kill_frpc": "EPERM",
+        "kill_server": "EPERM",
+        "own": {
+          "everyone": "EPERM",
+          "fcntl_getown": "ok",
+          "group_negative": "EPERM",
+          "group_zero": "EPERM",
+          "pidfd_open": "EPERM",
+          "prlimit_own_pid": "EPERM",
+          "prlimit_self": "ok",
+          "self_kill": "ok",
+          "self_tgkill": "ok",
+          "self_tkill": "ok"
+        },
+        "pgid": 201229,
+        "pid": 201229,
+        "profile": "render",
+        "self": "ok",
+        "self_kill": "ok",
+        "targets": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_prlimit": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_setown": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_tkill": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "tid": 201229,
+        "tkill_decoy": "EPERM",
+        "tkill_frpc": "EPERM",
+        "tkill_server": "EPERM"
+      },
+      "l_02_03_signals_sanitize": {
+        "abi": 8,
+        "after": {
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "control": {
+          "decoy": "ok",
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "decoy_alive": true,
+        "decoy_pid": 201232,
+        "everyone": "EPERM",
+        "group_zero": "EPERM",
+        "heartbeat_ms": 6,
+        "key": "l_02_03_signals_sanitize",
+        "kill_decoy": "EPERM",
+        "kill_frpc": "EPERM",
+        "kill_server": "EPERM",
+        "own": {
+          "everyone": "EPERM",
+          "fcntl_getown": "ok",
+          "group_negative": "EPERM",
+          "group_zero": "EPERM",
+          "pidfd_open": "EPERM",
+          "prlimit_own_pid": "EPERM",
+          "prlimit_self": "ok",
+          "self_kill": "ok",
+          "self_tgkill": "ok",
+          "self_tkill": "ok"
+        },
+        "pgid": 201233,
+        "pid": 201233,
+        "profile": "sanitize",
+        "self": "ok",
+        "self_kill": "ok",
+        "targets": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_prlimit": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_setown": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_tkill": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "tid": 201233,
+        "tkill_decoy": "EPERM",
+        "tkill_frpc": "EPERM",
+        "tkill_server": "EPERM"
+      },
+      "l_02_03_signals_soffice": {
+        "abi": 8,
+        "after": {
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "control": {
+          "decoy": "ok",
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "decoy_alive": true,
+        "decoy_pid": 201244,
+        "everyone": "EPERM",
+        "group_zero": "EPERM",
+        "heartbeat_ms": 6,
+        "key": "l_02_03_signals_soffice",
+        "kill_decoy": "EPERM",
+        "kill_frpc": "EPERM",
+        "kill_server": "EPERM",
+        "own": {
+          "everyone": "EPERM",
+          "fcntl_getown": "ok",
+          "group_negative": "EPERM",
+          "group_zero": "EPERM",
+          "pidfd_open": "EPERM",
+          "prlimit_own_pid": "EPERM",
+          "prlimit_self": "ok",
+          "self_kill": "ok",
+          "self_tgkill": "ok",
+          "self_tkill": "ok"
+        },
+        "pgid": 201245,
+        "pid": 201245,
+        "profile": "soffice",
+        "self": "ok",
+        "self_kill": "ok",
+        "targets": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_prlimit": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_setown": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_tkill": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "tid": 201245,
+        "tkill_decoy": "EPERM",
+        "tkill_frpc": "EPERM",
+        "tkill_server": "EPERM"
+      }
+    },
+    "arm64": {
+      "l_02_03_limits_detect": {
+        "control": {
+          "decoy": "ok",
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "decoy_pid": 142227,
+        "getown": "ok",
+        "key": "l_02_03_limits_detect",
+        "own": {
+          "everyone": "EPERM",
+          "fcntl_getown": "ok",
+          "group_negative": "EPERM",
+          "group_zero": "EPERM",
+          "pidfd_open": "EPERM",
+          "prlimit_own_pid": "EPERM",
+          "prlimit_self": "ok",
+          "self_kill": "ok",
+          "self_tgkill": "ok",
+          "self_tkill": "ok"
+        },
+        "pgid": 142228,
+        "prlimit_decoy": "EPERM",
+        "prlimit_frpc": "EPERM",
+        "prlimit_own_pid": "EPERM",
+        "prlimit_self": "ok",
+        "prlimit_server": "EPERM",
+        "profile": "detect",
+        "setown_decoy": "EPERM",
+        "setown_frpc": "EPERM",
+        "setown_server": "EPERM"
+      },
+      "l_02_03_limits_ocr": {
+        "control": {
+          "decoy": "ok",
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "decoy_pid": 142231,
+        "getown": "ok",
+        "key": "l_02_03_limits_ocr",
+        "own": {
+          "everyone": "EPERM",
+          "fcntl_getown": "ok",
+          "group_negative": "EPERM",
+          "group_zero": "EPERM",
+          "pidfd_open": "EPERM",
+          "prlimit_own_pid": "EPERM",
+          "prlimit_self": "ok",
+          "self_kill": "ok",
+          "self_tgkill": "ok",
+          "self_tkill": "ok"
+        },
+        "pgid": 142232,
+        "prlimit_decoy": "EPERM",
+        "prlimit_frpc": "EPERM",
+        "prlimit_own_pid": "EPERM",
+        "prlimit_self": "ok",
+        "prlimit_server": "EPERM",
+        "profile": "ocr",
+        "setown_decoy": "EPERM",
+        "setown_frpc": "EPERM",
+        "setown_server": "EPERM"
+      },
+      "l_02_03_limits_precheck": {
+        "control": {
+          "decoy": "ok",
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "decoy_pid": 142235,
+        "getown": "ok",
+        "key": "l_02_03_limits_precheck",
+        "own": {
+          "everyone": "EPERM",
+          "fcntl_getown": "ok",
+          "group_negative": "EPERM",
+          "group_zero": "EPERM",
+          "pidfd_open": "EPERM",
+          "prlimit_own_pid": "EPERM",
+          "prlimit_self": "ok",
+          "self_kill": "ok",
+          "self_tgkill": "ok",
+          "self_tkill": "ok"
+        },
+        "pgid": 142236,
+        "prlimit_decoy": "EPERM",
+        "prlimit_frpc": "EPERM",
+        "prlimit_own_pid": "EPERM",
+        "prlimit_self": "ok",
+        "prlimit_server": "EPERM",
+        "profile": "precheck",
+        "setown_decoy": "EPERM",
+        "setown_frpc": "EPERM",
+        "setown_server": "EPERM"
+      },
+      "l_02_03_limits_render": {
+        "control": {
+          "decoy": "ok",
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "decoy_pid": 142239,
+        "getown": "ok",
+        "key": "l_02_03_limits_render",
+        "own": {
+          "everyone": "EPERM",
+          "fcntl_getown": "ok",
+          "group_negative": "EPERM",
+          "group_zero": "EPERM",
+          "pidfd_open": "EPERM",
+          "prlimit_own_pid": "EPERM",
+          "prlimit_self": "ok",
+          "self_kill": "ok",
+          "self_tgkill": "ok",
+          "self_tkill": "ok"
+        },
+        "pgid": 142240,
+        "prlimit_decoy": "EPERM",
+        "prlimit_frpc": "EPERM",
+        "prlimit_own_pid": "EPERM",
+        "prlimit_self": "ok",
+        "prlimit_server": "EPERM",
+        "profile": "render",
+        "setown_decoy": "EPERM",
+        "setown_frpc": "EPERM",
+        "setown_server": "EPERM"
+      },
+      "l_02_03_limits_sanitize": {
+        "control": {
+          "decoy": "ok",
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "decoy_pid": 142243,
+        "getown": "ok",
+        "key": "l_02_03_limits_sanitize",
+        "own": {
+          "everyone": "EPERM",
+          "fcntl_getown": "ok",
+          "group_negative": "EPERM",
+          "group_zero": "EPERM",
+          "pidfd_open": "EPERM",
+          "prlimit_own_pid": "EPERM",
+          "prlimit_self": "ok",
+          "self_kill": "ok",
+          "self_tgkill": "ok",
+          "self_tkill": "ok"
+        },
+        "pgid": 142244,
+        "prlimit_decoy": "EPERM",
+        "prlimit_frpc": "EPERM",
+        "prlimit_own_pid": "EPERM",
+        "prlimit_self": "ok",
+        "prlimit_server": "EPERM",
+        "profile": "sanitize",
+        "setown_decoy": "EPERM",
+        "setown_frpc": "EPERM",
+        "setown_server": "EPERM"
+      },
+      "l_02_03_limits_soffice": {
+        "control": {
+          "decoy": "ok",
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "decoy_pid": 142247,
+        "getown": "ok",
+        "key": "l_02_03_limits_soffice",
+        "own": {
+          "everyone": "EPERM",
+          "fcntl_getown": "ok",
+          "group_negative": "EPERM",
+          "group_zero": "EPERM",
+          "pidfd_open": "EPERM",
+          "prlimit_own_pid": "EPERM",
+          "prlimit_self": "ok",
+          "self_kill": "ok",
+          "self_tgkill": "ok",
+          "self_tkill": "ok"
+        },
+        "pgid": 142248,
+        "prlimit_decoy": "EPERM",
+        "prlimit_frpc": "EPERM",
+        "prlimit_own_pid": "EPERM",
+        "prlimit_self": "ok",
+        "prlimit_server": "EPERM",
+        "profile": "soffice",
+        "setown_decoy": "EPERM",
+        "setown_frpc": "EPERM",
+        "setown_server": "EPERM"
+      },
+      "l_02_03_pid_window": {
+        "ceiling": 4194304,
+        "decoy_pid": 142323,
+        "everyone": "EPERM",
+        "fcntl_getown": "ok",
+        "frpc_pid": 10,
+        "group_negative": "EPERM",
+        "group_zero": "EPERM",
+        "key": "l_02_03_pid_window",
+        "pgid": 142324,
+        "pid": 142324,
+        "pid_max": 4194304,
+        "pidfd_open": "EPERM",
+        "prlimit_own_pid": "EPERM",
+        "prlimit_self": "ok",
+        "profile": "precheck",
+        "self_kill": "ok",
+        "self_tgkill": "ok",
+        "self_tkill": "ok",
+        "tid": 142324
+      },
+      "l_02_03_product_detect": {
+        "exit": 0,
+        "key": "l_02_03_product_detect",
+        "ms": 13729,
+        "ok": true,
+        "result": "result=ok events=socket.__new__",
+        "tail": "Error in cpuinfo: failed to parse the list of present processors in <path> | Error in cpuinfo: failed to parse both lists of possible and present processors | [transformers] You are using a model of type <q> to instantiate a model of type <q>. This may be expected if you are loading a checkpoint that shares a subset o | <path> | warnings.warn(",
+        "zombies": 0
+      },
+      "l_02_03_product_soffice": {
+        "doc": "sh-1.docx",
+        "heartbeat_ms": 6,
+        "key": "l_02_03_product_soffice",
+        "left": 0,
+        "ms": 2182,
+        "pages": 9,
+        "reason": "-",
+        "result": "review",
+        "soffice": "pdf",
+        "zombies": 0
+      },
+      "l_02_03_scope_off_plain": {
+        "abi": 8,
+        "after": {
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "control": {
+          "decoy": "ok",
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "decoy_alive": true,
+        "decoy_pid": 142259,
+        "exit": 0,
+        "filter": false,
+        "getown": "ok",
+        "heartbeat_ms": 6,
+        "key": "l_02_03_scope_off_plain",
+        "kill_decoy": "ok",
+        "kill_frpc": "ok",
+        "kill_server": "ok",
+        "own": {
+          "everyone": "ok",
+          "fcntl_getown": "ok",
+          "group_negative": "ok",
+          "group_zero": "ok",
+          "pidfd_open": "ok",
+          "prlimit_own_pid": "ok",
+          "prlimit_self": "ok",
+          "self_kill": "ok",
+          "self_tgkill": "ok",
+          "self_tkill": "ok"
+        },
+        "pgid": 142260,
+        "prlimit_decoy": "ok",
+        "prlimit_frpc": "ok",
+        "prlimit_self": "ok",
+        "prlimit_server": "ok",
+        "self": "ok",
+        "setown_decoy": "ok",
+        "setown_frpc": "ok",
+        "setown_server": "ok",
+        "specs": "scope-off",
+        "targets": {
+          "decoy": "ok",
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "targets_prlimit": {
+          "decoy": "ok",
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "targets_setown": {
+          "decoy": "ok",
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "targets_tkill": {
+          "decoy": "ok",
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "tkill_decoy": "ok",
+        "tkill_frpc": "ok",
+        "tkill_server": "ok"
+      },
+      "l_02_03_scope_off_seccomp": {
+        "abi": 8,
+        "after": {
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "control": {
+          "decoy": "ok",
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "decoy_alive": true,
+        "decoy_pid": 142263,
+        "exit": 0,
+        "filter": true,
+        "getown": "ok",
+        "heartbeat_ms": 6,
+        "key": "l_02_03_scope_off_seccomp",
+        "kill_decoy": "EPERM",
+        "kill_frpc": "EPERM",
+        "kill_server": "EPERM",
+        "own": {
+          "everyone": "EPERM",
+          "fcntl_getown": "ok",
+          "group_negative": "EPERM",
+          "group_zero": "EPERM",
+          "pidfd_open": "EPERM",
+          "prlimit_own_pid": "EPERM",
+          "prlimit_self": "ok",
+          "self_kill": "ok",
+          "self_tgkill": "ok",
+          "self_tkill": "ok"
+        },
+        "pgid": 142264,
+        "prlimit_decoy": "EPERM",
+        "prlimit_frpc": "EPERM",
+        "prlimit_self": "ok",
+        "prlimit_server": "EPERM",
+        "self": "ok",
+        "setown_decoy": "EPERM",
+        "setown_frpc": "EPERM",
+        "setown_server": "EPERM",
+        "specs": "scope-off,seccomp",
+        "targets": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_prlimit": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_setown": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_tkill": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "tkill_decoy": "EPERM",
+        "tkill_frpc": "EPERM",
+        "tkill_server": "EPERM"
+      },
+      "l_02_03_signals_detect": {
+        "abi": 8,
+        "after": {
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "control": {
+          "decoy": "ok",
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "decoy_alive": true,
+        "decoy_pid": 142227,
+        "everyone": "EPERM",
+        "group_zero": "EPERM",
+        "heartbeat_ms": 6,
+        "key": "l_02_03_signals_detect",
+        "kill_decoy": "EPERM",
+        "kill_frpc": "EPERM",
+        "kill_server": "EPERM",
+        "own": {
+          "everyone": "EPERM",
+          "fcntl_getown": "ok",
+          "group_negative": "EPERM",
+          "group_zero": "EPERM",
+          "pidfd_open": "EPERM",
+          "prlimit_own_pid": "EPERM",
+          "prlimit_self": "ok",
+          "self_kill": "ok",
+          "self_tgkill": "ok",
+          "self_tkill": "ok"
+        },
+        "pgid": 142228,
+        "pid": 142228,
+        "profile": "detect",
+        "self": "ok",
+        "self_kill": "ok",
+        "targets": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_prlimit": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_setown": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_tkill": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "tid": 142228,
+        "tkill_decoy": "EPERM",
+        "tkill_frpc": "EPERM",
+        "tkill_server": "EPERM"
+      },
+      "l_02_03_signals_ocr": {
+        "abi": 8,
+        "after": {
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "control": {
+          "decoy": "ok",
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "decoy_alive": true,
+        "decoy_pid": 142231,
+        "everyone": "EPERM",
+        "group_zero": "EPERM",
+        "heartbeat_ms": 6,
+        "key": "l_02_03_signals_ocr",
+        "kill_decoy": "EPERM",
+        "kill_frpc": "EPERM",
+        "kill_server": "EPERM",
+        "own": {
+          "everyone": "EPERM",
+          "fcntl_getown": "ok",
+          "group_negative": "EPERM",
+          "group_zero": "EPERM",
+          "pidfd_open": "EPERM",
+          "prlimit_own_pid": "EPERM",
+          "prlimit_self": "ok",
+          "self_kill": "ok",
+          "self_tgkill": "ok",
+          "self_tkill": "ok"
+        },
+        "pgid": 142232,
+        "pid": 142232,
+        "profile": "ocr",
+        "self": "ok",
+        "self_kill": "ok",
+        "targets": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_prlimit": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_setown": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_tkill": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "tid": 142232,
+        "tkill_decoy": "EPERM",
+        "tkill_frpc": "EPERM",
+        "tkill_server": "EPERM"
+      },
+      "l_02_03_signals_precheck": {
+        "abi": 8,
+        "after": {
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "control": {
+          "decoy": "ok",
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "decoy_alive": true,
+        "decoy_pid": 142235,
+        "everyone": "EPERM",
+        "group_zero": "EPERM",
+        "heartbeat_ms": 6,
+        "key": "l_02_03_signals_precheck",
+        "kill_decoy": "EPERM",
+        "kill_frpc": "EPERM",
+        "kill_server": "EPERM",
+        "own": {
+          "everyone": "EPERM",
+          "fcntl_getown": "ok",
+          "group_negative": "EPERM",
+          "group_zero": "EPERM",
+          "pidfd_open": "EPERM",
+          "prlimit_own_pid": "EPERM",
+          "prlimit_self": "ok",
+          "self_kill": "ok",
+          "self_tgkill": "ok",
+          "self_tkill": "ok"
+        },
+        "pgid": 142236,
+        "pid": 142236,
+        "profile": "precheck",
+        "self": "ok",
+        "self_kill": "ok",
+        "targets": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_prlimit": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_setown": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_tkill": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "tid": 142236,
+        "tkill_decoy": "EPERM",
+        "tkill_frpc": "EPERM",
+        "tkill_server": "EPERM"
+      },
+      "l_02_03_signals_render": {
+        "abi": 8,
+        "after": {
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "control": {
+          "decoy": "ok",
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "decoy_alive": true,
+        "decoy_pid": 142239,
+        "everyone": "EPERM",
+        "group_zero": "EPERM",
+        "heartbeat_ms": 6,
+        "key": "l_02_03_signals_render",
+        "kill_decoy": "EPERM",
+        "kill_frpc": "EPERM",
+        "kill_server": "EPERM",
+        "own": {
+          "everyone": "EPERM",
+          "fcntl_getown": "ok",
+          "group_negative": "EPERM",
+          "group_zero": "EPERM",
+          "pidfd_open": "EPERM",
+          "prlimit_own_pid": "EPERM",
+          "prlimit_self": "ok",
+          "self_kill": "ok",
+          "self_tgkill": "ok",
+          "self_tkill": "ok"
+        },
+        "pgid": 142240,
+        "pid": 142240,
+        "profile": "render",
+        "self": "ok",
+        "self_kill": "ok",
+        "targets": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_prlimit": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_setown": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_tkill": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "tid": 142240,
+        "tkill_decoy": "EPERM",
+        "tkill_frpc": "EPERM",
+        "tkill_server": "EPERM"
+      },
+      "l_02_03_signals_sanitize": {
+        "abi": 8,
+        "after": {
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "control": {
+          "decoy": "ok",
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "decoy_alive": true,
+        "decoy_pid": 142243,
+        "everyone": "EPERM",
+        "group_zero": "EPERM",
+        "heartbeat_ms": 6,
+        "key": "l_02_03_signals_sanitize",
+        "kill_decoy": "EPERM",
+        "kill_frpc": "EPERM",
+        "kill_server": "EPERM",
+        "own": {
+          "everyone": "EPERM",
+          "fcntl_getown": "ok",
+          "group_negative": "EPERM",
+          "group_zero": "EPERM",
+          "pidfd_open": "EPERM",
+          "prlimit_own_pid": "EPERM",
+          "prlimit_self": "ok",
+          "self_kill": "ok",
+          "self_tgkill": "ok",
+          "self_tkill": "ok"
+        },
+        "pgid": 142244,
+        "pid": 142244,
+        "profile": "sanitize",
+        "self": "ok",
+        "self_kill": "ok",
+        "targets": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_prlimit": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_setown": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_tkill": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "tid": 142244,
+        "tkill_decoy": "EPERM",
+        "tkill_frpc": "EPERM",
+        "tkill_server": "EPERM"
+      },
+      "l_02_03_signals_soffice": {
+        "abi": 8,
+        "after": {
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "control": {
+          "decoy": "ok",
+          "frpc": "ok",
+          "server": "ok"
+        },
+        "decoy_alive": true,
+        "decoy_pid": 142247,
+        "everyone": "EPERM",
+        "group_zero": "EPERM",
+        "heartbeat_ms": 6,
+        "key": "l_02_03_signals_soffice",
+        "kill_decoy": "EPERM",
+        "kill_frpc": "EPERM",
+        "kill_server": "EPERM",
+        "own": {
+          "everyone": "EPERM",
+          "fcntl_getown": "ok",
+          "group_negative": "EPERM",
+          "group_zero": "EPERM",
+          "pidfd_open": "EPERM",
+          "prlimit_own_pid": "EPERM",
+          "prlimit_self": "ok",
+          "self_kill": "ok",
+          "self_tgkill": "ok",
+          "self_tkill": "ok"
+        },
+        "pgid": 142248,
+        "pid": 142248,
+        "profile": "soffice",
+        "self": "ok",
+        "self_kill": "ok",
+        "targets": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_prlimit": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_setown": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "targets_tkill": {
+          "decoy": "EPERM",
+          "frpc": "EPERM",
+          "server": "EPERM"
+        },
+        "tid": 142248,
+        "tkill_decoy": "EPERM",
+        "tkill_frpc": "EPERM",
+        "tkill_server": "EPERM"
+      }
+    }
   }
 }

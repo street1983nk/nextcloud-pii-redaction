@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: "02-32 KOMPLETT (13.12., Push 94b635f, PHPUnit 49094244242 mit 360 Tests gegen 350 im Vorlauf). 02-34 RUHT: die Sicherheitsfilter des Modells stoppten den Ausfuehrer, weil der Plan SVG/EMF-Speicherbomben baut; Owner-Entscheid 13.12.: Welle 13 vorziehen, Wiederaufnahme nur ueber Defense Access oder durch den Owner. LAEUFT: 02-27 (Signalfenster im seccomp-Filter), Task 1 verbucht als deba44f, Task 2 ist die Owner-Textfreigabe D-02-03. NEUER FREMDER BEFUND: Kanarien-Zaehler in server_guard_probe.py zaehlt im Modus socket erst im Arbeitsfaden, dadurch amd64 falsch rot (Lauf 49094244223); nur falsche Rote, eigene kleine Aufgabe. 02-25 Task 3 wartet weiter auf die Bilder aus 02-39. Zum Phasenabschluss offen: AR-02-02 und AR-02-15 neu fassen, AR-02-04-Befund eintragen"
-last_updated: "2026-12-13T05:30:00.000Z"
-last_activity: 2026-12-12 -- Drei Reparaturen an der Empfindlichkeitskontrolle von 02-26, jede aus einem gemessenen CI-Befund und jede mit einem lokalen Waechter plus Gegenprobe abgesichert (813d177, 888bfe4, cfd34d9, alle gepusht). Der Containerlauf auf cfd34d9 laeuft noch
+stopped_at: "02-27 KOMPLETT (13.12., Push 05fe9bf mit Owner-Freigabe Ja; Lauf 49099875903 gruen auf amd64 UND arm64, 144 von 144 EPERM im Produkt-Jail, scope-off ohne Filter 12 von 12 ok und mit Filter 12 von 12 EPERM, beide Produkttore offen; PHPUnit 49099875873 OK 371 Tests gegen 360 im Vorlauf). Task 1 liegt als 5a2c280 (der fruehere Hash deba44f ist durch die Umlaut-Korrektur im Docstring ersetzt). 02-34 RUHT weiter hinter den Sicherheitsfiltern des Modells, Wiederaufnahme nur ueber Defense Access oder durch den Owner. 02-25 Task 3 wartet weiter auf die Bilder aus 02-39; das neue Banner data-sandbox=scope gehoert mit in die Liste von L-02-18. FREMDER BEFUND offen: Kanarien-Zaehler in server_guard_probe.py zaehlt im Modus socket erst im Arbeitsfaden, dadurch kann amd64 falsch rot werden; im Lauf 49099875903 nicht aufgetreten, also sprunghaft, eigene kleine Aufgabe. Zum Phasenabschluss offen: AR-02-02 und AR-02-15 neu fassen, AR-02-04-Befund eintragen"
+last_updated: "2026-12-13T11:48:01.000Z"
+last_activity: 2026-12-13 -- 02-27 vollstaendig: Signalfenster im seccomp-Filter (kill, tkill, tgkill, rt_sigqueueinfo, rt_tgsigqueueinfo, pidfd, prlimit64, fcntl F_SETOWN), elf Containermessungen mit Positivkontrolle ueber scope-off und zwei Produkttoren, Admin-Zeile landlock_scope dreisprachig; gepusht als 05fe9bf, Laeufe 49099875903 und 49099875873 gruen
 progress:
   total_phases: 15
   completed_phases: 1
   total_plans: 61
-  completed_plans: 51
+  completed_plans: 52
   percent: 7
 ---
 
@@ -26,8 +26,8 @@ See: .planning/PROJECT.md (updated 2026-11-07)
 ## Current Position
 
 Phase: 2 of 15 (Sicherer Dateieingang und Kindprozess-Sandbox)
-Plan: 31 of 40 in current phase (02-01 bis 02-24, 02-26, 02-29, 02-30, 02-33 und 02-37 abgeschlossen; 02-25 Task 1 und 2 erledigt, Task 3 wartet auf 02-39)
-Status: Executing, Welle 12 abgeschlossen soweit möglich: 02-32 KOMPLETT (13.12., Push 94b635f mit Owner-Freigabe "Ok go"; PHPUnit 49094244242 OK 360 Tests und 3202 Zusicherungen gegen 350 und 3091 im Vorlauf, also die zehn neuen Fälle belegt). 02-34 ruht hinter den Sicherheitsfiltern des Modells, Welle 13 vorgezogen (Owner 13.12.). LÄUFT: 02-27, Task 1 verbucht als deba44f, hält an Task 2 (Owner-Textfreigabe D-02-03 für die neue Zeile in den Administrationseinstellungen)
+Plan: 32 of 40 in current phase (02-01 bis 02-24, 02-26, 02-27, 02-29, 02-30, 02-31, 02-32, 02-33 und 02-37 abgeschlossen; 02-25 Task 1 und 2 erledigt, Task 3 wartet auf 02-39)
+Status: Executing, Welle 13 vorgezogen und abgeschlossen: 02-27 KOMPLETT (13.12., Commits 5a2c280, b4ec990 und 05fe9bf, gepusht nach Owner-Freigabe "Ja"; Owner-Textfreigabe D-02-03 am 13.12. "freigegeben, Variante B, Nummer ja"). Lauf 49099875903 grün auf beiden Architekturen, PHPUnit 49099875873 OK 371 Tests. OFFEN in Welle 12: 02-34 ruht weiter hinter den Sicherheitsfiltern des Modells; danach Welle 14 mit 02-35
 Last activity: 2026-12-13 -- 02-32 gepusht und verbucht (PHPUnit 49094244242), ROADMAP-Haken gesetzt; am selben Lauf ein fremder Befund gelesen und belegt: der Kanarien-Zähler in server_guard_probe.py zählt im Modus socket erst im Arbeitsfaden des ThreadingHTTPServer, deshalb kann amd64 falsch rot werden, obwohl der Wächter wortgleich wie im grünen Vorlauf entscheidet
 
 Progress: [██████████] 96%
@@ -128,6 +128,9 @@ Recent decisions affecting current work:
 - [Phase 02-22]: Netzbeweis LibreOffice mit Kanarienserver und Schichtläufen a bis d; Korpus per retarget auf den Kanarienport, auch im Bridge-Container
 - [Phase 02-22]: Presidio lädt bei falschem spaCy-Pfad per spacy.cli.download aus dem Netz; Erkennungs-Kind muss Modellordner vorher prüfen
 - [Phase 02-23]: E2E-Korpus des deploy-harp-Laufs liegt in ci/out/corpus (refusals.sh erzeugt, Playwright liest); Signaturbestätigung im CI über echte Sitzung mit Request-Token; A6 prüft refusals.sh selbst an der Datenbank des Laufs
+- [Phase 02-27]: Das Signalfenster ist ein Zahlenfenster von der eigenen pgid bis zur pid-Obergrenze, weil seccomp nur Registerwerte sieht; prlimit64 trägt eine Regel (pid ungleich 0) statt zweier Bedingungen auf demselben Argument, die libseccomp mit EINVAL abweist, und ist damit strenger als geplant
+- [Phase 02-27]: fcntl-Befehle werden maskiert verglichen (Maske 0xFFFFFFFF), weil der Kernel den Befehl als unsigned int liest und ein Roh-Syscall mit gesetzten oberen Bits eine EQ-Regel umgeht; dieselbe Falle gilt für jeden Argumentvergleich des Filters (Querprüfung in 02-40)
+- [Phase 02-27]: Eine Landlock-ABI unter 6 ist eine eigene Schicht landlock_scope mit eigenem Banner; geprüft wird allein die ABI (MIN_SCOPE_ABI), nie eine Kernel-Nummer, und ein fehlendes Landlock meldet nie zusätzlich die alte Fassung
 
 ### Pending Todos
 
