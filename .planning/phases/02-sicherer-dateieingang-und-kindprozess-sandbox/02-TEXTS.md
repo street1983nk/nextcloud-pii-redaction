@@ -147,12 +147,14 @@ Hinweise:
 
 ## Gruppe 9: Schutzschicht nicht ladbar (L-02-09)
 
-Entwurf vom 2026-12-12, **Freigabe offen** (Task 2 von Plan 02-31). Grund `protection_broken`. Die Karte erscheint, wenn eine angebotene Schutzschicht im Kindprozess nicht geladen werden kann (Kind-Exit 71): dann scheitert jede Analyse, bis der Backend-Container neu startet. Grundlage ist der Owner-Entscheid vom 11.12.2026 zu AR-02-09 ("eigener Nutzertext"); bisher sah der Nutzer in diesem Fall `render_failed` ("Die Datei konnte nicht dargestellt werden"), obwohl die Datei in Ordnung ist. Ton wie Gruppe 1: Titel zur Lage, Abhilfe-Satz nach D-02-01.
+Entwurf vom 2026-12-12, **freigegeben am 2026-12-12** (Wortlaut der Freigabe unten unter "Freigabe", Task 2 von Plan 02-31). Grund `protection_broken`. Die Karte erscheint, wenn eine angebotene Schutzschicht im Kindprozess nicht geladen werden kann (Kind-Exit 71): dann scheitert jede Analyse, bis der Backend-Container neu startet. Grundlage ist der Owner-Entscheid vom 11.12.2026 zu AR-02-09 ("eigener Nutzertext"); bisher sah der Nutzer in diesem Fall `render_failed` ("Die Datei konnte nicht dargestellt werden"), obwohl die Datei in Ordnung ist. Ton wie Gruppe 1: Titel zur Lage, Abhilfe-Satz nach D-02-01.
 
 | Zeile | EN (Quelltext) | DE | de_DE | FR |
 |---|---|---|---|---|
 | `protection_broken` T | The analysis is not possible right now | Die Analyse ist gerade nicht möglich | Die Analyse ist gerade nicht möglich | L'analyse n'est pas possible pour le moment |
 | `protection_broken` A | A protection for the analysis could not be started. Tell your administrators and analyse the file again afterwards. | Ein Schutz für die Analyse ließ sich nicht starten. Die Verwaltung informieren und die Datei danach neu analysieren. | Ein Schutz für die Analyse ließ sich nicht starten. Die Verwaltung informieren und die Datei danach neu analysieren. | Une protection de l'analyse n'a pas pu démarrer. Informez votre administration, puis relancez l'analyse. |
+
+Freigabe: Owner am 2026-12-12, Antwort "Freigeben (Empfohlen)" über den Checkpoint der Hauptsitzung (Task 2 von Plan 02-31), Wortlaut unverändert wie vorgelegt.
 
 Hinweise:
 
@@ -224,4 +226,18 @@ nie zusammen erscheinen, es gibt also keine Wiederholung (Beleg am Code in den H
 Gruppe 8, `runner.py:478-486`).
 
 Damit gilt für Gruppe 8 dasselbe wie für Gruppe 7: kein Wort hat sich zwischen Entwurf und
+Freigabe geändert. Der englische Satz ist der Katalogschlüssel in allen acht Katalogdateien.
+
+### Freigabe der Gruppe 9: erteilt am 2026-12-12
+
+Vorlage: Task 2 von Plan 02-31 (eine Frage, Wortlaut der Titel- und Abhilfe-Zeile in EN, DE, de_DE
+und FR). Antwort des Owners vom 12.12.2026 über den Checkpoint der Hauptsitzung, im Wortlaut:
+**"Freigeben (Empfohlen)"**. Keine Änderung am Wortlaut in einer der drei Sprachen.
+
+Entscheidungsgrundlage, die dem Owner vorlag: der Text erscheint, wenn jede Analyse scheitert, bis
+der Backend-Container neu startet; der Admin-Hinweis der Gruppe 6 (Zeile `jail`) und die Logzeile
+"jail layer failed" bleiben unverändert; der Text nennt absichtlich keine Schicht und keinen Code
+(T-02-74).
+
+Damit gilt für Gruppe 9 dasselbe wie für Gruppe 7 und 8: kein Wort hat sich zwischen Entwurf und
 Freigabe geändert. Der englische Satz ist der Katalogschlüssel in allen acht Katalogdateien.
