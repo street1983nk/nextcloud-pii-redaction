@@ -109,6 +109,26 @@ Diese zwei Zeilen ersetzen die Zeilen `seccomp` und `landlock` der Tabelle oben;
 
 Die Abhilfe-Zeile zu `seccomp`/`landlock` bleibt unverändert: sie nennt weiter, wie der Admin die Schichten einschaltet.
 
+### Gruppe 6 erweitert um die alte Landlock-Fassung (freigegeben 2026-12-13, L-02-03)
+
+Zwei neue Zeilen neben `seccomp`, `landlock` und `jail`, kein Ersatz: sie stehen in einem eigenen Warnbanner (`data-sandbox="scope"`) unter den bestehenden Bannern und erscheinen, sobald Landlock aktiv ist und die gemeldete ABI unter 6 liegt (`degradedLayers` wertet `landlockAbi` aus, Plan 02-27 Task 3). Grundlage ist der Owner-Entscheid vom 11.12.2026 zu Teil C von AR-02-03 ("Hinweis dazu"). **Freigegeben am 2026-12-13** (Wortlaut der Freigabe unten unter "Freigabe", Task 2 von Plan 02-27); gewählt wurden der nominale Satzbau ("Variante B") und die Kernel-Nummer in der Abhilfe ("Nummer ja").
+
+| Zeile (`data-layer`) | EN (Quelltext) | DE | de_DE | FR |
+|---|---|---|---|---|
+| `landlock_scope` | File access restriction for helper processes outdated (Landlock ABI below 6). Analyses run with reduced protection. | Dateizugriffssperre für Hilfsprozesse veraltet (Landlock ABI unter 6). Analysen laufen mit geminderter Schutzwirkung. | Dateizugriffssperre für Hilfsprozesse veraltet (Landlock ABI unter 6). Analysen laufen mit geminderter Schutzwirkung. | Restriction d'accès aux fichiers des processus auxiliaires obsolète (ABI Landlock inférieure à 6). Les analyses fonctionnent avec une protection réduite. |
+| Abhilfe zu `landlock_scope` | Run the container on a Linux kernel with Landlock ABI 6 or newer (Linux 6.12 or newer). | Den Container auf einem Linux-Kernel mit Landlock ABI 6 oder neuer betreiben (Linux 6.12 oder neuer). | Den Container auf einem Linux-Kernel mit Landlock ABI 6 oder neuer betreiben (Linux 6.12 oder neuer). | Exécutez le conteneur sur un noyau Linux avec Landlock ABI 6 ou plus récent (Linux 6.12 ou plus récent). |
+
+Hinweise:
+
+- Satzbau wie die bestehenden Zeilen der Gruppe 6: erster Satz nominal, ohne Artikel und ohne Hilfsverb, mit dem Fachwort in Klammern; zweiter Satz die Folge. Der zweite Satz ist wortgleich der am 2026-11-16 freigegebene Satz "Analysen laufen mit geminderter Schutzwirkung." Die Neufassung vom 2026-12-11 ("Word- und ODT-Dateien werden nicht analysiert") passt hier ausdrücklich nicht: bei einer alten Landlock-Fassung sind alle Schichten vorhanden und jede Analyse läuft weiter, nur mit geminderter Wirkung. Das Fail-closed-Tor von L-02-02 greift nur, wenn seccomp oder Landlock ganz fehlt.
+- Kein Satz über Signale, und das ist die Kürzung gegenüber der ersten Fassung des Plans: seit Plan 02-27 Task 1 verweigert der seccomp-Filter jedes Profils Signale nach außen (`kill`, `tkill`, `tgkill`, `rt_sigqueueinfo`, `rt_tgsigqueueinfo` außerhalb des Fensters von der eigenen Prozessgruppe bis zur pid-Obergrenze, die pidfd-Aufrufe immer, dazu `prlimit64` für jede pid außer 0 und `fcntl` mit F_SETOWN oder F_SETOWN_EX). Ein Satz "Signale sperrt sie nicht" wäre damit nur halb richtig und würde mehr behaupten, als gilt. Das dauerhafte Tor dafür baut Task 3 in `backend/tests/test_trilingual.py` ein (`test_the_landlock_scope_lines_name_no_signal_behaviour`), es prüft genau diese beiden Katalogschlüssel in allen vier Sprachen auf "signal" und "Signal".
+- Was bei ABI unter 6 wirklich gemindert ist: Landlock bindet abstrakte Unix-Sockets und Signale an Prozesse außerhalb der Domäne erst ab ABI 6 (`SCOPE_ABSTRACT_UNIX_SOCKET` und `SCOPE_SIGNAL` in `backend/src/pii_redaction_backend/sandbox/landlock.py`, `handled_access` setzt `scoped` erst ab ABI 6). Die Dateiregeln selbst gelten ab ABI 1, deshalb nennt die Zeile die Dateizugriffssperre als veraltet und nicht als fehlend.
+- Beleg der Kernel-Nummer, gelesen am 2026-12-13 auf `man7.org/linux/man-pages/man7/landlock.7.html`, Abschnitt VERSIONS (Tabelle ABI zu Kernel): ABI 1 = 5.13, 2 = 5.19, 3 = 6.2, 4 = 6.7, 5 = 6.10, **6 = 6.12** (neu eingeführt `LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET` und `LANDLOCK_SCOPE_SIGNAL`), 7 = 6.15, 8 = 7.0, 9 = 7.1. Unsere Runner melden ABI 8.
+- Vorbehalt zur Zahl, aus derselben Quelle und wörtlich: "Users should use the Landlock ABI version rather than the kernel version to determine which features are available. The mainline kernel versions listed here are only included for orientation. Kernels from other sources may contain backported features, and their version numbers may not match." Folge für diesen Plan: geprüft wird im Code allein die ABI (`MIN_SCOPE_ABI = 6` in `ExAppService.php`), nie eine Kernel-Nummer. Die Zahl 6.12 in der Abhilfe ist nur Orientierung für den Admin, weil Distributionen die Funktion zurückportieren können (dann trägt ein älterer Kernel schon ABI 6) und ein neuerer Kernel ohne `CONFIG_SECURITY_LANDLOCK` oder ohne Landlock in `lsm=` trotz hoher Nummer nichts anbietet. Der Owner hat die Zahl am 2026-12-13 ausdrücklich gewollt, abweichend von der Empfehlung des Entwurfs.
+- Gemessen am 2026-12-13 mit `backend/tests/out/measure_g6_scope.py` (die sechs Werte stehen von Hand im Messskript, nicht aus einem Katalog und nicht aus dieser Datei gelesen), Befehl, Ausgabe und Gegenprobe in `raw/02-27-texts.log`: Zeile EN 115, DE 117, de_DE 117, FR 153 Zeichen, je zwei Sätze; Abhilfe EN 87, DE 101, de_DE 101, FR 104 Zeichen, je ein Satz. Alle Werte unter 240 Zeichen und unter vier Sätzen, kein Gedankenstrich, kein geschütztes Leerzeichen, kein geschützter Bindestrich, EN nur ASCII, DE und de_DE wortgleich. Die Gegenprobe desselben Skripts erkennt einen Wert, der vier Sätze, 240 Zeichen, einen Gedankenstrich und Nicht-ASCII bricht.
+- Französisch ohne Bindestrich zwischen Verb und Pronomen ("Exécutez le conteneur"), die U+2011-Regel vom 29.11.2026 greift hier also nicht; kein `:`, `;`, `?` oder `!` im Satz, also kein geschütztes Leerzeichen nötig. Apostroph wie im übrigen Katalog ASCII.
+- Der englische Satz ist der Katalogschlüssel in allen acht Katalogdateien (`php/l10n/{de,de_DE,en,fr}.{json,js}`), die Abhilfe ist ein eigener Schlüssel. Beides trägt Task 3 ein, zusammen mit dem Banner in `php/templates/admin.php` und dem Wort `landlock_scope` in `php/src/admin.ts`.
+
 ## Gruppe 7: Ablehnung bei fehlender Schutzschicht (L-02-02)
 
 Freigegeben am 2026-12-11 (Wortlaut unten unter "Freigabe"). Grund `protection_missing`. Die Karte erscheint, wenn eine DOCX- oder ODT-Datei auf einem Host ohne seccomp oder ohne Landlock abgelehnt wird (Owner-Entscheid 11.12.2026 zu AR-02-02, ersetzt D-02-11). Der Text nennt kein Kürzel und keinen Hostzustand (T-02-71); das Fachwort steht nur im Admin-Satz der Gruppe 6.
@@ -289,3 +309,31 @@ Damit gilt für Gruppe 10 dasselbe wie für die Gruppen 7 bis 9: kein Wort hat s
 Entwurf und Freigabe geändert. Der englische Satz ist der Katalogschlüssel in allen acht
 Katalogdateien; die Konstanten MAX_OWN_LOAD = 3 und TIMEOUT_WINDOW_SECONDS = 3600 gehen so in
 Task 3.
+
+### Freigabe der neuen Gruppe-6-Zeilen zu `landlock_scope`: erteilt am 2026-12-13
+
+Vorlage: Task 2 von Plan 02-27 (zwei Fragen in einer Nachricht, dazu zwei vollständige Varianten
+in vier Spalten, die gemessenen Zeichen- und Satzzahlen und der Beleg der Kernel-Fassung).
+Antwort des Owners vom 13.12.2026 über den Checkpoint der Hauptsitzung, im Wortlaut der
+gewählten Optionen: **"freigegeben, Variante B, Nummer ja"**.
+
+1. **Satzbau: "Variante B".** Der nominale Bau der bestehenden Gruppe 6 gewinnt gegen den
+   Entwurf des Plans ("Die Dateizugriffssperre ... ist veraltet"). Freigegeben ist damit
+   "Dateizugriffssperre für Hilfsprozesse veraltet (Landlock ABI unter 6). Analysen laufen mit
+   geminderter Schutzwirkung." in DE und de_DE, "File access restriction for helper processes outdated (Landlock ABI below 6). Analyses run with reduced protection." als Quelltext und
+   "Restriction d'accès aux fichiers des processus auxiliaires obsolète (ABI Landlock inférieure à 6). Les analyses fonctionnent avec une protection réduite." im Französischen.
+2. **Kernel-Nummer: "ja".** Die Abhilfe nennt die Nummer: "Den Container auf einem Linux-Kernel mit Landlock ABI 6 oder neuer betreiben (Linux 6.12 oder neuer)." (DE und de_DE),
+   "Run the container on a Linux kernel with Landlock ABI 6 or newer (Linux 6.12 or newer)." (EN), "Exécutez le conteneur sur un noyau Linux avec Landlock ABI 6 ou plus récent (Linux 6.12 ou plus récent)." (FR). Das ist eine Entscheidung gegen die Empfehlung des
+   Entwurfs, die "ohne Nummer" vorschlug. Begründungssatz, der auf Wunsch des Owners
+   mitgeschrieben wird: die Kernel-Doku selbst nennt ihre Tabelle nur Orientierung
+   ("The mainline kernel versions listed here are only included for orientation. Kernels from
+   other sources may contain backported features, and their version numbers may not match.",
+   man7.org `landlock.7`, Abschnitt VERSIONS, gelesen am 2026-12-13), weil Distributionen die
+   Funktion zurückportieren; das harte Kriterium bleibt deshalb die Landlock-ABI, und die
+   Prüfung im Code steht allein auf ihr (`MIN_SCOPE_ABI = 6`), nicht auf der Zahl 6.12.
+
+Was das für den Text heißt: gegenüber dem Entwurf hat sich der Satzbau der Zeile geändert
+(nominal statt mit Artikel und Hilfsverb) und die Abhilfe hat die Nummer in Klammern bekommen.
+Der zweite Satz der Zeile und die Aussage der Abhilfe sind unverändert. Die Werte oben in
+Gruppe 6 sind der freigegebene Stand; Task 3 trägt genau sie in die acht Kataloge, das Banner
+und die PHPUnit-Fälle ein.
