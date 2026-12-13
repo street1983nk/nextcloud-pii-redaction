@@ -79,9 +79,20 @@ Ein Kind, das mit Exit 71 endet (angebotene Schutzschicht nicht ladbar), beendet
 - Zusätzliches Messfeld `expected_reason` im Datensatz `ar_02_09_exit_71`. So unterscheidet sich ein Lauf nach 02-31 lesbar von älteren Läufen, die render_failed maßen.
 - Sonst wie geplant.
 
+## CI-Zusicherung (nach dem Push, 13.12.)
+
+- Push mit Owner-Freigabe 13.12.: origin/phase-02 = 1822a2b. Alle fünf Workflows auf diesem Stand grün:
+  Sandbox and network proof 49063311005, PHP gates 49063311036, Python gates 49063311018,
+  Security scans 49063311033, Deploy through HaRP 49063310992.
+- AR-MEASURE `ar_02_09_exit_71`, auf amd64 und arm64 wortgleich gemessen (measurements.json beider
+  Artefakte von Lauf 49063311005): exit 71, status failed, result failed, reason protection_broken,
+  expected_reason protection_broken, marks 1, log 1, server_jail ok.
+- PHPUnit (php.yml, Lauf 49063311036): OK (350 tests, 3091 assertions), ModelTest mit
+  protection_broken in der Fehlerliste enthalten.
+
 ## Offen
 
-- **Wartet auf Push-Freigabe:** Containersuite sandbox.yml (AR-02-09 mit dem neuen Wort, amd64 und arm64) und der PHPUnit-Job php.yml (ModelTest mit protection_broken in der Fehlerliste; PHP ist lokal nicht installiert). Lauf-Nummer und gemessene AR-MEASURE-Zeile danach hier eintragen.
+Keine.
 
 ## Known Stubs
 

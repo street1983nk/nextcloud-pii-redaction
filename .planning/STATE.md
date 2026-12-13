@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: "Welle 11: 02-26 komplett (12.12., Lauf 48994039492); naechster Schritt Plan 02-31 (L-02-09 protection_broken), SERIELL, Ausfuehrer erst nach Owner-Freigabe. 02-25 Task 3 wartet weiter auf die Bilder aus 02-39. Zum Phasenabschluss offen: AR-02-02 und AR-02-15 neu fassen, AR-02-04-Befund eintragen. Lokal ungepusht: 892e1c1 plus die Task-3-Buchfuehrung; Push nach phase-02 erst mit Owner-Freigabe"
-last_updated: "2026-12-12T15:00:00.000Z"
+stopped_at: "Welle 11 KOMPLETT: 02-26 (Lauf 48994039492) und 02-31 (Lauf 49063311005 auf 1822a2b, AR-02-09 misst protection_broken auf beiden Architekturen). Naechste Welle 12: 02-32 (L-02-11 Grenze je Nutzer) und 02-34 (L-02-10 SVG/EMF-Bombe), SERIELL, Ausfuehrer erst nach Owner-Freigabe. 02-25 Task 3 wartet weiter auf die Bilder aus 02-39. Zum Phasenabschluss offen: AR-02-02 und AR-02-15 neu fassen, AR-02-04-Befund eintragen"
+last_updated: "2026-12-13T05:30:00.000Z"
 last_activity: 2026-12-12 -- Drei Reparaturen an der Empfindlichkeitskontrolle von 02-26, jede aus einem gemessenen CI-Befund und jede mit einem lokalen Waechter plus Gegenprobe abgesichert (813d177, 888bfe4, cfd34d9, alle gepusht). Der Containerlauf auf cfd34d9 laeuft noch
 progress:
   total_phases: 15
   completed_phases: 1
   total_plans: 61
-  completed_plans: 49
+  completed_plans: 50
   percent: 7
 ---
 
@@ -27,8 +27,8 @@ See: .planning/PROJECT.md (updated 2026-11-07)
 
 Phase: 2 of 15 (Sicherer Dateieingang und Kindprozess-Sandbox)
 Plan: 31 of 40 in current phase (02-01 bis 02-24, 02-26, 02-29, 02-30, 02-33 und 02-37 abgeschlossen; 02-25 Task 1 und 2 erledigt, Task 3 wartet auf 02-39)
-Status: Executing, Welle 11: 02-26 KOMPLETT (12.12., Lauf 48994039492; CI auf dem Push d7473cc komplett gruen, Laeufe 49019257652/49019257773/49019257672/49019257573). 02-31 GEBAUT (13.12., Commits 96641f5/914b583/3079999, Textfreigabe Owner 12.12., lokal alle Gates gruen, Gegenprobe gegen alte runner.py belegt); OFFEN: Push-Freigabe fuer die CI-Zusicherung (Containersuite + PHPUnit), danach SUMMARY-Nachtrag und Haken
-Last activity: 2026-12-13 -- 02-31 Tasks 1 bis 3: protection_broken in beiden geschlossenen Listen und vier Abbildungsstellen (_layer_failed), Karte in acht Katalogen, Tests mit Gegenprobe; wartet auf Push-Freigabe fuer die CI-Zusicherung
+Status: Executing, Welle 11 KOMPLETT: 02-26 (Lauf 48994039492) und 02-31 (13.12., Push 1822a2b mit Owner-Freigabe; Lauf 49063311005 misst ar_02_09_exit_71 mit reason=protection_broken auf amd64 und arm64, PHPUnit 49063311036 OK 350 Tests). Naechste Welle 12: 02-32 und 02-34, SERIELL, Ausfuehrer erst nach Owner-Freigabe
+Last activity: 2026-12-13 -- 02-31 abgeschlossen: Push 1822a2b, alle fuenf Workflows gruen, AR-MEASURE-Zeile und Laufnummern im SUMMARY nachgetragen, ROADMAP-Haken gesetzt
 
 Progress: [██████████] 96%
 
