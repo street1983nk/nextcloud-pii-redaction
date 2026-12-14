@@ -254,9 +254,102 @@ jobs:
           # The server itself is PID 1 (start.sh ends in exec); no init in between.
           docker exec sbx cat /proc/1/cmdline | tr '\0' ' ' | grep -q 'pii_redaction_backend.main'
 
+      # The flood tests of plan 02-28 (L-02-12) are deselected here by name:
+      # they must never run in this container. sbx has no --memory, so its
+      # cgroup carries no memory limit and a flood would call the OOM killer of
+      # the host, whose first victim could be the server as PID 1 of this
+      # container and with it the whole suite. The flood has a capped container
+      # of its own below.
       - name: Run the container tests
         run: |
-          docker exec -e PII_IN_CONTAINER=1 -e PII_CANARY_SECRET="${CANARY_SECRET}" -e PII_CANARY_HP="${CANARY_HP}" -e PII_CANARY_KEY="${CANARY_KEY}" -e PII_MODELS=/models -e PII_CORPUS=/corpus -e PII_REAL_DIAG=/real-diag -e PII_REAL_CORPUS=/real-corpus -e PII_REAL_DERIVED=/real-derived sbx /app/.venv/bin/python -m pytest -q -rs -p no:cacheprovider -m container /app/tests
+          docker exec -e PII_IN_CONTAINER=1 -e PII_CANARY_SECRET="${CANARY_SECRET}" -e PII_CANARY_HP="${CANARY_HP}" -e PII_CANARY_KEY="${CANARY_KEY}" -e PII_MODELS=/models -e PII_CORPUS=/corpus -e PII_REAL_DIAG=/real-diag -e PII_REAL_CORPUS=/real-corpus -e PII_REAL_DERIVED=/real-derived sbx /app/.venv/bin/python -m pytest -q -rs -p no:cacheprovider -k "not memflood" -m container /app/tests
+
+      # The capped container of plan 02-28 (L-02-12, AR-02-12, threats T-02-05,
+      # T-02-59 and T-02-60). --memory and --memory-swap keep the OOM killer
+      # inside this cgroup; the test reads the limit out of memory.max itself
+      # and writes it down as a measured number (l_02_12_cgroup), so a container
+      # started without the cap is never measured as if it had one. No corpus
+      # and no models are mounted: the flood needs neither.
+      - name: Start a memory capped container
+        run: |
+          docker run -d --name sbx-mem --network none --memory=1024m --memory-swap=1024m \
+            -e APP_ID=pii_redaction_backend -e APP_SECRET="${CANARY_SECRET}" -e APP_PORT=10035 \
+            -e APP_HOST=0.0.0.0 -e APP_VERSION=0.0.0 -e NEXTCLOUD_URL=http://127.0.0.1:8080 \
+            -e APP_PERSISTENT_STORAGE=/nc_app_pii_redaction_backend_data \
+            -e HP_SHARED_KEY="${CANARY_HP}" -e HP_FRP_ADDRESS=127.0.0.1 -e HP_FRP_PORT=8782 \
+            -v "${CERTS}:/certs/frp:ro" \
+            pii-sandbox:test
+          answer=""
+          for _ in $(seq 60); do
+            answer=$(docker exec sbx-mem curl -sf --unix-socket /tmp/exapp.sock http://localhost/heartbeat || echo "")
+            [ -n "${answer}" ] && break
+            sleep 1
+          done
+          echo "heartbeat of sbx-mem '${answer}'"
+          test "${answer}" = '{"status":"ok"}'
+
+      # set -o pipefail keeps the failure of the test a failure of the step even
+      # though its output goes through tee; the transcript lies on the runner and
+      # outlives the container, so the line "L-02-12 flood started" is there even
+      # when the kernel ends the server of sbx-mem. No tolerance anywhere: a
+      # failing test and an empty selection both end this step.
+      - name: Measure a memory flood in the detect jail
+        run: |
+          set -o pipefail
+          docker exec -e PII_IN_CONTAINER=1 -e PII_MEM_CAP_MIB=1024 sbx-mem /app/.venv/bin/python -m pytest -q -rs -p no:cacheprovider -m container -k memflood /app/tests/test_container_detect_memory.py 2>&1 | tee "${RUNNER_TEMP}/memflood.log"
+
+      # The view from outside (T-02-59). Inside the container nothing can be
+      # written any more once its server is gone, tests/out dies with it. This
+      # step therefore reads the state and the log of the container from the
+      # runner and writes the words itself. It judges nothing and hides no
+      # failure of the step before. docker cp also works on a container that has
+      # ended, as long as it is not removed yet, which is why it stands here and
+      # not in the measuring step: the keys l_02_12_* are written in sbx-mem, and
+      # "Collect the measurements" only copies out of sbx.
+      - name: Who was killed in the memory capped container
+        if: always()
+        run: |
+          mkdir -p "${RUNNER_TEMP}/measurements"
+          state=$(docker inspect sbx-mem --format '{{.State.OOMKilled}} {{.State.Running}} {{.State.ExitCode}}' || echo "unknown unknown unknown")
+          oom_killed=$(echo "${state}" | awk '{print $1}')
+          running=$(echo "${state}" | awk '{print $2}')
+          exit_code=$(echo "${state}" | awk '{print $3}')
+          echo "::group::sbx-mem log"
+          docker logs --tail 50 sbx-mem 2>&1 || echo "no log of sbx-mem"
+          echo "::endgroup::"
+          log_tail=$(docker logs --tail 50 sbx-mem 2>&1 | tail -n 10 | tr -d '"\\' | tr '\n' ' ' || echo "")
+          flood_started=false
+          test_ended=false
+          child_line=false
+          if [ -f "${RUNNER_TEMP}/memflood.log" ]; then
+            grep -q "L-02-12 flood started" "${RUNNER_TEMP}/memflood.log" && flood_started=true
+            grep -Eq "passed|failed|error|no tests ran" "${RUNNER_TEMP}/memflood.log" && test_ended=true
+            grep -q "killed=child" "${RUNNER_TEMP}/memflood.log" && child_line=true
+          fi
+          if [ "${flood_started}" != "true" ]; then
+            killed=before_flood
+          elif [ "${oom_killed}" = "true" ] || [ "${running}" != "true" ]; then
+            killed=server
+          elif [ "${test_ended}" != "true" ]; then
+            killed=other
+          elif [ "${child_line}" = "true" ]; then
+            killed=child
+          else
+            killed=none
+          fi
+          echo "L-02-12 killed=${killed} oom_killed=${oom_killed} running=${running} exit_code=${exit_code} flood_started=${flood_started}"
+          {
+            printf '{\n'
+            printf '  "killed": "%s",\n' "${killed}"
+            printf '  "oom_killed": "%s",\n' "${oom_killed}"
+            printf '  "running": "%s",\n' "${running}"
+            printf '  "exit_code": "%s",\n' "${exit_code}"
+            printf '  "flood_started": "%s",\n' "${flood_started}"
+            printf '  "test_ended": "%s",\n' "${test_ended}"
+            printf '  "log_tail": "%s"\n' "${log_tail}"
+            printf '}\n'
+          } > "${RUNNER_TEMP}/measurements/l_02_12_outside.json"
+          docker cp sbx-mem:/app/tests/out/measurements.json "${RUNNER_TEMP}/measurements/measurements-mem.json" || echo "::notice::no measurement file in sbx-mem"
 
       # Read only, for the soffice diagnosis of plan 02-16: Landlock writes a
       # denial to the kernel audit only from ABI 7 (Linux 6.15) on and only
@@ -347,7 +440,7 @@ jobs:
       - name: Container logs and cleanup
         if: always()
         run: |
-          for name in sbx sbx-bridge; do
+          for name in sbx sbx-bridge sbx-mem; do
             if docker inspect "${name}" > /dev/null 2>&1; then
               echo "::group::${name} state"
               docker inspect --format '{{.State.Status}} exit {{.State.ExitCode}}' "${name}"

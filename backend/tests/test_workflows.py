@@ -1276,3 +1276,156 @@ def test_self_the_canary_rules_fire() -> None:
     ]
     late = source.replace(heading, "").replace("      - name: Collect the measurements\n", heading)
     assert "the canaries are made after the first container starts" in canary_problems(late)
+
+
+# -- sandbox.yml: the memory flood of plan 02-28 (L-02-12, AR-02-12) ----------------------
+
+MEM_CONTAINER = "--name sbx-mem"
+MEM_LIMIT = "--memory=1024m"
+MEM_SWAP = "--memory-swap=1024m"
+MEM_ENV = "-e PII_MEM_CAP_MIB="
+MEM_SELECT = "-k memflood"
+MEM_EXCLUDE = '-k "not memflood"'
+MEM_START_STEP = "Start a memory capped container"
+MEM_MEASURE_STEP = "Measure a memory flood in the detect jail"
+MEM_OUTSIDE_STEP = "Who was killed in the memory capped container"
+SERVER_STEP = "Start the server as PID 1 without a network"
+
+
+def memory_cap_problems(source: str) -> list[str]:
+    """The flood runs in a container with a cgroup memory limit, and nowhere else.
+
+    The protection of the suite does not come from a small flood: it comes from
+    the limit hanging on a container of its own, from the selection by name
+    here, and from the exclusion in the run of sbx, which has no limit at all.
+    """
+    found: list[str] = []
+    steps = _steps(source)
+    start = [step for step in steps if step.startswith(f"{MEM_START_STEP}\n")]
+    if len(start) != 1 or any(needle not in start[0] for needle in (MEM_CONTAINER, MEM_LIMIT, MEM_SWAP)):
+        found.append("the memory capped container is not started with a cgroup memory limit")
+    measure = [step for step in steps if step.startswith(f"{MEM_MEASURE_STEP}\n")]
+    if len(measure) != 1 or MEM_ENV not in measure[0] or MEM_SELECT not in measure[0]:
+        found.append("the flood is not measured in the capped container")
+    main_run = [
+        line for line in source.splitlines() if "docker exec" in line and line.endswith("-m container /app/tests")
+    ]
+    if not main_run or any(MEM_EXCLUDE not in line for line in main_run):
+        found.append("the run of the whole suite does not exclude the flood")
+    # Without the comments: _steps hands the comment lines of the next step to
+    # this one, and the comment there explains why sbx carries no memory limit.
+    server = [_without_comments(step) for step in steps if step.startswith(f"{SERVER_STEP}\n")]
+    if len(server) != 1 or "--memory" in server[0]:
+        found.append("the server container of the suite carries a memory limit of its own")
+    if source.count(MEM_SELECT) != 1 or source.count(MEM_EXCLUDE) != 1:
+        found.append("the flood is selected or excluded more than once")
+    return found
+
+
+def test_the_memory_flood_only_runs_in_the_capped_container() -> None:
+    assert memory_cap_problems(SANDBOX.read_text(encoding="utf-8")) == []
+
+
+def test_self_the_memory_cap_rules_fire() -> None:
+    source = SANDBOX.read_text(encoding="utf-8")
+    uncapped = source.replace(f" {MEM_LIMIT} {MEM_SWAP}", "")
+    assert memory_cap_problems(uncapped) == ["the memory capped container is not started with a cgroup memory limit"]
+    unnamed = source.replace(f" {MEM_ENV}1024", "")
+    assert memory_cap_problems(unnamed) == ["the flood is not measured in the capped container"]
+    everywhere = source.replace(f" {MEM_EXCLUDE}", "")
+    assert memory_cap_problems(everywhere) == [
+        "the run of the whole suite does not exclude the flood",
+        "the flood is selected or excluded more than once",
+    ]
+    capped_suite = source.replace(
+        "          docker run -d --name sbx --network none \\\n",
+        "          docker run -d --name sbx --network none --memory=4096m \\\n",
+    )
+    assert memory_cap_problems(capped_suite) == ["the server container of the suite carries a memory limit of its own"]
+    twice = source.replace(
+        "        run: |\n          set -o pipefail\n",
+        f"        run: |\n          # {MEM_SELECT}\n          set -o pipefail\n",
+    )
+    assert memory_cap_problems(twice) == ["the flood is selected or excluded more than once"]
+
+
+OUTSIDE_FIELDS = (".State.OOMKilled", ".State.Running", ".State.ExitCode")
+OUTSIDE_WORDS = ("killed=child", "killed=server", "killed=none", "killed=before_flood", "killed=other")
+OUTSIDE_LINE = "L-02-12 killed="
+OUTSIDE_FILE = "l_02_12_outside.json"
+OUTSIDE_COPY = "docker cp sbx-mem:/app/tests/out/measurements.json"
+MEM_TEE = 'tee "${RUNNER_TEMP}/memflood.log"'
+MEM_PIPEFAIL = "set -o pipefail"
+
+
+def outside_watch_problems(source: str) -> list[str]:
+    """The only evidence that can survive the death of the container: read from the runner, after the measurement.
+
+    Inside the capped container nothing can be written once its server (PID 1)
+    is gone; tests/out dies with it. So the transcript has to be teed onto the
+    runner while the flood runs (and pipefail has to keep a failing test a
+    failing step), and the state of the container has to be read from outside
+    with if: always(). Without the docker cp the keys l_02_12_* of sbx-mem never
+    reach the artifact, because "Collect the measurements" only copies out of sbx.
+    """
+    found: list[str] = []
+    steps = _steps(source)
+    measure = [step for step in steps if step.startswith(f"{MEM_MEASURE_STEP}\n")]
+    if len(measure) != 1 or MEM_PIPEFAIL not in measure[0] or MEM_TEE not in measure[0]:
+        found.append("the measuring step does not tee its output onto the runner under pipefail")
+    outside = [step for step in steps if step.startswith(f"{MEM_OUTSIDE_STEP}\n")]
+    if len(outside) != 1:
+        return [*found, "the step that reads the container from outside is not there exactly once"]
+    step = outside[0]
+    if not re.search(r"(?m)^ {8}if: always\(\)", step):
+        found.append("the outside step does not run on every end of the measurement")
+    if "docker inspect sbx-mem" not in step or any(field not in step for field in OUTSIDE_FIELDS):
+        found.append("the outside step does not read OOMKilled, Running and ExitCode of the container")
+    if "docker logs --tail" not in step:
+        found.append("the outside step does not read the log of the container")
+    if OUTSIDE_LINE not in step:
+        found.append("the outside step writes no L-02-12 killed= line")
+    if any(word not in step for word in OUTSIDE_WORDS):
+        found.append("the outside step cannot name all five ends")
+    if OUTSIDE_FILE not in step:
+        found.append("the outside step leaves no measurement file on the runner")
+    if OUTSIDE_COPY not in step:
+        found.append("the measurements of the capped container are never copied out of it")
+    if source.find(f"- name: {MEM_MEASURE_STEP}") > source.find(f"- name: {MEM_OUTSIDE_STEP}"):
+        found.append("the outside step runs before the measurement")
+    return found
+
+
+def test_the_outside_view_of_the_flood_is_read_from_the_runner() -> None:
+    assert outside_watch_problems(SANDBOX.read_text(encoding="utf-8")) == []
+
+
+def test_self_the_outside_watch_rules_fire() -> None:
+    source = SANDBOX.read_text(encoding="utf-8")
+    heading = f"      - name: {MEM_OUTSIDE_STEP}\n"
+    assert source.count(heading) == 1
+    without = source.replace(heading, "      - name: Something else\n")
+    assert outside_watch_problems(without) == [
+        "the step that reads the container from outside is not there exactly once"
+    ]
+    shortened = source.replace(
+        "--format '{{.State.OOMKilled}} {{.State.Running}} {{.State.ExitCode}}'",
+        "--format '{{.State.Status}}'",
+    )
+    assert outside_watch_problems(shortened) == [
+        "the outside step does not read OOMKilled, Running and ExitCode of the container"
+    ]
+    loose = source.replace(f"          {MEM_PIPEFAIL}\n", "")
+    assert outside_watch_problems(loose) == [
+        "the measuring step does not tee its output onto the runner under pipefail"
+    ]
+    no_tee = source.replace(f" 2>&1 | {MEM_TEE}", "")
+    assert outside_watch_problems(no_tee) == [
+        "the measuring step does not tee its output onto the runner under pipefail"
+    ]
+    one_word = source.replace("            killed=other\n", "            killed=child\n")
+    assert outside_watch_problems(one_word) == ["the outside step cannot name all five ends"]
+    no_copy = source.replace(OUTSIDE_COPY, "true")
+    assert outside_watch_problems(no_copy) == ["the measurements of the capped container are never copied out of it"]
+    no_file = source.replace(OUTSIDE_FILE, "somewhere-else.json")
+    assert outside_watch_problems(no_file) == ["the outside step leaves no measurement file on the runner"]
