@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: "02-35 KOMPLETT (13.12., Push 0b39771 mit Owner-Freigabe 'push 0b39771'; Lauf 49149333774 conclusion success auf amd64 UND arm64). Tesseract exakt gepinnt im Image, erster echter Lauf im ocr-Jail: Merkwort erkannt, ms 2082/2202, vmpeak_kb 149256/151764 gegen den Deckel 1048576, samples 307/357 im 5-ms-Takt, fd_readable true, socket_fds_peak 0, address_space_limit des Kindes 1073741824 (also wirklich im Jail); Tesseract-Schicht 30216058/30803818 Byte, Gesamtgroesse 3985242999/3687106424 Byte. OFFEN aus diesem Plan: OCR-GATE am gepushten Digest laeuft nur in docker.yml, Beleg gehoert zu L-02-14 (Plan 02-36); Push des Buchfuehrungs-Commits braucht eine eigene Owner-Frage. FREIGEGEBENE ABWEICHUNG: proc_sample.py und test_proc_sample.py wurden nach der Spezifikation von 02-34 hier gebaut, 02-34 ueberspringt beide bei seiner Wiederaufnahme und baut nur noch die Bombenbauer. 02-34 RUHT weiter hinter den Sicherheitsfiltern des Modells. 02-25 Task 3 wartet weiter auf die Bilder aus 02-39. FREMDE BEFUNDE, in Versuch 1 des Laufs beide rot und in Versuch 2 auf identischem Code gruen, also sprunghaft: Gabelflut detect in test_container_groupwatch (250-ms-Takt des Testabtasters sah die Spitze nicht, Waechter selbst griff) und der Kanarien-Zaehler in test_server_guard. Zum Phasenabschluss offen: AR-02-02 und AR-02-15 neu fassen, AR-02-04-Befund eintragen, der ueberholte Kommentar am ocr-Profil in sandbox/profiles.py"
-last_updated: "2026-12-13T20:35:00.000Z"
-last_activity: 2026-12-13 -- 02-35 vollstaendig: Tesseract 5.5.0-1+b1 mit deu/eng/fra 1:4.1.0-2 exakt gepinnt ins Image, OCR-GATE als zweite Haelfte des Produkttors, PROFILE-WORK ocr als Gate mit Merkwort, Zeit und Spitzenspeicher aus der /proc-Abtastung des echten Kindes, IMAGE-LAYER je Schicht der Teststufe; gepusht als 0b39771, Lauf 49149333774 success auf beiden Architekturen, Messwert gap_l_02_13 verbucht
+stopped_at: "02-28 ABGESCHLOSSEN mit zwei offenen Punkten (14.12.). Lauf 49241106942 auf 6154e47 success (amd64 Versuch 1, arm64 Versuch 2): Flut im detect-Jail endet am OOM-Killer der 1-GiB-cgroup mit killed=child, oom_kill +1, Reste 0, Zombies 0, Herzschlag ok; Positivkontrolle 256 MiB MemoryError mit oom_kill +0; detect VmPeak 5676924/6533904 kB, Leiter 1,25/1,5/2 je done. Owner 14.12.: Deckel 'Ja, 9728 MiB einheitlich', Wanduhr '3600 s', umgesetzt in 33586b8, verbucht in 8a1dceb (l_02_12_measure, AR-02-12-Nachtrag). NICHT GEPUSHT. OFFEN: Produkttor des Deckels im sandbox.yml-Lauf nach dem Push (Owner-Freigabe noetig); Leiter zeigt keine scheiternde Stufe; Nebenbefund arm64 Versuch 1 Exit 137 mit killed=other (OOM-Killer traf pytest statt des Kindes, sprunghaft, nicht behoben), Vorschlag oom_score_adj=1000 als offene Zeile in AR-02-12 wartet auf Owner-Entscheid; CLAUDE.md-Zeile 'kein RLIMIT_AS fuer den torch-Worker' ist fuer detect ueberholt; ROADMAP-Haken 02-28 nicht gesetzt"
+last_updated: "2026-12-14T18:55:00.000Z"
+last_activity: 2026-12-14 -- 02-28 abgeschlossen: Speicherflut im detect-Kind gemessen, detect bekommt RLIMIT_AS 9728 MiB und 3600 s Wanduhr (Owner 14.12.), Messwert l_02_12_measure und AR-02-12 verbucht; nicht gepusht, Produkttor im CI-Lauf nach dem Push offen
 progress:
   total_phases: 15
   completed_phases: 1
   total_plans: 61
-  completed_plans: 54
+  completed_plans: 55
   percent: 7
 ---
 
@@ -26,9 +26,9 @@ See: .planning/PROJECT.md (updated 2026-11-07)
 ## Current Position
 
 Phase: 2 of 15 (Sicherer Dateieingang und Kindprozess-Sandbox)
-Plan: 33 of 40 in current phase (02-01 bis 02-24, 02-26, 02-27, 02-29, 02-30, 02-31, 02-32, 02-33, 02-35 und 02-37 abgeschlossen; 02-25 Task 1 und 2 erledigt, Task 3 wartet auf 02-39)
-Status: Executing, Welle 14 abgeschlossen: 02-35 KOMPLETT (13.12., Commit 0b39771 plus Buchfuehrung, gepusht nach Owner-Freigabe "push 0b39771"). L-02-13 geschlossen bis auf das Produkttor am gepushten Digest, das zu L-02-14 gehoert. OFFEN in Welle 12: 02-34 ruht weiter hinter den Sicherheitsfiltern des Modells, baut bei Wiederaufnahme nur noch die Bombenbauer
-Last activity: 2026-12-13 -- 02-35 gepusht und verbucht (Lauf 49149333774, beide Architekturen success); die zwei roten Tests aus Versuch 1 sind fremd und auf identischem Code in Versuch 2 gruen, also sprunghaft, nicht behoben und in raw/02-35-tesseract.log belegt
+Plan: 34 of 40 in current phase (02-01 bis 02-24, 02-26, 02-27, 02-28, 02-29, 02-30, 02-31, 02-32, 02-33, 02-35 und 02-37 abgeschlossen; 02-25 Task 1 und 2 erledigt, Task 3 wartet auf 02-39)
+Status: Executing, Welle 15: 02-28 ABGESCHLOSSEN (14.12., Commits 33586b8 und 8a1dceb lokal, nicht gepusht). L-02-12 gemessen und entschieden; offen bleiben das Produkttor des neuen detect-Deckels im CI-Lauf nach dem Push und die Owner-Frage zu oom_score_adj. OFFEN in Welle 12: 02-34 ruht weiter hinter den Sicherheitsfiltern des Modells, baut bei Wiederaufnahme nur noch die Bombenbauer
+Last activity: 2026-12-14 -- 02-28 verbucht (Lauf 49241106942, beide Architekturen success, arm64 im Wiederholungsversuch); Deckel 9728 MiB und Wanduhr 3600 s fuer detect nach Owner-Entscheid gesetzt, lokale Gates gruen, kein Push
 
 Progress: [██████████] 96%
 
