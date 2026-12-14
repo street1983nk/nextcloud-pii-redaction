@@ -47,9 +47,16 @@ module-root = "src"
 # (BadHost, path desync defeating path based authorization).
 [tool.uv]
 constraint-dependencies = ["starlette>=1.0.1"]
-# nc-py-api 0.30.3 caps filelock at <4 while the ReadWriteLock advisories are
-# fixed only in 4.2.1; the classic FileLock API it uses is unchanged in 4.x.
-override-dependencies = ["filelock>=4.2.1"]
+# nc-py-api 0.30.3 caps filelock at <4 while the advisories are fixed only in
+# 4.x; the classic FileLock API it uses is unchanged there. Two waves set this
+# floor. The first (ReadWriteLock) was fixed in 4.2.1. The second, measured on
+# 11.12.2026 by pip-audit in run 48763978235 and again on 14.12.2026 in run
+# 49212868350 against this branch, holds 30 advisories against 4.2.9
+# (CVE-2026-144333 to CVE-2026-144405) with fix version 4.3.0. They all need a
+# second local account with write access to the lock directory, which an ExApp
+# container does not hand out, but the floor is lifted rather than argued away
+# (owner approval 11.12.2026 for phase-02, 14.12.2026 for this branch).
+override-dependencies = ["filelock>=4.3.0"]
 
 [tool.coverage.report]
 fail_under = 90
