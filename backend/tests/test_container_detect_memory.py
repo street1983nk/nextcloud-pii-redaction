@@ -42,8 +42,12 @@ What is measured in sbx, beside the models (no "memflood" in the name):
   over it (1.25, 1.5 and 2 times the VmPeak of the same architecture, each
   rounded up to a multiple of 256 MiB), the proposal for
   PROFILES["detect"].address_space and the numbers for the wall clock. The
-  proposal is only computed here. Setting it is the owner's decision (task 3):
-  CLAUDE.md says "kein RLIMIT_AS für den torch-Worker" today.
+  proposal is only computed here. The owner set the cap on 2026-12-14 (task 3,
+  AR-02-12): 9728 MiB for both architectures, the arm64 proposal of run
+  49241106942. Since then the measured detect run is the product gate as well:
+  it runs under that cap and has to reach done. A rung of the ladder above the
+  cap of the profile cannot run (the probe may only lower a hard limit the jail
+  set, EPERM otherwise) and is recorded as over_product_cap instead.
 
 Limit of this plan: detect runs only with tests/profile_work.py so far; the
 real detection child comes later. The dummy loads Presidio, the German spaCy
@@ -54,8 +58,9 @@ instead of glossed over:
 1. the peak RSS of the whole detection stack over a real document instead of
    one sentence;
 2. the number and the size of the chunks per page;
-3. the behaviour of 300 pages against the wall clock of 1800 s (only projected
-   here, from the 8 to 11 s per page of the research, never measured);
+3. the behaviour of 300 pages against the wall clock of the profile (3600 s
+   since 2026-12-14, 1800 s before; only projected here, from the 8 to 11 s per
+   page of the research, never measured);
 4. the effect of an address space cap on the batch size of GLiNER2;
 5. the need value for memory_guard.NEED["detect"], which does not exist today.
 
@@ -125,7 +130,7 @@ FLOOD_HARD_LIMIT_MIB: Final = 8192
 FLOOD_STEP_MIB: Final = 64
 # Long enough for the parent to read /proc of a child that reached its target.
 FLOOD_HOLD_S: Final = 10.0
-# A test wall clock, not the 1800 s of the profile: the flood is over in seconds.
+# A test wall clock, not the one of the profile: the flood is over in seconds.
 FLOOD_TIMEOUT_S: Final = 60.0
 # The positive control: far under the flood, so the allocation is refused early.
 CAPPED_CAP_MIB: Final = 256
@@ -135,6 +140,8 @@ LADDER_FACTORS: Final = (1.25, 1.5, 2.0)
 # The factor of the proposal and of the gated rung of the ladder.
 PROPOSAL_FACTOR: Final = 1.5
 GATED_FACTOR: Final = 2.0
+# The word of a rung that cannot run, because its cap is above the cap of the profile.
+OVER_PRODUCT_CAP: Final = "over_product_cap"
 # How often the parent reads the headroom while the flood runs.
 WATCH_S: Final = 0.05
 DETECT_TIMEOUT_S: Final = 120.0
@@ -198,6 +205,11 @@ def cap_mib_over(vmpeak_kb: int, factor: float, grid_mib: int = GRID_MIB) -> int
 def ladder_caps_mib(vmpeak_kb: int) -> tuple[int, ...]:
     """The rungs of the ladder: LADDER_FACTORS times the VmPeak, each rounded up to the grid."""
     return tuple(cap_mib_over(vmpeak_kb, factor) for factor in LADDER_FACTORS)
+
+
+def rung_runs(cap_mib: int, product_cap: int | None) -> bool:
+    """Whether a rung can run in the jail: the probe may lower the hard limit of the profile, never raise it."""
+    return product_cap is None or cap_mib * MIB <= product_cap
 
 
 def proposal_mib(vmpeaks_kb: Mapping[str, int]) -> int:
@@ -669,15 +681,28 @@ async def test_l_02_12_the_detect_work_peaks_and_the_cap_ladder_answer(
 
     assert sampler.samples >= 1, f"{line}: /proc never showed the detect child"
     assert sampler.processes_peak == 1, f"{line}: the sampled comm matched more than the measured child"
-    assert word == "done", f"{line}: the detect work of the dummy has to run through without a cap"
-    # No cap today: a rung of the ladder is only worth something next to this.
+    # The product gate of the cap (owner 2026-12-14): the detect work runs under
+    # the cap of its profile and still reaches done.
+    assert word == "done", f"{line}: the detect work of the dummy has to run through under the cap of its profile"
     # Both spellings have to agree, the profile and what /proc of the real child
-    # shows, so a measurement never calls a capped run an uncapped one.
-    assert DETECT.address_space is None, f"{line}: the profile of detect carries a cap already"
-    assert as_limit == "unlimited", f"{line}: detect is expected to run without an address space limit"
+    # shows, so a measurement never calls an uncapped run a capped one.
+    product_cap = DETECT.address_space
+    assert product_cap is not None, f"{line}: the profile of detect lost its address space cap"
+    assert as_limit == str(product_cap), f"{line}: /proc of the child does not show the cap of the profile"
 
     rungs: list[dict[str, Any]] = []
     for factor, cap_mib in zip(LADDER_FACTORS, ladder_caps_mib(vmpeak_kb), strict=True):
+        if not rung_runs(cap_mib, product_cap):
+            rungs.append(
+                {
+                    "factor": factor,
+                    "cap_mib": cap_mib,
+                    "word": OVER_PRODUCT_CAP,
+                    "reached_done": None,
+                    "tail": DASH,
+                }
+            )
+            continue
         rung_work = tmp_path / f"{JOBS['ladder']}-{cap_mib}"
         rung_work.mkdir()
         rung_started = time.monotonic()
@@ -717,9 +742,9 @@ async def test_l_02_12_the_detect_work_peaks_and_the_cap_ladder_answer(
         "factor": PROPOSAL_FACTOR,
         "grid_mib": GRID_MIB,
         "proposal_mib": proposal_mib(peaks),
-        # The owner decides whether it is set (task 3 of plan 02-28); CLAUDE.md
-        # says "kein RLIMIT_AS für den torch-Worker" as of today.
+        # Only computed here; the owner set 9728 MiB in profiles.py (2026-12-14).
         "set_here": False,
+        "profile_mib": product_cap // MIB,
     }
     low_s, high_s = projected_s()
     wall_s_now = int(DETECT.wall_s)
@@ -743,4 +768,8 @@ async def test_l_02_12_the_detect_work_peaks_and_the_cap_ladder_answer(
     gated = [rung for rung in rungs if rung["factor"] == GATED_FACTOR]
     report = "\n".join(ladder_lines)
     assert len(gated) == 1, report
-    assert gated[0]["word"] == "done", f"{report}\nan address space cap of twice the VmPeak already breaks torch"
+    # Over the cap of the profile the rung cannot run; the gate is then the
+    # detect run above, which reached done under the lower cap of the profile.
+    assert gated[0]["word"] in {"done", OVER_PRODUCT_CAP}, (
+        f"{report}\nan address space cap of twice the VmPeak already breaks torch"
+    )

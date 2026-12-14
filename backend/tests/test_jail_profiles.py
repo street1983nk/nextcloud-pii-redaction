@@ -43,14 +43,39 @@ def test_cpu_is_the_wall_clock_plus_five_and_core_is_zero(name: str) -> None:
 
 def test_the_wall_clocks_match_the_research_table() -> None:
     walls = {name: profile.wall_s for name, profile in PROFILES.items()}
-    assert walls == {"precheck": 60, "sanitize": 60, "soffice": 120, "render": 60, "ocr": 120, "detect": 1800}
+    assert walls == {"precheck": 60, "sanitize": 60, "soffice": 120, "render": 60, "ocr": 120, "detect": 3600}
 
 
-def test_only_torch_runs_without_an_address_space_limit() -> None:
-    assert PROFILES["detect"].address_space is None
-    assert [name for name, profile in PROFILES.items() if profile.address_space is None] == ["detect"]
+def test_every_profile_has_an_address_space_limit() -> None:
+    assert [name for name, profile in PROFILES.items() if profile.address_space is None] == []
     for name in ("precheck", "sanitize", "render", "ocr"):
         assert PROFILES[name].address_space == GIB
+
+
+# Plan 02-28 (AR-02-12): VmPeak in KiB of the detect work in its jail, sandbox run
+# 49241106942 of 6154e47; the owner set one cap for both architectures on 2026-12-14.
+DETECT_VMPEAK_ARM64_KIB = 6_533_904
+DETECT_VMPEAK_AMD64_KIB = 5_676_924
+
+
+def test_the_detect_cap_is_the_measured_value_of_the_larger_architecture() -> None:
+    cap = PROFILES["detect"].address_space
+    assert cap == 9728 * MIB
+    assert cap == 10_200_547_328
+    assert cap % (256 * MIB) == 0
+    assert cap >= DETECT_VMPEAK_ARM64_KIB * 1024 * 3 // 2
+    assert cap - 256 * MIB < DETECT_VMPEAK_ARM64_KIB * 1024 * 3 // 2  # rounded up by less than one step
+    assert cap > DETECT_VMPEAK_AMD64_KIB * 1024 * 3 // 2  # the arm64 value covers amd64 as well
+    text = Path(profiles.__file__).read_text(encoding="utf-8")
+    for needle in ("VmPeak", "6533904", "5676924", "49241106942", "2026-12-14"):
+        assert needle in text, needle
+
+
+def test_the_detect_wall_clock_covers_the_projection_of_300_pages() -> None:
+    # 300 pages at 8 to 11 s each (research, a projection): 2400 to 3300 s.
+    assert PROFILES["detect"].wall_s == 3600
+    assert PROFILES["detect"].wall_s >= 300 * 11
+    assert PROFILES["detect"].cpu_s == 3605
 
 
 # Quick 261128-st4: VmPeak in KiB of BMBF_BuFI-2024_Hauptband_pdf.odt (arm64, run

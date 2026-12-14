@@ -71,7 +71,8 @@ class Profile:
     name: str
     wall_s: float
     cpu_s: int
-    # None means no address space limit (torch reserves far more than it uses).
+    # None means no address space limit. No profile uses it since plan 02-28:
+    # detect got a measured cap as well (owner 2026-12-14).
     address_space: int | None
     file_size: int
     open_files: int
@@ -160,9 +161,18 @@ PROFILES: Final[Mapping[str, Profile]] = types.MappingProxyType(
         "ocr": _profile(
             "ocr", wall_s=120, address_space=GIB, file_size=512 * MIB, python_child=False, deny_connect=True
         ),
-        # The detector loads torch: no address space limit (CLAUDE.md), half an
-        # hour for a long document, it writes only findings.
-        "detect": _profile("detect", wall_s=1800, address_space=None, file_size=64 * MIB, deny_connect=True),
+        # The detector loads torch and writes only findings.
+        # RLIMIT_AS (AR-02-12), owner 2026-12-14, plan 02-28: 1.5 x the highest
+        # VmPeak of the detect work in its jail, 6533904 kB (arm64; amd64 5676924 kB),
+        # sandbox run 49241106942 of 6154e47, rounded up to a multiple of 256 MiB
+        # = 9728 MiB, one value for both architectures (the amd64 proposal was
+        # 8448 MiB). The ladder of 1.25, 1.5 and 2 x VmPeak reached done on both.
+        # This replaces the old line "no RLIMIT_AS for the torch worker": the
+        # measured torch stack runs through under the cap.
+        # Wall clock 3600 s, owner 2026-12-14: 300 pages at 8 to 11 s each come to
+        # 2400 to 3300 s. That is a projection from the research, not a measurement
+        # of the real detection child, which comes in a later phase.
+        "detect": _profile("detect", wall_s=3600, address_space=9728 * MIB, file_size=64 * MIB, deny_connect=True),
     }
 )
 

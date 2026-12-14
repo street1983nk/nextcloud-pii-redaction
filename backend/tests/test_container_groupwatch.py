@@ -1,7 +1,7 @@
 """Measurements of the group watcher of a child (plan 02-26, L-02-01, threat T-02-05).
 
 The watcher of sandbox/groupwatch.py is supposed to end a fork flood in
-seconds instead of at the wall clock of the profile (60, 120 or 1800 s). This
+seconds instead of at the wall clock of the profile (60, 120 or 3600 s). This
 module measures that in the test stage of the image (sandbox.yml, -m
 container), beside the real server (PID 1) and frpc, through the entry point
 the product uses (workers/child.run_child) and through the product path of a

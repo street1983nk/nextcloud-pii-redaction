@@ -8,7 +8,7 @@ random. No profile sets it and none ever will.
 
 Why the wall clock alone is not enough: the group kill of workers/child.py
 comes when the wall clock of the profile is up, and that is 60 s (render,
-precheck, sanitize), 120 s (soffice, ocr) or 1800 s (detect) in
+precheck, sanitize), 120 s (soffice, ocr) or 3600 s (detect, 1800 s until plan 02-28) in
 sandbox/profiles.py. A taken over child that forks without end holds the pid
 and memory budget of uid 10001 for that whole window; measured in run
 46288391893 (SHA 794f015): 1000 forked children, a group of 1001 processes and

@@ -38,6 +38,7 @@ from tests.test_container_detect_memory import (
     projected_s,
     proposal_mib,
     round_up_mib,
+    rung_runs,
     sampled_interpreter,
     trace_marks,
     work_word,
@@ -126,6 +127,16 @@ def test_the_ladder_has_three_rungs_over_the_measured_peak() -> None:
     for cap in ladder_caps_mib(2_788_120):
         assert cap % GRID_MIB == 0
         assert cap > 2_788_120 // 1024
+
+
+def test_a_rung_over_the_cap_of_the_profile_does_not_run() -> None:
+    # The probe may lower the hard limit the jail set, never raise it (EPERM).
+    product_cap = 9728 * 1024 * 1024
+    assert rung_runs(8448, product_cap)
+    assert rung_runs(9728, product_cap)  # equal is lowering by nothing, allowed
+    assert not rung_runs(9984, product_cap)
+    assert not rung_runs(12800, product_cap)
+    assert rung_runs(12800, None)  # no cap in the profile: every rung runs
 
 
 def test_the_proposal_takes_the_highest_peak_of_both_architectures() -> None:
