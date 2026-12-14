@@ -169,7 +169,7 @@ Plans:
 
 **Wave 15** *(blocked on Wave 14 completion)*
 
-- [ ] 02-28-PLAN.md: L-02-12 Speicherflut im detect-Kind messen, Außenblick auf den Messcontainer (Welle 15)
+- [x] 02-28-PLAN.md: L-02-12 Speicherflut im detect-Kind messen, Außenblick auf den Messcontainer (Welle 15)
 - [ ] 02-39-PLAN.md: L-02-18 fehlende Playwright-Bilder, danach die gemeinsame UI-Abnahme (Welle 15)
 
 **Wave 16** *(blocked on Wave 15 completion)*

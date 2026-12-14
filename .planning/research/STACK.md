@@ -114,7 +114,7 @@ OCRmyPDF 17.13.0 (MPL-2.0) ist gut gepflegt (Ghostscript seit 17.0 optional, Ren
 - Ein Auftrag zur Zeit. Erkennung in einem **Worker-Unterprozess** (spawn), der Presidio + spaCy-Modell der Dokumentsprache + GLiNER2 lädt, die Seiten abarbeitet und endet; danach Schwärzung (wenig RAM), danach LibreOffice, danach Prüfer. Nie Erkenner und LibreOffice gleichzeitig.
 - Start nur bei `headroom >= 4,0 GB + 1 GB Reserve` (Spike 3,96 GB Spitze für den 14-Label-Stapel); Schnellmodus (Presidio + spaCy, 1,4 GB) als ehrlicher Rückfall mit Hinweis, nie stillschweigend. Linux-RSS des Stapels ist **nicht gemessen** (Spike: Windows `peak_wset`), im ersten Container messen und Schwelle danach setzen.
 - `torch.set_num_threads` aus `cpu.max` (Findling `hardware.py`), Standard 2; `torch.inference_mode()`; Stücke bis 600 Zeichen, batch 8 wie im Spike.
-- Kein `RLIMIT_AS` für den torch-Worker (virtueller Speicher von torch/ORT, AV-Begründung); für LibreOffice ist es vertretbar, nach Messung.
+- `RLIMIT_AS` für den torch-Worker (detect): 9728 MiB, einheitlich für beide Architekturen (Leiter-Messung 14.12.2026, Faktor 1,5 auf dem arm64-VmPeak, Lauf 49241106942, Owner-Entscheid in AR-02-12); Wanduhr 3600 s. Für LibreOffice bleibt ein eigenes Limit vertretbar, nach Messung.
 
 ## PHP-App `pii_redaction` (Nextcloud 33 bis 35)
 
