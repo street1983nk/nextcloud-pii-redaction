@@ -1,0 +1,746 @@
+"""Memory flood and address space of the detect child (L-02-12, AR-02-12, T-02-05, plan 02-28).
+
+Owner 11.12.2026, "Nachbessern: jetzt messen": the detect profile sets no
+address space limit, because torch reserves far more virtual memory than it
+uses, and gives a child half an hour of wall clock. Against a memory flood only
+two things work today: the RAM guard before the start, and the OOM killer of
+the kernel. What that really does was never measured.
+
+The flood tests of this module carry "memflood" in their name, and only they
+do. sandbox.yml runs them with -k memflood in the container sbx-mem, which has
+a cgroup memory limit of its own, and excludes them from the run in sbx with
+-k "not memflood". That is where the protection of the suite comes from, not
+from a small flood: the flood is one and a half times the limit on purpose,
+because under the limit the kernel ends nobody and the question "who is killed"
+would stay unanswered. A flood in sbx, which runs without --memory, would call
+the OOM killer of the host, and its first victim could be the server as PID 1
+of that container and with it the whole suite.
+
+What is measured in the capped container:
+
+* l_02_12_cgroup: the limit read out of memory.max inside the container, the
+  headroom of memory_guard and the counters of memory.events before the flood.
+  Without a readable limit the flood does not run at all.
+* l_02_12_flood: the flood in the product jail of detect through run_child,
+  with the peak VmRSS and VmPeak of the child from /proc (PeakSampler of
+  tests/proc_sample.py, read by the parent: in the jail the child cannot read
+  its own /proc, AR-02-12 measured rss=-), the growth of oom and oom_kill, the
+  headroom before, during and after, leftovers, zombies, the heartbeat of the
+  server afterwards and the word "killed".
+* l_02_12_guard: what the RAM guard would have answered for a further render or
+  soffice child while the flood was filling memory. NEED has no entry for
+  detect at all; that is a finding for AR-02-12, not a change of this plan.
+* l_02_12_flood_capped: the positive control of the apparatus. The same flood
+  behind probes/as_cap.py with 256 MiB ends in MemoryError and the growth of
+  oom_kill is exactly 0, so the growth of the flood run comes from the flood
+  and not from the measuring setup.
+
+What is measured in sbx, beside the models (no "memflood" in the name):
+
+* l_02_12_detect_vmpeak, l_02_12_as_ladder, l_02_12_proposal and
+  l_02_12_walltime: the peak address space of the real detect work, three caps
+  over it (1.25, 1.5 and 2 times the VmPeak of the same architecture, each
+  rounded up to a multiple of 256 MiB), the proposal for
+  PROFILES["detect"].address_space and the numbers for the wall clock. The
+  proposal is only computed here. Setting it is the owner's decision (task 3):
+  CLAUDE.md says "kein RLIMIT_AS für den torch-Worker" today.
+
+Limit of this plan: detect runs only with tests/profile_work.py so far; the
+real detection child comes later. The dummy loads Presidio, the German spaCy
+model and GLiNER2 with torch, so it carries the same memory stack, but five
+things stay unmeasurable until the real child exists, and they stay named
+instead of glossed over:
+
+1. the peak RSS of the whole detection stack over a real document instead of
+   one sentence;
+2. the number and the size of the chunks per page;
+3. the behaviour of 300 pages against the wall clock of 1800 s (only projected
+   here, from the 8 to 11 s per page of the research, never measured);
+4. the effect of an address space cap on the batch size of GLiNER2;
+5. the need value for memory_guard.NEED["detect"], which does not exist today.
+
+Lines in the job log, in the house format of the AR measurements (measure_line
+of test_container_ar_risks.py), plus the one line that has to survive the death
+of the container:
+
+    AR-MEASURE ar=L-02-12 key=<key> name=value ...
+    L-02-12 flood started
+"""
+
+import asyncio
+import contextlib
+import json
+import math
+import os
+import sys
+import threading
+import time
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path, PurePosixPath
+from typing import Any, Final
+
+import pytest
+
+from pii_redaction_backend.resources import hardware, memory_guard
+from pii_redaction_backend.sandbox.profiles import PROFILES
+from pii_redaction_backend.workers import child
+from tests.conftest import record_measurement
+from tests.proc_sample import COMM_MAX, PeakSampler
+from tests.test_container_ar_risks import HEARTBEAT, _heartbeat, _say, measure_line
+from tests.test_jail_container import settled_group, settled_zombies
+
+pytestmark = [pytest.mark.container, pytest.mark.linux]
+
+PROBES: Final = Path(__file__).with_name("probes")
+FLOOD: Final = PROBES / "mem_flood.py"
+AS_CAP: Final = PROBES / "as_cap.py"
+WORK_DRIVER: Final = Path(__file__).with_name("profile_work.py")
+TRACE_FILE: Final = "detect-trace.txt"
+PROFILE: Final = "detect"
+DETECT: Final = PROFILES[PROFILE]
+# The gap this module closes; the first token of every measured line.
+GAP: Final = "L-02-12"
+DASH: Final = "-"
+KIB: Final = 1024
+MIB: Final = 1024 * 1024
+
+# Job ids of this module, above the ranges of the other container modules. No
+# product job runs here (run_child is called directly), so they name the work
+# folders and keep the numbering of the container suite readable in /tmp.
+JOBS: Final[Mapping[str, int]] = {
+    "flood": 990_960,
+    "flood_capped": 990_961,
+    "vmpeak": 990_962,
+    "ladder": 990_963,
+}
+
+# The cgroup limit the workflow sets on sbx-mem, as a name only: the test reads
+# the real limit out of memory.max and refuses to flood when the two disagree.
+CAP_ENV: Final = "PII_MEM_CAP_MIB"
+# The ceiling of one flood in this test, under the HARD_LIMIT of the probe.
+FLOOD_CEILING_MIB: Final = 4096
+# HARD_LIMIT of probes/mem_flood.py; the helper test holds the two together.
+FLOOD_HARD_LIMIT_MIB: Final = 8192
+FLOOD_STEP_MIB: Final = 64
+# Long enough for the parent to read /proc of a child that reached its target.
+FLOOD_HOLD_S: Final = 10.0
+# A test wall clock, not the 1800 s of the profile: the flood is over in seconds.
+FLOOD_TIMEOUT_S: Final = 60.0
+# The positive control: far under the flood, so the allocation is refused early.
+CAPPED_CAP_MIB: Final = 256
+# The grid of a measured cap (D-02-13, the soffice cap of plan 02-24).
+GRID_MIB: Final = 256
+LADDER_FACTORS: Final = (1.25, 1.5, 2.0)
+# The factor of the proposal and of the gated rung of the ladder.
+PROPOSAL_FACTOR: Final = 1.5
+GATED_FACTOR: Final = 2.0
+# How often the parent reads the headroom while the flood runs.
+WATCH_S: Final = 0.05
+DETECT_TIMEOUT_S: Final = 120.0
+DETECT_DUMP_EVERY_S: Final = 30.0
+# The RAM guard knows these two kinds; detect is not in NEED (a finding).
+GUARD_KINDS: Final = ("render", "soffice")
+# The projection of the wall clock: 300 pages at 8 to 11 s each (research
+# STACK.md, amd64). A projection, never a measurement of the real child.
+PROJECTION_PAGES: Final = 300
+PAGE_SECONDS: Final = (8, 11)
+# The words the test may answer to "who was killed".
+CHILD: Final = "child"
+SERVER: Final = "server"
+NONE: Final = "none"
+# The same interpreter under a name of its own; see sampled_interpreter.
+ALIAS_NAMES: Final = ("python3.13", "python3")
+
+
+# -- pure helpers (checked without a container in test_container_detect_memory_helpers.py) --------
+
+
+def measured(key: str, fields: Mapping[str, object]) -> str:
+    """One greppable line of this plan, in the house format of the AR measurements (measure_line of 02-29)."""
+    return measure_line(GAP, {"key": key, **fields})
+
+
+def flood_target_mib(
+    limit_mib: int,
+    *,
+    ceiling_mib: int = FLOOD_CEILING_MIB,
+    hard_limit_mib: int = FLOOD_HARD_LIMIT_MIB,
+) -> int:
+    """One and a half times the cgroup limit, capped by the ceiling here and by the probe's hard limit.
+
+    Over the limit on purpose: that is where the kernel ends a process of the
+    cgroup. A flood under the limit would leave oom_kill at 0 and answer
+    nothing. Both caps are arguments so each branch has a case of its own.
+    """
+    if limit_mib <= 0:
+        msg = f"a flood needs a readable cgroup limit, got {limit_mib} MiB"
+        raise ValueError(msg)
+    return min(limit_mib + limit_mib // 2, ceiling_mib, hard_limit_mib)
+
+
+def round_up_mib(value_mib: int, grid_mib: int = GRID_MIB) -> int:
+    """The smallest multiple of the grid that is not below the value."""
+    if value_mib <= 0 or grid_mib <= 0:
+        msg = f"a cap is rounded up from a positive value on a positive grid, got {value_mib} on {grid_mib}"
+        raise ValueError(msg)
+    return -(-value_mib // grid_mib) * grid_mib
+
+
+def cap_mib_over(vmpeak_kb: int, factor: float, grid_mib: int = GRID_MIB) -> int:
+    """A cap this factor over a measured VmPeak, rounded up to the grid."""
+    if vmpeak_kb <= 0:
+        msg = f"a cap needs a measured VmPeak, got {vmpeak_kb} kB"
+        raise ValueError(msg)
+    return round_up_mib(math.ceil(vmpeak_kb * factor / KIB), grid_mib)
+
+
+def ladder_caps_mib(vmpeak_kb: int) -> tuple[int, ...]:
+    """The rungs of the ladder: LADDER_FACTORS times the VmPeak, each rounded up to the grid."""
+    return tuple(cap_mib_over(vmpeak_kb, factor) for factor in LADDER_FACTORS)
+
+
+def proposal_mib(vmpeaks_kb: Mapping[str, int]) -> int:
+    """The proposal for PROFILES["detect"].address_space: the grid step over PROPOSAL_FACTOR times the highest peak."""
+    usable = {arch: value for arch, value in vmpeaks_kb.items() if value > 0}
+    if not usable:
+        msg = "a proposal needs at least one measured VmPeak"
+        raise ValueError(msg)
+    return cap_mib_over(max(usable.values()), PROPOSAL_FACTOR)
+
+
+def event_growth(before: Mapping[str, int] | None, after: Mapping[str, int] | None, name: str) -> int | None:
+    """How much one counter of memory.events grew, or None when a reading is missing (cgroup v1)."""
+    if before is None or after is None:
+        return None
+    if name not in before or name not in after:
+        return None
+    return after[name] - before[name]
+
+
+def killed_word(*, child_failed: bool, oom_kill_growth: int | None, heartbeat_ok: bool) -> str:
+    """Who the kernel ended: the server, the child, or nobody.
+
+    The server comes first: a heartbeat that stays away is the worse finding
+    and must never be covered by a child that died as well. Only a child that
+    did not end with success, in a cgroup whose oom_kill grew, counts as killed
+    by the kernel; everything else is "none" and says the flood found no end.
+    """
+    if not heartbeat_ok:
+        return SERVER
+    if child_failed and (oom_kill_growth or 0) >= 1:
+        return CHILD
+    return NONE
+
+
+def sampled_interpreter(executable: str, exists: Callable[[str], bool] = os.path.exists) -> str | None:
+    """The same interpreter under a name no other process of this container carries, or None.
+
+    Why: the server (PID 1) and pytest itself both run /app/.venv/bin/python, so
+    /proc shows three processes whose comm is "python", and a peak read by comm
+    alone would not be the peak of the child. The venv carries the very same
+    interpreter under python3.13 and python3 as well, and one of those names
+    belongs to the measured child alone. processes_peak == 1 of the sampler is
+    the proof per run, so a name that turned out not to be unique fails the
+    test instead of quietly mixing three processes into one peak.
+    """
+    folder = PurePosixPath(executable).parent
+    own = PurePosixPath(executable).name
+    for name in ALIAS_NAMES:
+        if name == own:
+            continue
+        candidate = str(folder / name)
+        if exists(candidate):
+            return candidate
+    return None
+
+
+def comm_of_path(path: str) -> str:
+    """The comm the kernel gives a process started from this path: the file name, cut at COMM_MAX."""
+    return PurePosixPath(path).name[:COMM_MAX]
+
+
+def trace_marks(text: str) -> list[str]:
+    """The step words of the MARK lines of a detect trace, in order."""
+    marks: list[str] = []
+    for line in text.splitlines():
+        if not line.startswith("MARK "):
+            continue
+        for part in line.split():
+            if part.startswith("step="):
+                marks.append(part.removeprefix("step="))
+    return marks
+
+
+def extract_ms(text: str) -> int | None:
+    """The milliseconds of the last EXTRACT line of a detect trace, or None when there is none."""
+    found = None
+    for line in text.splitlines():
+        if not line.startswith("EXTRACT ms="):
+            continue
+        rest = line.removeprefix("EXTRACT ms=").strip()
+        if rest.isdigit():
+            found = int(rest)
+    return found
+
+
+def work_word(end: str, marks: Sequence[str]) -> str:
+    """One word for how the work ended: the step it raised in, done, or the end word of the child."""
+    if marks and marks[-1].startswith("raised:"):
+        return marks[-1]
+    if end == "ok" and "done" in marks:
+        return "done"
+    return end
+
+
+def projected_s(pages: int = PROJECTION_PAGES) -> tuple[int, int]:
+    """The projected seconds for that many pages, from the 8 to 11 s per page of the research."""
+    return (pages * PAGE_SECONDS[0], pages * PAGE_SECONDS[1])
+
+
+def guard_answer(headroom: int | None, kind: str) -> bool:
+    """What the RAM guard would have said for one further child of this kind: its need plus the reserve."""
+    return memory_guard.admits(headroom, need=memory_guard.NEED[kind] + memory_guard.RESERVE)
+
+
+# -- container helpers ----------------------------------------------------------------------------
+
+
+@dataclass(slots=True)
+class HeadroomWatch:
+    """The headroom of the cgroup while a child runs: the lowest reading, the highest, and how often it was read.
+
+    A reading that cannot be had is not a zero: samples says how often one came
+    back at all, and lowest stays None when none did.
+    """
+
+    interval_s: float = WATCH_S
+    lowest: int | None = None
+    highest: int | None = None
+    samples: int = 0
+    _stop: threading.Event = field(default_factory=threading.Event)
+    _thread: threading.Thread | None = None
+
+    def __enter__(self) -> "HeadroomWatch":
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=5)
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            self.sample()
+            self._stop.wait(self.interval_s)
+
+    def sample(self) -> None:
+        value = memory_guard.headroom_bytes()
+        if value is None:
+            return
+        self.samples += 1
+        self.lowest = value if self.lowest is None else min(self.lowest, value)
+        self.highest = value if self.highest is None else max(self.highest, value)
+
+
+def _interpreter() -> str:
+    """The interpreter the measured child is started from; a test without a unique name is no measurement."""
+    alias = sampled_interpreter(sys.executable)
+    if alias is None:
+        pytest.fail(
+            f"no second name of {sys.executable} in its folder ({', '.join(ALIAS_NAMES)}): "
+            "/proc could not tell the child from the server and from pytest"
+        )
+    return alias
+
+
+def _cgroup_limit_mib() -> int:
+    """The memory limit of this cgroup in MiB; without one no flood runs here."""
+    limit = hardware.memory_limit(hardware.CGROUP_ROOT)
+    if limit is None:
+        pytest.fail(
+            "memory.max of this cgroup names no limit: a flood without a cgroup limit would call the OOM "
+            "killer of the host and could end the server (PID 1) and the whole suite. Run these tests only "
+            "in the memory capped container sbx-mem (sandbox.yml, -k memflood)."
+        )
+    return limit // MIB
+
+
+def _declared_cap_mib() -> int:
+    """The limit the workflow says it set, as a counter check against memory.max."""
+    raw = os.environ.get(CAP_ENV, "")
+    if not raw.isdigit() or int(raw) <= 0:
+        pytest.fail(
+            f"{CAP_ENV} names no limit: these tests belong in the memory capped container sbx-mem only "
+            '(sandbox.yml runs them with -k memflood and excludes them elsewhere with -k "not memflood")'
+        )
+    return int(raw)
+
+
+def _answer(out: Path) -> dict[str, Any] | None:
+    """The last answer the probe wrote, or None when it never got to write one."""
+    try:
+        return json.loads(out.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+async def _end_of(args: list[str], work: Path, *, timeout_s: float, read: tuple[str, ...] = ()) -> dict[str, object]:
+    """Run one child in the product jail of detect and say how it ended: word, exit code, signal, stderr tail."""
+    try:
+        await child.run_child(
+            args,
+            profile=PROFILE,
+            cwd=work,
+            read=read,
+            write=(str(work),),
+            timeout_s=timeout_s,
+            diagnose=True,
+        )
+    except child.ChildFailed as failed:
+        word = f"signal:{failed.signal}" if failed.signal is not None else f"exit:{failed.exit_code}"
+        return {"end": word, "exit": failed.exit_code, "signal": failed.signal, "tail": failed.stderr_tail or DASH}
+    except child.ChildTimeout:
+        return {"end": "timeout", "exit": None, "signal": None, "tail": DASH}
+    return {"end": "ok", "exit": 0, "signal": None, "tail": DASH}
+
+
+def _flood_args(interpreter: str, target_mib: int, out: Path, *, cap_mib: int | None = None) -> list[str]:
+    """The flood command, optionally behind the cap probe (the positive control of the apparatus)."""
+    flood = [interpreter, "-I", str(FLOOD), str(target_mib), str(FLOOD_STEP_MIB), str(out), str(FLOOD_HOLD_S)]
+    if cap_mib is None:
+        return flood
+    return [sys.executable, "-I", str(AS_CAP), str(cap_mib * MIB), *flood]
+
+
+def _work_args(interpreter: str, models: Path, out: Path, *, cap_mib: int | None = None) -> list[str]:
+    """The real detect work of profile_work.py, optionally behind the cap probe."""
+    work = [interpreter, "-I", str(WORK_DRIVER), "detect", str(models), str(out), str(DETECT_DUMP_EVERY_S)]
+    if cap_mib is None:
+        return work
+    return [sys.executable, "-I", str(AS_CAP), str(cap_mib * MIB), *work]
+
+
+def _trace_text(out: Path) -> str:
+    text = ""
+    with contextlib.suppress(OSError):
+        text = (out / TRACE_FILE).read_text(encoding="ascii", errors="replace")
+    return text
+
+
+def _models_or_skip() -> Path:
+    models = Path(os.environ.get("PII_MODELS", "/models"))
+    if not (models / "gliner2").is_dir():
+        pytest.skip("no models for detect")
+    return models
+
+
+async def _beat() -> tuple[bool, int | None]:
+    """Whether the server still answers over its socket, and in how many ms.
+
+    A server the kernel has ended answers with a broken connection, not with a
+    word. That is a measured "no", not a crash of the measurement: the flood
+    test has to get as far as writing its line. The outside step of sandbox.yml
+    is what really proves this case, because nothing inside the container can
+    be written once its PID 1 is gone.
+    """
+    try:
+        answer, ms = await asyncio.to_thread(_heartbeat)
+    # Any failure of the call is a server that no longer answers.
+    except Exception:
+        return False, None
+    return answer == HEARTBEAT, ms
+
+
+async def _left_and_zombies(answer: Mapping[str, Any] | None) -> tuple[list[int], list[int]]:
+    """What the group of the probe left behind, and the zombies of this uid."""
+    pgid = answer.get("pgid") if answer else None
+    left = await asyncio.to_thread(settled_group, int(pgid)) if isinstance(pgid, int) else []
+    found = await asyncio.to_thread(settled_zombies)
+    return left, found
+
+
+async def _flood_run(
+    interpreter: str,
+    target_mib: int,
+    work: Path,
+    *,
+    cap_mib: int | None,
+) -> dict[str, Any]:
+    """One flood: the events and the headroom around it, the peaks of the child, the end, and what is left."""
+    out = work / "flood.json"
+    before = memory_guard.memory_events()
+    headroom_before = memory_guard.headroom_bytes()
+    started = time.monotonic()
+    with PeakSampler(comm=comm_of_path(interpreter)) as sampler, HeadroomWatch() as watch:
+        end = await _end_of(_flood_args(interpreter, target_mib, out, cap_mib=cap_mib), work, timeout_s=FLOOD_TIMEOUT_S)
+    elapsed_ms = round((time.monotonic() - started) * 1000)
+    after = memory_guard.memory_events()
+    headroom_after = memory_guard.headroom_bytes()
+    answer = _answer(out)
+    heartbeat_ok, heartbeat_ms = await _beat()
+    left, zombies = await _left_and_zombies(answer)
+    return {
+        "target_mib": target_mib,
+        "cap_mib": cap_mib,
+        "end": end["end"],
+        "exit": end["exit"],
+        "signal": end["signal"],
+        "tail": end["tail"],
+        "total_mib": answer.get("total_mib") if answer else None,
+        "steps": answer.get("steps") if answer else None,
+        "probe_error": (answer.get("error") if answer else None) or DASH,
+        "probe_done": answer.get("done") if answer else None,
+        "vmhwm_kb": sampler.vmhwm_kb,
+        "vmpeak_kb": sampler.vmpeak_kb,
+        "as_limit": ",".join(sorted(sampler.as_limits)) or DASH,
+        "samples": sampler.samples,
+        "processes_peak": sampler.processes_peak,
+        "oom_growth": event_growth(before, after, "oom"),
+        "oom_kill_growth": event_growth(before, after, "oom_kill"),
+        "events_before": before,
+        "events_after": after,
+        "headroom_before": headroom_before,
+        "headroom_low": watch.lowest,
+        "headroom_high": watch.highest,
+        "headroom_after": headroom_after,
+        "headroom_samples": watch.samples,
+        "heartbeat_ok": heartbeat_ok,
+        "heartbeat_ms": heartbeat_ms,
+        "left": len(left),
+        "zombies": len(zombies),
+        "elapsed_ms": elapsed_ms,
+    }
+
+
+def _flood_fields(run: Mapping[str, Any]) -> dict[str, object]:
+    """The tokens of one flood for the job log, without the two whole event mappings."""
+    skip = {"events_before", "events_after", "tail"}
+    return {name: value for name, value in run.items() if name not in skip}
+
+
+# -- L-02-12: the cgroup limit, read before any flood ----------------------------------------------
+
+
+def test_l_02_12_memflood_the_cgroup_limit_is_read_before_any_flood(capsys: pytest.CaptureFixture[str]) -> None:
+    """The limit, the headroom and the event counters of the capped container, as numbers."""
+    declared_mib = _declared_cap_mib()
+    limit_mib = _cgroup_limit_mib()
+    headroom = memory_guard.headroom_bytes()
+    events = memory_guard.memory_events()
+    facts: dict[str, Any] = {
+        "declared_mib": declared_mib,
+        "limit_mib": limit_mib,
+        "headroom_bytes": headroom,
+        "oom": (events or {}).get("oom"),
+        "oom_kill": (events or {}).get("oom_kill"),
+        "events": events,
+        "cgroup": hardware.detect().cgroup,
+    }
+    line = measured("l_02_12_cgroup", {name: value for name, value in facts.items() if name != "events"})
+    _say(capsys, line)
+    record_measurement("l_02_12_cgroup", facts)
+
+    # The workflow says what it set, the kernel says what it is: two spellings
+    # of the same number, so a container started without the cap is never
+    # measured as if it had one.
+    assert limit_mib == declared_mib, line
+    assert events is not None, f"{line}: no memory.events, so no oom_kill can be counted (cgroup v1?)"
+    assert headroom is not None, line
+
+
+# -- L-02-12: the flood in the product jail of detect ----------------------------------------------
+
+
+async def test_l_02_12_memflood_a_flood_in_the_detect_jail_ends_at_the_oom_killer(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """One and a half times the cgroup limit in the detect jail: who the kernel ends, and what is left."""
+    interpreter = _interpreter()
+    target_mib = flood_target_mib(_cgroup_limit_mib())
+    work = tmp_path / str(JOBS["flood"])
+    work.mkdir()
+
+    # Before the first allocation and flushed: the measuring step of
+    # sandbox.yml tees its output into a file on the runner, so this line
+    # outlives the container even if the kernel ends its server. A missing
+    # line is a finding of its own (killed=before_flood of the outside step).
+    _say(capsys, "L-02-12 flood started")
+    run = await _flood_run(interpreter, target_mib, work, cap_mib=None)
+    run["killed"] = killed_word(
+        child_failed=run["end"] != "ok",
+        oom_kill_growth=run["oom_kill_growth"],
+        heartbeat_ok=bool(run["heartbeat_ok"]),
+    )
+    guard = {
+        "need_bytes": {kind: memory_guard.NEED[kind] + memory_guard.RESERVE for kind in GUARD_KINDS},
+        "detect_in_need": PROFILE in memory_guard.NEED,
+        **{
+            f"{kind}_{when}": guard_answer(run[f"headroom_{when}"], kind)
+            for kind in GUARD_KINDS
+            for when in ("before", "low", "after")
+        },
+    }
+    line = measured("l_02_12_flood", _flood_fields(run))
+    guard_line = measured("l_02_12_guard", {name: value for name, value in guard.items() if name != "need_bytes"})
+    _say(capsys, line, guard_line)
+    record_measurement("l_02_12_flood", run)
+    record_measurement("l_02_12_guard", guard)
+
+    assert run["samples"] >= 1, f"{line}: /proc never showed the child, so no peak of it was read"
+    assert run["processes_peak"] == 1, f"{line}: the sampled comm matched more than the measured child"
+    assert (run["oom_kill_growth"] or 0) >= 1, f"{line}: the flood never reached the OOM killer of the cgroup"
+    assert run["end"] != "ok", f"{line}: the child survived a flood over the cgroup limit"
+    assert run["heartbeat_ok"], f"{line}: the server of the capped container no longer answers"
+    assert run["left"] == 0, line
+    assert run["zombies"] == 0, line
+
+
+async def test_l_02_12_memflood_the_same_flood_under_a_small_cap_never_reaches_the_oom_killer(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Positive control: with 256 MiB of address space in front, the allocation is refused and oom_kill stays put.
+
+    Without it the growth of oom_kill in the flood above would prove nothing:
+    it could come from the measuring setup instead of from the flood. The
+    apparatus has to tell a refused allocation from a kill by the kernel.
+    """
+    interpreter = _interpreter()
+    target_mib = flood_target_mib(_cgroup_limit_mib())
+    work = tmp_path / str(JOBS["flood_capped"])
+    work.mkdir()
+
+    run = await _flood_run(interpreter, target_mib, work, cap_mib=CAPPED_CAP_MIB)
+    line = measured("l_02_12_flood_capped", _flood_fields(run))
+    _say(capsys, line)
+    record_measurement("l_02_12_flood_capped", run)
+
+    refused = run["probe_error"] == "MemoryError" or run["end"] != "ok"
+    assert refused, f"{line}: neither the probe nor the child reported a refused allocation"
+    assert run["oom_kill_growth"] == 0, f"{line}: a capped run must never reach the OOM killer"
+    assert run["left"] == 0, line
+    assert run["zombies"] == 0, line
+
+
+# -- L-02-12: the address space of the real detect work, and the cap ladder -------------------------
+
+
+async def test_l_02_12_the_detect_work_peaks_and_the_cap_ladder_answer(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """VmPeak of the real detect work in its jail, three caps over it, the proposal and the wall clock numbers."""
+    models = _models_or_skip()
+    interpreter = _interpreter()
+    comm = comm_of_path(interpreter)
+    work = tmp_path / str(JOBS["vmpeak"])
+    work.mkdir()
+
+    started = time.monotonic()
+    with PeakSampler(comm=comm) as sampler:
+        end = await _end_of(
+            _work_args(interpreter, models, work),
+            work,
+            timeout_s=DETECT_TIMEOUT_S,
+            read=(str(models),),
+        )
+    elapsed_ms = round((time.monotonic() - started) * 1000)
+    text = _trace_text(work)
+    marks = trace_marks(text)
+    word = work_word(str(end["end"]), marks)
+    vmpeak_kb = sampler.vmpeak_kb
+    as_limit = ",".join(sorted(sampler.as_limits)) or DASH
+    plain: dict[str, Any] = {
+        "end": end["end"],
+        "word": word,
+        "ms": elapsed_ms,
+        "extract_ms": extract_ms(text),
+        "vmpeak_kb": vmpeak_kb,
+        "vmhwm_kb": sampler.vmhwm_kb,
+        "as_limit": as_limit,
+        "samples": sampler.samples,
+        "processes_peak": sampler.processes_peak,
+        "marks": ",".join(marks) or DASH,
+    }
+    line = measured("l_02_12_detect_vmpeak", plain)
+    _say(capsys, line)
+    record_measurement("l_02_12_detect_vmpeak", plain)
+
+    assert sampler.samples >= 1, f"{line}: /proc never showed the detect child"
+    assert sampler.processes_peak == 1, f"{line}: the sampled comm matched more than the measured child"
+    assert word == "done", f"{line}: the detect work of the dummy has to run through without a cap"
+    # No cap today: a rung of the ladder is only worth something next to this.
+    # Both spellings have to agree, the profile and what /proc of the real child
+    # shows, so a measurement never calls a capped run an uncapped one.
+    assert DETECT.address_space is None, f"{line}: the profile of detect carries a cap already"
+    assert as_limit == "unlimited", f"{line}: detect is expected to run without an address space limit"
+
+    rungs: list[dict[str, Any]] = []
+    for factor, cap_mib in zip(LADDER_FACTORS, ladder_caps_mib(vmpeak_kb), strict=True):
+        rung_work = tmp_path / f"{JOBS['ladder']}-{cap_mib}"
+        rung_work.mkdir()
+        rung_started = time.monotonic()
+        with PeakSampler(comm=comm) as rung_sampler:
+            rung_end = await _end_of(
+                _work_args(interpreter, models, rung_work, cap_mib=cap_mib),
+                rung_work,
+                timeout_s=DETECT_TIMEOUT_S,
+                read=(str(models),),
+            )
+        rung_text = _trace_text(rung_work)
+        rung_marks = trace_marks(rung_text)
+        rungs.append(
+            {
+                "factor": factor,
+                "cap_mib": cap_mib,
+                "end": rung_end["end"],
+                "exit": rung_end["exit"],
+                "signal": rung_end["signal"],
+                "word": work_word(str(rung_end["end"]), rung_marks),
+                "ms": round((time.monotonic() - rung_started) * 1000),
+                "extract_ms": extract_ms(rung_text),
+                "vmhwm_kb": rung_sampler.vmhwm_kb,
+                "vmpeak_kb": rung_sampler.vmpeak_kb,
+                "as_limit": ",".join(sorted(rung_sampler.as_limits)) or DASH,
+                "samples": rung_sampler.samples,
+                "reached_done": "done" in rung_marks,
+                "marks": ",".join(rung_marks) or DASH,
+                "tail": rung_end["tail"],
+            }
+        )
+
+    ladder_lines = [measured("l_02_12_as_ladder", {k: v for k, v in rung.items() if k != "tail"}) for rung in rungs]
+    peaks = {hardware.detect().architecture: vmpeak_kb}
+    proposal: dict[str, Any] = {
+        "vmpeak_kb": peaks,
+        "factor": PROPOSAL_FACTOR,
+        "grid_mib": GRID_MIB,
+        "proposal_mib": proposal_mib(peaks),
+        # The owner decides whether it is set (task 3 of plan 02-28); CLAUDE.md
+        # says "kein RLIMIT_AS für den torch-Worker" as of today.
+        "set_here": False,
+    }
+    low_s, high_s = projected_s()
+    wall_s_now = int(DETECT.wall_s)
+    walltime: dict[str, Any] = {
+        "dummy_ms": elapsed_ms,
+        "extract_ms": extract_ms(text),
+        "wall_s_now": wall_s_now,
+        "projection_pages": PROJECTION_PAGES,
+        "projection_s_per_page": f"{PAGE_SECONDS[0]}-{PAGE_SECONDS[1]}",
+        "projection_s": f"{low_s}-{high_s}",
+        "projection_over_wall": high_s > wall_s_now,
+        "is_projection": True,
+    }
+    proposal_line = measured("l_02_12_proposal", {k: v for k, v in proposal.items() if k != "vmpeak_kb"})
+    walltime_line = measured("l_02_12_walltime", walltime)
+    _say(capsys, *ladder_lines, proposal_line, walltime_line)
+    record_measurement("l_02_12_as_ladder", rungs)
+    record_measurement("l_02_12_proposal", proposal)
+    record_measurement("l_02_12_walltime", walltime)
+
+    gated = [rung for rung in rungs if rung["factor"] == GATED_FACTOR]
+    report = "\n".join(ladder_lines)
+    assert len(gated) == 1, report
+    assert gated[0]["word"] == "done", f"{report}\nan address space cap of twice the VmPeak already breaks torch"
