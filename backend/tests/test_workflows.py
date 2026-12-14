@@ -1358,6 +1358,25 @@ MEM_TEE = 'tee "${RUNNER_TEMP}/memflood.log"'
 MEM_PIPEFAIL = "set -o pipefail"
 
 
+def _branches(step: str) -> list[str]:
+    """The if/elif lines of a shell step, comments left out.
+
+    The verdict of the outside step may rest on Running and on nothing else.
+    Docker sets State.OOMKilled as soon as any process in the cgroup is taken,
+    the child included, which is the very case this measurement provokes; run
+    49216834798 reported oom_killed=true next to running=true and a heartbeat
+    that answered. A branch that reads OOMKilled therefore calls every correct
+    measurement killed=server. Looked for in the branches, not in the whole
+    step, because the field stays in the printed line and in the file as
+    evidence that an OOM event happened.
+    """
+    return [
+        line.strip()
+        for line in step.splitlines()
+        if line.strip().startswith(("if [", "elif [")) and not line.strip().startswith("#")
+    ]
+
+
 def outside_watch_problems(source: str) -> list[str]:
     """The only evidence that can survive the death of the container: read from the runner, after the measurement.
 
@@ -1391,6 +1410,8 @@ def outside_watch_problems(source: str) -> list[str]:
         found.append("the outside step leaves no measurement file on the runner")
     if OUTSIDE_COPY not in step:
         found.append("the measurements of the capped container are never copied out of it")
+    if any("oom_killed" in branch for branch in _branches(step)):
+        found.append("the outside step decides who was killed from OOMKilled")
     if source.find(f"- name: {MEM_MEASURE_STEP}") > source.find(f"- name: {MEM_OUTSIDE_STEP}"):
         found.append("the outside step runs before the measurement")
     return found
@@ -1419,6 +1440,11 @@ def test_self_the_outside_watch_rules_fire() -> None:
     assert outside_watch_problems(loose) == [
         "the measuring step does not tee its output onto the runner under pipefail"
     ]
+    from_oom = source.replace(
+        '          elif [ "${running}" != "true" ]; then\n            killed=server\n',
+        '          elif [ "${oom_killed}" = "true" ] || [ "${running}" != "true" ]; then\n            killed=server\n',
+    )
+    assert outside_watch_problems(from_oom) == ["the outside step decides who was killed from OOMKilled"]
     no_tee = source.replace(f" 2>&1 | {MEM_TEE}", "")
     assert outside_watch_problems(no_tee) == [
         "the measuring step does not tee its output onto the runner under pipefail"

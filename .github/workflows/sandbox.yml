@@ -326,9 +326,19 @@ jobs:
             grep -Eq "passed|failed|error|no tests ran" "${RUNNER_TEMP}/memflood.log" && test_ended=true
             grep -q "killed=child" "${RUNNER_TEMP}/memflood.log" && child_line=true
           fi
+          # Who the kernel took is decided by Running alone, never by
+          # OOMKilled. Docker sets State.OOMKilled as soon as ANY process in
+          # the container's cgroup is taken, and taking the child is exactly
+          # what this measurement provokes: run 49216834798 reported
+          # oom_killed=true together with running=true, exit_code=0 and a
+          # heartbeat that answered in 31 ms. Reading OOMKilled as "the server
+          # died" therefore turned every correct measurement into killed=server
+          # and made the child branch unreachable. OOMKilled stays in the line
+          # and in the file as evidence that an OOM event happened here; it
+          # says nothing about whom it hit.
           if [ "${flood_started}" != "true" ]; then
             killed=before_flood
-          elif [ "${oom_killed}" = "true" ] || [ "${running}" != "true" ]; then
+          elif [ "${running}" != "true" ]; then
             killed=server
           elif [ "${test_ended}" != "true" ]; then
             killed=other
