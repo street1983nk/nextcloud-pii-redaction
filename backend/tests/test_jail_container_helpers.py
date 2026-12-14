@@ -18,7 +18,15 @@ import pytest
 from tests import canaries
 from tests.conftest import CORPUS_ENV, load_mounted_corpus
 from tests.test_canary_hygiene import plaintext_hits
-from tests.test_jail_container import PAGE_BREAK, PAGES, PROBE, docx_with_pages, expected_limits, vm_values
+from tests.test_jail_container import (
+    PAGE_BREAK,
+    PAGES,
+    PROBE,
+    _own_address_space,
+    docx_with_pages,
+    expected_limits,
+    vm_values,
+)
 
 CANARY = "probe-canary-not-real"
 # What the probe is allowed to answer about the canary: its fingerprint, never the value (L-02-15).
@@ -152,8 +160,17 @@ def test_expected_limits_follow_the_profile() -> None:
 
 @pytest.mark.skipif(sys.platform == "win32", reason="no rlimits on Windows")
 def test_without_an_address_space_limit_the_child_keeps_the_parents() -> None:
-    # The probe asks getrlimit on its own: an independent route to the same value.
-    assert expected_limits("detect")["AS"] == _probe()._limits()["AS"]
+    # Since 02-28 every shipped profile carries an address space cap (detect was
+    # the last one without), so the None path of jail.limits is proven on a
+    # synthetic profile: its plan names no RLIMIT_AS, and what such a child
+    # keeps is the parent's own value, which the probe reads with getrlimit on
+    # its own: an independent route to the same value.
+    from pii_redaction_backend.sandbox import jail
+    from pii_redaction_backend.sandbox.profiles import _profile
+
+    bare = _profile("bare", wall_s=1, address_space=None, file_size=1)
+    assert all(name != "RLIMIT_AS" for name, _ in jail.limits(bare))
+    assert _probe()._limits()["AS"] == _own_address_space()
 
 
 def test_the_mounted_corpus_fails_loudly_without_its_variable(tmp_path: Path) -> None:
