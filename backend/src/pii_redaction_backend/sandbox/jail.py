@@ -15,10 +15,13 @@ replaces itself with the command through os.execv:
    pressure in the cgroup the kernel shall pick the child, never the server,
    which runs as PID 1 in the same cgroup. Measured in plan 02-28 without it,
    two of three flood runs ended with the child killed and one with pytest
-   killed. Raising the value needs no right; lowering it below the lowest
-   value ever set needs CAP_SYS_RESOURCE, which the container does not have.
-   The value is read back, and a value other than 1000 ends the jail with
-   exit 71. It comes before Landlock, which closes /proc for the child;
+   killed. Raising the value needs no right. Lowering it is allowed down to
+   the value a CAP_SYS_RESOURCE process set last (0 in the container) and
+   needs that capability below it (fs/proc/base.c, __set_oom_adj); so the
+   kernel alone would let a taken-over child go back to 0, level with the
+   server. In the jail Landlock closes /proc, so the child cannot write the
+   file at all. The value is read back, and a value other than 1000 ends the
+   jail with exit 71. It comes before Landlock for that very reason;
 3. PR_SET_NO_NEW_PRIVS, so no set-uid program can gain rights later;
 4. Landlock: read only the system paths of the profile plus the job paths,
    write only the job paths, and create a Unix socket only in the socket

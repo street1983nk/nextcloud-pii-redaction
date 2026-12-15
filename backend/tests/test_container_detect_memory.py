@@ -64,6 +64,14 @@ Added by plan 02-41 (owner 2026-12-14 in AR-02-12, "Ja, umsetzen"):
   one of the six profiles (in sbx, no "memflood" in the name). The parent
   sees exactly 1000, and the probe fails to write 0. In the jail it is
   Landlock that refuses the write: /proc is in no write path of a profile.
+* l_02_12_oom_adj_unjailed: the same probe outside the jail measures the
+  kernel rule itself (owner 2026-12-15, variant A). Without
+  CAP_SYS_RESOURCE a process may lower its value down to oom_score_adj_min,
+  the value a privileged process set last (0 here), and not below: 500 then
+  0 goes through, 500 then -1 fails with PermissionError:13 (fs/proc/base.c
+  __set_oom_adj, Documentation/filesystems/proc.rst). So outside Landlock a
+  taken-over child could go back to 0, level with the server, never below
+  it; that is the residual risk on a host without Landlock (T-02-62).
 * the rung at BOUNDARY_FACTOR (1.0) times the VmPeak, the first entry of
   l_02_12_as_ladder, without a gate: whether detect still runs through at
   its own peak or at which step it fails. Its cap is the VmPeak in whole MiB,
@@ -184,6 +192,12 @@ PAGE_SECONDS: Final = (8, 11)
 FLOOD_REPEATS: Final = 5
 # What the jail writes to /proc/self/oom_score_adj of every child (jail.OOM_SCORE_ADJ).
 CHILD_OOM_SCORE_ADJ: Final = 1000
+# The value of the server; the jailed probe tries to go back to it.
+SERVER_OOM_SCORE_ADJ: Final = 0
+# The unjailed counter check: raise to this, then lower to 0 (allowed) and to -1 (below the minimum).
+UNJAILED_RAISE_TO: Final = 500
+UNJAILED_BELOW_MIN: Final = -1
+REFUSED_EACCES: Final = "PermissionError:13"
 # How long the oom_adj probe holds, so the parent can read /proc of it.
 OOM_HOLD_S: Final = 2.0
 OOM_TIMEOUT_S: Final = 60.0
@@ -822,7 +836,7 @@ async def test_l_02_12_every_jailed_child_runs_at_oom_score_adj_1000(
     work = tmp_path / str(JOBS["oom_adj"] + sorted(PROFILES).index(profile))
     work.mkdir()
     out = work / "oom_adj.json"
-    args = [interpreter, "-I", str(OOM_ADJ_PROBE), str(out), str(OOM_HOLD_S)]
+    args = [interpreter, "-I", str(OOM_ADJ_PROBE), str(out), str(OOM_HOLD_S), str(SERVER_OOM_SCORE_ADJ)]
     with OomWatch(comm=comm_of_path(interpreter)) as oom:
         end = await _end_of(args, work, timeout_s=OOM_TIMEOUT_S, profile=profile)
     answer = _answer(out) or {}
@@ -843,6 +857,84 @@ async def test_l_02_12_every_jailed_child_runs_at_oom_score_adj_1000(
     assert oom.readings >= 1, f"{line}: /proc never showed the child"
     assert oom.adj == {CHILD_OOM_SCORE_ADJ}, f"{line}: the child did not run at exactly 1000"
     assert answer.get("lower_error") not in {None, DASH}, f"{line}: the child put itself back to 0"
+
+
+async def _unjailed_probe(interpreter: str, out: Path, lower_to: int) -> dict[str, Any]:
+    """The probe outside the jail: raise to UNJAILED_RAISE_TO, lower to lower_to; the parent reads the value it kept."""
+    process = await asyncio.create_subprocess_exec(
+        interpreter,
+        "-I",
+        str(OOM_ADJ_PROBE),
+        str(out),
+        str(OOM_HOLD_S),
+        str(lower_to),
+        str(UNJAILED_RAISE_TO),
+    )
+    kept: int | None = None
+    deadline = time.monotonic() + OOM_TIMEOUT_S
+    answer = None
+    while answer is None and time.monotonic() < deadline and process.returncode is None:
+        answer = _answer(out)
+        if answer is None:
+            await asyncio.sleep(OOM_WATCH_S)
+    if answer is not None:
+        # The probe holds OOM_HOLD_S after its answer: the value it kept is still in /proc.
+        kept = oom_reading(int(answer["pid"]))[0]
+    code = await asyncio.wait_for(process.wait(), timeout=OOM_TIMEOUT_S)
+    answer = answer or {}
+    return {
+        "lower_to": lower_to,
+        "exit": code,
+        "raise_error": answer.get("raise_error") or DASH,
+        "lower_error": answer.get("lower_error") or DASH,
+        "kept": kept,
+    }
+
+
+async def test_l_02_12_lowering_oom_score_adj_outside_the_jail_stops_at_the_minimum(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The kernel rule without Landlock (owner 2026-12-15, variant A): 500 then 0 goes through, 500 then -1 does not.
+
+    A counter check with a pattern other than the product: no jail, no
+    Landlock, only the kernel. It shows that the jail, not the kernel, keeps a
+    child at 1000: the kernel alone lets an unprivileged process go back down
+    to oom_score_adj_min (the value a CAP_SYS_RESOURCE process set last, 0 in
+    the container), never below it.
+    """
+    interpreter = _interpreter()
+    work = tmp_path / "oom-unjailed"
+    work.mkdir()
+    own_adj, _ = oom_reading("self")
+    to_server = await _unjailed_probe(interpreter, work / "to-server.json", SERVER_OOM_SCORE_ADJ)
+    below = await _unjailed_probe(interpreter, work / "below-min.json", UNJAILED_BELOW_MIN)
+    facts: dict[str, Any] = {
+        "pytest_oom_score_adj": own_adj,
+        "raise_to": UNJAILED_RAISE_TO,
+        "to_server": to_server,
+        "below_min": below,
+    }
+    line = measured(
+        "l_02_12_oom_adj_unjailed",
+        {
+            "pytest_oom_score_adj": own_adj,
+            "raise_to": UNJAILED_RAISE_TO,
+            **{f"to_server_{name}": value for name, value in to_server.items()},
+            **{f"below_min_{name}": value for name, value in below.items()},
+        },
+    )
+    _say(capsys, line)
+    record_measurement("l_02_12_oom_adj_unjailed", facts)
+
+    # The minimum this rule is measured against: pytest runs at 0, like the server.
+    assert own_adj == SERVER_OOM_SCORE_ADJ, line
+    for run in (to_server, below):
+        assert run["exit"] == 0, line
+        assert run["raise_error"] == DASH, f"{line}: raising needs no right"
+    assert to_server["lower_error"] == DASH, f"{line}: lowering to the minimum should go through"
+    assert to_server["kept"] == SERVER_OOM_SCORE_ADJ, line
+    assert below["lower_error"] == REFUSED_EACCES, f"{line}: lowering below the minimum needs CAP_SYS_RESOURCE"
+    assert below["kept"] == UNJAILED_RAISE_TO, line
 
 
 # -- L-02-12: the address space of the real detect work, and the cap ladder -------------------------

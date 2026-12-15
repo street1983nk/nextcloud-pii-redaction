@@ -439,15 +439,21 @@ def test_the_oom_adj_probe_takes_nothing_from_the_package() -> None:
     [
         [],
         ["/app/out.json"],
-        ["/app/out.json", "1", "500", "extra"],
+        # The value to lower to is no longer optional.
+        ["/app/out.json", "1"],
+        ["/app/out.json", "1", "0", "500", "extra"],
         # A relative answer path: the probe only writes absolute ones.
-        ["out.json", "1"],
-        ["/app/out.json", "noseconds"],
-        ["/app/out.json", "-1"],
-        ["/app/out.json", "11"],
-        ["/app/out.json", "1", "-5"],
+        ["out.json", "1", "0"],
+        ["/app/out.json", "noseconds", "0"],
+        ["/app/out.json", "-1", "0"],
+        ["/app/out.json", "11", "0"],
+        ["/app/out.json", "1", "-1001"],
         ["/app/out.json", "1", "1001"],
-        ["/app/out.json", "1", "fuenfhundert"],
+        ["/app/out.json", "1", "--1"],
+        ["/app/out.json", "1", "null"],
+        ["/app/out.json", "1", "0", "-5"],
+        ["/app/out.json", "1", "0", "1001"],
+        ["/app/out.json", "1", "0", "fuenfhundert"],
     ],
 )
 def test_the_oom_adj_probe_refuses_every_wrong_argument_list(argv: list[str]) -> None:
@@ -456,5 +462,8 @@ def test_the_oom_adj_probe_refuses_every_wrong_argument_list(argv: list[str]) ->
 
 def test_the_oom_adj_probe_takes_a_whole_argument_list() -> None:
     probe = _oom_adj()
-    assert probe.parse(["/app/oom.json", "2.0"]) == ("/app/oom.json", 2.0, None)
-    assert probe.parse(["/app/oom.json", "2.0", "500"]) == ("/app/oom.json", 2.0, 500)
+    assert probe.parse(["/app/oom.json", "2.0", "0"]) == ("/app/oom.json", 2.0, 0, None)
+    assert probe.parse(["/app/oom.json", "2.0", "0", "500"]) == ("/app/oom.json", 2.0, 0, 500)
+    # Below the minimum on purpose: the unjailed counter check of variant A.
+    assert probe.parse(["/app/oom.json", "2.0", "-1", "500"]) == ("/app/oom.json", 2.0, -1, 500)
+    assert probe.parse(["/app/oom.json", "2.0", "-1000"]) == ("/app/oom.json", 2.0, -1000, None)
