@@ -462,3 +462,28 @@ def test_the_gate_rule_fires() -> None:
     assert smoke_gate_findings(workflow.replace(running, "true")) == [
         f"missing: {running} (the log names the image the gate ran in)"
     ]
+
+
+# Two vertex lines as BuildKit prints them: the first copied verbatim (shortened
+# after the package name) from run 49567409866, where the runtime stage has 13
+# steps and the step number is padded with a space; the second from a short stage.
+LO_VERTEX_LINES = (
+    "#22 [runtime  3/13] RUN apt-get update     && apt-get install -y --no-install-recommends libreoffice-writer-nogui",
+    "#5 [runtime 3/4] RUN apt-get install -y --no-install-recommends libreoffice-writer-nogui",
+)
+
+
+def lo_layer_pattern(workflow: str) -> re.Pattern[str]:
+    """The ERE the smoke step uses to find the LibreOffice apt layer in the build record."""
+    found = re.search(r"vertex=\$\(grep -m1 -E '([^']+)'", workflow)
+    assert found is not None, "the smoke step does not look for the LibreOffice layer"
+    return re.compile(found.group(1))
+
+
+def test_the_lo_layer_pattern_finds_padded_step_numbers() -> None:
+    workflow = repo_text(REPO_ROOT / ".github" / "workflows" / "docker.yml")
+    pattern = lo_layer_pattern(workflow)
+    assert [bool(pattern.search(line)) for line in LO_VERTEX_LINES] == [True, True]
+    # The pattern of run 49567409866, one space only, missed the padded line.
+    single_space = lo_layer_pattern(workflow.replace("runtime +[0-9]", "runtime [0-9]"))
+    assert [bool(single_space.search(line)) for line in LO_VERTEX_LINES] == [False, True]

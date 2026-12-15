@@ -136,7 +136,7 @@ jobs:
           lo_layer=unbekannt
           build_ref=$(jq -r '."buildx.build.ref" // empty' <<<"${METADATA}" 2>/dev/null || true)
           if [ -n "${build_ref}" ] && build_log=$(docker buildx history logs "${build_ref##*/}" 2>&1); then
-            vertex=$(grep -m1 -E '^#[0-9]+ \[[^]]*runtime [0-9]+/[0-9]+\] RUN .*libreoffice-writer-nogui' <<<"${build_log}" | cut -d' ' -f1 || true)
+            vertex=$(grep -m1 -E '^#[0-9]+ \[[^]]*runtime +[0-9]+/[0-9]+\] RUN .*libreoffice-writer-nogui' <<<"${build_log}" | cut -d' ' -f1 || true)
             if [ -n "${vertex}" ] && grep -qx "${vertex} CACHED" <<<"${build_log}"; then
               lo_layer=ja
             elif [ -n "${vertex}" ] && grep -qE "^${vertex} DONE " <<<"${build_log}"; then
