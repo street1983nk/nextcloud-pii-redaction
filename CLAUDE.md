@@ -95,6 +95,7 @@ Nextcloud-App aus zwei Teilen (PHP-App `pii_redaction` für Dateiaktion, Prüfse
 - Start nur bei `headroom >= 4,0 GB + 1 GB Reserve` (Spike 3,96 GB Spitze für den 14-Label-Stapel); Schnellmodus (Presidio + spaCy, 1,4 GB) als ehrlicher Rückfall mit Hinweis, nie stillschweigend. Linux-RSS des Stapels ist **nicht gemessen** (Spike: Windows `peak_wset`), im ersten Container messen und Schwelle danach setzen.
 - `torch.set_num_threads` aus `cpu.max` (Findling `hardware.py`), Standard 2; `torch.inference_mode()`; Stücke bis 600 Zeichen, batch 8 wie im Spike.
 - `RLIMIT_AS` für den torch-Worker (detect): 9728 MiB, einheitlich für beide Architekturen (Leiter-Messung 14.12.2026, Faktor 1,5 auf dem arm64-VmPeak, Lauf 49241106942, Owner-Entscheid in AR-02-12); Wanduhr 3600 s. Für LibreOffice bleibt ein eigenes Limit vertretbar, nach Messung.
+- `oom_score_adj` 1000 für jedes Kind: das Jail setzt den Wert nach den rlimits und vor Landlock und liest ihn zurück, sonst Exit 71 (Owner 14.12.2026, Messung 02-41, Lauf 49505624309), damit unter Speicherdruck das Kind und nicht der Server endet. Nur im Test startet ein Messprozess mit 999 die Flut (`tests/probes/flood_meter.py`, Owner 15.12.2026), das Produkt kennt keinen 999er. Restwirkung: in der Lücke direkt nach dem Tod eines Kindes gibt es keinen 1000er mehr (AR-02-12, T-02-61).
 ## PHP-App `pii_redaction` (Nextcloud 33 bis 35)
 | Baustein | Version / API | Zweck | Konfidenz |
 |---|---|---|---|

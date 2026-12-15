@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: "02-28 ABGESCHLOSSEN mit zwei offenen Punkten (14.12.). Lauf 49241106942 auf 6154e47 success (amd64 Versuch 1, arm64 Versuch 2): Flut im detect-Jail endet am OOM-Killer der 1-GiB-cgroup mit killed=child, oom_kill +1, Reste 0, Zombies 0, Herzschlag ok; Positivkontrolle 256 MiB MemoryError mit oom_kill +0; detect VmPeak 5676924/6533904 kB, Leiter 1,25/1,5/2 je done. Owner 14.12.: Deckel 'Ja, 9728 MiB einheitlich', Wanduhr '3600 s', umgesetzt in 33586b8, verbucht in 8a1dceb (l_02_12_measure, AR-02-12-Nachtrag). NICHT GEPUSHT. OFFEN: Produkttor des Deckels im sandbox.yml-Lauf nach dem Push (Owner-Freigabe noetig); Leiter zeigt keine scheiternde Stufe; Nebenbefund arm64 Versuch 1 Exit 137 mit killed=other (OOM-Killer traf pytest statt des Kindes, sprunghaft, nicht behoben), Vorschlag oom_score_adj=1000 als offene Zeile in AR-02-12 wartet auf Owner-Entscheid; CLAUDE.md-Zeile 'kein RLIMIT_AS fuer den torch-Worker' ist fuer detect ueberholt; ROADMAP-Haken 02-28 nicht gesetzt"
-last_updated: "2026-12-14T18:55:00.000Z"
-last_activity: 2026-12-14 -- 02-28 abgeschlossen: Speicherflut im detect-Kind gemessen, detect bekommt RLIMIT_AS 9728 MiB und 3600 s Wanduhr (Owner 14.12.), Messwert l_02_12_measure und AR-02-12 verbucht; nicht gepusht, Produkttor im CI-Lauf nach dem Push offen
+stopped_at: "02-41 KOMPLETT (15.12.). oom_score_adj=1000 fuer jedes Jail-Kind mit Ruecklesen und Exit 71; Lauf 49505624309 auf 49a727f success (amd64, arm64): Flut killed=child, Opfertabelle child=1 other=0, Messprozess 999 survived, sechs Profile 1000, ungejailte Kernelregel gemessen, Leiterstufe 1,0 raised bzw. done (Grenze am VmPeak). Owner 15.12.: Variante A, Eine Flut + Kernel-Tabelle, Variante B Messprozess 999. Verbucht: l_02_12_oom_adj_measure, AR-02-12 Nachtrag 02-41 (oom_score_adj-Zeile geschlossen), CLAUDE.md/STACK.md, ROADMAP. Doku-Commits lokal, nicht gepusht"
+last_updated: "2026-12-15T11:00:00.000Z"
+last_activity: 2026-12-15 -- 02-41 abgeschlossen: oom_score_adj=1000 im Jail, Diagnose von vier roten Flutlaeufen, Messprozess 999 und Opfertabelle als Tor, Lauf 49505624309 gruen auf beiden Architekturen; Messwerte und AR-02-12 verbucht
 progress:
   total_phases: 15
   completed_phases: 1
-  total_plans: 61
-  completed_plans: 55
+  total_plans: 62
+  completed_plans: 56
   percent: 7
 ---
 
@@ -26,9 +26,9 @@ See: .planning/PROJECT.md (updated 2026-11-07)
 ## Current Position
 
 Phase: 2 of 15 (Sicherer Dateieingang und Kindprozess-Sandbox)
-Plan: 34 of 40 in current phase (02-01 bis 02-24, 02-26, 02-27, 02-28, 02-29, 02-30, 02-31, 02-32, 02-33, 02-35 und 02-37 abgeschlossen; 02-25 Task 1 und 2 erledigt, Task 3 wartet auf 02-39)
-Status: Executing, Welle 15: 02-28 ABGESCHLOSSEN (14.12., Commits 33586b8 und 8a1dceb lokal, nicht gepusht). L-02-12 gemessen und entschieden; offen bleiben das Produkttor des neuen detect-Deckels im CI-Lauf nach dem Push und die Owner-Frage zu oom_score_adj. OFFEN in Welle 12: 02-34 ruht weiter hinter den Sicherheitsfiltern des Modells, baut bei Wiederaufnahme nur noch die Bombenbauer
-Last activity: 2026-12-14 -- 02-28 verbucht (Lauf 49241106942, beide Architekturen success, arm64 im Wiederholungsversuch); Deckel 9728 MiB und Wanduhr 3600 s fuer detect nach Owner-Entscheid gesetzt, lokale Gates gruen, kein Push
+Plan: 35 of 41 in current phase (02-01 bis 02-24, 02-26, 02-27, 02-28, 02-29, 02-30, 02-31, 02-32, 02-33, 02-35, 02-37 und 02-41 abgeschlossen; 02-25 Task 1 und 2 erledigt, Task 3 wartet auf 02-39)
+Status: Executing, Welle 16: 02-41 ABGESCHLOSSEN (15.12., Lauf 49505624309 gruen, Produkttor des detect-Deckels aus 02-28 belegt, oom_score_adj-Zeile in AR-02-12 geschlossen). OFFEN in Welle 12: 02-34 ruht weiter hinter den Sicherheitsfiltern des Modells, baut bei Wiederaufnahme nur noch die Bombenbauer
+Last activity: 2026-12-15 -- 02-41 verbucht (l_02_12_oom_adj_measure, AR-02-12 Nachtrag, SUMMARY); Doku-Commits lokal, nicht gepusht
 
 Progress: [██████████] 96%
 
