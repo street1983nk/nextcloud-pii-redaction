@@ -21,10 +21,11 @@ Messquelle, wenn nicht anders genannt: `02-MEASUREMENTS.json` aus dem Lauf "Sand
 | AR-02-11 | DOCX, die LibreOffice nicht in 125 CPU-Sekunden wandelt | T-02-05 | entschieden 11.12. |
 | AR-02-12 | Erkennungskind ohne RLIMIT_AS, Wanduhr 1800 s | T-02-05 | entschieden 11.12., Deckel und Wanduhr 14.12., oom_score_adj geschlossen 15.12. (02-41) |
 | AR-02-13 | OCR-Profil ohne echten Tesseract-Lauf | T-02-04, T-02-05 | entschieden 11.12. |
-| AR-02-14 | LibreOffice ungepinnt, Produkttor in docker.yml unbelegt | T-02-51 | entschieden 11.12. |
+| AR-02-14 | LibreOffice ungepinnt, Produkttor in docker.yml unbelegt | T-02-51 | entschieden 11.12., Tor belegt 15.12. (02-36) |
 | AR-02-15 | Kanarienwerte in CI-Logs | T-02-46 | entschieden 11.12. |
 | AR-02-16 | Langsamere Tensorarbeit im Jail (cpuinfo ohne /sys) | keine im Register | entschieden 11.12. |
-| AR-02-17 | render_timeout statt render_failed bei Speicherabbruch mit mehreren Kernen | T-02-05 | entschieden 11.12. |
+| AR-02-17 | render_timeout statt render_failed bei Speicherabbruch mit mehreren Kernen | T-02-05 | entschieden 11.12., Ecke belegt und Weg A 15.12. (02-38) |
+| AR-02-19 | Familienvergleich auf dem vollen Register und UDP ohne connect (vorbestehend) | T-02-67, T-02-68, T-02-69 | entschieden 15.12., Fix belegt (02-40); AR-02-18 bleibt frei |
 
 ---
 
@@ -299,6 +300,7 @@ Messquelle, wenn nicht anders genannt: `02-MEASUREMENTS.json` aus dem Lauf "Sand
 - **Restwirkung:** Ein LibreOffice-Update zwischen zwei Pushes (Monatslauf, Rebuild) ist bis zum nächsten Torlauf ungeprüft.
 - **Bedingung für Neubewertung:** erster grüner docker.yml-Lauf mit `SOFFICE-GATE` (spätestens beim Merge auf main).
 - **Owner-Entscheid 11.12.2026: nachbessern, Tor jetzt belegen.** Wortlaut des Owners: "Nachbessern: Tor jetzt belegen". Lückenpunkt L-02-14: einen Lauf von docker.yml mit SOFFICE-GATE am gepushten Digest noch in Phase 2 erzwingen (den Weg legt der Plan fest, zum Beispiel workflow_dispatch auf dem Phasenzweig), Lauf-Nummer und LibreOffice-Version in 02-MEASUREMENTS.json.
+- **Nachtrag 15.12.2026 (Plan 02-36): Tor belegt, Bedingung für Neubewertung erfüllt.** docker.yml-Lauf 49567409866 per workflow_dispatch auf phase-02 (SHA e48e92f, Owner-Go "dispatch e48e92f"): SOFFICE-GATE pdf=ja marker=ja rest=0 reason=ok auf amd64 und arm64, Digest-Abgleich am laufenden Container bestanden, kein Tag gesetzt, Zwischenspeicher nicht geschrieben, lo_layer_cached=nein. Messwert `gap_l_02_14` in 02-MEASUREMENTS.json. LO-PACKAGE: 4:26.8.3.1-0+deb13u1, die Hauptversion in trixie-security ist also von 25.2 auf 26.8 gewandert; der STACK.md-Satz "Backport 26.8.2 nicht nehmen" war damit überholt und ist am 15.12.2026 nachgezogen (Owner-Entscheid "Ja, nachziehen"). Restwirkung (Update zwischen zwei Torläufen ungeprüft) bleibt bestehen und ist akzeptiert.
 
 ---
 
@@ -344,6 +346,33 @@ Messquelle, wenn nicht anders genannt: `02-MEASUREMENTS.json` aus dem Lauf "Sand
 - **Restwirkung:** im seltenen Fall falscher Hinweistext für den Nutzer ("Als PDF speichern"), kein Schutzverlust.
 - **Bedingung für Neubewertung:** Meldung eines falschen Grunds; Änderung der Zeitgrenzen.
 - **Owner-Entscheid 11.12.2026: nachbessern, Ecke messen.** Wortlaut des Owners: "Nachbessern: Ecke messen". Lückenpunkt L-02-17: die Ecke mit mehreren Kernen und einem OOM-Kill über 124 CPU-Sekunden im Container nachstellen und den gemeldeten Grund belegen; gelingt die Herstellung nicht, gilt das Ergebnis des Versuchs als Messwert und die Vorlage kommt mit diesem Befund zurück.
+- **Nachtrag 15.12.2026 (Plan 02-38): Ecke nachgestellt, Owner-Entscheid Weg A.** Lauf 49574675230 (SHA 0444302, amd64 und arm64): die Probe (Selbst-SIGKILL nach mehr als einem Kern) bekommt bei 126 CPU-s `render_timeout`, unterhalb `render_failed`; die Trennung hängt belegt an den CPU-Sekunden, nicht am Signal. Echtes LibreOffice verfehlt die Ecke auch mit dem schwersten zulässigen Dokument (300 Seiten, 400 MP) um Faktor 12 bis 20 (10,4 CPU-s Produktdeckel amd64). Messwert `gap_l_02_17`, Protokoll raw/02-38-oom-corner.log. Owner-Entscheid 15.12.2026: **Weg A**, die Trennung bleibt an den CPU-Sekunden, keine Umstellung auf Signal und Speicherstand, kein Folgeplan (Wortlaut: "Weg A"). Restwirkung unverändert: im praktisch unerreichbaren Eckfall ein passender, aber anders begründeter Hinweistext, kein Schutzverlust.
+
+## AR-02-19
+
+**Titel:** Familienvergleich auf dem vollen Register und UDP ohne connect (vorbestehender Befund)
+
+- **Threat-ID(s):** T-02-67, T-02-68, T-02-69
+- **Herkunft:** vorbestehend. Der Befund steckt im ausgelieferten Filter seit Plan 02-04 und ist nicht in dieser Lückenrunde entstanden. Gefunden beim Lesen des Filters am 11.12.2026, als eigener Plan dieser Runde freigegeben (Owner 11.12.2026: "Eigener Plan in dieser Runde").
+- **Befund:** `socket()` wurde je Familie mit einem Gleichheitsvergleich auf das volle 64-Bit-Register verweigert, der Kernel liest die Familie aber als `int`; ein Roh-Syscall mit gesetzten oberen Bits bekam deshalb trotzdem einen Socket. `sendto`, `sendmsg` und `sendmmsg` standen in keiner Liste, und ein UDP-Socket braucht kein `connect()`, eine Zieladresse im Aufruf genügt.
+- **Messwert vor dem Fix:** Lauf 49590870030, SHA fe88d9b, amd64 und arm64, alle sechs Profile: inet, inet6 und netlink mit oberen Bits ok, packet EPERM; sendto, sendmsg und sendmmsg je 64 Bytes, Kanarienserver 3 Datagramme und 192 Bytes je Profil.
+- **Messwert nach dem Fix:** Lauf 49612823819, SHA f3a5ff4, amd64 und arm64, alle sechs Profile: EACCES für alle acht Familienvarianten und alle drei Sendewege, Kanarienserver 0 Datagramme und 0 Bytes. Positivkontrolle ohne seccomp offen (3 Datagramme, 192 Bytes). Produkttore soffice (review, 9 Seiten) und detect (ok) grün, 0 Reste, 0 Zombies. Einordnung: 10 von 10 Argumentvergleichen halten.
+- **Belege (Tests):** `backend/tests/test_container_raw_socket.py` (alle Tests), `backend/tests/test_seccomp.py` `test_the_real_filter_refuses_the_families_with_upper_bits_and_the_addressed_sends`, `test_every_argument_comparison_is_masked_or_fail_closed`, `test_negative_the_audit_catches_an_eq_on_the_family_and_an_unclassified_rule`, `test_sendto_is_refused_only_with_a_destination`, `test_sendmsg_and_sendmmsg_are_refused_without_any_condition`.
+- **Wirksame Gegenmaßnahmen:**
+  - maskierter Familienvergleich (Maske 0xFFFFFFFF)
+  - Sperre von sendto mit Adresse, sendmsg und sendmmsg (EACCES)
+  - connect() in jedem Profil gesperrt
+  - Landlock ab ABI 4 für TCP
+  - Audit-Hook auf Python-Ebene (`offline.py`, `socket.sendto` in `NETWORK_EVENTS`)
+  - `--network none` im Netzbeweis
+- **Restwirkung:**
+  1. write oder sendto ohne Adresse auf einem geerbten Socket-Deskriptor bliebe nutzbar. Heute erbt kein Kind einen Socket: `workers/child.py` `_run_child` gibt stdin und stdout als DEVNULL und stderr als DEVNULL oder PIPE weiter, subprocess schließt alles Weitere.
+  2. AF_UNIX-sendmsg ist für Kinder gesperrt: kein Kind kann Deskriptoren senden. Gemessen ist das in `l_02_19_unix_send_after`; send und sendto ohne Adresse bleiben offen.
+  3. Die Einordnung der Argumentvergleiche gilt nur für die heute vorhandenen Regeln; der Test hält sie fest und scheitert an jeder neuen, nicht eingeordneten Bedingung.
+- **Bedingung für Neubewertung:** ein Kind, das Deskriptoren über AF_UNIX senden muss; eine neue Regel mit Argumentbedingung; ein Kernel, der eine weitere Sendeschnittstelle anbietet; jedes Kind, das einen Socket-Deskriptor erbt.
+- **Zur Nummer:** AR-02-19 passt zur Lücke L-02-19. AR-02-18 bleibt frei, weil L-02-18 ohne eigene AR aus Task 3 von 02-25 entstand.
+- **Owner-Entscheid 15.12.2026: angenommen.** Wortlaut des Owners: "Annehmen" (nach Vorlage mit Messwerten vor und nach dem Fix). Die Lücke L-02-19 ist mit Plan 02-40 geschlossen; die Restwirkungen oben sind akzeptiert, die Bedingungen für Neubewertung gelten.
+
 ---
 
 # Lückenpunkte aus der AR-Runde vom 11.12.2026
