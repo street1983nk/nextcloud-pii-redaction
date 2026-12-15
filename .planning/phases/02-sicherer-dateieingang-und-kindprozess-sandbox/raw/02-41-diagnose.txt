@@ -1,0 +1,87 @@
+02-41 Diagnose: killed=other im Flutschritt (Run 49454688309 auf cb56c519, amd64 und arm64)
+=========================================================================================
+
+Befund CI (Hauptsitzung, 15.12.2026): Exit 137 im Flutschritt etwa 0,9 s nach
+"L-02-12 flood started repeat=0", beide Architekturen gleich. Aussenblick:
+killed=other oom_killed=true running=true exit_code=0 flood_started=true
+test_ended=false. measurements-mem.json traegt nur l_02_12_cgroup, also starb
+pytest in Wiederholung 0 vor dem ersten record_measurement.
+
+Aufbau lokal: Docker Desktop, WSL2-Kernel 6.6.87.2-microsoft-standard-WSL2,
+VM 6,2 GB, 12 CPU. Image: target test aus backend/Dockerfile auf cb56c51
+(pii-sandbox:diag0241). Container wie sbx-mem in sandbox.yml: --network none,
+--memory=1024m --memory-swap=1024m, dieselben Umgebungsvariablen, Zertifikat-
+ordner mit drei Kanarien-Dateien (uid 10001, 0600). Kernel-Log ueber einen
+privilegierten Hilfscontainer (dmesg der Docker-VM, gleicher Kernel).
+
+Hypothesen (vor jeder Messung festgehalten, nicht vorab entschieden):
+H1  Kernel killt zuerst das Kind und kurz danach pytest (zwei oom-kill-Ereignisse).
+H2  Kernel waehlt pytest als erstes Opfer (adj des Kindes kommt nicht an oder
+    die Flut wird nicht dem Kind angerechnet).
+H3  Nur ein Kernel-Kill (Kind); pytest stirbt durch etwas anderes (docker exec).
+H4  Der neue Testablauf (Wiederholungen, OomWatch) aendert den Tod von pytest;
+    Differenz gegen 1eb8a68 (ohne adj-Hebung, eine Flut, kein OomWatch).
+
+Messung A (Stand cb56c51, so wie in CI), Erwartung VOR dem Lauf:
+- Reproduziert lokal den CI-Befund: pytest exit 137 in repeat=0.
+- dmesg nach der Marke: mindestens ein "oom-kill:constraint=CONSTRAINT_MEMCG".
+  Unter H1 zwei Ereignisse, erstes Opfer python3.13 (Kind, adj 1000), zweites
+  python (pytest, adj 0). Unter H2 erstes Opfer pytest. Unter H3 genau ein
+  Ereignis mit dem Kind als Opfer. Die Tasktabelle zeigt die adj-Werte von
+  Kind, pytest, Server und frpc.
+
+Messung B (Differenz, jail.py und tests von 1eb8a68 in denselben Container
+kopiert, Server danach neu gestartet), Erwartung VOR dem Lauf:
+- Wie 02-28: meist killed=child mit einer Flut, ein Ereignis, Opfer Kind (adj 0,
+  groesstes rss). Zeigt B dasselbe Muster wie A, liegt es nicht an der Hebung.
+
+Ergebnis Messung A (cb56c51, lokal, 15.12.2026 ca. 04:56 UTC):
+- pytest exit 0, 3 passed. Alle 5 Wiederholungen killed=child, child_oom_score_adj=1000,
+  child_oom_score_peak=1406, self_oom_score 673/674, server_oom_score 670/671.
+  Zustand des Containers: OOMKilled=true Running=true ExitCode=0.
+- Kernel-Log: genau 5 oom-kill-Ereignisse, jedes mit dem Kind als Opfer. Auszug
+  (Wiederholung 0):
+    python3.13 invoked oom-killer: gfp_mask=0xcc0(GFP_KERNEL), order=0, oom_score_adj=1000
+    [  pid  ]   uid  tgid total_vm      rss pgtables_bytes swapents oom_score_adj name
+    [  92349] 10001 92349    40638    13944   229376        0             0 python      (Server, PID 1)
+    [  92365] 10001 92365   318847      544   122880        0             0 frpc
+    [  92530] 10001 92530   116910    21213   389120        0             0 python      (pytest)
+    [  92562] 10001 92562   234051   224658  1863680        0          1000 python3.13  (Kind)
+    oom-kill:constraint=CONSTRAINT_MEMCG,... task=python3.13,pid=92562,uid=10001
+    Memory cgroup out of memory: Killed process 92562 (python3.13) ... anon-rss:896584kB ... oom_score_adj:1000
+  Kein zweites Opfer, kein pytest in einer Kill-Zeile.
+- Abgleich mit der Erwartung: der CI-Befund ist lokal NICHT reproduziert. adj 1000
+  kommt beim Kind an (Tabelle), pytest und Server stehen auf 0.
+
+Ergebnis Messung B (jail.py und tests von 1eb8a68, sonst gleich):
+- pytest exit 0, eine Flut, killed=child, oom_growth=3 oom_kill_growth=1.
+- Kernel-Log: ein Ereignis, Opfer python3.13 mit oom_score_adj 0 (groesstes rss,
+  227699 Seiten), pytest 26549 Seiten, Server 18954, frpc 3264.
+- Abgleich: wie erwartet; lokal unterscheiden sich A und B nur im adj des Kindes.
+
+Lage der Hypothesen nach den lokalen Messungen:
+- Lokal: H2 verworfen (adj kommt an, das Kind ist jedes Mal das erste und einzige
+  Opfer), H1 lokal nicht beobachtet (nie ein zweites Ereignis), H3 lokal nicht
+  pruefbar (pytest starb lokal nie), H4 lokal ohne Wirkung (5 Wiederholungen mit
+  OomWatch gruen).
+- Die lokalen Messungen entscheiden den CI-Befund NICHT: der Kernel weicht ab.
+  CI-Lauf 49454688309 (rot): kernel 7.0.0-1020-azure, Docker 28.0.4, Cgroup-Treiber
+  systemd. Gruener Vergleichslauf 49437179002 auf 1eb8a68: kernel 7.0.0-1018-aws.
+  Lokal: 6.6.87.2-microsoft-standard-WSL2, Cgroup-Treiber cgroupfs (Pfad /docker/<id>).
+  Zeitlinie CI amd64: "flood started repeat=0" 04:05:15.917, Exit 137 04:05:16.809
+  (0,89 s); im gruenen Lauf 1eb8a68 endete die einzelne Flut nach rund 0,66 s mit
+  killed=child. Der Hauptlauf in sbx war auf cb56c51 gruen: oom_score_adj 1000 in
+  allen sechs Profilen, ungejailte Kernelregel wie erwartet, Leiterstufe 1,0 done
+  (amd64 cap 5545 MiB, Luft 172 kB; arm64 cap 6381 MiB, Luft 244 kB).
+
+Naechster Schritt (Vorschlag, braucht Push-Freigabe): ein reiner Lese-Schritt in
+sandbox.yml mit if: always() direkt nach "Who was killed in the memory capped
+container", der sudo dmesg -T des Runners auf die OOM-Records filtert (invoked
+oom-killer, Tasktabelle mit pid/rss/oom_score_adj, oom-kill:, Killed process,
+oom_reaper) und memory.oom.group, memory.events und memory.max der sbx-mem-Scope
+ausgibt, dazu die OOM-Zeilen des Journals der letzten 30 Minuten (ein Killer
+ausserhalb des Kernels, etwa systemd-oomd oder eine OOMPolicy der Scope, steht
+nicht in dmesg). Der dmesg-Filter ist lokal gegen das Kernel-Log von A und B geprueft. Die
+Tabelle des naechsten Laufs trennt H1 (zwei Kills, Kind dann pytest), H2 (pytest
+zuerst) und H3 (nur Kind-Kill, pytest stirbt anders); memory.oom.group zeigt, ob
+systemd auf dem Runner einen Gruppen-Kill aktiv hat. Kein Fix vor diesem Beleg.
