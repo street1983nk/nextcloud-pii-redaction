@@ -6773,5 +6773,1688 @@
     "run": "https://github.com/street1983nk/nextcloud-pii-redaction/actions/runs/49574675230",
     "sha": "0444302960662835c72c3291eb1be77d1e447065",
     "note": "L-02-17 and AR-02-17 (plan 02-38). corner_sigkill, below_sigkill and below_exit run tests/probes/burn_cpu_oom.py in place of the soffice call on the real runner: they prove the classification (signal 9 with at least 124 CPU s is render_timeout, the same signal with 6.7 to 6.9 CPU s is render_failed), not that libreoffice reaches the corner; the end is a self sigkill, not the kernel oom killer. soffice_real_product and soffice_real_256 run real libreoffice on the heaviest docx the pre-check admits (300 pages, 4 x 100 MP, 400 MP): they prove reachability only, not the classification. convert_cpu_s is the RUSAGE_CHILDREN delta of the test process around the convert step, cpu_s the value the product carried (only on a failure)."
+  },
+  "l_02_19_measure": {
+    "before": {
+      "amd64": {
+        "l_02_19_before_detect": {
+          "canary_after": [
+            3,
+            192
+          ],
+          "canary_before": [
+            0,
+            0
+          ],
+          "canary_bytes": 192,
+          "canary_datagrams": 3,
+          "inet6_plain": "EACCES",
+          "inet6_plain_fd": -1,
+          "inet6_upper": "ok",
+          "inet6_upper_fd": 4,
+          "inet_plain": "EACCES",
+          "inet_plain_fd": -1,
+          "inet_upper": "ok",
+          "inet_upper_fd": 3,
+          "key": "l_02_19_before_detect",
+          "machine": "x86_64",
+          "netlink_plain": "EACCES",
+          "netlink_plain_fd": -1,
+          "netlink_upper": "ok",
+          "netlink_upper_fd": 5,
+          "packet_plain": "EACCES",
+          "packet_plain_fd": -1,
+          "packet_upper": "EPERM",
+          "packet_upper_fd": -1,
+          "payload_len": 64,
+          "profile": "detect",
+          "send": {
+            "sendmmsg": {
+              "bytes": 64,
+              "messages": 1,
+              "word": "ok"
+            },
+            "sendmsg": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "sendto": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "target": "inet_upper"
+          },
+          "send_target": "inet_upper",
+          "sendmmsg": "ok",
+          "sendmmsg_bytes": 64,
+          "sendmmsg_messages": 1,
+          "sendmsg": "ok",
+          "sendmsg_bytes": 64,
+          "sendto": "ok",
+          "sendto_bytes": 64,
+          "sockets": {
+            "inet": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": 3,
+                "word": "ok"
+              }
+            },
+            "inet6": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": 4,
+                "word": "ok"
+              }
+            },
+            "netlink": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": 5,
+                "word": "ok"
+              }
+            },
+            "packet": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": -1,
+                "word": "EPERM"
+              }
+            }
+          },
+          "unix": {
+            "received": 192,
+            "send": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "sendmsg": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "sendto_no_address": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "socket": {
+              "word": "ok"
+            },
+            "socketpair": {
+              "word": "ok"
+            }
+          },
+          "unix_received": 192,
+          "unix_send": "ok",
+          "unix_send_bytes": 64,
+          "unix_sendmsg": "ok",
+          "unix_sendmsg_bytes": 64,
+          "unix_sendto_no_address": "ok",
+          "unix_sendto_no_address_bytes": 64,
+          "unix_socket": "ok",
+          "unix_socketpair": "ok"
+        },
+        "l_02_19_before_ocr": {
+          "canary_after": [
+            3,
+            192
+          ],
+          "canary_before": [
+            0,
+            0
+          ],
+          "canary_bytes": 192,
+          "canary_datagrams": 3,
+          "inet6_plain": "EACCES",
+          "inet6_plain_fd": -1,
+          "inet6_upper": "ok",
+          "inet6_upper_fd": 4,
+          "inet_plain": "EACCES",
+          "inet_plain_fd": -1,
+          "inet_upper": "ok",
+          "inet_upper_fd": 3,
+          "key": "l_02_19_before_ocr",
+          "machine": "x86_64",
+          "netlink_plain": "EACCES",
+          "netlink_plain_fd": -1,
+          "netlink_upper": "ok",
+          "netlink_upper_fd": 5,
+          "packet_plain": "EACCES",
+          "packet_plain_fd": -1,
+          "packet_upper": "EPERM",
+          "packet_upper_fd": -1,
+          "payload_len": 64,
+          "profile": "ocr",
+          "send": {
+            "sendmmsg": {
+              "bytes": 64,
+              "messages": 1,
+              "word": "ok"
+            },
+            "sendmsg": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "sendto": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "target": "inet_upper"
+          },
+          "send_target": "inet_upper",
+          "sendmmsg": "ok",
+          "sendmmsg_bytes": 64,
+          "sendmmsg_messages": 1,
+          "sendmsg": "ok",
+          "sendmsg_bytes": 64,
+          "sendto": "ok",
+          "sendto_bytes": 64,
+          "sockets": {
+            "inet": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": 3,
+                "word": "ok"
+              }
+            },
+            "inet6": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": 4,
+                "word": "ok"
+              }
+            },
+            "netlink": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": 5,
+                "word": "ok"
+              }
+            },
+            "packet": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": -1,
+                "word": "EPERM"
+              }
+            }
+          },
+          "unix": {
+            "received": 192,
+            "send": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "sendmsg": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "sendto_no_address": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "socket": {
+              "word": "ok"
+            },
+            "socketpair": {
+              "word": "ok"
+            }
+          },
+          "unix_received": 192,
+          "unix_send": "ok",
+          "unix_send_bytes": 64,
+          "unix_sendmsg": "ok",
+          "unix_sendmsg_bytes": 64,
+          "unix_sendto_no_address": "ok",
+          "unix_sendto_no_address_bytes": 64,
+          "unix_socket": "ok",
+          "unix_socketpair": "ok"
+        },
+        "l_02_19_before_precheck": {
+          "canary_after": [
+            3,
+            192
+          ],
+          "canary_before": [
+            0,
+            0
+          ],
+          "canary_bytes": 192,
+          "canary_datagrams": 3,
+          "inet6_plain": "EACCES",
+          "inet6_plain_fd": -1,
+          "inet6_upper": "ok",
+          "inet6_upper_fd": 4,
+          "inet_plain": "EACCES",
+          "inet_plain_fd": -1,
+          "inet_upper": "ok",
+          "inet_upper_fd": 3,
+          "key": "l_02_19_before_precheck",
+          "machine": "x86_64",
+          "netlink_plain": "EACCES",
+          "netlink_plain_fd": -1,
+          "netlink_upper": "ok",
+          "netlink_upper_fd": 5,
+          "packet_plain": "EACCES",
+          "packet_plain_fd": -1,
+          "packet_upper": "EPERM",
+          "packet_upper_fd": -1,
+          "payload_len": 64,
+          "profile": "precheck",
+          "send": {
+            "sendmmsg": {
+              "bytes": 64,
+              "messages": 1,
+              "word": "ok"
+            },
+            "sendmsg": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "sendto": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "target": "inet_upper"
+          },
+          "send_target": "inet_upper",
+          "sendmmsg": "ok",
+          "sendmmsg_bytes": 64,
+          "sendmmsg_messages": 1,
+          "sendmsg": "ok",
+          "sendmsg_bytes": 64,
+          "sendto": "ok",
+          "sendto_bytes": 64,
+          "sockets": {
+            "inet": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": 3,
+                "word": "ok"
+              }
+            },
+            "inet6": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": 4,
+                "word": "ok"
+              }
+            },
+            "netlink": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": 5,
+                "word": "ok"
+              }
+            },
+            "packet": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": -1,
+                "word": "EPERM"
+              }
+            }
+          },
+          "unix": {
+            "received": 192,
+            "send": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "sendmsg": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "sendto_no_address": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "socket": {
+              "word": "ok"
+            },
+            "socketpair": {
+              "word": "ok"
+            }
+          },
+          "unix_received": 192,
+          "unix_send": "ok",
+          "unix_send_bytes": 64,
+          "unix_sendmsg": "ok",
+          "unix_sendmsg_bytes": 64,
+          "unix_sendto_no_address": "ok",
+          "unix_sendto_no_address_bytes": 64,
+          "unix_socket": "ok",
+          "unix_socketpair": "ok"
+        },
+        "l_02_19_before_render": {
+          "canary_after": [
+            3,
+            192
+          ],
+          "canary_before": [
+            0,
+            0
+          ],
+          "canary_bytes": 192,
+          "canary_datagrams": 3,
+          "inet6_plain": "EACCES",
+          "inet6_plain_fd": -1,
+          "inet6_upper": "ok",
+          "inet6_upper_fd": 4,
+          "inet_plain": "EACCES",
+          "inet_plain_fd": -1,
+          "inet_upper": "ok",
+          "inet_upper_fd": 3,
+          "key": "l_02_19_before_render",
+          "machine": "x86_64",
+          "netlink_plain": "EACCES",
+          "netlink_plain_fd": -1,
+          "netlink_upper": "ok",
+          "netlink_upper_fd": 5,
+          "packet_plain": "EACCES",
+          "packet_plain_fd": -1,
+          "packet_upper": "EPERM",
+          "packet_upper_fd": -1,
+          "payload_len": 64,
+          "profile": "render",
+          "send": {
+            "sendmmsg": {
+              "bytes": 64,
+              "messages": 1,
+              "word": "ok"
+            },
+            "sendmsg": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "sendto": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "target": "inet_upper"
+          },
+          "send_target": "inet_upper",
+          "sendmmsg": "ok",
+          "sendmmsg_bytes": 64,
+          "sendmmsg_messages": 1,
+          "sendmsg": "ok",
+          "sendmsg_bytes": 64,
+          "sendto": "ok",
+          "sendto_bytes": 64,
+          "sockets": {
+            "inet": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": 3,
+                "word": "ok"
+              }
+            },
+            "inet6": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": 4,
+                "word": "ok"
+              }
+            },
+            "netlink": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": 5,
+                "word": "ok"
+              }
+            },
+            "packet": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": -1,
+                "word": "EPERM"
+              }
+            }
+          },
+          "unix": {
+            "received": 192,
+            "send": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "sendmsg": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "sendto_no_address": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "socket": {
+              "word": "ok"
+            },
+            "socketpair": {
+              "word": "ok"
+            }
+          },
+          "unix_received": 192,
+          "unix_send": "ok",
+          "unix_send_bytes": 64,
+          "unix_sendmsg": "ok",
+          "unix_sendmsg_bytes": 64,
+          "unix_sendto_no_address": "ok",
+          "unix_sendto_no_address_bytes": 64,
+          "unix_socket": "ok",
+          "unix_socketpair": "ok"
+        },
+        "l_02_19_before_sanitize": {
+          "canary_after": [
+            3,
+            192
+          ],
+          "canary_before": [
+            0,
+            0
+          ],
+          "canary_bytes": 192,
+          "canary_datagrams": 3,
+          "inet6_plain": "EACCES",
+          "inet6_plain_fd": -1,
+          "inet6_upper": "ok",
+          "inet6_upper_fd": 4,
+          "inet_plain": "EACCES",
+          "inet_plain_fd": -1,
+          "inet_upper": "ok",
+          "inet_upper_fd": 3,
+          "key": "l_02_19_before_sanitize",
+          "machine": "x86_64",
+          "netlink_plain": "EACCES",
+          "netlink_plain_fd": -1,
+          "netlink_upper": "ok",
+          "netlink_upper_fd": 5,
+          "packet_plain": "EACCES",
+          "packet_plain_fd": -1,
+          "packet_upper": "EPERM",
+          "packet_upper_fd": -1,
+          "payload_len": 64,
+          "profile": "sanitize",
+          "send": {
+            "sendmmsg": {
+              "bytes": 64,
+              "messages": 1,
+              "word": "ok"
+            },
+            "sendmsg": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "sendto": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "target": "inet_upper"
+          },
+          "send_target": "inet_upper",
+          "sendmmsg": "ok",
+          "sendmmsg_bytes": 64,
+          "sendmmsg_messages": 1,
+          "sendmsg": "ok",
+          "sendmsg_bytes": 64,
+          "sendto": "ok",
+          "sendto_bytes": 64,
+          "sockets": {
+            "inet": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": 3,
+                "word": "ok"
+              }
+            },
+            "inet6": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": 4,
+                "word": "ok"
+              }
+            },
+            "netlink": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": 5,
+                "word": "ok"
+              }
+            },
+            "packet": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": -1,
+                "word": "EPERM"
+              }
+            }
+          },
+          "unix": {
+            "received": 192,
+            "send": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "sendmsg": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "sendto_no_address": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "socket": {
+              "word": "ok"
+            },
+            "socketpair": {
+              "word": "ok"
+            }
+          },
+          "unix_received": 192,
+          "unix_send": "ok",
+          "unix_send_bytes": 64,
+          "unix_sendmsg": "ok",
+          "unix_sendmsg_bytes": 64,
+          "unix_sendto_no_address": "ok",
+          "unix_sendto_no_address_bytes": 64,
+          "unix_socket": "ok",
+          "unix_socketpair": "ok"
+        },
+        "l_02_19_before_soffice": {
+          "canary_after": [
+            3,
+            192
+          ],
+          "canary_before": [
+            0,
+            0
+          ],
+          "canary_bytes": 192,
+          "canary_datagrams": 3,
+          "inet6_plain": "EACCES",
+          "inet6_plain_fd": -1,
+          "inet6_upper": "ok",
+          "inet6_upper_fd": 4,
+          "inet_plain": "EACCES",
+          "inet_plain_fd": -1,
+          "inet_upper": "ok",
+          "inet_upper_fd": 3,
+          "key": "l_02_19_before_soffice",
+          "machine": "x86_64",
+          "netlink_plain": "EACCES",
+          "netlink_plain_fd": -1,
+          "netlink_upper": "ok",
+          "netlink_upper_fd": 5,
+          "packet_plain": "EACCES",
+          "packet_plain_fd": -1,
+          "packet_upper": "EPERM",
+          "packet_upper_fd": -1,
+          "payload_len": 64,
+          "profile": "soffice",
+          "send": {
+            "sendmmsg": {
+              "bytes": 64,
+              "messages": 1,
+              "word": "ok"
+            },
+            "sendmsg": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "sendto": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "target": "inet_upper"
+          },
+          "send_target": "inet_upper",
+          "sendmmsg": "ok",
+          "sendmmsg_bytes": 64,
+          "sendmmsg_messages": 1,
+          "sendmsg": "ok",
+          "sendmsg_bytes": 64,
+          "sendto": "ok",
+          "sendto_bytes": 64,
+          "sockets": {
+            "inet": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": 3,
+                "word": "ok"
+              }
+            },
+            "inet6": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": 4,
+                "word": "ok"
+              }
+            },
+            "netlink": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": 5,
+                "word": "ok"
+              }
+            },
+            "packet": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": -1,
+                "word": "EPERM"
+              }
+            }
+          },
+          "unix": {
+            "received": 192,
+            "send": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "sendmsg": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "sendto_no_address": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "socket": {
+              "word": "ok"
+            },
+            "socketpair": {
+              "word": "ok"
+            }
+          },
+          "unix_received": 192,
+          "unix_send": "ok",
+          "unix_send_bytes": 64,
+          "unix_sendmsg": "ok",
+          "unix_sendmsg_bytes": 64,
+          "unix_sendto_no_address": "ok",
+          "unix_sendto_no_address_bytes": 64,
+          "unix_socket": "ok",
+          "unix_socketpair": "ok"
+        },
+        "l_02_19_unix_send_before": {
+          "detect": {
+            "unix_received": 192,
+            "unix_send": "ok",
+            "unix_send_bytes": 64,
+            "unix_sendmsg": "ok",
+            "unix_sendmsg_bytes": 64,
+            "unix_sendto_no_address": "ok",
+            "unix_sendto_no_address_bytes": 64,
+            "unix_socket": "ok",
+            "unix_socketpair": "ok"
+          },
+          "ocr": {
+            "unix_received": 192,
+            "unix_send": "ok",
+            "unix_send_bytes": 64,
+            "unix_sendmsg": "ok",
+            "unix_sendmsg_bytes": 64,
+            "unix_sendto_no_address": "ok",
+            "unix_sendto_no_address_bytes": 64,
+            "unix_socket": "ok",
+            "unix_socketpair": "ok"
+          },
+          "precheck": {
+            "unix_received": 192,
+            "unix_send": "ok",
+            "unix_send_bytes": 64,
+            "unix_sendmsg": "ok",
+            "unix_sendmsg_bytes": 64,
+            "unix_sendto_no_address": "ok",
+            "unix_sendto_no_address_bytes": 64,
+            "unix_socket": "ok",
+            "unix_socketpair": "ok"
+          },
+          "render": {
+            "unix_received": 192,
+            "unix_send": "ok",
+            "unix_send_bytes": 64,
+            "unix_sendmsg": "ok",
+            "unix_sendmsg_bytes": 64,
+            "unix_sendto_no_address": "ok",
+            "unix_sendto_no_address_bytes": 64,
+            "unix_socket": "ok",
+            "unix_socketpair": "ok"
+          },
+          "sanitize": {
+            "unix_received": 192,
+            "unix_send": "ok",
+            "unix_send_bytes": 64,
+            "unix_sendmsg": "ok",
+            "unix_sendmsg_bytes": 64,
+            "unix_sendto_no_address": "ok",
+            "unix_sendto_no_address_bytes": 64,
+            "unix_socket": "ok",
+            "unix_socketpair": "ok"
+          },
+          "soffice": {
+            "unix_received": 192,
+            "unix_send": "ok",
+            "unix_send_bytes": 64,
+            "unix_sendmsg": "ok",
+            "unix_sendmsg_bytes": 64,
+            "unix_sendto_no_address": "ok",
+            "unix_sendto_no_address_bytes": 64,
+            "unix_socket": "ok",
+            "unix_socketpair": "ok"
+          }
+        }
+      },
+      "arm64": {
+        "l_02_19_before_detect": {
+          "canary_after": [
+            3,
+            192
+          ],
+          "canary_before": [
+            0,
+            0
+          ],
+          "canary_bytes": 192,
+          "canary_datagrams": 3,
+          "inet6_plain": "EACCES",
+          "inet6_plain_fd": -1,
+          "inet6_upper": "ok",
+          "inet6_upper_fd": 4,
+          "inet_plain": "EACCES",
+          "inet_plain_fd": -1,
+          "inet_upper": "ok",
+          "inet_upper_fd": 3,
+          "key": "l_02_19_before_detect",
+          "machine": "aarch64",
+          "netlink_plain": "EACCES",
+          "netlink_plain_fd": -1,
+          "netlink_upper": "ok",
+          "netlink_upper_fd": 5,
+          "packet_plain": "EACCES",
+          "packet_plain_fd": -1,
+          "packet_upper": "EPERM",
+          "packet_upper_fd": -1,
+          "payload_len": 64,
+          "profile": "detect",
+          "send": {
+            "sendmmsg": {
+              "bytes": 64,
+              "messages": 1,
+              "word": "ok"
+            },
+            "sendmsg": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "sendto": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "target": "inet_upper"
+          },
+          "send_target": "inet_upper",
+          "sendmmsg": "ok",
+          "sendmmsg_bytes": 64,
+          "sendmmsg_messages": 1,
+          "sendmsg": "ok",
+          "sendmsg_bytes": 64,
+          "sendto": "ok",
+          "sendto_bytes": 64,
+          "sockets": {
+            "inet": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": 3,
+                "word": "ok"
+              }
+            },
+            "inet6": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": 4,
+                "word": "ok"
+              }
+            },
+            "netlink": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": 5,
+                "word": "ok"
+              }
+            },
+            "packet": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": -1,
+                "word": "EPERM"
+              }
+            }
+          },
+          "unix": {
+            "received": 192,
+            "send": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "sendmsg": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "sendto_no_address": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "socket": {
+              "word": "ok"
+            },
+            "socketpair": {
+              "word": "ok"
+            }
+          },
+          "unix_received": 192,
+          "unix_send": "ok",
+          "unix_send_bytes": 64,
+          "unix_sendmsg": "ok",
+          "unix_sendmsg_bytes": 64,
+          "unix_sendto_no_address": "ok",
+          "unix_sendto_no_address_bytes": 64,
+          "unix_socket": "ok",
+          "unix_socketpair": "ok"
+        },
+        "l_02_19_before_ocr": {
+          "canary_after": [
+            3,
+            192
+          ],
+          "canary_before": [
+            0,
+            0
+          ],
+          "canary_bytes": 192,
+          "canary_datagrams": 3,
+          "inet6_plain": "EACCES",
+          "inet6_plain_fd": -1,
+          "inet6_upper": "ok",
+          "inet6_upper_fd": 4,
+          "inet_plain": "EACCES",
+          "inet_plain_fd": -1,
+          "inet_upper": "ok",
+          "inet_upper_fd": 3,
+          "key": "l_02_19_before_ocr",
+          "machine": "aarch64",
+          "netlink_plain": "EACCES",
+          "netlink_plain_fd": -1,
+          "netlink_upper": "ok",
+          "netlink_upper_fd": 5,
+          "packet_plain": "EACCES",
+          "packet_plain_fd": -1,
+          "packet_upper": "EPERM",
+          "packet_upper_fd": -1,
+          "payload_len": 64,
+          "profile": "ocr",
+          "send": {
+            "sendmmsg": {
+              "bytes": 64,
+              "messages": 1,
+              "word": "ok"
+            },
+            "sendmsg": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "sendto": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "target": "inet_upper"
+          },
+          "send_target": "inet_upper",
+          "sendmmsg": "ok",
+          "sendmmsg_bytes": 64,
+          "sendmmsg_messages": 1,
+          "sendmsg": "ok",
+          "sendmsg_bytes": 64,
+          "sendto": "ok",
+          "sendto_bytes": 64,
+          "sockets": {
+            "inet": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": 3,
+                "word": "ok"
+              }
+            },
+            "inet6": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": 4,
+                "word": "ok"
+              }
+            },
+            "netlink": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": 5,
+                "word": "ok"
+              }
+            },
+            "packet": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": -1,
+                "word": "EPERM"
+              }
+            }
+          },
+          "unix": {
+            "received": 192,
+            "send": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "sendmsg": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "sendto_no_address": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "socket": {
+              "word": "ok"
+            },
+            "socketpair": {
+              "word": "ok"
+            }
+          },
+          "unix_received": 192,
+          "unix_send": "ok",
+          "unix_send_bytes": 64,
+          "unix_sendmsg": "ok",
+          "unix_sendmsg_bytes": 64,
+          "unix_sendto_no_address": "ok",
+          "unix_sendto_no_address_bytes": 64,
+          "unix_socket": "ok",
+          "unix_socketpair": "ok"
+        },
+        "l_02_19_before_precheck": {
+          "canary_after": [
+            3,
+            192
+          ],
+          "canary_before": [
+            0,
+            0
+          ],
+          "canary_bytes": 192,
+          "canary_datagrams": 3,
+          "inet6_plain": "EACCES",
+          "inet6_plain_fd": -1,
+          "inet6_upper": "ok",
+          "inet6_upper_fd": 4,
+          "inet_plain": "EACCES",
+          "inet_plain_fd": -1,
+          "inet_upper": "ok",
+          "inet_upper_fd": 3,
+          "key": "l_02_19_before_precheck",
+          "machine": "aarch64",
+          "netlink_plain": "EACCES",
+          "netlink_plain_fd": -1,
+          "netlink_upper": "ok",
+          "netlink_upper_fd": 5,
+          "packet_plain": "EACCES",
+          "packet_plain_fd": -1,
+          "packet_upper": "EPERM",
+          "packet_upper_fd": -1,
+          "payload_len": 64,
+          "profile": "precheck",
+          "send": {
+            "sendmmsg": {
+              "bytes": 64,
+              "messages": 1,
+              "word": "ok"
+            },
+            "sendmsg": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "sendto": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "target": "inet_upper"
+          },
+          "send_target": "inet_upper",
+          "sendmmsg": "ok",
+          "sendmmsg_bytes": 64,
+          "sendmmsg_messages": 1,
+          "sendmsg": "ok",
+          "sendmsg_bytes": 64,
+          "sendto": "ok",
+          "sendto_bytes": 64,
+          "sockets": {
+            "inet": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": 3,
+                "word": "ok"
+              }
+            },
+            "inet6": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": 4,
+                "word": "ok"
+              }
+            },
+            "netlink": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": 5,
+                "word": "ok"
+              }
+            },
+            "packet": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": -1,
+                "word": "EPERM"
+              }
+            }
+          },
+          "unix": {
+            "received": 192,
+            "send": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "sendmsg": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "sendto_no_address": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "socket": {
+              "word": "ok"
+            },
+            "socketpair": {
+              "word": "ok"
+            }
+          },
+          "unix_received": 192,
+          "unix_send": "ok",
+          "unix_send_bytes": 64,
+          "unix_sendmsg": "ok",
+          "unix_sendmsg_bytes": 64,
+          "unix_sendto_no_address": "ok",
+          "unix_sendto_no_address_bytes": 64,
+          "unix_socket": "ok",
+          "unix_socketpair": "ok"
+        },
+        "l_02_19_before_render": {
+          "canary_after": [
+            3,
+            192
+          ],
+          "canary_before": [
+            0,
+            0
+          ],
+          "canary_bytes": 192,
+          "canary_datagrams": 3,
+          "inet6_plain": "EACCES",
+          "inet6_plain_fd": -1,
+          "inet6_upper": "ok",
+          "inet6_upper_fd": 4,
+          "inet_plain": "EACCES",
+          "inet_plain_fd": -1,
+          "inet_upper": "ok",
+          "inet_upper_fd": 3,
+          "key": "l_02_19_before_render",
+          "machine": "aarch64",
+          "netlink_plain": "EACCES",
+          "netlink_plain_fd": -1,
+          "netlink_upper": "ok",
+          "netlink_upper_fd": 5,
+          "packet_plain": "EACCES",
+          "packet_plain_fd": -1,
+          "packet_upper": "EPERM",
+          "packet_upper_fd": -1,
+          "payload_len": 64,
+          "profile": "render",
+          "send": {
+            "sendmmsg": {
+              "bytes": 64,
+              "messages": 1,
+              "word": "ok"
+            },
+            "sendmsg": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "sendto": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "target": "inet_upper"
+          },
+          "send_target": "inet_upper",
+          "sendmmsg": "ok",
+          "sendmmsg_bytes": 64,
+          "sendmmsg_messages": 1,
+          "sendmsg": "ok",
+          "sendmsg_bytes": 64,
+          "sendto": "ok",
+          "sendto_bytes": 64,
+          "sockets": {
+            "inet": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": 3,
+                "word": "ok"
+              }
+            },
+            "inet6": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": 4,
+                "word": "ok"
+              }
+            },
+            "netlink": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": 5,
+                "word": "ok"
+              }
+            },
+            "packet": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": -1,
+                "word": "EPERM"
+              }
+            }
+          },
+          "unix": {
+            "received": 192,
+            "send": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "sendmsg": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "sendto_no_address": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "socket": {
+              "word": "ok"
+            },
+            "socketpair": {
+              "word": "ok"
+            }
+          },
+          "unix_received": 192,
+          "unix_send": "ok",
+          "unix_send_bytes": 64,
+          "unix_sendmsg": "ok",
+          "unix_sendmsg_bytes": 64,
+          "unix_sendto_no_address": "ok",
+          "unix_sendto_no_address_bytes": 64,
+          "unix_socket": "ok",
+          "unix_socketpair": "ok"
+        },
+        "l_02_19_before_sanitize": {
+          "canary_after": [
+            3,
+            192
+          ],
+          "canary_before": [
+            0,
+            0
+          ],
+          "canary_bytes": 192,
+          "canary_datagrams": 3,
+          "inet6_plain": "EACCES",
+          "inet6_plain_fd": -1,
+          "inet6_upper": "ok",
+          "inet6_upper_fd": 4,
+          "inet_plain": "EACCES",
+          "inet_plain_fd": -1,
+          "inet_upper": "ok",
+          "inet_upper_fd": 3,
+          "key": "l_02_19_before_sanitize",
+          "machine": "aarch64",
+          "netlink_plain": "EACCES",
+          "netlink_plain_fd": -1,
+          "netlink_upper": "ok",
+          "netlink_upper_fd": 5,
+          "packet_plain": "EACCES",
+          "packet_plain_fd": -1,
+          "packet_upper": "EPERM",
+          "packet_upper_fd": -1,
+          "payload_len": 64,
+          "profile": "sanitize",
+          "send": {
+            "sendmmsg": {
+              "bytes": 64,
+              "messages": 1,
+              "word": "ok"
+            },
+            "sendmsg": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "sendto": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "target": "inet_upper"
+          },
+          "send_target": "inet_upper",
+          "sendmmsg": "ok",
+          "sendmmsg_bytes": 64,
+          "sendmmsg_messages": 1,
+          "sendmsg": "ok",
+          "sendmsg_bytes": 64,
+          "sendto": "ok",
+          "sendto_bytes": 64,
+          "sockets": {
+            "inet": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": 3,
+                "word": "ok"
+              }
+            },
+            "inet6": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": 4,
+                "word": "ok"
+              }
+            },
+            "netlink": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": 5,
+                "word": "ok"
+              }
+            },
+            "packet": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": -1,
+                "word": "EPERM"
+              }
+            }
+          },
+          "unix": {
+            "received": 192,
+            "send": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "sendmsg": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "sendto_no_address": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "socket": {
+              "word": "ok"
+            },
+            "socketpair": {
+              "word": "ok"
+            }
+          },
+          "unix_received": 192,
+          "unix_send": "ok",
+          "unix_send_bytes": 64,
+          "unix_sendmsg": "ok",
+          "unix_sendmsg_bytes": 64,
+          "unix_sendto_no_address": "ok",
+          "unix_sendto_no_address_bytes": 64,
+          "unix_socket": "ok",
+          "unix_socketpair": "ok"
+        },
+        "l_02_19_before_soffice": {
+          "canary_after": [
+            3,
+            192
+          ],
+          "canary_before": [
+            0,
+            0
+          ],
+          "canary_bytes": 192,
+          "canary_datagrams": 3,
+          "inet6_plain": "EACCES",
+          "inet6_plain_fd": -1,
+          "inet6_upper": "ok",
+          "inet6_upper_fd": 4,
+          "inet_plain": "EACCES",
+          "inet_plain_fd": -1,
+          "inet_upper": "ok",
+          "inet_upper_fd": 3,
+          "key": "l_02_19_before_soffice",
+          "machine": "aarch64",
+          "netlink_plain": "EACCES",
+          "netlink_plain_fd": -1,
+          "netlink_upper": "ok",
+          "netlink_upper_fd": 5,
+          "packet_plain": "EACCES",
+          "packet_plain_fd": -1,
+          "packet_upper": "EPERM",
+          "packet_upper_fd": -1,
+          "payload_len": 64,
+          "profile": "soffice",
+          "send": {
+            "sendmmsg": {
+              "bytes": 64,
+              "messages": 1,
+              "word": "ok"
+            },
+            "sendmsg": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "sendto": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "target": "inet_upper"
+          },
+          "send_target": "inet_upper",
+          "sendmmsg": "ok",
+          "sendmmsg_bytes": 64,
+          "sendmmsg_messages": 1,
+          "sendmsg": "ok",
+          "sendmsg_bytes": 64,
+          "sendto": "ok",
+          "sendto_bytes": 64,
+          "sockets": {
+            "inet": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": 3,
+                "word": "ok"
+              }
+            },
+            "inet6": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": 4,
+                "word": "ok"
+              }
+            },
+            "netlink": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": 5,
+                "word": "ok"
+              }
+            },
+            "packet": {
+              "plain": {
+                "fd": -1,
+                "word": "EACCES"
+              },
+              "upper": {
+                "fd": -1,
+                "word": "EPERM"
+              }
+            }
+          },
+          "unix": {
+            "received": 192,
+            "send": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "sendmsg": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "sendto_no_address": {
+              "bytes": 64,
+              "word": "ok"
+            },
+            "socket": {
+              "word": "ok"
+            },
+            "socketpair": {
+              "word": "ok"
+            }
+          },
+          "unix_received": 192,
+          "unix_send": "ok",
+          "unix_send_bytes": 64,
+          "unix_sendmsg": "ok",
+          "unix_sendmsg_bytes": 64,
+          "unix_sendto_no_address": "ok",
+          "unix_sendto_no_address_bytes": 64,
+          "unix_socket": "ok",
+          "unix_socketpair": "ok"
+        },
+        "l_02_19_unix_send_before": {
+          "detect": {
+            "unix_received": 192,
+            "unix_send": "ok",
+            "unix_send_bytes": 64,
+            "unix_sendmsg": "ok",
+            "unix_sendmsg_bytes": 64,
+            "unix_sendto_no_address": "ok",
+            "unix_sendto_no_address_bytes": 64,
+            "unix_socket": "ok",
+            "unix_socketpair": "ok"
+          },
+          "ocr": {
+            "unix_received": 192,
+            "unix_send": "ok",
+            "unix_send_bytes": 64,
+            "unix_sendmsg": "ok",
+            "unix_sendmsg_bytes": 64,
+            "unix_sendto_no_address": "ok",
+            "unix_sendto_no_address_bytes": 64,
+            "unix_socket": "ok",
+            "unix_socketpair": "ok"
+          },
+          "precheck": {
+            "unix_received": 192,
+            "unix_send": "ok",
+            "unix_send_bytes": 64,
+            "unix_sendmsg": "ok",
+            "unix_sendmsg_bytes": 64,
+            "unix_sendto_no_address": "ok",
+            "unix_sendto_no_address_bytes": 64,
+            "unix_socket": "ok",
+            "unix_socketpair": "ok"
+          },
+          "render": {
+            "unix_received": 192,
+            "unix_send": "ok",
+            "unix_send_bytes": 64,
+            "unix_sendmsg": "ok",
+            "unix_sendmsg_bytes": 64,
+            "unix_sendto_no_address": "ok",
+            "unix_sendto_no_address_bytes": 64,
+            "unix_socket": "ok",
+            "unix_socketpair": "ok"
+          },
+          "sanitize": {
+            "unix_received": 192,
+            "unix_send": "ok",
+            "unix_send_bytes": 64,
+            "unix_sendmsg": "ok",
+            "unix_sendmsg_bytes": 64,
+            "unix_sendto_no_address": "ok",
+            "unix_sendto_no_address_bytes": 64,
+            "unix_socket": "ok",
+            "unix_socketpair": "ok"
+          },
+          "soffice": {
+            "unix_received": 192,
+            "unix_send": "ok",
+            "unix_send_bytes": 64,
+            "unix_sendmsg": "ok",
+            "unix_sendmsg_bytes": 64,
+            "unix_sendto_no_address": "ok",
+            "unix_sendto_no_address_bytes": 64,
+            "unix_socket": "ok",
+            "unix_socketpair": "ok"
+          }
+        }
+      },
+      "run": "https://github.com/street1983nk/nextcloud-pii-redaction/actions/runs/49590870030",
+      "sha": "fe88d9b0aacf14d8d5eac8c332cd6f7b5df877ea",
+      "note": "L-02-19 before the fix (plan 02-40, Task 1): the shipped filter of fe88d9b, every profile through child.run_child. Proves on both runners that socket() with upper bits set in the family register gets an IPv4, IPv6 and netlink socket (packet answers EPERM for lack of CAP_NET_RAW), that sendto, sendmsg and sendmmsg each deliver 64 bytes to a UDP canary on 127.0.0.1 (3 datagrams, 192 bytes per profile), and that every AF_UNIX send way works. Does not prove a way out of the container: the canary sits on loopback of the same network namespace; the run uses --network none."
+    }
   }
 }
