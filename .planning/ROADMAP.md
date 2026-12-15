@@ -157,7 +157,7 @@ Plans:
 **Wave 12** *(blocked on Wave 11 completion)*
 
 - [x] 02-32-PLAN.md: L-02-11 Grenze je Nutzer über offene und gescheiterte Umwandlungen (Welle 12) -- komplett 13.12., PHPUnit 49094244242 (360 Tests) auf 94b635f
-- [ ] 02-34-PLAN.md: L-02-10 SVG- und EMF-Bombe gegen den Speicherdeckel messen (Welle 12)
+- [x] 02-34-PLAN.md: L-02-10 SVG- und EMF-Bombe gegen den Speicherdeckel messen (Welle 12)
 
 **Wave 13** *(blocked on Wave 12 completion)*
 
@@ -401,7 +401,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 →
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Zwei-App-Gerüst und Integrationsbeweis | 21/21 | Complete | 2026-11-15 |
-| 2. Sicherer Dateieingang und Kindprozess-Sandbox | 40/41 | In Progress|  |
+| 2. Sicherer Dateieingang und Kindprozess-Sandbox | 41/41 | In Progress|  |
 | 3. Positionsindex und Dokumentmodell | 0/TBD | Not started | - |
 | 4. Testsatz, Leck-Zoo und Eval-Harness | 0/TBD | Not started | - |
 | 5. Unabhängiger Leck-Prüfer | 0/TBD | Not started | - |

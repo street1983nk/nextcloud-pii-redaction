@@ -1,8 +1,8 @@
 ---
 phase: 02-sicherer-dateieingang-und-kindprozess-sandbox
 plan: 34
-status: checkpoint
-status_detail: "Owner-Freigabe 'push 93ace5b' (15.12.2026), Lauf 49637224913. Alle 15 Tests von test_container_bombs.py grün auf amd64 und arm64, gap_l_02_10 vollständig (complete true auf beiden) und in 02-MEASUREMENTS.json eingetragen, Protokoll raw/02-34-bombs.log. Offen: der amd64-Job ist rot durch einen Test aus 02-26 (Flutwächter-Abtaster, test_container_groupwatch.py:517), nicht durch 02-34; das Akzeptanzkriterium 'sandbox.yml auf beiden Architekturen success' ist damit formal nicht erfüllt. Owner-Entscheid: amd64-Job neu laufen lassen oder den Lauf für 02-34 so annehmen."
+status: complete
+status_detail: "Owner-Freigabe 'push 93ace5b' (15.12.2026), Lauf 49637224913. Attempt 1: alle 15 Tests von test_container_bombs.py grün auf amd64 und arm64, der amd64-Job aber rot allein durch den vorbestehenden Abtast-Wettlauf im Flutwächtertest aus 02-26 (test_container_groupwatch.py:517). Owner 'rerun amd64': Attempt 2 (Job 152924522405) grün, 123 bestanden, BOMB-Werte auf wenige kB gleich. gap_l_02_10 (Stand Attempt 1) in 02-MEASUREMENTS.json, Protokoll raw/02-34-bombs.log mit beiden Attempts, AR-02-10-Befund unten. Der Wettlauf bleibt als eigener Schritt in deferred-items.md."
 subsystem: sandbox, ci-measurement, test-infrastructure
 tags: [gap-closure, L-02-10, AR-02-10, T-02-05, T-02-93, T-02-101, T-02-106, rlimit-as, soffice, decode-bomb]
 requires: [02-21, 02-24]
@@ -43,7 +43,7 @@ decisions:
   - "Zwei EMF-Größen: 50 000 x 50 000 als ZIP-Mitglied (über dem Deckel schon bei 1 Byte je Pixel), 28 000 x 28 000 in office:binary-data (lxml ohne huge_tree lehnt Textknoten über 10.000.000 Byte ab; nur in der 32-Bit-Form über dem Deckel)"
 metrics:
   duration: "rund 50 min (Wiederaufnahme 15.12.2026)"
-  completed: "2026-12-15 (Task 1 bis 3 ausgewertet, amd64-Job rot durch 02-26-Test)"
+  completed: "2026-12-15"
 ---
 
 # Phase 2 Plan 34: Bomben gegen den Speicherdeckel (L-02-10) Summary
@@ -56,7 +56,7 @@ Synthetische EMF- und SVG-Bomben je Trägerform samt harmlosem Rastergegenstück
 |------|------|--------|--------|
 | 1 | Bomben, Gegenstücke, /proc-Abtaster, zwei Wege zur Vorprüfung | 25f77ec (Abtaster schon in 0b39771, Plan 02-35) | fertig |
 | 2 | Containermessung gegen 2304 MiB mit Gegenstücken und Empfindlichkeitskontrolle | c2dace9 | fertig, lokal nur gesammelt |
-| 3 | Owner-Freigabe für den Push, danach Auswertung und Messwert | Freigabe "push 93ace5b", Lauf 49637224913; Auswertung im Commit nach dieser SUMMARY | Messung fertig, **amd64-Job rot durch 02-26-Test, Owner-Entscheid offen** |
+| 3 | Owner-Freigabe für den Push, danach Auswertung und Messwert | Freigabe "push 93ace5b", Lauf 49637224913 (Attempt 1 und Rerun amd64 Attempt 2); Auswertung bbc5848 und Abschluss-Commit | fertig |
 
 Der Abtaster `backend/tests/proc_sample.py` und `test_proc_sample.py` (Speicher-, Socket- und Zwei-Prozess-Positivkontrolle, Gegenprobe mit fremdem Namen, `fd_readable`) lagen bereits seit 0b39771 vor und wurden nicht neu gebaut.
 
@@ -154,13 +154,19 @@ Alle 28 Läufe: 0 Reste, 0 Zombies, as_limit gleich dem Deckel des Laufs, sample
 
 `02-ACCEPTED-RISKS.md` fasst dieser Plan nicht an (Planvorgabe); die Übernahme ist Owner-Sache.
 
-## Offen für den Owner
+## Rerun amd64 (Owner "rerun amd64", 15.12.2026)
 
-1. **Ein Gate des Akzeptanzkriteriums ist formal offen:** "sandbox.yml für den freigegebenen SHA auf amd64 und arm64 mit conclusion success". Der amd64-Job ist rot, allein durch den 02-26-Flutwächtertest (siehe oben). Die Optionen:
-   - **a)** Den amd64-Job neu laufen lassen (`gh run rerun 49637224913 --failed`, CI-Lauf, Owner-Freigabe nötig).
-   - **b)** 02-34 auf diesem Lauf annehmen, weil alle Tests dieses Plans auf beiden Architekturen grün sind.
-   - Für beide Optionen bleibt der 02-26-Befund in `deferred-items.md` für einen eigenen Schritt stehen.
-2. **Fehlendes Bild im PDF:** Ein überzogen großes EMF-Bild fehlt stillschweigend im PDF (Restwirkung oben). Ob das einen Nutzerhinweis braucht, gehört zu einer späteren Phase (Prüfseite) und ist hier nur gemeldet.
+- `gh run rerun 49637224913 --failed`, Attempt 2: Container suite amd64 (Job 152924522405) success, 123 bestanden. Container suite arm64 (Job 152924524944) success.
+- Der Erstlauf (Attempt 1, Job 152874367909) scheiterte allein am vorbestehenden Abtast-Wettlauf im Flutwächtertest aus 02-26. Im Rerun ist derselbe Test grün: `l_02_01_flood_watch_detect` mit peak 271, kill_ms_sampler 226, kill_ms_log 171.
+- Die Bombenwerte von Attempt 2 stimmen mit Attempt 1 auf wenige kB überein (svg_use_odt 2.359.180 gegen 2.359.188 kB, emf_odt_binary_data 1.417.080 gegen 1.417.076 kB). Wieder 0 Reste, 0 Zombies, kein too_large. Die 14 Zeilen stehen im Protokoll.
+- `gap_l_02_10` in 02-MEASUREMENTS.json bleibt auf dem Stand von Attempt 1.
+- Der Wettlauf im Flutwächtertest bleibt als eigener Schritt in `deferred-items.md`; er ist ein Zufallsfenster und nicht behoben.
+
+## Hinweis für später
+
+Ein überzogen großes EMF-Bild fehlt stillschweigend im PDF (Restwirkung oben). Ob das einen Nutzerhinweis braucht, gehört zur Prüfseite in einer späteren Phase und ist hier nur gemeldet.
+
+SAFE-01, SAFE-02 und SAFE-04 bleiben in REQUIREMENTS.md offen, wie bei den übrigen Plänen der Phase. Sie werden mit der Phasenprüfung abgehakt.
 
 ## Known Stubs
 
