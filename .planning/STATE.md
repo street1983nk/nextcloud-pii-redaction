@@ -3,9 +3,9 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: "02-41 KOMPLETT (15.12.). oom_score_adj=1000 fuer jedes Jail-Kind mit Ruecklesen und Exit 71; Lauf 49505624309 auf 49a727f success (amd64, arm64): Flut killed=child, Opfertabelle child=1 other=0, Messprozess 999 survived, sechs Profile 1000, ungejailte Kernelregel gemessen, Leiterstufe 1,0 raised bzw. done (Grenze am VmPeak). Owner 15.12.: Variante A, Eine Flut + Kernel-Tabelle, Variante B Messprozess 999. Verbucht: l_02_12_oom_adj_measure, AR-02-12 Nachtrag 02-41 (oom_score_adj-Zeile geschlossen), CLAUDE.md/STACK.md, ROADMAP. Doku-Commits lokal, nicht gepusht"
-last_updated: "2026-12-15T11:00:00.000Z"
-last_activity: 2026-12-15 -- 02-41 abgeschlossen: oom_score_adj=1000 im Jail, Diagnose von vier roten Flutlaeufen, Messprozess 999 und Opfertabelle als Tor, Lauf 49505624309 gruen auf beiden Architekturen; Messwerte und AR-02-12 verbucht
+stopped_at: "02-39 CHECKPOINT Task 3 (15.12.). Task 1 (258963b) und Task 2 (307ff1f) lokal gruen: Pruefseite fotografiert acht gefaelschte Ablehnungen, protection_broken und beide Hinweiskarten mit Satzpruefung ueber translated(); Admin-Banner geminderter-schutz je Schicht; toast-wiederholungsgrenze mit Gegenprobe; globalTimeout 90; Vertragstor erweitert. Wartet auf Owner: Push-Freigabe, gruener deploy-harp-Lauf, gemeinsame Abnahme. Nicht gepusht"
+last_updated: "2026-12-15T13:00:00.000Z"
+last_activity: 2026-12-15 -- 02-39 Task 1 und 2 ausgefuehrt und committet (lokal gruen), Checkpoint Task 3 wartet auf Owner-Push, CI-Lauf und gemeinsame Abnahme
 progress:
   total_phases: 15
   completed_phases: 1
@@ -26,9 +26,9 @@ See: .planning/PROJECT.md (updated 2026-11-07)
 ## Current Position
 
 Phase: 2 of 15 (Sicherer Dateieingang und Kindprozess-Sandbox)
-Plan: 35 of 41 in current phase (02-01 bis 02-24, 02-26, 02-27, 02-28, 02-29, 02-30, 02-31, 02-32, 02-33, 02-35, 02-37 und 02-41 abgeschlossen; 02-25 Task 1 und 2 erledigt, Task 3 wartet auf 02-39)
-Status: Executing, Welle 16: 02-41 ABGESCHLOSSEN (15.12., Lauf 49505624309 gruen, Produkttor des detect-Deckels aus 02-28 belegt, oom_score_adj-Zeile in AR-02-12 geschlossen). OFFEN in Welle 12: 02-34 ruht weiter hinter den Sicherheitsfiltern des Modells, baut bei Wiederaufnahme nur noch die Bombenbauer
-Last activity: 2026-12-15 -- 02-41 verbucht (l_02_12_oom_adj_measure, AR-02-12 Nachtrag, SUMMARY); Doku-Commits lokal, nicht gepusht
+Plan: 35 of 41 in current phase (02-01 bis 02-24, 02-26, 02-27, 02-28, 02-29, 02-30, 02-31, 02-32, 02-33, 02-35, 02-37 und 02-41 abgeschlossen; 02-39 Task 1 und 2 erledigt, Task 3 Checkpoint; 02-25 Task 1 und 2 erledigt, Task 3 wartet auf 02-39)
+Status: Executing, 02-39 am Checkpoint Task 3 (15.12.): Task 1 und 2 lokal grün und committet (258963b, 307ff1f), nicht gepusht; wartet auf Owner-Freigabe zum Push, grünen deploy-harp-Lauf und gemeinsame UI-Abnahme. OFFEN in Welle 12: 02-34 ruht weiter hinter den Sicherheitsfiltern des Modells, baut bei Wiederaufnahme nur noch die Bombenbauer
+Last activity: 2026-12-15 -- 02-39 Task 1 und 2 committet, SUMMARY mit Status Checkpoint; Commits lokal, nicht gepusht
 
 Progress: [██████████] 96%
 
