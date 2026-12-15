@@ -3,9 +3,9 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 02-38-PLAN.md (Owner-Frage zur Zuordnung AR-02-17 offen)
-last_updated: "2026-12-15T16:24:39.040Z"
-last_activity: 2026-12-15 -- 02-38 komplett (Lauf 49574675230, gap_l_02_17, Auswertung ab62570 lokal); davor 02-36 komplett (Lauf 49567409866, gap_l_02_14, SUMMARY 90a095c); Commits lokal, nicht gepusht
+stopped_at: 02-40 Checkpoint nach Task 1 (2d4ae90), Freigabe 1 Beleg-Lauf offen
+last_updated: "2026-12-15T16:32:35.766Z"
+last_activity: 2026-12-15 -- 02-40 Checkpoint: Task 1 fertig (Probe raw_socket.py, Messmodul vor dem Fix, 0b04e79 und 2d4ae90 lokal, lokaler Vorlauf 13 von 13 grün), Freigabe 1 Beleg-Lauf offen; davor 02-38 komplett (Lauf 49574675230, gap_l_02_17, Auswertung ab62570 lokal); davor 02-36 komplett (Lauf 49567409866, gap_l_02_14, SUMMARY 90a095c); Commits lokal, nicht gepusht
 progress:
   total_phases: 15
   completed_phases: 1
@@ -27,8 +27,8 @@ See: .planning/PROJECT.md (updated 2026-11-07)
 
 Phase: 2 of 15 (Sicherer Dateieingang und Kindprozess-Sandbox)
 Plan: 39 of 41 in current phase (02-01 bis 02-33, 02-35 bis 02-39 und 02-41 abgeschlossen; offen 02-34, 02-40)
-Status: Executing, 02-38 komplett (15.12.): Lauf 49574675230 auf 0444302 grün, gap_l_02_17 (Zuordnung belegt, Ecke mit LibreOffice nicht erreicht, höchstens 10,4 CPU-s), OWNER-FRAGE offen: Zuordnung an CPU-Sekunden lassen oder an Signal und Speicherstand (SUMMARY 02-38); 02-36 komplett (15.12.): Torlauf 49567409866 grün, LibreOffice 4:26.8.3.1-0+deb13u1 (Owner-Frage: STACK.md-Zeile überholt); ecb5a30 und Doku-Commits lokal, nicht gepusht. 02-39 abgenommen (15.12., Lauf 49537749693), 02-25 komplett. OFFEN in Welle 12: 02-34 ruht weiter hinter den Sicherheitsfiltern des Modells, baut bei Wiederaufnahme nur noch die Bombenbauer
-Last activity: 2026-12-15 -- 02-38 komplett (Lauf 49574675230, gap_l_02_17, Auswertung ab62570 lokal); davor 02-36 komplett (Lauf 49567409866, gap_l_02_14, SUMMARY 90a095c); Commits lokal, nicht gepusht
+Status: Executing, 02-40 am Checkpoint (15.12.): Task 1 fertig (2d4ae90, Lücke lokal reproduziert: inet mit oberen Bits ok, 3 Datagramme am Kanarienserver), Task 2 (Fix) wartet auf den Beleg-Lauf, FREIGABE 1 offen (SUMMARY 02-40); 02-38 komplett (15.12.): Lauf 49574675230 auf 0444302 grün, gap_l_02_17 (Zuordnung belegt, Ecke mit LibreOffice nicht erreicht, höchstens 10,4 CPU-s), OWNER-FRAGE offen: Zuordnung an CPU-Sekunden lassen oder an Signal und Speicherstand (SUMMARY 02-38); 02-36 komplett (15.12.): Torlauf 49567409866 grün, LibreOffice 4:26.8.3.1-0+deb13u1 (Owner-Frage: STACK.md-Zeile überholt); ecb5a30 und Doku-Commits lokal, nicht gepusht. 02-39 abgenommen (15.12., Lauf 49537749693), 02-25 komplett. OFFEN in Welle 12: 02-34 ruht weiter hinter den Sicherheitsfiltern des Modells, baut bei Wiederaufnahme nur noch die Bombenbauer
+Last activity: 2026-12-15 -- 02-40 Checkpoint: Task 1 fertig, Freigabe 1 Beleg-Lauf offen; davor 02-38 komplett (Lauf 49574675230, gap_l_02_17, Auswertung ab62570 lokal); davor 02-36 komplett (Lauf 49567409866, gap_l_02_14, SUMMARY 90a095c); Commits lokal, nicht gepusht
 
 Progress: [██████████] 96%
 
@@ -159,9 +159,9 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-12-15T15:17:22.677Z
-Stopped at: Completed 02-38-PLAN.md (Owner-Frage zur Zuordnung AR-02-17 offen)
-Resume file: None
+Last session: 2026-12-15T16:32:35.750Z
+Stopped at: 02-40 Checkpoint nach Task 1 (2d4ae90), Freigabe 1 Beleg-Lauf offen
+Resume file: .planning/phases/02-sicherer-dateieingang-und-kindprozess-sandbox/02-40-SUMMARY.md
 
 ## Quick Tasks Completed
 
