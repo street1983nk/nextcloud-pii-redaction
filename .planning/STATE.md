@@ -3,9 +3,9 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 02-40-PLAN.md (AR-02-19 als Vorlage beim Owner)
-last_updated: "2026-12-15T19:23:12.391Z"
-last_activity: 2026-12-15 -- 02-40 komplett (Beleg-Lauf 49590870030 auf fe88d9b, Fix-Lauf 49612823819 auf f3a5ff4, l_02_19_measure before und after, SUMMARY 7ba7e0f); Auswertungs-Commits lokal, nicht gepusht
+stopped_at: "02-34 am Checkpoint Task 3 (Push-Freigabe c2dace9 auf phase-02 offen)"
+last_updated: "2026-12-15T20:30:00.000Z"
+last_activity: 2026-12-15 -- 02-34 wieder aufgenommen (Owner 15.12.), Task 1 (25f77ec) und Task 2 (c2dace9) fertig, alle lokalen Gates grün; Push-Freigabe für den Messlauf offen
 progress:
   total_phases: 15
   completed_phases: 1
@@ -26,9 +26,9 @@ See: .planning/PROJECT.md (updated 2026-11-07)
 ## Current Position
 
 Phase: 2 of 15 (Sicherer Dateieingang und Kindprozess-Sandbox)
-Plan: 40 of 41 in current phase (02-01 bis 02-33 und 02-35 bis 02-41 abgeschlossen; offen 02-34)
-Status: Executing, 02-40 komplett (15.12.): Lücke L-02-19 vor dem Fix belegt (Lauf 49590870030: inet, inet6, netlink mit oberen Bits ok, 3 Datagramme und 192 Bytes je Profil) und nach dem Fix geschlossen (Lauf 49612823819: EACCES für jede Familie und jeden Sendeweg, 0 Datagramme, Positivkontrolle offen, beide Produkttore grün); sendmsg-Frage stellte sich nicht; OWNER: Vorlage AR-02-19 in SUMMARY 02-40 annehmen und in 02-ACCEPTED-RISKS.md eintragen. Offene Owner-Frage aus 02-38 (Zuordnung AR-02-17) bleibt. OFFEN in Welle 12: 02-34 ruht weiter hinter den Sicherheitsfiltern des Modells
-Last activity: 2026-12-15 -- 02-40 komplett (Läufe 49590870030 und 49612823819 grün, l_02_19_measure); Auswertungs-Commits lokal, nicht gepusht
+Plan: 34 of 41 in current phase (02-01 bis 02-33 und 02-35 bis 02-41 abgeschlossen; 02-34 am Checkpoint)
+Status: Executing, 02-34 am Checkpoint (15.12.): Bomben und Gegenstücke je Trägerform gebaut und auf zwei Wegen als von der Vorprüfung ungemessen belegt (25f77ec), Containermessung mit 14 Läufen und Messwert gap_l_02_10 bereit (c2dace9); Bildweg mit pikepdf statt pypdf (pypdf keine Projektabhängigkeit). OWNER: Freigabe "push c2dace9", "bundle" oder "warten" für sandbox.yml auf phase-02. Offene Owner-Frage aus 02-38 (Zuordnung AR-02-17) siehe 6e3a4a7.
+Last activity: 2026-12-15 -- 02-34 Task 1 und 2 committet, SUMMARY checkpoint; kein Push
 
 Progress: [██████████] 98%
 
