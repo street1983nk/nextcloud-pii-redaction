@@ -179,3 +179,7 @@ Keine neue Angriffsfläche. Der Filter wird nur enger, und der Kanarienserver is
 ## Known Stubs
 
 Keine.
+
+## Self-Check: PASSED
+
+Dateien vorhanden: raw_socket.py, test_container_raw_socket.py, test_container_raw_socket_helpers.py, raw/02-40-raw-socket.log. Commits vorhanden: 0b04e79, 2d4ae90, e166317, 5c5b124, 018b90a, c91cb2d, 758c630, 7ba7e0f. Autor aller ungepushten Commits street1983nk <k.cherif@outlook.de>, keine Session- oder closes-Zeilen.
