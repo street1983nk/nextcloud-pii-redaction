@@ -174,7 +174,7 @@ Plans:
 
 **Wave 16** *(blocked on Wave 15 completion)*
 
-- [ ] 02-36-PLAN.md: L-02-14 docker.yml-Lauf mit SOFFICE-GATE am gepushten Digest belegen (Welle 16)
+- [x] 02-36-PLAN.md: L-02-14 docker.yml-Lauf mit SOFFICE-GATE am gepushten Digest belegen (Welle 16) -- komplett 15.12., Lauf 49567409866 (workflow_dispatch auf phase-02, e48e92f, amd64 und arm64 success, merge skipped, kein Cache-Export); LibreOffice 4:26.8.3.1-0+deb13u1
 - [x] 02-41-PLAN.md: oom_score_adj=1000 für jedes Jail-Kind und torlose Leiterstufe 1,0 x VmPeak (Welle 16) -- komplett 15.12., Lauf 49505624309 (Sandbox, amd64 und arm64 success) auf 49a727f; Opfertabelle child=1 other=0, Messprozess 999
 
 **Wave 17** *(blocked on Wave 16 completion)*
@@ -401,7 +401,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 →
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Zwei-App-Gerüst und Integrationsbeweis | 21/21 | Complete | 2026-11-15 |
-| 2. Sicherer Dateieingang und Kindprozess-Sandbox | 34/41 | In Progress|  |
+| 2. Sicherer Dateieingang und Kindprozess-Sandbox | 35/41 | In Progress|  |
 | 3. Positionsindex und Dokumentmodell | 0/TBD | Not started | - |
 | 4. Testsatz, Leck-Zoo und Eval-Harness | 0/TBD | Not started | - |
 | 5. Unabhängiger Leck-Prüfer | 0/TBD | Not started | - |
