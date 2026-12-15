@@ -85,3 +85,44 @@ nicht in dmesg). Der dmesg-Filter ist lokal gegen das Kernel-Log von A und B gep
 Tabelle des naechsten Laufs trennt H1 (zwei Kills, Kind dann pytest), H2 (pytest
 zuerst) und H3 (nur Kind-Kill, pytest stirbt anders); memory.oom.group zeigt, ob
 systemd auf dem Runner einen Gruppen-Kill aktiv hat. Kein Fix vor diesem Beleg.
+
+Ergebnis Runner (Diagnoselauf 49468163245 auf 04ffcd7, rot, Auswertung Hauptsitzung):
+- Kills 1 bis 3: Opfer das Kind, oom_score_adj 1000, anon-rss rund 900 MB
+  (Wiederholungen 0 bis 2 sauber).
+- Kill 4: "python invoked oom-killer ... oom_score_adj=0", danach
+  "Killed process 237078 (python) ... anon-rss:86976kB": pytest selbst loeste den
+  OOM aus und wurde genommen, zwischen zwei Wiederholungen, ohne lebendes Kind.
+- memory.events: oom 4, oom_kill 4, oom_group_kill 0; memory.oom.group 0.
+- Deutung: H1-Variante bestaetigt (Kind, danach pytest; hier nicht im selben
+  Flutlauf, sondern im Reclaim-Fenster nach dem Kindstod). H2 verworfen (adj 1000
+  kommt an, das Kind ist das Opfer, solange es lebt). H3 verworfen (pytest steht
+  selbst in einer Kill-Zeile des Kernels, kein Gruppen-Kill). Nach dem Kindstod
+  steht memory.current noch nahe memory.max; pytests naechste Allokation (den
+  naechsten Kindprozess starten) schlaegt auf, und ohne Kandidaten mit adj 1000
+  nimmt der Kernel den groessten uebrigen Prozess. Das ist ein Problem des
+  Messaufbaus; fuer das Produkt bleibt eine Restwirkung (T-02-61): der Schutz durch
+  adj 1000 gilt nur, solange ein Kind lebt. Erklaert rueckwirkend auch
+  arm64_attempt_1 vom 14.12. (eine Flut, danach nachlaufende Allokationen).
+  Lokal (Kernel 6.6) gab der Kernel den Speicher sofort frei, daher dort gruen.
+
+Fix (Test, nicht Produkt):
+- _flood_run wartet nach dem Ende des Kindes und NACH dem Ende aller
+  Abtastfaeden (PeakSampler, HeadroomWatch, OomWatch), bis memory.current der
+  eigenen cgroup unter SETTLE_FRACTION (0,5) von memory.max liegt, Abfrage alle
+  50 ms, Frist SETTLE_DEADLINE_S (10 s). Erst danach liest pytest Ereignisse,
+  Antwortdatei, Herzschlag und Gruppenreste und startet die naechste Wiederholung.
+- Neue Felder je Lauf: settle_ms, settle_current_bytes, settled. Die Flut
+  sichert settled zu; laeuft die Frist ab, ist das ein harter Testfehler mit
+  dem Messwert in der Zeile.
+- Reine Hilfen settled() und memory_current_bytes() mit lokalen Tests.
+- Der Diagnoseschritt in sandbox.yml bleibt (Hauptsitzung; Owner entscheidet
+  beim Phasenabschluss).
+- 02-41-PLAN.md: Restwirkung von T-02-61 um das Reclaim-Fenster ergaenzt, fuer
+  den AR-02-12-Nachtrag in Task 3.
+
+Messung C (lokal, Fix-Stand, Tests und jail.py in den Container kopiert):
+- Erwartung vorher: gruen wie A, settle_ms nahe 0 (lokal war der Speicher sofort frei).
+- Ergebnis: pytest exit 0, 5 von 5 killed=child, settle_ms=0 in jeder
+  Wiederholung, settle_current_bytes 146849792 bis 162721792 (unter 512 MiB),
+  Kernel-Log 5 Kills, alle python3.13. Wie erwartet; der Beleg fuer den Runner
+  kommt erst aus dem naechsten CI-Lauf.

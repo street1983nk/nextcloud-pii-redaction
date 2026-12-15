@@ -38,12 +38,14 @@ from tests.test_container_detect_memory import (
     killed_word,
     ladder_caps_mib,
     measured,
+    memory_current_bytes,
     oom_value,
     projected_s,
     proposal_mib,
     round_up_mib,
     rung_runs,
     sampled_interpreter,
+    settled,
     trace_marks,
     work_word,
 )
@@ -206,6 +208,31 @@ def test_the_boundary_rung_runs_under_the_cap_of_the_profile() -> None:
 )
 def test_an_oom_reading_is_a_whole_number_or_nothing(text: str, expected: int | None) -> None:
     assert oom_value(text) == expected
+
+
+# -- the settle wait after a flood (run 49468163245) ---------------------------------------------
+
+
+def test_the_cgroup_is_settled_only_under_half_its_limit() -> None:
+    limit = 1024 * MIB
+    assert settled(100 * MIB, limit)
+    assert settled(512 * MIB - 1, limit)
+    assert not settled(512 * MIB, limit)
+    assert not settled(1000 * MIB, limit)
+
+
+def test_a_missing_reading_is_never_settled() -> None:
+    assert not settled(None, 1024 * MIB)
+    assert not settled(100 * MIB, None)
+    assert not settled(100 * MIB, 0)
+
+
+def test_memory_current_is_read_as_bytes_or_nothing(tmp_path: Path) -> None:
+    assert memory_current_bytes(tmp_path) is None
+    (tmp_path / "memory.current").write_text("123456\n", encoding="ascii")
+    assert memory_current_bytes(tmp_path) == 123456
+    (tmp_path / "memory.current").write_text("max\n", encoding="ascii")
+    assert memory_current_bytes(tmp_path) is None
 
 
 def test_the_proposal_takes_the_highest_peak_of_both_architectures() -> None:

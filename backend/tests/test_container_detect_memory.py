@@ -60,6 +60,14 @@ Added by plan 02-41 (owner 2026-12-14 in AR-02-12, "Ja, umsetzen"):
   kernel computes for the child, for pytest (/proc/self) and for the server
   (/proc/1) while the flood runs: the child must score above both. That is
   the reckoning of the kernel itself, not only the value the jail wrote.
+  After the child is gone the test waits until memory.current of the cgroup
+  is under SETTLE_FRACTION of memory.max (settle_ms) before pytest allocates
+  anything again. Run 49468163245 showed why: three repeats ended with the
+  child killed, and between two repeats pytest itself (anon-rss 86976 kB,
+  oom_score_adj 0) invoked the OOM killer and was taken, while no child lived
+  and memory.current was still close to the limit. The oom_score_adj 1000 of
+  the child protects only while a child lives; that window is a finding for
+  AR-02-12 (T-02-61), the wait keeps it out of the measurement.
 * l_02_12_oom_adj_<profile>: the probe probes/oom_adj.py in the jail of every
   one of the six profiles (in sbx, no "memflood" in the name). The parent
   sees exactly 1000, and the probe fails to write 0. In the jail it is
@@ -203,6 +211,12 @@ OOM_HOLD_S: Final = 2.0
 OOM_TIMEOUT_S: Final = 60.0
 # The oom readings are cheap (two small files per process), so they come faster than the headroom.
 OOM_WATCH_S: Final = 0.01
+# After the flood child is gone: wait until memory.current of the cgroup is
+# under this share of memory.max before pytest allocates again (run
+# 49468163245: pytest took the fourth kill between two repeats, no child alive).
+SETTLE_FRACTION: Final = 0.5
+SETTLE_DEADLINE_S: Final = 10.0
+SETTLE_POLL_S: Final = 0.05
 # The rung without a gate at the VmPeak itself (owner 2026-12-14, plan 02-41).
 BOUNDARY_FACTOR: Final = 1.0
 SERVER_PID: Final = 1
@@ -271,6 +285,17 @@ def boundary_cap_mib(vmpeak_kb: int) -> int:
         msg = f"a cap needs a measured VmPeak, got {vmpeak_kb} kB"
         raise ValueError(msg)
     return math.ceil(vmpeak_kb * BOUNDARY_FACTOR / KIB)
+
+
+def settled(current: int | None, limit: int | None, fraction: float = SETTLE_FRACTION) -> bool:
+    """Whether the cgroup has given the memory of the flood back: memory.current under fraction of memory.max.
+
+    A reading that cannot be had is never settled: the wait then runs into its
+    deadline and the test fails with the numbers instead of flooding on.
+    """
+    if current is None or limit is None or limit <= 0:
+        return False
+    return current < limit * fraction
 
 
 def oom_value(text: str) -> int | None:
@@ -430,6 +455,30 @@ class HeadroomWatch:
         self.samples += 1
         self.lowest = value if self.lowest is None else min(self.lowest, value)
         self.highest = value if self.highest is None else max(self.highest, value)
+
+
+def memory_current_bytes(root: Path = hardware.CGROUP_ROOT) -> int | None:
+    """memory.current of this cgroup in bytes, or None when it cannot be read."""
+    try:
+        text = (root / "memory.current").read_text(encoding="ascii").strip()
+    except OSError:
+        return None
+    return int(text) if text.isdigit() else None
+
+
+async def _settle() -> tuple[int, int | None, bool]:
+    """Wait until the cgroup gave the flood back; the milliseconds, the last memory.current, and whether it did.
+
+    Runs after every sampling thread has ended, so pytest allocates as little
+    as it can while the kernel still holds the memory of the dead child.
+    """
+    limit = hardware.memory_limit(hardware.CGROUP_ROOT)
+    started = time.monotonic()
+    current = memory_current_bytes()
+    while not settled(current, limit) and time.monotonic() - started < SETTLE_DEADLINE_S:
+        await asyncio.sleep(SETTLE_POLL_S)
+        current = memory_current_bytes()
+    return round((time.monotonic() - started) * 1000), current, settled(current, limit)
 
 
 def oom_reading(pid: int | str) -> tuple[int | None, int | None]:
@@ -642,6 +691,9 @@ async def _flood_run(
     with PeakSampler(comm=comm) as sampler, HeadroomWatch() as watch, OomWatch(comm=comm) as oom:
         end = await _end_of(_flood_args(interpreter, target_mib, out, cap_mib=cap_mib), work, timeout_s=FLOOD_TIMEOUT_S)
     elapsed_ms = round((time.monotonic() - started) * 1000)
+    # The sampling threads have ended; nothing else of pytest runs until the
+    # cgroup has given the memory of the child back (run 49468163245).
+    settle_ms, settle_current, settle_ok = await _settle()
     after = memory_guard.memory_events()
     headroom_after = memory_guard.headroom_bytes()
     answer = _answer(out)
@@ -677,6 +729,9 @@ async def _flood_run(
         "left": len(left),
         "zombies": len(zombies),
         "elapsed_ms": elapsed_ms,
+        "settle_ms": settle_ms,
+        "settle_current_bytes": settle_current,
+        "settled": settle_ok,
         "child_oom_score_adj": oom.adj_word(),
         "child_oom_score_peak": oom.child_peak,
         "oom_readings": oom.readings,
@@ -781,6 +836,7 @@ async def test_l_02_12_memflood_a_flood_in_the_detect_jail_ends_at_the_oom_kille
 
         assert run["samples"] >= 1, f"{line}: /proc never showed the child, so no peak of it was read"
         assert run["processes_peak"] == 1, f"{line}: the sampled comm matched more than the measured child"
+        assert run["settled"], f"{line}: memory.current stayed at or above half the limit for {SETTLE_DEADLINE_S} s"
         assert (run["oom_kill_growth"] or 0) >= 1, f"{line}: the flood never reached the OOM killer of the cgroup"
         assert run["killed"] == CHILD, f"{line}: the kernel did not end the child"
         assert run["heartbeat_ok"], f"{line}: the server of the capped container no longer answers"
