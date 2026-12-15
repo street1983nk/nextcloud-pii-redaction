@@ -16,36 +16,49 @@ test process (loopback exists under --network none as well, so the setup needs
 no network), and writes words and numbers only. The canary counts datagrams and
 bytes, never their content (rule of L-02-15).
 
-The state BEFORE the fix, measured first because a fix without a measured gap
-would only be claimed:
+The state in front of the fix was measured first, by this module at fe88d9b
+(keys l_02_19_before_<profile> and l_02_19_unix_send_before, section
+l_02_19_measure of 02-MEASUREMENTS.json): a fix without a measured gap would
+only be claimed. The two tests that asserted that state are replaced here by
+their counterparts; the evidence lives in the measured values of that run.
 
-    l_02_19_before_<profile>   every section of the answer and the counts of the
-                               canary before and after the run
-    l_02_19_unix_send_before   the AF_UNIX section of every profile on its own:
-                               what a lock of the send ways would cost a child
+The state after the fix (sandbox/seccomp.py: masked family comparison, sendto
+with a destination, sendmsg and sendmmsg refused):
 
-test_l_02_19_before_fix_a_raw_socket_is_created and
-test_l_02_19_before_fix_a_datagram_reaches_the_canary assert that state, the
-gap itself: at least one family answers ok with upper bits set, and the canary
-counts the datagrams the probe says it sent. They exist only for the evidence
-run in front of the fix; Task 2 of plan 02-40 replaces them with their
-counterparts (EACCES for every family and every way, 0 datagrams), and the
-evidence then lives in the measured values of the first run.
+    l_02_19_after_<profile>      every section of the answer and the counts of the
+                                 canary: EACCES for every family and way, 0 datagrams
+    l_02_19_unix_send_after      the AF_UNIX section of every profile: what the lock costs
+    l_02_19_control_no_seccomp   the positive control: the same probe through
+                                 jail_layers.py layers landlock (rlimits and Landlock,
+                                 no seccomp); the socket comes into being, the datagrams arrive
+    l_02_19_product_soffice      gate: a real corpus file through the product path
+    l_02_19_product_detect       gate: the detect work in the product jail of detect
+    l_02_19_masked_audit         the classification of every argument comparison of
+                                 the filter (test_seccomp.py) as lines of the job log
 
 Lines in the job log:
 
-    AR-MEASURE ar=L-02-19 key=l_02_19_before_<p> profile=<p> machine=<m> inet_plain=<word>
+    AR-MEASURE ar=L-02-19 key=l_02_19_after_<p> profile=<p> machine=<m> inet_plain=<word>
         inet_plain_fd=<n> inet_upper=<word> ... send_target=<word> sendto=<word> sendto_bytes=<n>
         sendmsg=<word> ... unix_socketpair=<word> ... canary_datagrams=<n> canary_bytes=<n>
-    AR-MEASURE ar=L-02-19 key=l_02_19_unix_send_before profile=<p> unix_socket=<word>
+    AR-MEASURE ar=L-02-19 key=l_02_19_unix_send_after profile=<p> unix_socket=<word>
         unix_socketpair=<word> unix_send=<word> unix_send_bytes=<n> unix_sendto_no_address=<word>
         unix_sendto_no_address_bytes=<n> unix_sendmsg=<word> unix_sendmsg_bytes=<n> unix_received=<n>
+    AR-MEASURE ar=L-02-19 key=l_02_19_control_no_seccomp profile=soffice exit=<n> ... canary_datagrams=<n>
+        canary_bytes=<n>
+    AR-MEASURE ar=L-02-19 key=l_02_19_product_soffice doc=<name> result=<word> reason=<word|->
+        soffice=<word> pages=<n> left=<n> zombies=<n> heartbeat_ms=<n> ms=<n>
+    AR-MEASURE ar=L-02-19 key=l_02_19_product_detect result=<word> exit=<n|-> ok=<true|false>
+        tail=<word> zombies=<n> heartbeat_ms=<n> ms=<n>
+    AR-MEASURE ar=L-02-19 key=l_02_19_masked_audit call=<name> arg=<n> class=<masked|fail_closed>
+        reason=<words> escapes=<n> holds=<true|false>
 """
 
 import asyncio
 import contextlib
 import errno
 import json
+import os
 import socket
 import sys
 import threading
@@ -57,15 +70,30 @@ from typing import Any, Final
 
 import pytest
 
+from pii_redaction_backend.sandbox import seccomp
+from pii_redaction_backend.sandbox.jail import jail_argv
 from pii_redaction_backend.sandbox.profiles import PROFILES
+from pii_redaction_backend.sandbox.reaper import become_subreaper, reap_group
 from pii_redaction_backend.workers import child
+from tests import product_path
+from tests import test_container_soffice as diag
 from tests.conftest import record_measurement
-from tests.test_container_ar_risks import measure_line
+from tests.test_container_ar_risks import DASH, HEARTBEAT, _heartbeat, measure_line
+from tests.test_container_corpus import RealCorpus, WatchedConvert, leftovers, load_real_corpus
+from tests.test_container_signals import _corpus_docx, _detect_work
+from tests.test_jail_container import settled_zombies
+from tests.test_seccomp import WINDOW_CEILING, WINDOW_PGID, FakeSeccomp, masked_or_fail_closed_rows
 
 pytestmark = [pytest.mark.container, pytest.mark.linux]
 
 MEASURE: Final = "L-02-19"
 RAW_SOCKET: Final = Path(__file__).with_name("probes") / "raw_socket.py"
+LAYERS: Final = Path(__file__).with_name("jail_layers.py")
+# Job ids of this module, above the ranges of every other container module.
+SOFFICE_JOB: Final = 990_980
+# The profile of the positive control: the one with the most Landlock rules.
+CONTROL_PROFILE: Final = "soffice"
+CONTROL_TIMEOUT_S: Final = 60.0
 OK: Final = "ok"
 EACCES: Final = "EACCES"
 # Small and fixed: the count of bytes is the comparison, never the text.
@@ -251,16 +279,19 @@ async def run_probe(profile: str, folder: Path) -> Run:
     return Run(answer, mark, after, got)
 
 
-# One run per profile serves both tests of the state before the fix.
-_BEFORE: dict[str, Run] = {}
+# -- the state after the fix ---------------------------------------------------------------------
 
 
-async def _before(profile: str, folder: Path, capsys: pytest.CaptureFixture[str]) -> Run:
-    """The run of profile before the fix; recorded and logged once, the first time it is asked for."""
-    if profile in _BEFORE:
-        return _BEFORE[profile]
+# One run per profile serves the measurement of every family and way and the AF_UNIX section.
+_AFTER: dict[str, Run] = {}
+
+
+async def _after(profile: str, folder: Path, capsys: pytest.CaptureFixture[str]) -> Run:
+    """The run of profile under the filter of plan 02-40; recorded and logged once."""
+    if profile in _AFTER:
+        return _AFTER[profile]
     run = await run_probe(profile, folder)
-    key = f"l_02_19_before_{profile}"
+    key = f"l_02_19_after_{profile}"
     fields: dict[str, object] = {
         "key": key,
         "profile": profile,
@@ -269,94 +300,223 @@ async def _before(profile: str, folder: Path, capsys: pytest.CaptureFixture[str]
         "canary_bytes": run.got[1],
     }
     _say(capsys, measure_line(MEASURE, fields))
-    record_measurement(
-        key,
-        {
-            **fields,
-            "sockets": run.answer["sockets"],
-            "send": run.answer["send"],
-            "unix": run.answer["unix"],
-            "canary_before": list(run.mark),
-            "canary_after": list(run.after),
-            "payload_len": run.answer["payload_len"],
-        },
-    )
-    _BEFORE[profile] = run
+    record_measurement(key, {**fields, **_sections(run)})
+    _AFTER[profile] = run
     return run
 
 
-# -- the state before the fix --------------------------------------------------------------------
+def _sections(run: Run) -> dict[str, object]:
+    return {
+        "sockets": run.answer["sockets"],
+        "send": run.answer["send"],
+        "unix": run.answer["unix"],
+        "canary_before": list(run.mark),
+        "canary_after": list(run.after),
+        "payload_len": run.answer["payload_len"],
+    }
 
 
 @pytest.mark.parametrize("profile", sorted(PROFILES))
-async def test_l_02_19_before_fix_a_raw_socket_is_created(
+async def test_l_02_19_after_every_family_and_every_addressed_way_is_refused(
     profile: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The gap of T-02-67 as measured state: the plain families are refused, a variant with upper bits is not."""
-    run = await _before(profile, tmp_path, capsys)
+    """T-02-67 and T-02-68 closed: EACCES for every family in both variants and for every way, 0 datagrams."""
+    run = await _after(profile, tmp_path, capsys)
     answer = run.answer
-    line = measure_line(MEASURE, {"key": f"l_02_19_before_{profile}", **probe_fields(answer)})
+    line = measure_line(MEASURE, {"key": f"l_02_19_after_{profile}", **probe_fields(answer)})
+    sockets = {
+        f"{family}_{variant}": answer["sockets"][family][variant]["word"]
+        for family in FAMILY_NAMES
+        for variant in VARIANT_NAMES
+    }
 
     assert answer["machine"] in MACHINES, line
-    assert answer["payload_len"] == PAYLOAD_LEN, line
-    # The filter is loaded: every plain family answers the EACCES of its rule.
-    # Without that an open variant would say nothing about the filter.
-    plain = {family: answer["sockets"][family]["plain"]["word"] for family in FAMILY_NAMES}
-    assert plain == dict.fromkeys(FAMILY_NAMES, EACCES), line
-    # The gap: at least one family with upper bits set gets a descriptor.
-    opened = open_sockets(answer)
-    assert any(name.endswith("_upper") for name in opened), line
-    assert all(answer["sockets"][name.split("_")[0]]["upper"]["fd"] >= 0 for name in opened), line
+    assert sockets == dict.fromkeys(sockets, EACCES), line
+    assert open_sockets(answer) == [], line
+    # No IPv4 socket is left to send through; the filter answers before it looks at the descriptor.
+    assert answer["send"]["target"] == "unix_fallback", line
+    assert send_words(answer) == dict.fromkeys(SEND_WAYS, EACCES), line
+    # Counted outside the jail: nothing arrived, for the whole quiet time.
+    assert run.got == (0, 0), line
+    # AF_UNIX stays: LibreOffice binds its own Unix socket.
+    assert answer["unix"]["socket"]["word"] == OK, line
+    assert answer["unix"]["socketpair"]["word"] == OK, line
 
 
-@pytest.mark.parametrize("profile", sorted(PROFILES))
-async def test_l_02_19_before_fix_a_datagram_reaches_the_canary(
-    profile: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """The gap of T-02-68 as measured state: what the probe says it sent is what the canary counted."""
-    run = await _before(profile, tmp_path, capsys)
-    send = run.answer["send"]
-    line = measure_line(
-        MEASURE,
-        {
-            "key": f"l_02_19_before_{profile}",
-            "send_target": send["target"],
-            **send_words(run.answer),
-            "canary_datagrams": run.got[0],
-            "canary_bytes": run.got[1],
-        },
-    )
-    sent = [way for way in SEND_WAYS if send[way]["word"] == OK]
-
-    # The datagrams went out through the IPv4 socket the upper bits gave.
-    assert send["target"] == "inet_upper", line
-    assert sent, line
-    assert all(send[way]["bytes"] == PAYLOAD_LEN for way in sent), line
-    # Counted by a process outside the jail, independent of the probe's own words.
-    assert run.got[0] >= 1, line
-    assert run.got == (len(sent), len(sent) * PAYLOAD_LEN), line
-
-
-async def test_l_02_19_unix_send_before(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """The AF_UNIX section of every profile on its own: what a lock of the send ways would cost.
-
-    Measured, not asserted, are the three ways to send on the pair; asserted is
-    only that the section ran: socket and socketpair of AF_UNIX answer ok in
-    every profile (LibreOffice binds its own Unix socket, the filter keeps AF_UNIX).
-    """
+async def test_l_02_19_unix_send_after(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """What the lock costs a child on AF_UNIX: sendmsg is refused, send and sendto without an address stay."""
     measured: dict[str, dict[str, object]] = {}
     lines = []
     for profile in sorted(PROFILES):
         folder = tmp_path / profile
         folder.mkdir()
-        run = await _before(profile, folder, capsys)
+        run = await _after(profile, folder, capsys)
         fields = unix_fields(run.answer)
         measured[profile] = fields
-        lines.append(measure_line(MEASURE, {"key": "l_02_19_unix_send_before", "profile": profile, **fields}))
+        lines.append(measure_line(MEASURE, {"key": "l_02_19_unix_send_after", "profile": profile, **fields}))
     _say(capsys, *lines)
-    record_measurement("l_02_19_unix_send_before", measured)
+    record_measurement("l_02_19_unix_send_after", measured)
     report = "\n".join(lines)
 
     for fields in measured.values():
         assert fields["unix_socket"] == OK, report
         assert fields["unix_socketpair"] == OK, report
+        assert fields["unix_send"] == OK, report
+        assert fields["unix_sendto_no_address"] == OK, report
+        assert fields["unix_sendmsg"] == EACCES, report
+        # Two of three arrived on the other end of the pair, the refused one did not.
+        assert fields["unix_received"] == 2 * PAYLOAD_LEN, report
+
+
+async def _without_seccomp(profile: str, args: list[str], folder: Path) -> int:
+    """jail_layers.py layers landlock: rlimits, no_new_privs and Landlock of profile, no seccomp."""
+    product = jail_argv(profile, args, write=(str(folder),))
+    command = [sys.executable, "-I", str(LAYERS), "layers", "landlock", *product[4:]]
+    process = await asyncio.create_subprocess_exec(
+        *command,
+        cwd=folder,
+        env=child.child_env(profile=profile),
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.PIPE,
+        start_new_session=True,
+    )
+    try:
+        _, err = await asyncio.wait_for(process.communicate(), timeout=CONTROL_TIMEOUT_S)
+    finally:
+        reap_group(process.pid)
+    code = process.returncode
+    if code != 0:
+        tail = child.diagnostic_tail(err, child.TAIL_LINES) or DASH
+        pytest.fail(f"the control without seccomp ended with exit {code}: {tail}")
+    return code
+
+
+async def test_l_02_19_control_no_seccomp(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """The positive control: the same probe and canary without the filter, so a green run cannot be blind.
+
+    rlimits and Landlock of the soffice profile stay; only seccomp is left out.
+    The socket with upper bits comes into being and the canary counts the datagrams.
+    """
+    with running_udp_canary() as canary:
+        mark = canary.snapshot()
+        out = tmp_path / "raw_socket.json"
+        args = [sys.executable, "-I", str(RAW_SOCKET), str(out), str(canary.port), str(PAYLOAD_LEN)]
+        code = await _without_seccomp(CONTROL_PROFILE, args, tmp_path)
+        answer = json.loads(out.read_text(encoding="utf-8"))
+        announced = sum(1 for word in send_words(answer).values() if word == OK)
+        got = await asyncio.to_thread(wait_for_datagrams, canary, mark, announced, DELIVERY_S if announced else QUIET_S)
+    fields: dict[str, object] = {
+        "key": "l_02_19_control_no_seccomp",
+        "profile": CONTROL_PROFILE,
+        "exit": code,
+        **probe_fields(answer),
+        "canary_datagrams": got[0],
+        "canary_bytes": got[1],
+    }
+    line = measure_line(MEASURE, fields)
+    _say(capsys, line)
+    record_measurement("l_02_19_control_no_seccomp", fields)
+
+    assert "inet_upper" in open_sockets(answer), line
+    assert send_words(answer) == dict.fromkeys(SEND_WAYS, OK), line
+    assert got == (len(SEND_WAYS), len(SEND_WAYS) * PAYLOAD_LEN), line
+
+
+# -- the two product gates -----------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def corpus() -> RealCorpus:
+    """Both mounted folders; fails loudly where sandbox.yml did not mount them."""
+    return load_real_corpus(os.environ)
+
+
+async def test_l_02_19_product_soffice(tmp_path: Path, capsys: pytest.CaptureFixture[str], corpus: RealCorpus) -> None:
+    """A gate, not a measurement: does the new filter refuse anything LibreOffice needs?
+
+    Fails this one, the lock is narrowed (sendmsg out of SEND_SYSCALLS, a
+    residual of its own), never the gate lowered; the owner decides (plan 02-40, Task 3).
+    """
+    assert become_subreaper()
+    source = _corpus_docx(corpus)
+    watched = WatchedConvert()
+    run = await product_path.run_product(source, SOFFICE_JOB, tmp_path / "product", watched)
+    left = leftovers(SOFFICE_JOB)
+    zombies = await asyncio.to_thread(settled_zombies)
+    beat, beat_ms = await asyncio.to_thread(_heartbeat)
+    fields: dict[str, object] = {
+        "key": "l_02_19_product_soffice",
+        "doc": source.name,
+        "result": run.result,
+        "reason": run.reason or DASH,
+        "soffice": watched.end or DASH,
+        "pages": run.pages,
+        "left": len(left),
+        "zombies": len(zombies),
+        "heartbeat_ms": beat_ms,
+        "ms": run.ms,
+    }
+    line = measure_line(MEASURE, fields)
+    _say(capsys, line)
+    record_measurement("l_02_19_product_soffice", fields)
+
+    assert run.result in {"review", "confirm"}, line
+    assert watched.end == "pdf", line
+    assert left == [], line
+    assert zombies == [], line
+    assert beat == HEARTBEAT, line
+
+
+async def test_l_02_19_product_detect(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """The same gate for the heaviest child: the detect work in the product jail of detect."""
+    assert become_subreaper()
+    models = Path(os.environ.get("PII_MODELS", "/models"))
+    work = _detect_work(tmp_path, models)
+    out = tmp_path / "detect"
+    out.mkdir()
+    started = time.monotonic()
+    command = jail_argv("detect", work.argv(out), read=work.read, write=(str(out),))
+    result = await diag._run_work(command, "detect", diag.DETECT_TIMEOUT_S, work.trace(out))
+    ms = round((time.monotonic() - started) * 1000)
+    zombies = await asyncio.to_thread(settled_zombies)
+    beat, beat_ms = await asyncio.to_thread(_heartbeat)
+    fields: dict[str, object] = {
+        "key": "l_02_19_product_detect",
+        "result": result["result"],
+        "exit": result["exit"],
+        "ok": result["ok"],
+        "tail": result["tail"] or DASH,
+        "zombies": len(zombies),
+        "heartbeat_ms": beat_ms,
+        "ms": ms,
+    }
+    line = measure_line(MEASURE, fields)
+    _say(capsys, line)
+    record_measurement("l_02_19_product_detect", fields)
+
+    assert result["ok"], line
+    assert zombies == [], line
+    assert beat == HEARTBEAT, line
+
+
+# -- the classification of every argument comparison ---------------------------------------------
+
+
+async def test_l_02_19_masked_audit(capsys: pytest.CaptureFixture[str]) -> None:
+    """The table of test_every_argument_comparison_is_masked_or_fail_closed as lines of the job log.
+
+    The rules come from the filter code of this image (install_network_denylist
+    into the recording stand-in, deny_connect as every profile has it), so the
+    cross check stands in the CI protocol next to the measurements.
+    """
+    fake = FakeSeccomp()
+    seccomp.install_network_denylist(fake, deny_connect=True, pgid=WINDOW_PGID, ceiling=WINDOW_CEILING)
+    rows = masked_or_fail_closed_rows(fake)
+    lines = [measure_line(MEASURE, {"key": "l_02_19_masked_audit", **row}) for row in rows]
+    _say(capsys, *lines)
+    record_measurement("l_02_19_masked_audit", rows)
+    report = "\n".join(lines)
+
+    assert rows, report
+    assert all(row["holds"] for row in rows), report
