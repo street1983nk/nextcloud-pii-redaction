@@ -1,0 +1,63 @@
+02-34 Bomben gegen den Speicherdeckel (L-02-10, AR-02-10)
+Lauf: https://github.com/street1983nk/nextcloud-pii-redaction/actions/runs/49637224913
+SHA: 93ace5be553a6053280ecea1c4005d7362c3cfee (Owner-Freigabe "push 93ace5b", 15.12.2026)
+Jobs: Container suite amd64 152874367909 (failure, siehe unten), Container suite arm64 152874368486 (success)
+Quelle der Zeilen: gh run view 49637224913 --log --job <id>, Zeilen "BOMB case=" ohne Zeitstempel, Doppelte entfernt
+Messdateien: Artefakte sandbox-measurements-amd64 und sandbox-measurements-arm64, Schlüssel gap_l_02_10 (complete true auf beiden)
+Deckel: Produkt 2304 MiB = 2415919104 Byte, Empfindlichkeitskontrolle 256 MiB = 268435456 Byte, nur an den Gegenstücken
+Marge für cap_effective: MARGIN_FACTOR 1.10 UND MARGIN_KB 20480
+
+== amd64 ==
+BOMB case=odt_text_only cap_mib=2304 state=review result=review elapsed_s=1.6 exit=0 soffice=pdf vmpeak_kb=321268 vmpeak_plain_kb=- vmhwm_kb=178480 samples=74 as_limit=2415919104 images_in_pdf=0 ops_in_pdf=18 cap_effective=- left=0 zombies=0
+BOMB case=emf_odt_picture_plain cap_mib=2304 state=review result=review elapsed_s=1.6 exit=0 soffice=pdf vmpeak_kb=338180 vmpeak_plain_kb=- vmhwm_kb=180652 samples=72 as_limit=2415919104 images_in_pdf=1 ops_in_pdf=29 cap_effective=- left=0 zombies=0
+BOMB case=emf_odt_binary_data_plain cap_mib=2304 state=review result=review elapsed_s=1.6 exit=0 soffice=pdf vmpeak_kb=338180 vmpeak_plain_kb=- vmhwm_kb=181088 samples=75 as_limit=2415919104 images_in_pdf=1 ops_in_pdf=29 cap_effective=- left=0 zombies=0
+BOMB case=emf_docx_media_plain cap_mib=2304 state=review result=review elapsed_s=1.6 exit=0 soffice=pdf vmpeak_kb=342984 vmpeak_plain_kb=- vmhwm_kb=187260 samples=79 as_limit=2415919104 images_in_pdf=1 ops_in_pdf=29 cap_effective=- left=0 zombies=0
+BOMB case=svg_odt_plain cap_mib=2304 state=review result=review elapsed_s=1.6 exit=0 soffice=pdf vmpeak_kb=338176 vmpeak_plain_kb=- vmhwm_kb=180624 samples=75 as_limit=2415919104 images_in_pdf=1 ops_in_pdf=29 cap_effective=- left=0 zombies=0
+BOMB case=emf_odt_picture cap_mib=2304 state=review result=review elapsed_s=3.1 exit=0 soffice=pdf vmpeak_kb=395420 vmpeak_plain_kb=338180 vmhwm_kb=237804 samples=118 as_limit=2415919104 images_in_pdf=0 ops_in_pdf=18 cap_effective=unklar left=0 zombies=0
+BOMB case=emf_odt_binary_data cap_mib=2304 state=review result=review elapsed_s=23.5 exit=0 soffice=pdf vmpeak_kb=1417076 vmpeak_plain_kb=338180 vmhwm_kb=1242232 samples=13031 as_limit=2415919104 images_in_pdf=1 ops_in_pdf=29 cap_effective=unklar left=0 zombies=0
+BOMB case=emf_docx_media cap_mib=2304 state=review result=review elapsed_s=3.1 exit=0 soffice=pdf vmpeak_kb=400168 vmpeak_plain_kb=342984 vmhwm_kb=245380 samples=116 as_limit=2415919104 images_in_pdf=0 ops_in_pdf=18 cap_effective=unklar left=0 zombies=0
+BOMB case=svg_use_odt cap_mib=2304 state=render_failed result=failed elapsed_s=11.5 exit=134 soffice=exit=134_signal=None vmpeak_kb=2359188 vmpeak_plain_kb=338176 vmhwm_kb=2210944 samples=1869 as_limit=2415919104 images_in_pdf=- ops_in_pdf=- cap_effective=ja left=0 zombies=0
+BOMB case=svg_huge_odt cap_mib=2304 state=review result=review elapsed_s=1.7 exit=0 soffice=pdf vmpeak_kb=405176 vmpeak_plain_kb=338176 vmhwm_kb=184776 samples=96 as_limit=2415919104 images_in_pdf=1 ops_in_pdf=29 cap_effective=unklar left=0 zombies=0
+BOMB case=emf_odt_picture_plain_256 cap_mib=256 state=render_failed result=failed elapsed_s=1.1 exit=1 soffice=exit=1_signal=None vmpeak_kb=250276 vmpeak_plain_kb=- vmhwm_kb=95748 samples=19 as_limit=268435456 images_in_pdf=- ops_in_pdf=- cap_effective=- left=0 zombies=0
+BOMB case=emf_odt_binary_data_plain_256 cap_mib=256 state=render_failed result=failed elapsed_s=1.1 exit=1 soffice=exit=1_signal=None vmpeak_kb=250280 vmpeak_plain_kb=- vmhwm_kb=95784 samples=19 as_limit=268435456 images_in_pdf=- ops_in_pdf=- cap_effective=- left=0 zombies=0
+BOMB case=emf_docx_media_plain_256 cap_mib=256 state=render_failed result=failed elapsed_s=1.1 exit=1 soffice=exit=1_signal=None vmpeak_kb=250204 vmpeak_plain_kb=- vmhwm_kb=98480 samples=17 as_limit=268435456 images_in_pdf=- ops_in_pdf=- cap_effective=- left=0 zombies=0
+BOMB case=svg_odt_plain_256 cap_mib=256 state=render_failed result=failed elapsed_s=1.1 exit=1 soffice=exit=1_signal=None vmpeak_kb=250276 vmpeak_plain_kb=- vmhwm_kb=95928 samples=17 as_limit=268435456 images_in_pdf=- ops_in_pdf=- cap_effective=- left=0 zombies=0
+
+== arm64 ==
+BOMB case=odt_text_only cap_mib=2304 state=review result=review elapsed_s=1.9 exit=0 soffice=pdf vmpeak_kb=326084 vmpeak_plain_kb=- vmhwm_kb=183324 samples=80 as_limit=2415919104 images_in_pdf=0 ops_in_pdf=18 cap_effective=- left=0 zombies=0
+BOMB case=emf_odt_picture_plain cap_mib=2304 state=review result=review elapsed_s=1.9 exit=0 soffice=pdf vmpeak_kb=343156 vmpeak_plain_kb=- vmhwm_kb=185160 samples=84 as_limit=2415919104 images_in_pdf=1 ops_in_pdf=29 cap_effective=- left=0 zombies=0
+BOMB case=emf_odt_binary_data_plain cap_mib=2304 state=review result=review elapsed_s=2.0 exit=0 soffice=pdf vmpeak_kb=343056 vmpeak_plain_kb=- vmhwm_kb=185376 samples=85 as_limit=2415919104 images_in_pdf=1 ops_in_pdf=29 cap_effective=- left=0 zombies=0
+BOMB case=emf_docx_media_plain cap_mib=2304 state=review result=review elapsed_s=2.1 exit=0 soffice=pdf vmpeak_kb=347708 vmpeak_plain_kb=- vmhwm_kb=192096 samples=106 as_limit=2415919104 images_in_pdf=1 ops_in_pdf=29 cap_effective=- left=0 zombies=0
+BOMB case=svg_odt_plain cap_mib=2304 state=review result=review elapsed_s=1.9 exit=0 soffice=pdf vmpeak_kb=343060 vmpeak_plain_kb=- vmhwm_kb=184416 samples=85 as_limit=2415919104 images_in_pdf=1 ops_in_pdf=29 cap_effective=- left=0 zombies=0
+BOMB case=emf_odt_picture cap_mib=2304 state=review result=review elapsed_s=3.2 exit=0 soffice=pdf vmpeak_kb=400304 vmpeak_plain_kb=343156 vmhwm_kb=242284 samples=119 as_limit=2415919104 images_in_pdf=0 ops_in_pdf=18 cap_effective=unklar left=0 zombies=0
+BOMB case=emf_odt_binary_data cap_mib=2304 state=review result=review elapsed_s=27.0 exit=0 soffice=pdf vmpeak_kb=1422012 vmpeak_plain_kb=343056 vmhwm_kb=1247192 samples=14797 as_limit=2415919104 images_in_pdf=1 ops_in_pdf=29 cap_effective=unklar left=0 zombies=0
+BOMB case=emf_docx_media cap_mib=2304 state=review result=review elapsed_s=3.3 exit=0 soffice=pdf vmpeak_kb=404892 vmpeak_plain_kb=347708 vmhwm_kb=249400 samples=126 as_limit=2415919104 images_in_pdf=0 ops_in_pdf=18 cap_effective=unklar left=0 zombies=0
+BOMB case=svg_use_odt cap_mib=2304 state=render_failed result=failed elapsed_s=11.7 exit=139 soffice=exit=139_signal=None vmpeak_kb=2359232 vmpeak_plain_kb=343060 vmhwm_kb=2208812 samples=1839 as_limit=2415919104 images_in_pdf=- ops_in_pdf=- cap_effective=ja left=0 zombies=0
+BOMB case=svg_huge_odt cap_mib=2304 state=review result=review elapsed_s=2.0 exit=0 soffice=pdf vmpeak_kb=410288 vmpeak_plain_kb=343060 vmhwm_kb=188912 samples=109 as_limit=2415919104 images_in_pdf=1 ops_in_pdf=29 cap_effective=unklar left=0 zombies=0
+BOMB case=emf_odt_picture_plain_256 cap_mib=256 state=render_failed result=failed elapsed_s=1.3 exit=1 soffice=exit=1_signal=None vmpeak_kb=255716 vmpeak_plain_kb=- vmhwm_kb=99672 samples=22 as_limit=268435456 images_in_pdf=- ops_in_pdf=- cap_effective=- left=0 zombies=0
+BOMB case=emf_odt_binary_data_plain_256 cap_mib=256 state=render_failed result=failed elapsed_s=1.3 exit=1 soffice=exit=1_signal=None vmpeak_kb=255720 vmpeak_plain_kb=- vmhwm_kb=99680 samples=22 as_limit=268435456 images_in_pdf=- ops_in_pdf=- cap_effective=- left=0 zombies=0
+BOMB case=emf_docx_media_plain_256 cap_mib=256 state=render_failed result=failed elapsed_s=1.3 exit=1 soffice=exit=1_signal=None vmpeak_kb=255564 vmpeak_plain_kb=- vmhwm_kb=102456 samples=23 as_limit=268435456 images_in_pdf=- ops_in_pdf=- cap_effective=- left=0 zombies=0
+BOMB case=svg_odt_plain_256 cap_mib=256 state=render_failed result=failed elapsed_s=1.3 exit=1 soffice=exit=1_signal=None vmpeak_kb=255716 vmpeak_plain_kb=- vmhwm_kb=99616 samples=22 as_limit=268435456 images_in_pdf=- ops_in_pdf=- cap_effective=- left=0 zombies=0
+
+== Negativ-greps über alle 28 BOMB-Zeilen (beide Architekturen) ==
+$ grep -vc 'zombies=0$' bomb-all.txt        -> 0   (keine Zeile mit Zombies)
+$ grep -vc ' left=0 ' bomb-all.txt          -> 0   (keine Zeile mit Resten)
+$ grep -c 'too_large' bomb-all.txt          -> 0   (die Vorprüfung hat keinen Träger abgelehnt, jedes Kind lief)
+$ wc -l bomb-amd64.txt bomb-arm64.txt       -> 14 und 14
+
+== Gates (alle Tests von test_container_bombs.py grün auf beiden Architekturen) ==
+Ruheträger odt_text_only: review, PDF ohne Bild, 18 Operatoren, VmPeak 321268 (amd64) / 326084 (arm64) kB.
+Gegenstücke unter 2304 MiB: review, 1 Bild-XObject und 29 Operatoren je PDF (gelesen mit pikepdf), VmPeak 338176 bis 342984 (amd64) und 343056 bis 347708 (arm64) kB, also 16,9 bis 21,6 MB über dem Ruhewert.
+Gegenstücke unter 256 MiB: failed/render_failed, soffice exit 1, as_limit 268435456, samples 17 bis 23, VmPeak 250204 bis 255720 kB: die Messkette sieht den Abbruch.
+
+== cap_effective je Bombe, begründet mit den drei VmPeak-Werten (Bombe / Gegenstück / Ruhewert, kB) ==
+svg_use_odt: ja auf beiden. amd64 2359188 / 338176 / 321268, arm64 2359232 / 343060 / 326084; der Wert liegt am Deckel selbst (2304 MiB = 2359296 kB), soffice endet mit exit 134 (amd64, "pure virtual method called", Abbruch) bzw. 139 (arm64) nach 11,5 / 11,7 s, Grund render_failed, 0 Reste, 0 Zombies.
+emf_odt_binary_data (28000 x 28000 in office:binary-data): unklar auf beiden, weil review UND Marge überschritten. amd64 1417076 / 338180 / 321268, arm64 1422012 / 343056 / 326084; LibreOffice hat das Bild dekodiert und ins PDF geschrieben (1 Bild-XObject), Bedarf rund 1,08 GB über dem Gegenstück, unter dem Deckel, 23,5 / 27,0 s. Lesart: die Bombe wirkt, bleibt aber in dieser Größe unter 2304 MiB.
+emf_odt_picture (50000 x 50000 als ODT-Bild): unklar auf beiden, review UND Marge knapp überschritten. amd64 395420 / 338180 / 321268, arm64 400304 / 343156 / 326084; das PDF hat 0 Bilder und 18 Operatoren wie der Ruheträger: das Bild fehlt im Ergebnis, LibreOffice hat es verworfen statt dekodiert (3,1 / 3,2 s).
+emf_docx_media (50000 x 50000 als DOCX-Medium): unklar auf beiden, dasselbe Bild wie emf_odt_picture. amd64 400168 / 342984 / 321268, arm64 404892 / 347708 / 326084; 0 Bilder, 18 Operatoren, 3,1 / 3,3 s.
+svg_huge_odt (60000 x 60000 mit Weichzeichner): unklar auf beiden, review UND Marge knapp überschritten. amd64 405176 / 338176 / 321268, arm64 410288 / 343060 / 326084; Bild im PDF, 1,7 / 2,0 s: die Rasterung war billig.
+
+== Rot auf amd64, nicht aus diesem Plan ==
+tests/test_container_groupwatch.py:517: AssertionError in test_l_02_01_a_fork_flood_ends_at_the_watcher_in_under_two_seconds[detect] (Plan 02-26):
+AR-MEASURE ar=L-02-01 key=l_02_01_flood_watch_detect profile=detect forked=0 peak=61 kill_ms_sampler=- kill_ms_log=- before_ms=20149 end=exit=-9/signal=9 left=0 zombies=0 heartbeat_ms=17 heartbeat_group=0 reason=over_limit samples=5 timeout_s=60.0
+Produkt richtig (over_limit, SIGKILL, 0 Reste, 0 Zombies); der Testabtaster sah die Gruppe bei 61 von 64, bevor der Wächter sie beendete. Vergleich amd64 Lauf 49590870030: dieselbe Messung mit kill_ms_log=-7 (Wächter schon vor dem ersten Abtastwert über der Grenze), also ein vorhandenes Wettlauffenster des Testabtasters, kein Effekt von 02-34 (keine Datei von groupwatch geändert). In deferred-items.md eingetragen.

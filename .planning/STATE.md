@@ -3,9 +3,9 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: "02-34 am Checkpoint Task 3 (Push-Freigabe c2dace9 auf phase-02 offen)"
-last_updated: "2026-12-15T20:30:00.000Z"
-last_activity: 2026-12-15 -- 02-34 wieder aufgenommen (Owner 15.12.), Task 1 (25f77ec) und Task 2 (c2dace9) fertig, alle lokalen Gates grün; Push-Freigabe für den Messlauf offen
+stopped_at: "02-34 ausgewertet (Lauf 49637224913, gap_l_02_10), amd64-Job rot durch 02-26-Test, Owner-Entscheid offen"
+last_updated: "2026-12-15T21:30:00.000Z"
+last_activity: 2026-12-15 -- 02-34 Lauf 49637224913 auf 93ace5b ausgewertet: alle Bombentests grün auf beiden Architekturen, svg_use_odt ja, EMF und SVG-Fläche unklar, gap_l_02_10 eingetragen; amd64-Job rot durch Flutwächtertest aus 02-26; Auswertung lokal, nicht gepusht
 progress:
   total_phases: 15
   completed_phases: 1
@@ -26,9 +26,9 @@ See: .planning/PROJECT.md (updated 2026-11-07)
 ## Current Position
 
 Phase: 2 of 15 (Sicherer Dateieingang und Kindprozess-Sandbox)
-Plan: 34 of 41 in current phase (02-01 bis 02-33 und 02-35 bis 02-41 abgeschlossen; 02-34 am Checkpoint)
-Status: Executing, 02-34 am Checkpoint (15.12.): Bomben und Gegenstücke je Trägerform gebaut und auf zwei Wegen als von der Vorprüfung ungemessen belegt (25f77ec), Containermessung mit 14 Läufen und Messwert gap_l_02_10 bereit (c2dace9); Bildweg mit pikepdf statt pypdf (pypdf keine Projektabhängigkeit). OWNER: Freigabe "push c2dace9", "bundle" oder "warten" für sandbox.yml auf phase-02. Offene Owner-Frage aus 02-38 (Zuordnung AR-02-17) siehe 6e3a4a7.
-Last activity: 2026-12-15 -- 02-34 Task 1 und 2 committet, SUMMARY checkpoint; kein Push
+Plan: 34 of 41 in current phase (02-01 bis 02-33 und 02-35 bis 02-41 abgeschlossen; 02-34 ausgewertet, Abnahme offen)
+Status: Executing, 02-34 ausgewertet (15.12.): Lauf 49637224913 auf 93ace5b, alle 15 Tests von test_container_bombs.py auf amd64 und arm64 grün, gap_l_02_10 in 02-MEASUREMENTS.json, AR-02-10-Befund in SUMMARY 02-34 (SVG-use-Bombe endet am Deckel, EMF 28000² dekodiert unter dem Deckel mit 1,4 GB, EMF 50000² stillschweigend verworfen). OWNER: amd64-Job ist rot nur durch test_l_02_01_a_fork_flood...[detect] aus 02-26 (Abtast-Wettlauf, Produkt korrekt, deferred-items.md); Entscheid "rerun amd64" oder "02-34 annehmen". Offene Owner-Frage aus 02-38 (Zuordnung AR-02-17) siehe 6e3a4a7.
+Last activity: 2026-12-15 -- 02-34 Auswertung committet (lokal), kein Push
 
 Progress: [██████████] 98%
 
