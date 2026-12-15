@@ -361,6 +361,32 @@ jobs:
           } > "${RUNNER_TEMP}/measurements/l_02_12_outside.json"
           docker cp sbx-mem:/app/tests/out/measurements.json "${RUNNER_TEMP}/measurements/measurements-mem.json" || echo "::notice::no measurement file in sbx-mem"
 
+      # Diagnosis of plan 02-41 (run 49454688309: the outside word other on both
+      # architectures, pytest ended with 137 in the first flood repeat while
+      # the child ran at oom_score_adj 1000). The kernel names its victims
+      # itself: every memcg OOM record with its task table (pid, rss,
+      # oom_score_adj, name), the oom-kill line and the "Killed process" line,
+      # in order, plus memory.oom.group and memory.events of sbx-mem. Read
+      # only; it judges nothing and hides no failure of the step before.
+      - name: Kernel OOM records of the memory flood
+        if: always()
+        run: |
+          echo "kernel $(uname -r)"
+          id=$(docker inspect --format '{{.Id}}' sbx-mem 2>/dev/null || echo "")
+          if [ -n "${id}" ]; then
+            for name in memory.oom.group memory.events memory.max; do
+              file="/sys/fs/cgroup/system.slice/docker-${id}.scope/${name}"
+              echo "${name}: $(sudo cat "${file}" 2>/dev/null | tr '\n' ' ' || echo unreadable)"
+            done
+          fi
+          sudo dmesg -T | awk '/invoked oom-killer/ {keep=1} keep' \
+            | grep -E 'invoked oom-killer|oom_score_adj name|\] \[ *[0-9]+\] |oom-kill:|Killed process|oom_reaper' \
+            | tail -n 160 || echo "no OOM record in dmesg"
+          # A killer outside the kernel (systemd-oomd, a unit OOMPolicy) leaves
+          # no record in dmesg, only in the journal.
+          sudo journalctl --since "-30 min" -o short-iso --no-pager 2>/dev/null \
+            | grep -iE 'oom|out of memory|killed process' | tail -n 40 || echo "no OOM line in the journal"
+
       # Read only, for the soffice diagnosis of plan 02-16: Landlock writes a
       # denial to the kernel audit only from ABI 7 (Linux 6.15) on and only
       # with audit switched on; the container test prints the ABI it sees
