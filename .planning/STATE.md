@@ -3,9 +3,9 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 02-23-PLAN.md
-last_updated: "2026-12-15T15:17:22.695Z"
-last_activity: 2026-12-15 -- 02-36 komplett (Lauf 49567409866, gap_l_02_14, SUMMARY 90a095c); Commits lokal, nicht gepusht
+stopped_at: Completed 02-38-PLAN.md (Owner-Frage zur Zuordnung AR-02-17 offen)
+last_updated: "2026-12-15T16:24:39.040Z"
+last_activity: 2026-12-15 -- 02-38 komplett (Lauf 49574675230, gap_l_02_17, Auswertung ab62570 lokal); davor 02-36 komplett (Lauf 49567409866, gap_l_02_14, SUMMARY 90a095c); Commits lokal, nicht gepusht
 progress:
   total_phases: 15
   completed_phases: 1
@@ -26,9 +26,9 @@ See: .planning/PROJECT.md (updated 2026-11-07)
 ## Current Position
 
 Phase: 2 of 15 (Sicherer Dateieingang und Kindprozess-Sandbox)
-Plan: 38 of 41 in current phase (02-01 bis 02-33, 02-35, 02-36, 02-37, 02-39 und 02-41 abgeschlossen; offen 02-34, 02-38, 02-40)
-Status: Executing, 02-38 am Checkpoint (15.12.): Probe und Containermessung committet (cbec277, 1763843), lokale Gates grün, Push-Freigabe und CI-Lauf offen; 02-36 komplett (15.12.): Torlauf 49567409866 grün, LibreOffice 4:26.8.3.1-0+deb13u1 (Owner-Frage: STACK.md-Zeile überholt); ecb5a30 und Doku-Commits lokal, nicht gepusht. 02-39 abgenommen (15.12., Lauf 49537749693), 02-25 komplett. OFFEN in Welle 12: 02-34 ruht weiter hinter den Sicherheitsfiltern des Modells, baut bei Wiederaufnahme nur noch die Bombenbauer
-Last activity: 2026-12-15 -- 02-38 Task 1 und 2 committet (cbec277, 1763843), Checkpoint Push-Freigabe; davor 02-36 komplett (Lauf 49567409866, gap_l_02_14, SUMMARY 90a095c); Commits lokal, nicht gepusht
+Plan: 39 of 41 in current phase (02-01 bis 02-33, 02-35 bis 02-39 und 02-41 abgeschlossen; offen 02-34, 02-40)
+Status: Executing, 02-38 komplett (15.12.): Lauf 49574675230 auf 0444302 grün, gap_l_02_17 (Zuordnung belegt, Ecke mit LibreOffice nicht erreicht, höchstens 10,4 CPU-s), OWNER-FRAGE offen: Zuordnung an CPU-Sekunden lassen oder an Signal und Speicherstand (SUMMARY 02-38); 02-36 komplett (15.12.): Torlauf 49567409866 grün, LibreOffice 4:26.8.3.1-0+deb13u1 (Owner-Frage: STACK.md-Zeile überholt); ecb5a30 und Doku-Commits lokal, nicht gepusht. 02-39 abgenommen (15.12., Lauf 49537749693), 02-25 komplett. OFFEN in Welle 12: 02-34 ruht weiter hinter den Sicherheitsfiltern des Modells, baut bei Wiederaufnahme nur noch die Bombenbauer
+Last activity: 2026-12-15 -- 02-38 komplett (Lauf 49574675230, gap_l_02_17, Auswertung ab62570 lokal); davor 02-36 komplett (Lauf 49567409866, gap_l_02_14, SUMMARY 90a095c); Commits lokal, nicht gepusht
 
 Progress: [██████████] 96%
 
@@ -135,6 +135,7 @@ Recent decisions affecting current work:
 - [Phase 02-35]: Eine Null bei socket_fds_peak gilt nur zusammen mit samples und fd_readable als Beleg, und sie heisst 'keine offenen Sockets beobachtet', nicht 'kein Netz'; die Netzverweigerung belegt weiter die Jail-Probe, die im Messwert ausdrücklich socket_connect_proxy heisst
 - [Phase 02-35]: Die Grösse des Seitenbilds bestimmt die Abtastung, nicht die Erkennung: das alte 150-dpi-Bild gab 13 Abtastungen und damit weniger als die geforderten 20, deshalb A4 mit 32 Zeilen bei 300 dpi; die Zielzeit von 500 ms steht als begründete Konstante und bewusst nicht als Tor
 - [Phase 02-35]: Image-Grössen werden nur innerhalb eines Laufs verglichen: als Zuwachs gilt allein die Schichtgrösse aus docker image history (mit --human=false, sonst sind es keine Zahlen), die Gesamtgrösse steht als Zustand daneben, weil LibreOffice zwischen den Läufen ungepinnt von u8 auf u12 gewandert ist
+- [Phase 02-38]: Zuordnung render_timeout/render_failed bleibt bis zum Owner-Entscheid an den CPU-Sekunden; gap_l_02_17 (Lauf 49574675230) zeigt die Ecke mit LibreOffice nicht erreicht
 
 ### Pending Todos
 
@@ -159,8 +160,8 @@ None yet.
 ## Session Continuity
 
 Last session: 2026-12-15T15:17:22.677Z
-Stopped at: 02-38 Task 3 (Checkpoint: Push-Freigabe für phase-02 offen)
-Resume file: .planning/phases/02-sicherer-dateieingang-und-kindprozess-sandbox/02-38-SUMMARY.md
+Stopped at: Completed 02-38-PLAN.md (Owner-Frage zur Zuordnung AR-02-17 offen)
+Resume file: None
 
 ## Quick Tasks Completed
 
