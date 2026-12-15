@@ -373,9 +373,10 @@ jobs:
       # sbx-mem. Owner 15.12.2026, "Eine Flut + Kernel-Tabelle": since the
       # flood runs once per run, this table is the gate as well.
       # ci/oom_records.py fails the step unless at least one record of sbx-mem
-      # took the child (oom_score_adj 1000) and no record passed over a living
-      # child; a victim without 1000 while no living child stood in the table
-      # (the gap right after the death of a child) is named, not failed.
+      # took the child (oom_score_adj 1000) and no record passed over a task
+      # higher on the ladder child (1000) > meter (999) > the rest (owner
+      # 15.12.2026, "Variante B: Messprozess 999"). The meter taken after the
+      # child, in the gap right after its death, is named (meter), not failed.
       - name: Kernel OOM records of the memory flood
         if: always()
         run: |

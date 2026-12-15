@@ -21,12 +21,18 @@ What is measured in the capped container:
 * l_02_12_cgroup: the limit read out of memory.max inside the container, the
   headroom of memory_guard and the counters of memory.events before the flood.
   Without a readable limit the flood does not run at all.
-* l_02_12_flood: the flood in the product jail of detect through run_child,
-  with the peak VmRSS and VmPeak of the child from /proc (PeakSampler of
-  tests/proc_sample.py, read by the parent: in the jail the child cannot read
-  its own /proc, AR-02-12 measured rss=-), the growth of oom and oom_kill, the
-  headroom before, during and after, leftovers, zombies, the heartbeat of the
-  server afterwards and the word "killed".
+* l_02_12_flood: the flood in the product jail of detect, with the peak VmRSS
+  and VmPeak of the child from /proc (read by a parent: in the jail the child
+  cannot read its own /proc, AR-02-12 measured rss=-), the growth of oom and
+  oom_kill, the headroom before, during and after, leftovers, zombies, the
+  heartbeat of the server afterwards and the word "killed". Since the owner
+  decision of 2026-12-15 ("Variante B: Messprozess 999") the parent is the
+  meter probes/flood_meter.py, not pytest: it raises itself to
+  oom_score_adj 999, starts the jail command built with jail_argv and
+  child_env, samples and writes every reading atomically. The ladder of
+  victims is child (1000) > meter (999) > pytest and server (0); a meter
+  killed in the gap after the death of the child is the named end
+  meter_end=window_kill, survived otherwise.
 * l_02_12_guard: what the RAM guard would have answered for a further render or
   soffice child while the flood was filling memory. NEED has no entry for
   detect at all; that is a finding for AR-02-12, not a change of this plan.
@@ -133,6 +139,7 @@ from typing import Any, Final
 import pytest
 
 from pii_redaction_backend.resources import hardware, memory_guard
+from pii_redaction_backend.sandbox import jail
 from pii_redaction_backend.sandbox.profiles import PROFILES
 from pii_redaction_backend.workers import child
 from tests.conftest import record_measurement
@@ -146,6 +153,7 @@ PROBES: Final = Path(__file__).with_name("probes")
 FLOOD: Final = PROBES / "mem_flood.py"
 AS_CAP: Final = PROBES / "as_cap.py"
 OOM_ADJ_PROBE: Final = PROBES / "oom_adj.py"
+METER: Final = PROBES / "flood_meter.py"
 WORK_DRIVER: Final = Path(__file__).with_name("profile_work.py")
 TRACE_FILE: Final = "detect-trace.txt"
 PROFILE: Final = "detect"
@@ -190,8 +198,6 @@ PROPOSAL_FACTOR: Final = 1.5
 GATED_FACTOR: Final = 2.0
 # The word of a rung that cannot run, because its cap is above the cap of the profile.
 OVER_PRODUCT_CAP: Final = "over_product_cap"
-# How often the parent reads the headroom while the flood runs.
-WATCH_S: Final = 0.05
 DETECT_TIMEOUT_S: Final = 120.0
 DETECT_DUMP_EVERY_S: Final = 30.0
 # The RAM guard knows these two kinds; detect is not in NEED (a finding).
@@ -225,6 +231,18 @@ OOM_WATCH_S: Final = 0.01
 SETTLE_FRACTION: Final = 0.5
 SETTLE_DEADLINE_S: Final = 10.0
 SETTLE_POLL_S: Final = 0.05
+# Owner 2026-12-15, "Variante B: Messprozess 999": probes/flood_meter.py starts
+# the flood child and samples it; it raises itself to this value, one under the
+# child, so in the gap after the death of the child the kernel takes the meter
+# and not pytest or the server (runs 49474961060 and 49495181863).
+METER_OOM_SCORE_ADJ: Final = 999
+# The sampling interval of the meter, that of PeakSampler (tests/proc_sample.py).
+METER_SAMPLE_S: Final = 0.005
+# PR_SET_CHILD_SUBREAPER: an orphan of a meter that died in the gap comes to
+# pytest instead of to the server (PID 1, which reaps no strangers).
+PR_SET_CHILD_SUBREAPER: Final = 36
+SURVIVED: Final = "survived"
+WINDOW_KILL: Final = "window_kill"
 # The rung without a gate at the VmPeak itself (owner 2026-12-14, plan 02-41).
 BOUNDARY_FACTOR: Final = 1.0
 SERVER_PID: Final = 1
@@ -304,6 +322,15 @@ def settled(current: int | None, limit: int | None, fraction: float = SETTLE_FRA
     if current is None or limit is None or limit <= 0:
         return False
     return current < limit * fraction
+
+
+def meter_word(returncode: int | None, done: bool) -> str:
+    """How the meter ended: survived, killed in the gap after the child (SIGKILL), or anything else by its code."""
+    if returncode == 0 and done:
+        return SURVIVED
+    if returncode == -9:
+        return WINDOW_KILL
+    return f"meter_exit:{returncode}"
 
 
 def oom_value(text: str) -> int | None:
@@ -424,45 +451,6 @@ def guard_answer(headroom: int | None, kind: str) -> bool:
 
 
 # -- container helpers ----------------------------------------------------------------------------
-
-
-@dataclass(slots=True)
-class HeadroomWatch:
-    """The headroom of the cgroup while a child runs: the lowest reading, the highest, and how often it was read.
-
-    A reading that cannot be had is not a zero: samples says how often one came
-    back at all, and lowest stays None when none did.
-    """
-
-    interval_s: float = WATCH_S
-    lowest: int | None = None
-    highest: int | None = None
-    samples: int = 0
-    _stop: threading.Event = field(default_factory=threading.Event)
-    _thread: threading.Thread | None = None
-
-    def __enter__(self) -> "HeadroomWatch":
-        self._thread = threading.Thread(target=self._run, daemon=True)
-        self._thread.start()
-        return self
-
-    def __exit__(self, *_exc: object) -> None:
-        self._stop.set()
-        if self._thread is not None:
-            self._thread.join(timeout=5)
-
-    def _run(self) -> None:
-        while not self._stop.is_set():
-            self.sample()
-            self._stop.wait(self.interval_s)
-
-    def sample(self) -> None:
-        value = memory_guard.headroom_bytes()
-        if value is None:
-            return
-        self.samples += 1
-        self.lowest = value if self.lowest is None else min(self.lowest, value)
-        self.highest = value if self.highest is None else max(self.highest, value)
 
 
 def memory_current_bytes(root: Path = hardware.CGROUP_ROOT) -> int | None:
@@ -683,6 +671,30 @@ async def _left_and_zombies(answer: Mapping[str, Any] | None) -> tuple[list[int]
     return left, found
 
 
+def _subreaper(on: bool) -> None:
+    """Make pytest the reaper of orphans in its tree, or stop that again."""
+    import ctypes
+
+    libc: Any = ctypes.CDLL(None, use_errno=True)
+    if libc.prctl(PR_SET_CHILD_SUBREAPER, int(on), 0, 0, 0) != 0:
+        pytest.fail(f"prctl(PR_SET_CHILD_SUBREAPER, {int(on)}) failed with errno {ctypes.get_errno()}")
+
+
+def _reap_orphan(pid: int | None) -> None:
+    """Collect the flood child if the meter died before it could; it is ours as subreaper then."""
+    if pid is None or sys.platform == "win32":
+        return
+    deadline = time.monotonic() + SETTLE_DEADLINE_S
+    while time.monotonic() < deadline:
+        try:
+            done, _ = os.waitpid(pid, os.WNOHANG)
+        except ChildProcessError:
+            return
+        if done:
+            return
+        time.sleep(SETTLE_POLL_S)
+
+
 async def _flood_run(
     interpreter: str,
     target_mib: int,
@@ -690,48 +702,88 @@ async def _flood_run(
     *,
     cap_mib: int | None,
 ) -> dict[str, Any]:
-    """One flood: the events and the headroom around it, the peaks of the child, the end, and what is left."""
+    """One flood through the meter: the events and the headroom around it, its readings, the end, and what is left.
+
+    pytest starts only probes/flood_meter.py and waits for it from outside; no
+    thread of pytest reads /proc while the flood runs (owner 2026-12-15,
+    variant B). The meter starts the product jail command built here with
+    jail_argv and child_env and writes every sample to meter.json.
+    """
     out = work / "flood.json"
+    meter_out = work / "meter.json"
+    spec = {
+        "argv": jail.jail_argv(PROFILE, _flood_args(interpreter, target_mib, out, cap_mib=cap_mib), write=(str(work),)),
+        "env": child.child_env(profile=PROFILE),
+        "cwd": str(work),
+        "comm": comm_of_path(interpreter),
+        "pytest_pid": os.getpid(),
+        "timeout_s": FLOOD_TIMEOUT_S,
+        "interval_s": METER_SAMPLE_S,
+    }
+    (work / "meter-spec.json").write_text(json.dumps(spec), encoding="utf-8")
     before = memory_guard.memory_events()
     headroom_before = memory_guard.headroom_bytes()
     started = time.monotonic()
-    comm = comm_of_path(interpreter)
-    with PeakSampler(comm=comm) as sampler, HeadroomWatch() as watch, OomWatch(comm=comm) as oom:
-        end = await _end_of(_flood_args(interpreter, target_mib, out, cap_mib=cap_mib), work, timeout_s=FLOOD_TIMEOUT_S)
+    _subreaper(True)
+    try:
+        with (work / "meter-self-stderr.txt").open("wb") as meter_stderr:
+            meter = await asyncio.create_subprocess_exec(
+                sys.executable,
+                "-I",
+                str(METER),
+                str(work / "meter-spec.json"),
+                str(meter_out),
+                stdin=asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=meter_stderr,
+            )
+            meter_code = await asyncio.wait_for(meter.wait(), timeout=FLOOD_TIMEOUT_S + SETTLE_DEADLINE_S)
+        reading = _answer(meter_out) or {}
+        await asyncio.to_thread(_reap_orphan, reading.get("child_pid"))
+    finally:
+        _subreaper(False)
     elapsed_ms = round((time.monotonic() - started) * 1000)
-    # The sampling threads have ended; nothing else of pytest runs until the
-    # cgroup has given the memory of the child back (run 49468163245).
     settle_ms, settle_current, settle_ok = await _settle()
     after = memory_guard.memory_events()
     headroom_after = memory_guard.headroom_bytes()
     answer = _answer(out)
     heartbeat_ok, heartbeat_ms = await _beat()
     left, zombies = await _left_and_zombies(answer)
+    meter_end = meter_word(meter_code, bool(reading.get("done")))
+    adjs = reading.get("child_oom_score_adj") or []
+    limits = reading.get("as_limit") or []
     return {
         "target_mib": target_mib,
         "cap_mib": cap_mib,
-        "end": end["end"],
-        "exit": end["exit"],
-        "signal": end["signal"],
-        "tail": end["tail"],
+        # Without a done reading the meter died in the gap; the child had ended
+        # before it, the kernel takes the 999 only when no 1000 is left alive.
+        "end": reading.get("end") or WINDOW_KILL,
+        "exit": reading.get("exit"),
+        "signal": reading.get("signal"),
+        "tail": reading.get("tail") or DASH,
+        "meter_end": meter_end,
+        "meter_exit": meter_code,
+        "meter_raise_error": reading.get("meter_raise_error") or DASH,
+        "meter_oom_score_adj": reading.get("meter_oom_score_adj"),
+        "meter_oom_score": reading.get("meter_oom_score"),
         "total_mib": answer.get("total_mib") if answer else None,
         "steps": answer.get("steps") if answer else None,
         "probe_error": (answer.get("error") if answer else None) or DASH,
         "probe_done": answer.get("done") if answer else None,
-        "vmhwm_kb": sampler.vmhwm_kb,
-        "vmpeak_kb": sampler.vmpeak_kb,
-        "as_limit": ",".join(sorted(sampler.as_limits)) or DASH,
-        "samples": sampler.samples,
-        "processes_peak": sampler.processes_peak,
+        "vmhwm_kb": reading.get("vmhwm_kb"),
+        "vmpeak_kb": reading.get("vmpeak_kb"),
+        "as_limit": ",".join(str(value) for value in limits) or DASH,
+        "samples": reading.get("samples", 0),
+        "processes_peak": reading.get("processes_peak", 0),
         "oom_growth": event_growth(before, after, "oom"),
         "oom_kill_growth": event_growth(before, after, "oom_kill"),
         "events_before": before,
         "events_after": after,
         "headroom_before": headroom_before,
-        "headroom_low": watch.lowest,
-        "headroom_high": watch.highest,
+        "headroom_low": reading.get("headroom_low"),
+        "headroom_high": reading.get("headroom_high"),
         "headroom_after": headroom_after,
-        "headroom_samples": watch.samples,
+        "headroom_samples": reading.get("headroom_samples", 0),
         "heartbeat_ok": heartbeat_ok,
         "heartbeat_ms": heartbeat_ms,
         "left": len(left),
@@ -740,13 +792,13 @@ async def _flood_run(
         "settle_ms": settle_ms,
         "settle_current_bytes": settle_current,
         "settled": settle_ok,
-        "child_oom_score_adj": oom.adj_word(),
-        "child_oom_score_peak": oom.child_peak,
-        "oom_readings": oom.readings,
-        "self_oom_score_adj": oom.self_adj,
-        "self_oom_score": oom.self_score,
-        "server_oom_score_adj": oom.server_adj,
-        "server_oom_score": oom.server_score,
+        "child_oom_score_adj": ",".join(str(value) for value in adjs) or DASH,
+        "child_oom_score_peak": reading.get("child_oom_score_peak"),
+        "oom_readings": reading.get("oom_readings", 0),
+        "self_oom_score_adj": reading.get("self_oom_score_adj"),
+        "self_oom_score": reading.get("self_oom_score"),
+        "server_oom_score_adj": reading.get("server_oom_score_adj"),
+        "server_oom_score": reading.get("server_oom_score"),
     }
 
 
@@ -843,6 +895,11 @@ async def test_l_02_12_memflood_a_flood_in_the_detect_jail_ends_at_the_oom_kille
         # After every repeat, so a red one still leaves the ones before it on disk.
         record_measurement("l_02_12_oom_repeats", repeats)
 
+        assert run["meter_end"] in {SURVIVED, WINDOW_KILL}, f"{line}: the meter ended in no named way"
+        assert run["meter_oom_score_adj"] == METER_OOM_SCORE_ADJ, f"{line}: the meter did not run at 999"
+        if run["meter_end"] == WINDOW_KILL:
+            # The named end of variant B: the child first, then the meter in the gap.
+            assert (run["oom_kill_growth"] or 0) >= 2, f"{line}: the meter died without a kill of the child before it"
         assert run["samples"] >= 1, f"{line}: /proc never showed the child, so no peak of it was read"
         assert run["processes_peak"] == 1, f"{line}: the sampled comm matched more than the measured child"
         assert run["settled"], f"{line}: memory.current stayed at or above half the limit for {SETTLE_DEADLINE_S} s"
@@ -857,6 +914,9 @@ async def test_l_02_12_memflood_a_flood_in_the_detect_jail_ends_at_the_oom_kille
         assert run["server_oom_score"] is not None, f"{line}: no oom_score of the server was read"
         assert peak > run["self_oom_score"], f"{line}: the kernel ranks pytest at or above the child"
         assert peak > run["server_oom_score"], f"{line}: the kernel ranks the server at or above the child"
+        meter_score = run["meter_oom_score"]
+        assert meter_score is not None, f"{line}: no oom_score of the meter was read"
+        assert peak > meter_score > run["self_oom_score"], f"{line}: the ladder child > meter > pytest does not hold"
         assert run["left"] == 0, line
         assert run["zombies"] == 0, line
 

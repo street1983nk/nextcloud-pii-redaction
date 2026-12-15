@@ -63,7 +63,16 @@ def _child(pid: int) -> tuple[int, int, str]:
 def test_the_measured_local_record_takes_the_child() -> None:
     text = record([SERVER, FRPC, PYTEST, _child(92562)], _child(92562))
     records = orc().judge(text, ID)
-    assert records == [{"victim": 92562, "name": "python3.13", "adj": 1000, "child_alive": False, "word": "child"}]
+    assert records == [
+        {
+            "victim": 92562,
+            "name": "python3.13",
+            "adj": 1000,
+            "child_alive": False,
+            "meter_alive": False,
+            "word": "child",
+        }
+    ]
     assert orc().verdict(records) == 0
 
 
@@ -117,8 +126,8 @@ def test_the_summary_line_counts_every_word(
     monkeypatch.setattr("sys.stdin", io.StringIO(text))
     assert orc().main([ID]) == 0
     out = capsys.readouterr().out.splitlines()
-    assert out[-1] == "OOM-RECORDS sbx_mem=2 child=1 no_child=1 other=0"
-    assert out[0] == "OOM-RECORD victim=92579 name=python3.13 adj=1000 child_alive=no word=child"
+    assert out[-1] == "OOM-RECORDS sbx_mem=2 child=1 meter=0 no_child=1 other=0"
+    assert out[0] == "OOM-RECORD victim=92579 name=python3.13 adj=1000 child_alive=no meter_alive=no word=child"
 
 
 @pytest.mark.parametrize("argv", [[], ["sbx-mem"], [ID, "extra"], ["XYZ" * 10]])
@@ -139,3 +148,42 @@ def test_a_task_table_with_more_columns_still_yields_the_adj() -> None:
     wide = f"{STAMP} [  92562] 10001 92562 234051 224658 0 0 1863680 0 1000 python3.13"
     text = record([SERVER, PYTEST], PYTEST).replace(HEADER, f"{HEADER}\n{wide}")
     assert [entry["word"] for entry in orc().judge(text, ID)] == ["other"]
+
+
+# -- variant B: the meter at 999 (owner 15.12.2026) ---------------------------------------------------
+
+METER = (92600, 999, "python")
+
+
+def test_the_meter_taken_after_the_child_is_the_named_end() -> None:
+    child = _child(92579)
+    text = "\n".join(
+        [
+            record([SERVER, FRPC, PYTEST, METER, child], child),
+            record([SERVER, FRPC, PYTEST, METER, child], METER),
+        ]
+    )
+    records = orc().judge(text, ID)
+    assert [entry["word"] for entry in records] == ["child", "meter"]
+    assert orc().verdict(records) == 0
+
+
+def test_the_meter_taken_while_the_child_lived_is_other() -> None:
+    text = record([SERVER, PYTEST, METER, _child(92579)], METER)
+    assert [entry["word"] for entry in orc().judge(text, ID)] == ["other"]
+
+
+def test_pytest_taken_while_the_meter_lived_is_other() -> None:
+    child = _child(92579)
+    text = "\n".join([record([SERVER, PYTEST, METER, child], child), record([SERVER, PYTEST, METER, child], PYTEST)])
+    records = orc().judge(text, ID)
+    assert [entry["word"] for entry in records] == ["child", "other"]
+    assert records[1]["meter_alive"] is True
+    assert orc().verdict(records) == 1
+
+
+def test_pytest_taken_after_child_and_meter_died_is_no_child() -> None:
+    child = _child(92579)
+    rows = [SERVER, PYTEST, METER, child]
+    text = "\n".join([record(rows, child), record(rows, METER), record(rows, PYTEST)])
+    assert [entry["word"] for entry in orc().judge(text, ID)] == ["child", "meter", "no_child"]

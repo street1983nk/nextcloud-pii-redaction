@@ -26,8 +26,10 @@ from tests.test_container_detect_memory import (
     FLOOD_CEILING_MIB,
     FLOOD_HARD_LIMIT_MIB,
     GRID_MIB,
+    METER,
     OOM_ADJ_PROBE,
-    HeadroomWatch,
+    SURVIVED,
+    WINDOW_KILL,
     boundary_cap_mib,
     cap_mib_over,
     comm_of_path,
@@ -39,6 +41,7 @@ from tests.test_container_detect_memory import (
     ladder_caps_mib,
     measured,
     memory_current_bytes,
+    meter_word,
     oom_value,
     projected_s,
     proposal_mib,
@@ -362,22 +365,6 @@ def test_the_guard_answer_is_the_need_of_the_kind_plus_the_reserve() -> None:
 # -- the watcher of the headroom --------------------------------------------------------------------
 
 
-def test_a_headroom_that_cannot_be_read_is_not_a_zero(monkeypatch: pytest.MonkeyPatch) -> None:
-    watch = HeadroomWatch()
-    monkeypatch.setattr(memory_guard, "headroom_bytes", lambda: None)
-    watch.sample()
-    assert (watch.samples, watch.lowest, watch.highest) == (0, None, None)
-
-
-def test_the_watcher_keeps_the_lowest_and_the_highest_reading(monkeypatch: pytest.MonkeyPatch) -> None:
-    readings = iter([900, 100, 400])
-    monkeypatch.setattr(memory_guard, "headroom_bytes", lambda: next(readings))
-    watch = HeadroomWatch()
-    for _ in range(3):
-        watch.sample()
-    assert (watch.samples, watch.lowest, watch.highest) == (3, 100, 900)
-
-
 # -- the probe itself ----------------------------------------------------------------------------------
 
 
@@ -494,3 +481,67 @@ def test_the_oom_adj_probe_takes_a_whole_argument_list() -> None:
     # Below the minimum on purpose: the unjailed counter check of variant A.
     assert probe.parse(["/app/oom.json", "2.0", "-1", "500"]) == ("/app/oom.json", 2.0, -1, 500)
     assert probe.parse(["/app/oom.json", "2.0", "-1000"]) == ("/app/oom.json", 2.0, -1000, None)
+
+
+# -- the flood meter (plan 02-41, owner 15.12.2026, variant B) ------------------------------------
+
+
+def _meter() -> ModuleType:
+    return _load(METER, "flood_meter_probe")
+
+
+def test_the_meter_takes_nothing_from_the_package_and_sits_one_under_the_child() -> None:
+    source = METER.read_text(encoding="utf-8")
+    assert "pii_redaction_backend" not in source
+    assert _meter().METER_ADJ == 999
+
+
+def test_the_word_of_the_meter_names_its_end() -> None:
+    assert meter_word(0, True) == SURVIVED
+    assert meter_word(-9, False) == WINDOW_KILL
+    assert meter_word(-9, True) == WINDOW_KILL
+    # Exit 0 without a done reading is no survival, and any other code is named by itself.
+    assert meter_word(0, False) == "meter_exit:0"
+    assert meter_word(2, False) == "meter_exit:2"
+    assert meter_word(None, False) == "meter_exit:None"
+
+
+def test_the_meter_reads_peaks_and_the_address_space_from_proc_text() -> None:
+    meter = _meter()
+    status = "Name:\tpython3.13\nVmPeak:\t  936204 kB\nVmHWM:\t  897736 kB\nThreads:\t1\n"
+    assert meter.status_values(status) == {"VmPeak": 936204, "VmHWM": 897736}
+    limits = "Limit Soft Limit Hard Limit Units\nMax address space 10200547328 10200547328 bytes\n"
+    assert meter.address_space(limits) == "10200547328"
+    assert meter.address_space("Max open files 64 64 files\n") == "-"
+
+
+def test_the_meter_headroom_is_the_limit_minus_anon(tmp_path: Path) -> None:
+    meter = _meter()
+    assert meter.headroom(tmp_path) is None
+    (tmp_path / "memory.max").write_text("1073741824\n", encoding="ascii")
+    (tmp_path / "memory.stat").write_text("anon 100000000\nfile 5\n", encoding="ascii")
+    assert meter.headroom(tmp_path) == 1073741824 - 100000000
+    (tmp_path / "memory.max").write_text("max\n", encoding="ascii")
+    assert meter.headroom(tmp_path) is None
+
+
+@pytest.mark.parametrize(
+    ("code", "timed_out", "expected"),
+    [(0, False, ("ok", 0, None)), (-9, False, ("signal:9", -9, 9)), (3, False, ("exit:3", 3, None))],
+)
+def test_the_meter_names_the_end_of_the_child(code: int, timed_out: bool, expected: tuple[object, ...]) -> None:
+    assert _meter()._end_word(code, timed_out) == expected
+    assert _meter()._end_word(None, True) == ("timeout", None, None)
+
+
+def test_the_meter_refuses_a_wrong_argument_list(tmp_path: Path) -> None:
+    meter = _meter()
+    spec = tmp_path / "spec.json"
+    assert meter.parse([]) is None
+    assert meter.parse([str(spec), "/app/out.json"]) is None  # no spec file
+    spec.write_text(json.dumps({"argv": []}), encoding="utf-8")
+    assert meter.parse([str(spec), "/app/out.json"]) is None  # keys missing
+    full = dict.fromkeys(meter.SPEC_KEYS, 1)
+    spec.write_text(json.dumps(full), encoding="utf-8")
+    assert meter.parse([str(spec), "relative.json"]) is None
+    assert meter.parse([str(spec), "/app/out.json"]) == (full, "/app/out.json")

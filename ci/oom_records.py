@@ -9,8 +9,9 @@ oom-kill line names the container id in oom_memcg: docker-<id>.scope under the
 systemd driver of the runner, /docker/<id> under cgroupfs) the script reads the task
 table the kernel prints and the "Killed process" line that follows, and says:
 
-    OOM-RECORD victim=<pid> name=<comm> adj=<oom_score_adj> child_alive=<yes|no> word=<child|no_child|other>
-    OOM-RECORDS sbx_mem=<n> child=<n> no_child=<n> other=<n>
+    OOM-RECORD victim=<pid> name=<comm> adj=<oom_score_adj> child_alive=<yes|no> meter_alive=<yes|no>
+        word=<child|meter|no_child|other>
+    OOM-RECORDS sbx_mem=<n> child=<n> meter=<n> no_child=<n> other=<n>
 
 word=child: the victim carried oom_score_adj 1000. word=no_child: the victim
 did not, and no task with 1000 that was still alive stood in the table; a task
@@ -21,6 +22,14 @@ pytest). word=other: the victim did not carry 1000 although a living child
 with 1000 stood in the table; the kernel then passed over the child, which is
 the finding this script exists for.
 
+Owner 15.12.2026, "Variante B: Messprozess 999": the flood is started by a
+meter at oom_score_adj 999, so the ladder of victims is child (1000) > meter
+(999) > everything else. word=meter: the victim carried 999 and no living task
+with 1000 stood in the table, the named end of a meter killed in the gap after
+the child. A victim lower on the ladder than a living task with 1000 or 999 is
+other: a meter taken while a child lived, or a task without either value taken
+while a child or a meter lived.
+
 Exit 0 when at least one record names the child and none is other, 1
 otherwise, 2 for a wrong argument list. Standard library only: it runs with
 the python3 of the runner.
@@ -30,6 +39,8 @@ import re
 import sys
 
 CHILD_ADJ = 1000
+METER_ADJ = 999
+LADDER = (CHILD_ADJ, METER_ADJ)
 RECORD_START = "invoked oom-killer"
 # "[  92562] 10001 92562   234051   224658  1863680        0          1000 python3.13": the last
 # number before the name is oom_score_adj, however many columns a kernel prints before it.
@@ -62,14 +73,25 @@ def judge(text: str, container_id: str) -> list[dict[str, object]]:
             continue
         pid, adj = int(victim["pid"]), int(victim["adj"])
         if in_container:
-            alive = any(value == CHILD_ADJ and task not in killed for task, value in table.items() if task != pid)
+            living = {value for task, value in table.items() if value in LADDER and task not in killed and task != pid}
             if adj == CHILD_ADJ:
                 word = "child"
-            elif alive:
+            elif any(value > adj for value in living):
                 word = "other"
+            elif adj == METER_ADJ:
+                word = "meter"
             else:
                 word = "no_child"
-            records.append({"victim": pid, "name": victim["name"], "adj": adj, "child_alive": alive, "word": word})
+            records.append(
+                {
+                    "victim": pid,
+                    "name": victim["name"],
+                    "adj": adj,
+                    "child_alive": CHILD_ADJ in living,
+                    "meter_alive": METER_ADJ in living,
+                    "word": word,
+                }
+            )
         killed.add(pid)
         in_container = False
     return records
@@ -86,14 +108,16 @@ def main(argv: list[str]) -> int:
         return 2
     records = judge(sys.stdin.read(), argv[0])
     for record in records:
-        alive = "yes" if record["child_alive"] else "no"
+        child_alive = "yes" if record["child_alive"] else "no"
+        meter_alive = "yes" if record["meter_alive"] else "no"
         print(
             f"OOM-RECORD victim={record['victim']} name={record['name']} adj={record['adj']} "
-            f"child_alive={alive} word={record['word']}"
+            f"child_alive={child_alive} meter_alive={meter_alive} word={record['word']}"
         )
-    counts = {word: sum(record["word"] == word for record in records) for word in ("child", "no_child", "other")}
+    words = ("child", "meter", "no_child", "other")
+    counts = {word: sum(record["word"] == word for record in records) for word in words}
     print(
-        f"OOM-RECORDS sbx_mem={len(records)} child={counts['child']} "
+        f"OOM-RECORDS sbx_mem={len(records)} child={counts['child']} meter={counts['meter']} "
         f"no_child={counts['no_child']} other={counts['other']}"
     )
     return verdict(records)

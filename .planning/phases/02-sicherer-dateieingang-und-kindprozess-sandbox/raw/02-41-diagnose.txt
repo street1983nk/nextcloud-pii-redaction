@@ -218,3 +218,33 @@ atomar in eine Datei. Im Fenster nach dem Kindstod ist er dann das hoechste
 Opfer, nicht pytest und nicht der Server; pytest liest danach die Datei und
 memory.events. Der oom_score-Vergleich bliebe erhalten, ein Tod des Messprozesses
 im Fenster waere ein benannter, erwarteter Ausgang.
+
+Owner-Entscheid 15.12.2026: Variante B, Wortlaut "Variante B: Messprozess 999".
+Umgesetzt: probes/flood_meter.py (oom_score_adj 999, startet den Jail-Befehl,
+tastet ab, schreibt jede Lesung atomar), pytest wartet nur von aussen und ist fuer
+die Dauer Subreaper; ci/oom_records.py mit dem Wort meter (Opfer 999 ohne
+lebendes Kind mit 1000) und other fuer jedes Opfer unterhalb eines lebenden
+1000ers oder 999ers.
+
+Messung F lokal (Fix-Stand Variante B, Tests und jail.py in den Container kopiert,
+freier RAM vorher 4,07 GB):
+- Erwartung vor dem Lauf: pytest exit 0, meter_end=survived,
+  meter_oom_score_adj=999, Kind 1000, Rangfolge der oom_score Kind > Messer >
+  pytest; Kernel-Tabelle mit pytest 0, Messer 999, Kind 1000 und genau einem
+  Kill, dem Kind; oom_records sbx_mem=1 child=1 other=0.
+- Ergebnis: wie erwartet. pytest exit 0, 3 passed. meter_end=survived,
+  meter_oom_score_adj=999, child_oom_score_peak 1406 > meter_oom_score 1334 >
+  self_oom_score 675 (pytest), server 672; settle_ms=0, left=0, zombies=0.
+  Kernel-Tabelle:
+    [  94684] 10001 94684    40638    18989   229376        0             0 python      (Server)
+    [  94700] 10001 94700   318783     3296   126976        0             0 frpc
+    [  94850] 10001 94850    80028    25452   376832        0             0 python      (pytest)
+    [  94859] 10001 94859     5268     4309    86016        0           999 python      (Messer)
+    [  94860] 10001 94860   234051   224913  1855488        0          1000 python3.13  (Kind)
+  oom_records: OOM-RECORD victim=94860 adj=1000 word=child;
+  OOM-RECORDS sbx_mem=1 child=1 meter=0 no_child=0 other=0, Exit 0.
+
+Messung F auf dem Runner (geplant, nach Push-Freigabe): Erwartung je Bein
+killed=child, meter_end=survived oder window_kill; bei window_kill
+OOM-RECORDS child=1 meter=1 other=0 und oom_kill-Zuwachs mindestens 2; pytest
+stirbt nicht mehr im Fenster. Ein other bleibt ein echter Befund.
