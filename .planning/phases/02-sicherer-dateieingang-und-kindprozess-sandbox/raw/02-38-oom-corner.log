@@ -1,0 +1,39 @@
+Plan 02-38 (L-02-17, AR-02-17): OOM-CORNER-Zeilen und Negativ-greps
+Lauf 49574675230 'Sandbox and network proof', SHA 0444302960662835c72c3291eb1be77d1e447065, Push freigegeben vom Owner am 15.12.2026 ('push 0444302')
+https://github.com/street1983nk/nextcloud-pii-redaction/actions/runs/49574675230
+Jobs: Container suite amd64 success, Container suite arm64 success; Lauf conclusion success
+Quelle: gh run view 49574675230 --log (7995 Zeilen), Artefakte sandbox-measurements-amd64 und -arm64 (measurements.json, Schlüssel gap_l_02_17)
+
+== amd64 ==
+OOM-CORNER case=corner_sigkill state=render_timeout result=failed cpu_s=126.4 signal=9 exit=-9 threads_peak=- running_peak=4 processes_peak=5 vmpeak_kb=- elapsed_s=34.1 target_reached=ja left=0 zombies=0 probe_cpu_s=125.9 probe_elapsed_s=32.7 workers=4 children=251 group_samples=1487 group_left=0
+OOM-CORNER case=below_sigkill state=render_failed result=failed cpu_s=6.9 signal=9 exit=-9 threads_peak=- running_peak=4 processes_peak=5 vmpeak_kb=- elapsed_s=3.3 target_reached=ja left=0 zombies=0 probe_cpu_s=6.5 probe_elapsed_s=2.0 workers=4 children=13 group_samples=92 group_left=0
+OOM-CORNER case=below_exit state=render_failed result=failed cpu_s=6.9 signal=- exit=1 threads_peak=- running_peak=4 processes_peak=5 vmpeak_kb=- elapsed_s=3.3 target_reached=ja left=0 zombies=0 probe_cpu_s=6.5 probe_elapsed_s=2.0 workers=4 children=13 group_samples=93 group_left=0
+OOM-CORNER case=soffice_real_product state=- result=review cpu_s=- signal=- exit=- threads_peak=4 running_peak=1 processes_peak=4 vmpeak_kb=764100 elapsed_s=12.2 target_reached=nein left=0 zombies=0 soffice=pdf convert_cpu_s=10.4 samples=5532 bytes=1879661
+OOM-CORNER case=soffice_real_256 state=render_failed result=failed cpu_s=0.5 signal=- exit=1 threads_peak=3 running_peak=1 processes_peak=1 vmpeak_kb=250204 elapsed_s=1.5 target_reached=nein left=0 zombies=0 soffice=exit=1_signal=None convert_cpu_s=0.5 samples=24 bytes=1879661
+
+== arm64 ==
+OOM-CORNER case=corner_sigkill state=render_timeout result=failed cpu_s=126.0 signal=9 exit=-9 threads_peak=- running_peak=4 processes_peak=5 vmpeak_kb=- elapsed_s=32.9 target_reached=ja left=0 zombies=0 probe_cpu_s=125.7 probe_elapsed_s=32.1 workers=4 children=251 group_samples=1557 group_left=0
+OOM-CORNER case=below_sigkill state=render_failed result=failed cpu_s=6.7 signal=9 exit=-9 threads_peak=- running_peak=4 processes_peak=5 vmpeak_kb=- elapsed_s=2.9 target_reached=ja left=0 zombies=0 probe_cpu_s=6.5 probe_elapsed_s=2.0 workers=4 children=13 group_samples=98 group_left=0
+OOM-CORNER case=below_exit state=render_failed result=failed cpu_s=6.7 signal=- exit=1 threads_peak=- running_peak=4 processes_peak=5 vmpeak_kb=- elapsed_s=2.8 target_reached=ja left=0 zombies=0 probe_cpu_s=6.5 probe_elapsed_s=2.0 workers=4 children=13 group_samples=99 group_left=0
+OOM-CORNER case=soffice_real_product state=- result=review cpu_s=- signal=- exit=- threads_peak=4 running_peak=1 processes_peak=4 vmpeak_kb=768820 elapsed_s=7.2 target_reached=nein left=0 zombies=0 soffice=pdf convert_cpu_s=6.2 samples=4122 bytes=1879661
+OOM-CORNER case=soffice_real_256 state=render_failed result=failed cpu_s=0.3 signal=- exit=1 threads_peak=3 running_peak=1 processes_peak=1 vmpeak_kb=255480 elapsed_s=0.9 target_reached=nein left=0 zombies=0 soffice=exit=1_signal=None convert_cpu_s=0.3 samples=17 bytes=1879661
+
+== Negativ-greps (Datei: das volle Log des Laufs, beide Architekturen) ==
+$ grep -cE 'zombies=[1-9]' full.log
+0
+  Positivkontrolle: $ grep 'OOM-CORNER' full.log | grep -c 'zombies=0'  ->  10
+$ grep -E 'OOM-CORNER' full.log | grep -cE ' left=[1-9]|group_left=[1-9]'
+0
+  Positivkontrolle: $ grep 'OOM-CORNER' full.log | grep -c ' left=0'  ->  10
+$ grep -E 'OOM-CORNER' full.log | grep -vE 'result=review |state=(render_failed|render_timeout|too_large) result=failed' | wc -l   (Grund außerhalb der geschlossenen Liste)
+0
+  Positivkontrolle: dieselbe Liste ohne -v trifft  ->  10 von 10 Zeilen
+$ grep -E 'test_container_oom_corner' full.log | grep -ciE 'FAILED|ERROR|SKIPPED'
+0
+
+== Was jeder Fall zeigt und was nicht ==
+corner_sigkill: Ersatzsignal (Selbst-SIGKILL der Probe, kein Kernel-OOM). Zeigt: signal 9 mit 126,4 CPU-s (amd64) bzw. 126,0 CPU-s (arm64) in 34,1 bzw. 32,9 s ergibt am echten Runner failed/render_timeout; mehr als ein Kern belegt (cpu_s über probe_elapsed_s 32,7 bzw. 32,1 s, running_peak 4). Zeigt nicht, dass LibreOffice diese Ecke erreicht.
+below_sigkill: Ersatzsignal. Zeigt: dasselbe Signal 9 mit 6,9 bzw. 6,7 CPU-s ergibt failed/render_failed; die Trennung hängt an den CPU-Sekunden, nicht am Signal allein. Zeigt nicht die Erreichbarkeit.
+below_exit: kein Signal (Rückgabe 1). Zeigt: failed/render_failed bei 6,9 bzw. 6,7 CPU-s. Zeigt nicht die Erreichbarkeit.
+soffice_real_product: echtes LibreOffice, Produktdeckel 2304 MiB, schwerstes zulässiges DOCX (300 Seiten, 4 x 100 MP). Zeigt: review nach 12,2 s (amd64) bzw. 7,2 s (arm64), convert_cpu_s 10,4 bzw. 6,2, threads_peak 4, running_peak 1, processes_peak 4, VmPeak 764100 bzw. 768820 kB. Zeigt nichts über die Zuordnung des Grunds, nur die Erreichbarkeit: weit unter 124 CPU-s.
+soffice_real_256: echtes LibreOffice unter RLIMIT_AS 256 MiB (as_cap.py, kein Kernel-OOM). Zeigt: failed/render_failed beim Start, exit 1, 0,5 bzw. 0,3 CPU-s, running_peak 1, processes_peak 1, VmPeak 250204 bzw. 255480 kB. Zeigt nichts über die Zuordnung, nur die Erreichbarkeit.
