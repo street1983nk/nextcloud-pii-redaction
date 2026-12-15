@@ -1,0 +1,81 @@
+Plan 02-36, L-02-14 / AR-02-14: Torlauf von docker.yml am gepushten Digest auf dem Phasenzweig
+Owner-Entscheid 15.12.2026: "dispatch e48e92f"; Push durch die Hauptsitzung (origin/phase-02 = e48e92f)
+
+== Voraussetzung workflow_dispatch (live geprüft vor dem Start, 2026-12-15T14:47Z)
+$ gh api repos/street1983nk/nextcloud-pii-redaction --jq .default_branch
+main
+$ gh api "repos/street1983nk/nextcloud-pii-redaction/contents/.github/workflows/docker.yml?ref=main" --jq .name
+docker.yml
+$ gh api ".../contents/.github/workflows/docker.yml?ref=main" --jq .content | base64 -d | grep -n workflow_dispatch
+22:  workflow_dispatch:
+$ gh api ".../contents/.github/workflows/docker.yml?ref=phase-02" --jq .content | base64 -d | grep -n "workflow_dispatch\|refs/heads/main"
+26:  workflow_dispatch:
+92:          cache-to: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && format('type=registry,ref={0}:buildcache-{1},mode=max', env.IMAGE, matrix.arch) || '' }}
+182:    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+
+== Start
+$ gh workflow run docker.yml --ref phase-02
+https://github.com/street1983nk/nextcloud-pii-redaction/actions/runs/49567409866
+
+== Lauf
+run 49567409866  event workflow_dispatch  ref phase-02  sha e48e92f6e2473f2cfc8edb525da6bc0224bf4d0f
+url https://github.com/street1983nk/nextcloud-pii-redaction/actions/runs/49567409866
+created 2026-12-15T14:47:57Z  conclusion success
+job 152623333821  Build and smoke test linux/amd64       success  14:48:01Z bis 14:51:11Z
+job 152623334156  Build and smoke test linux/arm64       success  14:48:08Z bis 14:51:21Z
+job 152625915991  Merge both digests into one manifest   skipped
+
+== amd64 (job 152623333821)
+2026-12-15T14:48:41.4979596Z #22 4.203 Get:116 http://deb.debian.org/debian-security trixie-security/main amd64 libreoffice-core-nogui amd64 4:26.8.3.1-0+deb13u1 [30.6 MB]
+2026-12-15T14:48:56.9989500Z #22 DONE 19.9s
+2026-12-15T14:50:14.7952125Z   DIGEST: sha256:530b79cb391c88898ac2fce6f51aabd904259266b9968f490d33421faa4a1bed   (steps.push.outputs.digest, Umgebung des Smoke-Schritts)
+2026-12-15T14:50:50.3710050Z LO-PACKAGE libreoffice-core-nogui=4:26.8.3.1-0+deb13u1
+2026-12-15T14:50:50.3710662Z SOFFICE-GATE pdf=ja marker=ja rest=0 ms=482 reason=ok
+2026-12-15T14:50:50.3711200Z OCR-GATE text=ja marker=ja ms=275 version=tesseract5.5.0 reason=ok
+2026-12-15T14:50:50.3992280Z RUNNING-IMAGE id=sha256:636ef028aabb40439e3f6502c1655e4c4efbb5f2aa628416911cd2f39d349337 digests=["ghcr.io/street1983nk/pii_redaction_backend@sha256:530b79cb391c88898ac2fce6f51aabd904259266b9968f490d33421faa4a1bed"]
+2026-12-15T14:50:50.5129764Z LO-LAYER cached=unbekannt
+2026-12-15T14:50:52.6995516Z heartbeat '{"status":"ok"}', unsigned /status 401, uid 10001, health healthy, template root:444
+DIGEST-ABGLEICH amd64: geschoben sha256:530b79cb391c88898ac2fce6f51aabd904259266b9968f490d33421faa4a1bed, RepoDigests des Bildes, aus dem der laufende Container kommt: sha256:530b79cb391c88898ac2fce6f51aabd904259266b9968f490d33421faa4a1bed, gleich ja
+(id ist die Konfigurations-ID des klassischen Bildspeichers auf dem Runner, kein Manifest-Digest; der Abgleich läuft über RepoDigests)
+
+== arm64 (job 152623334156)
+2026-12-15T14:48:52.9023271Z #22 3.555 Get:116 http://deb.debian.org/debian-security trixie-security/main arm64 libreoffice-core-nogui arm64 4:26.8.3.1-0+deb13u1 [26.8 MB]
+2026-12-15T14:49:08.7816949Z #22 DONE 19.5s
+2026-12-15T14:50:11.3334837Z   DIGEST: sha256:e0b727559d531903cf3998ecbdce53c75090f2ae87aedbb0ecc6b8f847cf2aca   (steps.push.outputs.digest, Umgebung des Smoke-Schritts)
+2026-12-15T14:50:49.1411832Z LO-PACKAGE libreoffice-core-nogui=4:26.8.3.1-0+deb13u1
+2026-12-15T14:50:49.1413358Z SOFFICE-GATE pdf=ja marker=ja rest=0 ms=509 reason=ok
+2026-12-15T14:50:49.1414457Z OCR-GATE text=ja marker=ja ms=306 version=tesseract5.5.0 reason=ok
+2026-12-15T14:50:49.1666933Z RUNNING-IMAGE id=sha256:7ccfe928abc11dbdd24ebf72fa40f6b2cb850811c12acaa54453f7c5a6100122 digests=["ghcr.io/street1983nk/pii_redaction_backend@sha256:e0b727559d531903cf3998ecbdce53c75090f2ae87aedbb0ecc6b8f847cf2aca"]
+2026-12-15T14:50:49.2739775Z LO-LAYER cached=unbekannt
+2026-12-15T14:50:51.4484731Z heartbeat '{"status":"ok"}', unsigned /status 401, uid 10001, health healthy, template root:444
+DIGEST-ABGLEICH arm64: geschoben sha256:e0b727559d531903cf3998ecbdce53c75090f2ae87aedbb0ecc6b8f847cf2aca, RepoDigests des Bildes, aus dem der laufende Container kommt: sha256:e0b727559d531903cf3998ecbdce53c75090f2ae87aedbb0ecc6b8f847cf2aca, gleich ja
+
+== LO-LAYER: Smoke-Zeile unbekannt, Bau-Log sagt nein
+Die Smoke-Zeile meldete auf beiden Architekturen unbekannt. Ursache: BuildKit füllt die Schrittnummer bei 13 Schritten auf
+("#22 [runtime  3/13] RUN apt-get update ... libreoffice-writer-nogui", zwei Leerzeichen), das Muster in docker.yml verlangte eines.
+Behoben in ecb5a30 (Muster "runtime +[0-9]+", Regressionstest gegen genau diese Zeile; lokal an einem Bau mit 13 Schritten:
+altes Muster unbekannt/unbekannt, neues nein beim Neubau und ja beim Wiederholungsbau). Der Fix ist erst ab dem nächsten Push wirksam.
+Messwert für diesen Lauf aus dem Bau-Log desselben Jobs: Schicht #22 lädt die Pakete neu aus trixie-security und endet mit DONE, nicht CACHED:
+$ grep "linux/amd64" run.log | grep -cE "Z #22 [0-9.]+ Get:"      -> 128
+$ grep "linux/amd64" run.log | grep -E "Z #22 (CACHED|DONE)"     -> #22 DONE 19.9s
+$ grep "linux/arm64" run.log | grep -cE "Z #22 [0-9.]+ Get:"      -> 128
+$ grep "linux/arm64" run.log | grep -E "Z #22 (CACHED|DONE)"     -> #22 DONE 19.5s
+lo_layer_cached = nein (beide Architekturen): LO-PACKAGE ist der Stand von trixie-security am 15.12.2026, nicht aus dem Zwischenspeicher.
+
+== Negativ-greps (gh run view 49567409866 --log > run.log, 5661 Zeilen)
+$ grep -c 'imagetools create' run.log                        -> 0   (merge-Job lief nicht)
+$ grep -ci 'exporting cache' run.log                         -> 0   (kein Export nach :buildcache-<arch>)
+$ grep -E 'gate_status=[1-9]' run.log | wc -l                -> 0
+$ grep -v echo run.log | grep -c 'SOFFICE-GATE pdf='         -> 2   (je Architektur eine)
+
+== Versionsvergleich
+Lauf 49567409866: libreoffice-core-nogui 4:26.8.3.1-0+deb13u1 aus trixie-security (amd64 und arm64).
+STACK.md: 4:25.2.3-2+deb13u8. Container vom 29.11.2026: 4:25.2.3-2+deb13u12.
+Die Wanderung ist ein Wechsel der Hauptversion 25.2 auf 26.8 innerhalb von trixie-security, nicht nur ein Sicherheitsstand.
+Das Produkttor (Wandlung im Jail mit Profilvorlage) ist am gepushten Digest auf beiden Architekturen grün.
+
+== Nebenbefund (außerhalb des Plans)
+Der letzte docker.yml-Lauf auf main (49232648388, 14.12.2026, Push 63cf90b) scheiterte auf arm64 im Bau-Schritt:
+"ghcr.io/astral-sh/uv:0.11.7@sha256:240fb85a...: not found". Am 15.12. liefert
+"docker buildx imagetools inspect ghcr.io/astral-sh/uv:0.11.7@sha256:240fb85a..." den Index mit linux/amd64 und linux/arm64,
+und derselbe Pin baute in 49567409866 auf beiden Architekturen. Einordnung: vorübergehender Registry-Fehler, main hat seit 14.12. kein frisches :dev.

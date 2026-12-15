@@ -6390,5 +6390,57 @@
       ],
       "note": "torless rung at 1.0 x VmPeak (whole MiB): the same code ends done or raised:RuntimeError after gliner_imported; the boundary lies at the VmPeak itself"
     }
+  },
+  "gap_l_02_14": {
+    "note": "L-02-14 and AR-02-14 (plan 02-36). docker.yml started by hand on phase-02 after the owner decision of 15.12.2026; the gate ran inside the digest this run pushed. digest_of_running_container comes from RepoDigests of the image the running smoke container was started from; the image id is the config id of the classic image store on the runner and is kept for reference only. lo_layer_cached is read from the build step log of the same job (layer #22 fetched 128 packages from trixie-security and ended with DONE, not CACHED), so lo_package is the trixie-security state of 15.12.2026 despite the generic note. The smoke line LO-LAYER printed unbekannt because BuildKit pads the step number ([runtime  3/13]); fixed in ecb5a30, effective from the next push.",
+    "run": {
+      "id": 49567409866,
+      "url": "https://github.com/street1983nk/nextcloud-pii-redaction/actions/runs/49567409866"
+    },
+    "sha": "e48e92f6e2473f2cfc8edb525da6bc0224bf4d0f",
+    "event": "workflow_dispatch",
+    "ref": "phase-02",
+    "amd64": {
+      "job": 152623333821,
+      "digest_pushed": "sha256:530b79cb391c88898ac2fce6f51aabd904259266b9968f490d33421faa4a1bed",
+      "digest_of_running_container": "sha256:530b79cb391c88898ac2fce6f51aabd904259266b9968f490d33421faa4a1bed",
+      "running_container_image_id": "sha256:636ef028aabb40439e3f6502c1655e4c4efbb5f2aa628416911cd2f39d349337",
+      "digest_match": true,
+      "lo_package": "4:26.8.3.1-0+deb13u1",
+      "lo_package_note": "state of this build, possibly from the build cache",
+      "lo_layer_cached": "nein",
+      "lo_layer_smoke_line": "unbekannt",
+      "soffice_gate": "SOFFICE-GATE pdf=ja marker=ja rest=0 ms=482 reason=ok",
+      "ocr_gate": "OCR-GATE text=ja marker=ja ms=275 version=tesseract5.5.0 reason=ok",
+      "smoke": "heartbeat ok, unsigned /status 401, uid 10001, health healthy, template root:444"
+    },
+    "arm64": {
+      "job": 152623334156,
+      "digest_pushed": "sha256:e0b727559d531903cf3998ecbdce53c75090f2ae87aedbb0ecc6b8f847cf2aca",
+      "digest_of_running_container": "sha256:e0b727559d531903cf3998ecbdce53c75090f2ae87aedbb0ecc6b8f847cf2aca",
+      "running_container_image_id": "sha256:7ccfe928abc11dbdd24ebf72fa40f6b2cb850811c12acaa54453f7c5a6100122",
+      "digest_match": true,
+      "lo_package": "4:26.8.3.1-0+deb13u1",
+      "lo_package_note": "state of this build, possibly from the build cache",
+      "lo_layer_cached": "nein",
+      "lo_layer_smoke_line": "unbekannt",
+      "soffice_gate": "SOFFICE-GATE pdf=ja marker=ja rest=0 ms=509 reason=ok",
+      "ocr_gate": "OCR-GATE text=ja marker=ja ms=306 version=tesseract5.5.0 reason=ok",
+      "smoke": "heartbeat ok, unsigned /status 401, uid 10001, health healthy, template root:444"
+    },
+    "merge_job": "skipped",
+    "cache_export": "none",
+    "negative_greps": {
+      "imagetools create": 0,
+      "exporting cache": 0,
+      "gate_status nonzero": 0,
+      "SOFFICE-GATE lines": 2
+    },
+    "lo_version_drift": {
+      "stack_md": "4:25.2.3-2+deb13u8",
+      "seen_2026_11_29": "4:25.2.3-2+deb13u12",
+      "this_run": "4:26.8.3.1-0+deb13u1",
+      "source": "trixie-security"
+    }
   }
 }
