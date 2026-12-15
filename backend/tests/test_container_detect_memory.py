@@ -49,6 +49,27 @@ What is measured in sbx, beside the models (no "memflood" in the name):
   cap of the profile cannot run (the probe may only lower a hard limit the jail
   set, EPERM otherwise) and is recorded as over_product_cap instead.
 
+Added by plan 02-41 (owner 2026-12-14 in AR-02-12, "Ja, umsetzen"):
+
+* l_02_12_oom_repeats: since 02-41 the jail sets oom_score_adj=1000 for every
+  child. The flood runs FLOOD_REPEATS times in a row in sbx-mem, because of
+  three flood runs in plan 02-28 the kernel twice took the child and once
+  pytest (killed=other, arm64 attempt 1 of run 49241106942); a single run
+  would have shown that only by chance. Each repeat must end with
+  killed=child, and the parent reads the oom_score_adj and the oom_score the
+  kernel computes for the child, for pytest (/proc/self) and for the server
+  (/proc/1) while the flood runs: the child must score above both. That is
+  the reckoning of the kernel itself, not only the value the jail wrote.
+* l_02_12_oom_adj_<profile>: the probe probes/oom_adj.py in the jail of every
+  one of the six profiles (in sbx, no "memflood" in the name). The parent
+  sees exactly 1000, and the probe fails to write 0. In the jail it is
+  Landlock that refuses the write: /proc is in no write path of a profile.
+* the rung at BOUNDARY_FACTOR (1.0) times the VmPeak, the first entry of
+  l_02_12_as_ladder, without a gate: whether detect still runs through at
+  its own peak or at which step it fails. Its cap is the VmPeak in whole MiB,
+  not rounded up to the 256 MiB grid, because the grid gives up to 255 MiB of
+  room and would hide the boundary.
+
 Limit of this plan: detect runs only with tests/profile_work.py so far; the
 real detection child comes later. The dummy loads Presidio, the German spaCy
 model and GLiNER2 with torch, so it carries the same memory stack, but five
@@ -69,7 +90,8 @@ of test_container_ar_risks.py), plus the one line that has to survive the death
 of the container:
 
     AR-MEASURE ar=L-02-12 key=<key> name=value ...
-    L-02-12 flood started
+    L-02-12 flood started repeat=<n>
+    L-02-12 killed=child repeats=<n>/<FLOOD_REPEATS>
 """
 
 import asyncio
@@ -91,7 +113,7 @@ from pii_redaction_backend.resources import hardware, memory_guard
 from pii_redaction_backend.sandbox.profiles import PROFILES
 from pii_redaction_backend.workers import child
 from tests.conftest import record_measurement
-from tests.proc_sample import COMM_MAX, PeakSampler
+from tests.proc_sample import COMM_MAX, PROC, PeakSampler, comm_of, own_pids
 from tests.test_container_ar_risks import HEARTBEAT, _heartbeat, _say, measure_line
 from tests.test_jail_container import settled_group, settled_zombies
 
@@ -100,6 +122,7 @@ pytestmark = [pytest.mark.container, pytest.mark.linux]
 PROBES: Final = Path(__file__).with_name("probes")
 FLOOD: Final = PROBES / "mem_flood.py"
 AS_CAP: Final = PROBES / "as_cap.py"
+OOM_ADJ_PROBE: Final = PROBES / "oom_adj.py"
 WORK_DRIVER: Final = Path(__file__).with_name("profile_work.py")
 TRACE_FILE: Final = "detect-trace.txt"
 PROFILE: Final = "detect"
@@ -118,6 +141,8 @@ JOBS: Final[Mapping[str, int]] = {
     "flood_capped": 990_961,
     "vmpeak": 990_962,
     "ladder": 990_963,
+    # Plus the index of the profile in sorted(PROFILES): 990_970 to 990_975.
+    "oom_adj": 990_970,
 }
 
 # The cgroup limit the workflow sets on sbx-mem, as a name only: the test reads
@@ -152,6 +177,21 @@ GUARD_KINDS: Final = ("render", "soffice")
 # STACK.md, amd64). A projection, never a measurement of the real child.
 PROJECTION_PAGES: Final = 300
 PAGE_SECONDS: Final = (8, 11)
+# Plan 02-41. In plan 02-28 one of three flood runs ended with killed=other
+# (pytest taken instead of the child). Five runs per architecture, ten in all,
+# make a kill of pytest visible that came up in a third of the runs; one run
+# per architecture would have shown it only by chance.
+FLOOD_REPEATS: Final = 5
+# What the jail writes to /proc/self/oom_score_adj of every child (jail.OOM_SCORE_ADJ).
+CHILD_OOM_SCORE_ADJ: Final = 1000
+# How long the oom_adj probe holds, so the parent can read /proc of it.
+OOM_HOLD_S: Final = 2.0
+OOM_TIMEOUT_S: Final = 60.0
+# The oom readings are cheap (two small files per process), so they come faster than the headroom.
+OOM_WATCH_S: Final = 0.01
+# The rung without a gate at the VmPeak itself (owner 2026-12-14, plan 02-41).
+BOUNDARY_FACTOR: Final = 1.0
+SERVER_PID: Final = 1
 # The words the test may answer to "who was killed".
 CHILD: Final = "child"
 SERVER: Final = "server"
@@ -205,6 +245,27 @@ def cap_mib_over(vmpeak_kb: int, factor: float, grid_mib: int = GRID_MIB) -> int
 def ladder_caps_mib(vmpeak_kb: int) -> tuple[int, ...]:
     """The rungs of the ladder: LADDER_FACTORS times the VmPeak, each rounded up to the grid."""
     return tuple(cap_mib_over(vmpeak_kb, factor) for factor in LADDER_FACTORS)
+
+
+def boundary_cap_mib(vmpeak_kb: int) -> int:
+    """BOUNDARY_FACTOR times the VmPeak in whole MiB, rounded up to the next MiB and never to the grid.
+
+    The grid of the other rungs gives up to 255 MiB of room over the peak and
+    would hide the boundary this rung is there to find.
+    """
+    if vmpeak_kb <= 0:
+        msg = f"a cap needs a measured VmPeak, got {vmpeak_kb} kB"
+        raise ValueError(msg)
+    return math.ceil(vmpeak_kb * BOUNDARY_FACTOR / KIB)
+
+
+def oom_value(text: str) -> int | None:
+    """The number in /proc/<pid>/oom_score_adj or /proc/<pid>/oom_score, or None for anything else."""
+    stripped = text.strip()
+    digits = stripped.removeprefix("-")
+    if not digits or not (digits.isdigit() and digits.isascii()):
+        return None
+    return int(stripped)
 
 
 def rung_runs(cap_mib: int, product_cap: int | None) -> bool:
@@ -357,6 +418,76 @@ class HeadroomWatch:
         self.highest = value if self.highest is None else max(self.highest, value)
 
 
+def oom_reading(pid: int | str) -> tuple[int | None, int | None]:
+    """oom_score_adj and oom_score of one process out of /proc, None for each one that cannot be read."""
+    values: list[int | None] = []
+    for name in ("oom_score_adj", "oom_score"):
+        try:
+            values.append(oom_value((PROC / str(pid) / name).read_text(encoding="ascii", errors="replace")))
+        except OSError:
+            values.append(None)
+    return values[0], values[1]
+
+
+@dataclass(slots=True)
+class OomWatch:
+    """What the kernel says about the OOM rank of the child, of pytest and of the server, while the child runs.
+
+    Read by the parent: in the jail the child cannot read its own /proc. adj
+    is every oom_score_adj seen on a process with this comm, child_peak the
+    highest oom_score among them, and self_* and server_* are the readings of
+    pytest (/proc/self) and of the server (/proc/1) in the sample that saw
+    that peak, so the three numbers come from the same moment.
+    """
+
+    comm: str
+    interval_s: float = OOM_WATCH_S
+    adj: set[int] = field(default_factory=set)
+    child_peak: int | None = None
+    readings: int = 0
+    self_adj: int | None = None
+    self_score: int | None = None
+    server_adj: int | None = None
+    server_score: int | None = None
+    _stop: threading.Event = field(default_factory=threading.Event)
+    _thread: threading.Thread | None = None
+
+    def __enter__(self) -> "OomWatch":
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=5)
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            self.sample()
+            self._stop.wait(self.interval_s)
+
+    def sample(self) -> None:
+        own, server = oom_reading("self"), oom_reading(SERVER_PID)
+        for pid in own_pids():
+            if comm_of(PROC / str(pid)) != self.comm:
+                continue
+            adj, score = oom_reading(pid)
+            if adj is None and score is None:
+                continue
+            self.readings += 1
+            if adj is not None:
+                self.adj.add(adj)
+            if score is not None and (self.child_peak is None or score > self.child_peak):
+                self.child_peak = score
+                self.self_adj, self.self_score = own
+                self.server_adj, self.server_score = server
+
+    def adj_word(self) -> str:
+        """The oom_score_adj values seen, sorted and joined, or DASH when none was read."""
+        return ",".join(str(value) for value in sorted(self.adj)) or DASH
+
+
 def _interpreter() -> str:
     """The interpreter the measured child is started from; a test without a unique name is no measurement."""
     alias = sampled_interpreter(sys.executable)
@@ -399,12 +530,19 @@ def _answer(out: Path) -> dict[str, Any] | None:
         return None
 
 
-async def _end_of(args: list[str], work: Path, *, timeout_s: float, read: tuple[str, ...] = ()) -> dict[str, object]:
-    """Run one child in the product jail of detect and say how it ended: word, exit code, signal, stderr tail."""
+async def _end_of(
+    args: list[str],
+    work: Path,
+    *,
+    timeout_s: float,
+    read: tuple[str, ...] = (),
+    profile: str = PROFILE,
+) -> dict[str, object]:
+    """Run one child in a product jail (detect unless named) and say how it ended: word, exit code, signal, tail."""
     try:
         await child.run_child(
             args,
-            profile=PROFILE,
+            profile=profile,
             cwd=work,
             read=read,
             write=(str(work),),
@@ -486,7 +624,8 @@ async def _flood_run(
     before = memory_guard.memory_events()
     headroom_before = memory_guard.headroom_bytes()
     started = time.monotonic()
-    with PeakSampler(comm=comm_of_path(interpreter)) as sampler, HeadroomWatch() as watch:
+    comm = comm_of_path(interpreter)
+    with PeakSampler(comm=comm) as sampler, HeadroomWatch() as watch, OomWatch(comm=comm) as oom:
         end = await _end_of(_flood_args(interpreter, target_mib, out, cap_mib=cap_mib), work, timeout_s=FLOOD_TIMEOUT_S)
     elapsed_ms = round((time.monotonic() - started) * 1000)
     after = memory_guard.memory_events()
@@ -524,6 +663,13 @@ async def _flood_run(
         "left": len(left),
         "zombies": len(zombies),
         "elapsed_ms": elapsed_ms,
+        "child_oom_score_adj": oom.adj_word(),
+        "child_oom_score_peak": oom.child_peak,
+        "oom_readings": oom.readings,
+        "self_oom_score_adj": oom.self_adj,
+        "self_oom_score": oom.self_score,
+        "server_oom_score_adj": oom.server_adj,
+        "server_oom_score": oom.server_score,
     }
 
 
@@ -569,45 +715,73 @@ def test_l_02_12_memflood_the_cgroup_limit_is_read_before_any_flood(capsys: pyte
 async def test_l_02_12_memflood_a_flood_in_the_detect_jail_ends_at_the_oom_killer(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """One and a half times the cgroup limit in the detect jail: who the kernel ends, and what is left."""
+    """One and a half times the cgroup limit in the detect jail, FLOOD_REPEATS times: the kernel ends the child.
+
+    Since plan 02-41 the jail sets oom_score_adj=1000. Every repeat must end
+    with killed=child, and the oom_score the kernel computes for the child
+    must lie above the one of pytest and of the server. No retry and no skip:
+    a repeat in which the kernel takes pytest ends this step red, and the
+    outside step of sandbox.yml reads killed=other. That is the finding.
+    """
     interpreter = _interpreter()
     target_mib = flood_target_mib(_cgroup_limit_mib())
-    work = tmp_path / str(JOBS["flood"])
-    work.mkdir()
+    repeats: list[dict[str, Any]] = []
+    for repeat in range(FLOOD_REPEATS):
+        work = tmp_path / f"{JOBS['flood']}-{repeat}"
+        work.mkdir()
 
-    # Before the first allocation and flushed: the measuring step of
-    # sandbox.yml tees its output into a file on the runner, so this line
-    # outlives the container even if the kernel ends its server. A missing
-    # line is a finding of its own (killed=before_flood of the outside step).
-    _say(capsys, "L-02-12 flood started")
-    run = await _flood_run(interpreter, target_mib, work, cap_mib=None)
-    run["killed"] = killed_word(
-        child_failed=run["end"] != "ok",
-        oom_kill_growth=run["oom_kill_growth"],
-        heartbeat_ok=bool(run["heartbeat_ok"]),
-    )
-    guard = {
-        "need_bytes": {kind: memory_guard.NEED[kind] + memory_guard.RESERVE for kind in GUARD_KINDS},
-        "detect_in_need": PROFILE in memory_guard.NEED,
-        **{
-            f"{kind}_{when}": guard_answer(run[f"headroom_{when}"], kind)
-            for kind in GUARD_KINDS
-            for when in ("before", "low", "after")
-        },
-    }
-    line = measured("l_02_12_flood", _flood_fields(run))
-    guard_line = measured("l_02_12_guard", {name: value for name, value in guard.items() if name != "need_bytes"})
-    _say(capsys, line, guard_line)
-    record_measurement("l_02_12_flood", run)
-    record_measurement("l_02_12_guard", guard)
+        # Before the first allocation and flushed: the measuring step of
+        # sandbox.yml tees its output into a file on the runner, so this line
+        # outlives the container even if the kernel ends its server. A missing
+        # line is a finding of its own (killed=before_flood of the outside step).
+        _say(capsys, f"L-02-12 flood started repeat={repeat}")
+        run = await _flood_run(interpreter, target_mib, work, cap_mib=None)
+        run["repeat"] = repeat
+        run["killed"] = killed_word(
+            child_failed=run["end"] != "ok",
+            oom_kill_growth=run["oom_kill_growth"],
+            heartbeat_ok=bool(run["heartbeat_ok"]),
+        )
+        line = measured("l_02_12_oom_repeats", _flood_fields(run))
+        _say(capsys, line)
+        if repeat == 0:
+            # The keys of plan 02-28 stay, from the first repeat, so the two plans compare.
+            guard = {
+                "need_bytes": {kind: memory_guard.NEED[kind] + memory_guard.RESERVE for kind in GUARD_KINDS},
+                "detect_in_need": PROFILE in memory_guard.NEED,
+                **{
+                    f"{kind}_{when}": guard_answer(run[f"headroom_{when}"], kind)
+                    for kind in GUARD_KINDS
+                    for when in ("before", "low", "after")
+                },
+            }
+            guard_line = measured(
+                "l_02_12_guard", {name: value for name, value in guard.items() if name != "need_bytes"}
+            )
+            _say(capsys, measured("l_02_12_flood", _flood_fields(run)), guard_line)
+            record_measurement("l_02_12_flood", run)
+            record_measurement("l_02_12_guard", guard)
+        repeats.append(run)
+        # After every repeat, so a red one still leaves the ones before it on disk.
+        record_measurement("l_02_12_oom_repeats", repeats)
 
-    assert run["samples"] >= 1, f"{line}: /proc never showed the child, so no peak of it was read"
-    assert run["processes_peak"] == 1, f"{line}: the sampled comm matched more than the measured child"
-    assert (run["oom_kill_growth"] or 0) >= 1, f"{line}: the flood never reached the OOM killer of the cgroup"
-    assert run["end"] != "ok", f"{line}: the child survived a flood over the cgroup limit"
-    assert run["heartbeat_ok"], f"{line}: the server of the capped container no longer answers"
-    assert run["left"] == 0, line
-    assert run["zombies"] == 0, line
+        assert run["samples"] >= 1, f"{line}: /proc never showed the child, so no peak of it was read"
+        assert run["processes_peak"] == 1, f"{line}: the sampled comm matched more than the measured child"
+        assert (run["oom_kill_growth"] or 0) >= 1, f"{line}: the flood never reached the OOM killer of the cgroup"
+        assert run["killed"] == CHILD, f"{line}: the kernel did not end the child"
+        assert run["heartbeat_ok"], f"{line}: the server of the capped container no longer answers"
+        assert run["child_oom_score_adj"] == str(CHILD_OOM_SCORE_ADJ), f"{line}: the child did not run at 1000"
+        # The counter check in the numbers of the kernel, not in the value the jail wrote.
+        peak = run["child_oom_score_peak"]
+        assert peak is not None, f"{line}: no oom_score of the child was read"
+        assert run["self_oom_score"] is not None, f"{line}: no oom_score of pytest was read"
+        assert run["server_oom_score"] is not None, f"{line}: no oom_score of the server was read"
+        assert peak > run["self_oom_score"], f"{line}: the kernel ranks pytest at or above the child"
+        assert peak > run["server_oom_score"], f"{line}: the kernel ranks the server at or above the child"
+        assert run["left"] == 0, line
+        assert run["zombies"] == 0, line
+
+    _say(capsys, f"L-02-12 killed=child repeats={len(repeats)}/{FLOOD_REPEATS}")
 
 
 async def test_l_02_12_memflood_the_same_flood_under_a_small_cap_never_reaches_the_oom_killer(
@@ -634,6 +808,41 @@ async def test_l_02_12_memflood_the_same_flood_under_a_small_cap_never_reaches_t
     assert run["oom_kill_growth"] == 0, f"{line}: a capped run must never reach the OOM killer"
     assert run["left"] == 0, line
     assert run["zombies"] == 0, line
+
+
+# -- L-02-12: oom_score_adj in the jail of every profile (plan 02-41) -------------------------------
+
+
+@pytest.mark.parametrize("profile", sorted(PROFILES))
+async def test_l_02_12_every_jailed_child_runs_at_oom_score_adj_1000(
+    profile: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The probe in the jail of this profile: the parent reads exactly 1000, and the child cannot write 0."""
+    interpreter = _interpreter()
+    work = tmp_path / str(JOBS["oom_adj"] + sorted(PROFILES).index(profile))
+    work.mkdir()
+    out = work / "oom_adj.json"
+    args = [interpreter, "-I", str(OOM_ADJ_PROBE), str(out), str(OOM_HOLD_S)]
+    with OomWatch(comm=comm_of_path(interpreter)) as oom:
+        end = await _end_of(args, work, timeout_s=OOM_TIMEOUT_S, profile=profile)
+    answer = _answer(out) or {}
+    facts: dict[str, Any] = {
+        "profile": profile,
+        "end": end["end"],
+        "oom_score_adj": oom.adj_word(),
+        "oom_score_peak": oom.child_peak,
+        "readings": oom.readings,
+        "lower_error": answer.get("lower_error") or DASH,
+        "server_oom_score_adj": oom.server_adj,
+    }
+    line = measured(f"l_02_12_oom_adj_{profile}", facts)
+    _say(capsys, line)
+    record_measurement(f"l_02_12_oom_adj_{profile}", facts)
+
+    assert end["end"] == "ok", f"{line}: the probe did not end cleanly ({end['tail']})"
+    assert oom.readings >= 1, f"{line}: /proc never showed the child"
+    assert oom.adj == {CHILD_OOM_SCORE_ADJ}, f"{line}: the child did not run at exactly 1000"
+    assert answer.get("lower_error") not in {None, DASH}, f"{line}: the child put itself back to 0"
 
 
 # -- L-02-12: the address space of the real detect work, and the cap ladder -------------------------
@@ -690,12 +899,52 @@ async def test_l_02_12_the_detect_work_peaks_and_the_cap_ladder_answer(
     assert product_cap is not None, f"{line}: the profile of detect lost its address space cap"
     assert as_limit == str(product_cap), f"{line}: /proc of the child does not show the cap of the profile"
 
-    rungs: list[dict[str, Any]] = []
+    # The rung at the VmPeak itself, without a gate (plan 02-41): where detect
+    # really fails, or that it still runs through. Its only assertion is that
+    # it ran; its word is the measurement.
+    boundary_mib = boundary_cap_mib(vmpeak_kb)
+    assert rung_runs(boundary_mib, product_cap), f"{line}: the VmPeak lies above the cap of the profile"
+    boundary_work = tmp_path / f"{JOBS['ladder']}-{boundary_mib}-boundary"
+    boundary_work.mkdir()
+    boundary_started = time.monotonic()
+    with PeakSampler(comm=comm) as boundary_sampler:
+        boundary_end = await _end_of(
+            _work_args(interpreter, models, boundary_work, cap_mib=boundary_mib),
+            boundary_work,
+            timeout_s=DETECT_TIMEOUT_S,
+            read=(str(models),),
+        )
+    boundary_text = _trace_text(boundary_work)
+    boundary_marks = trace_marks(boundary_text)
+    rungs: list[dict[str, Any]] = [
+        {
+            "factor": BOUNDARY_FACTOR,
+            "gated": False,
+            "cap_mib": boundary_mib,
+            "vmpeak_ref_kb": vmpeak_kb,
+            "slack_kb": boundary_mib * KIB - vmpeak_kb,
+            "end": boundary_end["end"],
+            "exit": boundary_end["exit"],
+            "signal": boundary_end["signal"],
+            "word": work_word(str(boundary_end["end"]), boundary_marks),
+            "last_mark": boundary_marks[-1] if boundary_marks else DASH,
+            "ms": round((time.monotonic() - boundary_started) * 1000),
+            "extract_ms": extract_ms(boundary_text),
+            "vmhwm_kb": boundary_sampler.vmhwm_kb,
+            "vmpeak_kb": boundary_sampler.vmpeak_kb,
+            "as_limit": ",".join(sorted(boundary_sampler.as_limits)) or DASH,
+            "samples": boundary_sampler.samples,
+            "reached_done": "done" in boundary_marks,
+            "marks": ",".join(boundary_marks) or DASH,
+            "tail": boundary_end["tail"],
+        }
+    ]
     for factor, cap_mib in zip(LADDER_FACTORS, ladder_caps_mib(vmpeak_kb), strict=True):
         if not rung_runs(cap_mib, product_cap):
             rungs.append(
                 {
                     "factor": factor,
+                    "gated": factor == GATED_FACTOR,
                     "cap_mib": cap_mib,
                     "word": OVER_PRODUCT_CAP,
                     "reached_done": None,
@@ -718,6 +967,7 @@ async def test_l_02_12_the_detect_work_peaks_and_the_cap_ladder_answer(
         rungs.append(
             {
                 "factor": factor,
+                "gated": factor == GATED_FACTOR,
                 "cap_mib": cap_mib,
                 "end": rung_end["end"],
                 "exit": rung_end["exit"],
@@ -767,6 +1017,10 @@ async def test_l_02_12_the_detect_work_peaks_and_the_cap_ladder_answer(
 
     gated = [rung for rung in rungs if rung["factor"] == GATED_FACTOR]
     report = "\n".join(ladder_lines)
+    boundary = rungs[0]
+    assert boundary["factor"] == BOUNDARY_FACTOR, report
+    assert boundary["word"] != OVER_PRODUCT_CAP, report
+    assert boundary["samples"] >= 1, f"{report}\n/proc never showed the child of the rung at the VmPeak"
     assert len(gated) == 1, report
     # Over the cap of the profile the rung cannot run; the gate is then the
     # detect run above, which reached done under the lower cap of the profile.

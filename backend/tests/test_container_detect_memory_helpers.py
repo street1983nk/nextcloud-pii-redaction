@@ -21,11 +21,14 @@ from pii_redaction_backend.resources import memory_guard
 from tests.proc_sample import COMM_MAX
 from tests.test_container_detect_memory import (
     ALIAS_NAMES,
+    BOUNDARY_FACTOR,
     FLOOD,
     FLOOD_CEILING_MIB,
     FLOOD_HARD_LIMIT_MIB,
     GRID_MIB,
+    OOM_ADJ_PROBE,
     HeadroomWatch,
+    boundary_cap_mib,
     cap_mib_over,
     comm_of_path,
     event_growth,
@@ -35,6 +38,7 @@ from tests.test_container_detect_memory import (
     killed_word,
     ladder_caps_mib,
     measured,
+    oom_value,
     projected_s,
     proposal_mib,
     round_up_mib,
@@ -59,6 +63,10 @@ def _load(path: Path, name: str) -> ModuleType:
 
 def _flood() -> ModuleType:
     return _load(FLOOD, "mem_flood_probe")
+
+
+def _oom_adj() -> ModuleType:
+    return _load(OOM_ADJ_PROBE, "oom_adj_probe")
 
 
 # -- the measured line -----------------------------------------------------------------------
@@ -137,6 +145,67 @@ def test_a_rung_over_the_cap_of_the_profile_does_not_run() -> None:
     assert not rung_runs(9984, product_cap)
     assert not rung_runs(12800, product_cap)
     assert rung_runs(12800, None)  # no cap in the profile: every rung runs
+
+
+# -- the rung at the VmPeak itself (plan 02-41) -----------------------------------------------------
+
+
+def test_the_boundary_rung_is_the_factor_one() -> None:
+    assert BOUNDARY_FACTOR == 1.0
+
+
+@pytest.mark.parametrize(
+    ("vmpeak_kb", "expected"),
+    [
+        # The arm64 VmPeak of run 49241106942: 6380.765625 MiB, so 6381 and not the grid step 6400.
+        (6533904, 6381),
+        # The amd64 VmPeak of the same run: 5543.87 MiB.
+        (5676924, 5544),
+        (1024, 1),
+        (1025, 2),
+    ],
+)
+def test_the_boundary_cap_is_the_vmpeak_in_whole_mib_off_the_grid(vmpeak_kb: int, expected: int) -> None:
+    assert boundary_cap_mib(vmpeak_kb) == expected
+    # Never below the peak itself, and less than one MiB above it.
+    assert 0 <= expected * 1024 - vmpeak_kb < 1024
+
+
+@pytest.mark.parametrize("vmpeak_kb", [0, -1])
+def test_a_boundary_cap_needs_a_measured_peak(vmpeak_kb: int) -> None:
+    with pytest.raises(ValueError, match="needs a measured VmPeak"):
+        boundary_cap_mib(vmpeak_kb)
+
+
+def test_the_boundary_rung_runs_under_the_cap_of_the_profile() -> None:
+    product_cap = 9728 * MIB
+    assert rung_runs(boundary_cap_mib(6_533_904), product_cap)
+    assert rung_runs(boundary_cap_mib(5_676_924), product_cap)
+    # A peak at the cap itself still runs; one kB above it does not.
+    assert rung_runs(boundary_cap_mib(9728 * 1024), product_cap)
+    assert not rung_runs(boundary_cap_mib(9728 * 1024 + 1), product_cap)
+
+
+# -- oom readings (plan 02-41) -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("1000\n", 1000),
+        ("0", 0),
+        ("-500", -500),
+        ("-1000\n", -1000),
+        ("", None),
+        ("x", None),
+        ("-", None),
+        ("12a", None),
+        # Not ASCII digits: str.isdigit alone would take them.
+        ("\u0661\u0662", None),
+    ],
+)
+def test_an_oom_reading_is_a_whole_number_or_nothing(text: str, expected: int | None) -> None:
+    assert oom_value(text) == expected
 
 
 def test_the_proposal_takes_the_highest_peak_of_both_architectures() -> None:
@@ -354,3 +423,38 @@ def test_the_probe_touches_every_page_it_takes() -> None:
     source = FLOOD.read_text(encoding="utf-8")
     assert "PAGE_BYTES" in source
     assert "block[offset] = 1" in source
+
+
+# -- the oom_adj probe (plan 02-41) --------------------------------------------------------------
+
+
+def test_the_oom_adj_probe_takes_nothing_from_the_package() -> None:
+    source = OOM_ADJ_PROBE.read_text(encoding="utf-8")
+    assert "pii_redaction_backend" not in source
+    assert source.count("oom_score_adj") >= 2
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        [],
+        ["/app/out.json"],
+        ["/app/out.json", "1", "500", "extra"],
+        # A relative answer path: the probe only writes absolute ones.
+        ["out.json", "1"],
+        ["/app/out.json", "noseconds"],
+        ["/app/out.json", "-1"],
+        ["/app/out.json", "11"],
+        ["/app/out.json", "1", "-5"],
+        ["/app/out.json", "1", "1001"],
+        ["/app/out.json", "1", "fuenfhundert"],
+    ],
+)
+def test_the_oom_adj_probe_refuses_every_wrong_argument_list(argv: list[str]) -> None:
+    assert _oom_adj().parse(argv) is None
+
+
+def test_the_oom_adj_probe_takes_a_whole_argument_list() -> None:
+    probe = _oom_adj()
+    assert probe.parse(["/app/oom.json", "2.0"]) == ("/app/oom.json", 2.0, None)
+    assert probe.parse(["/app/oom.json", "2.0", "500"]) == ("/app/oom.json", 2.0, 500)
