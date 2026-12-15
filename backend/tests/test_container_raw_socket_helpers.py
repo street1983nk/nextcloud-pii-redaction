@@ -94,7 +94,7 @@ def test_the_probe_takes_an_absolute_path_a_port_and_a_payload_length() -> None:
         ["/abs/out.json", "port", "64"],
         ["/abs/out.json", "40001", "0"],
         ["/abs/out.json", "40001", "1025"],
-        ["/abs/out.json", "40001", "６４"],
+        ["/abs/out.json", "40001", "\uff16\uff14"],
     ],
 )
 def test_the_probe_refuses_wrong_arguments(argv: list[str]) -> None:
