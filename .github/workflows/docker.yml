@@ -6,6 +6,10 @@ name: Multi-arch image
 # Taken over from Findling's docker.yml, without its app specific probes. The
 # image is the ExApp half only, so backend/ is the build context. Images are
 # pushed from main and from release tags only, never from a feature branch.
+# A run started by hand (workflow_dispatch) on a branch builds, pushes an
+# untagged digest per architecture and runs the gate on it, but the merge job
+# sets no tag and the build does not write the shared build cache; so the gate
+# on the pushed digest can be shown before a merge (L-02-14).
 #
 # Release lesson: the store submission (store-submit.yml) refuses to run until
 # ghcr.io/<owner>/<app_id>:<version> exists and can be pulled anonymously, so
@@ -83,13 +87,16 @@ jobs:
           platforms: ${{ matrix.platform }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
           cache-from: type=registry,ref=${{ env.IMAGE }}:buildcache-${{ matrix.arch }}
-          cache-to: type=registry,ref=${{ env.IMAGE }}:buildcache-${{ matrix.arch }},mode=max
+          # Read by every run, written by main and release tags only: a branch
+          # run must not change the cache main builds from (L-02-14).
+          cache-to: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && format('type=registry,ref={0}:buildcache-{1},mode=max', env.IMAGE, matrix.arch) || '' }}
 
       # The smoke test runs against the manifest this run published, pulled back
       # by digest, not against a local build cache that might differ.
       - name: Smoke test the pushed digest
         env:
           DIGEST: ${{ steps.push.outputs.digest }}
+          METADATA: ${{ steps.push.outputs.metadata }}
         run: |
           test -n "${DIGEST}" || { echo "the push step returned no digest"; exit 1; }
           docker pull "${IMAGE}@${DIGEST}"
@@ -117,6 +124,26 @@ jobs:
           gate=$(docker exec smoke /app/.venv/bin/python -I /tmp/soffice_gate.py) || gate_status=$?
           echo "LO-PACKAGE libreoffice-core-nogui=${lo_package}"
           echo "${gate}"
+          # Evidence, no gate: the image the running container comes from, to be
+          # held against the pushed digest (a pull by digest proves nothing).
+          running_image=$(docker inspect --format '{{.Image}}' smoke || echo unknown)
+          running_digests=$(docker inspect --format '{{json .RepoDigests}}' "${IMAGE}@${DIGEST}" || echo unknown)
+          echo "RUNNING-IMAGE id=${running_image} digests=${running_digests}"
+          # Evidence, no gate: did the LibreOffice apt layer come out of the build
+          # cache? Then LO-PACKAGE can be older than a fresh build. Read from the
+          # build record of the push step (buildx prints it on stderr); no record
+          # gives unbekannt.
+          lo_layer=unbekannt
+          build_ref=$(jq -r '."buildx.build.ref" // empty' <<<"${METADATA}" 2>/dev/null || true)
+          if [ -n "${build_ref}" ] && build_log=$(docker buildx history logs "${build_ref##*/}" 2>&1); then
+            vertex=$(grep -m1 -E '^#[0-9]+ \[[^]]*runtime [0-9]+/[0-9]+\] RUN .*libreoffice-writer-nogui' <<<"${build_log}" | cut -d' ' -f1 || true)
+            if [ -n "${vertex}" ] && grep -qx "${vertex} CACHED" <<<"${build_log}"; then
+              lo_layer=ja
+            elif [ -n "${vertex}" ] && grep -qE "^${vertex} DONE " <<<"${build_log}"; then
+              lo_layer=nein
+            fi
+          fi
+          echo "LO-LAYER cached=${lo_layer}"
           health=""
           for _ in $(seq 30); do
             health=$(docker inspect --format '{{.State.Health.Status}}' smoke)
@@ -151,6 +178,8 @@ jobs:
   merge:
     name: Merge both digests into one manifest
     needs: build
+    # Tags only from main and release tags; a branch run leaves its digest untagged.
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

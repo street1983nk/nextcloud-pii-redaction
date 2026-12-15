@@ -445,9 +445,7 @@ def test_the_gate_rule_fires() -> None:
     assert smoke_gate_findings(workflow.replace("    needs: build\n", "")) == [
         "the merge job does not wait for the build job"
     ]
-    assert smoke_gate_findings(workflow.replace(f"    if: {PUBLISH_REFS}\n", "")) == [
-        "the merge job tags on any ref"
-    ]
+    assert smoke_gate_findings(workflow.replace(f"    if: {PUBLISH_REFS}\n", "")) == ["the merge job tags on any ref"]
     # The run the plan replaced: cache-to without a condition, as before L-02-14.
     unconditional = re.sub(
         r"^( +cache-to: ).*$",
