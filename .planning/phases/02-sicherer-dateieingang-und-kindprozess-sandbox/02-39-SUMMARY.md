@@ -1,8 +1,8 @@
 ---
 phase: 02-sicherer-dateieingang-und-kindprozess-sandbox
 plan: 39
-status: checkpoint
-status_detail: "Checkpoint Task 3 wartet auf Owner (Push + CI-Lauf + Abnahme). Task 1 und Task 2 lokal grün und committet (258963b, 307ff1f), nicht gepusht"
+status: complete
+status_detail: "Complete. Push 15.12.2026 (Owner-Go), deploy-harp-Lauf 49537749693 grün, Owner-Abnahme 15.12.2026 erteilt"
 subsystem: ci-playwright, test-infrastructure
 tags: [gap-closure, L-02-18, JOB-05, T-02-78, T-02-79, T-02-81, T-02-46, playwright, ui-acceptance]
 requires: [02-27, 02-29, 02-30, 02-31, 02-32]
@@ -117,6 +117,16 @@ Die Prüfseite fotografiert jetzt alle acht übrigen Ablehnungen der Vorprüfung
 - Satzpaare gegen `failure()` der Vue und gegen die drei Kataloge, Toastsätze gegen startToast.ts, globalTimeout unter dem Jobdeckel. Grund: ein umformulierter Satz oder ein zu großer Zeitrahmen fällt lokal auf, nicht erst im CI-Lauf.
 
 Sonst keine Abweichungen.
+
+## Abnahmevermerk (Task 3)
+
+- **Datum:** 15.12.2026. **Lauf:** deploy-harp 49537749693 auf 0da126a0, alle 11 Jobs grün (deploy-harp und upgrade, stable33 bis stable35, amd64 und arm64).
+- **Owner-Abnahme:** erteilt am 15.12.2026 ("Abgenommen", nach Galerie-Durchsicht aller Flächen und Zustände). Keine Mängel gemeldet.
+- **Vollständigkeit, gezählt am Artefakt playwright-stable35-ubuntu-24.04-sqlite (847 Bilder):** jedes der zwölf Projekte hat 9 abgelehnt-Bilder (8 gefälschte plus der echte wrong_type-Lauf), fehlgeschlagen-protection_broken, bereit-makros-entfernt, bereit-besitzerschutz-entfaellt, toast-wiederholungsgrenze (je 12 gesamt) und 4 geminderter-schutz-Banner (48 gesamt). Neue Bilder je Projekt: 16, über alle zwölf Projekte 192.
+- **Dauer des Hauptschritts** (Playwright on the running instance, stable35 amd64 sqlite): 67,5 Minuten (12:27:50 bis 13:35:20 UTC), unter dem neuen Rahmen von 90 Minuten; der CI-Teil der Kriterien von Task 2 ist damit erfüllt.
+- **Stichproben der Hauptsitzung vor der Abnahme:** abgelehnt-protection_missing (de, w1280, dunkel), geminderter-schutz-jail (de, 375 px, hell), toast-wiederholungsgrenze (fr, 375 px), bereit-besitzerschutz-entfaellt (de-du, 375 px): Sätze aus dem Katalog, echte Umlaute, Farben und Abhilfezeilen korrekt.
+- **Hinweis, kein Mangel:** Die Dokumentvorschau der bereit-Zustände zeigt wie seit 02-23 den Fixture-Inhalt samt Kanarienwert im Vorschaubild; expectNoCanary prüft laut Entwurf nur das DOM ("only the image shows content"), die Fixtures sind erfundene Personen. Identisch im bereits abgenommenen bereit-pdf-Bild, also Altbestand, nicht Teil dieser Runde.
+- **Damit ist Task 3 von Plan 02-25 abgelöst und erledigt:** die gemeinsame UI-Abnahme hat auf dem vollständigen Artefakt dieses Laufs stattgefunden.
 
 ## Known Stubs
 

@@ -137,7 +137,7 @@ Plans:
 
 **Wave 8** *(blocked on Wave 7 completion)*
 
-- [ ] 02-25-PLAN.md: AR-Vorlagen einzeln zum Owner, gemeinsame UI-Abnahme (Welle 8; Task 1 und Task 2 am 11.12.2026 erledigt, 17 ARs entschieden, Task 3 wartet auf die Bilder aus 02-39)
+- [x] 02-25-PLAN.md: AR-Vorlagen einzeln zum Owner, gemeinsame UI-Abnahme (Welle 8; Task 1 und Task 2 am 11.12.2026 erledigt, 17 ARs entschieden, Task 3 abgelöst durch 02-39, Abnahme 15.12.2026)
 
 **Wave 9** *(Lückenrunde vom 11.12.2026, blocked on Wave 8 start)*
 
@@ -170,7 +170,7 @@ Plans:
 **Wave 15** *(blocked on Wave 14 completion)*
 
 - [x] 02-28-PLAN.md: L-02-12 Speicherflut im detect-Kind messen, Außenblick auf den Messcontainer (Welle 15)
-- [ ] 02-39-PLAN.md: L-02-18 fehlende Playwright-Bilder, danach die gemeinsame UI-Abnahme (Welle 15)
+- [x] 02-39-PLAN.md: L-02-18 fehlende Playwright-Bilder, danach die gemeinsame UI-Abnahme (Welle 15; Lauf 49537749693 grün, Owner-Abnahme 15.12.2026)
 
 **Wave 16** *(blocked on Wave 15 completion)*
 

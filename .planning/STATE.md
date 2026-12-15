@@ -3,9 +3,9 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: "02-36 CHECKPOINT Task 2 (15.12.). Task 1 lokal gruen (ea804d7 RED, ee49a67 GREEN): docker.yml merge-Job und cache-to nur auf main und Release-Tags, Smoke-Zeilen RUNNING-IMAGE und LO-LAYER, Gate mit Selbsttests. Wartet auf Owner: Push und gh workflow run docker.yml --ref phase-02. Daneben 02-39 weiter am Checkpoint Task 3. Nicht gepusht"
-last_updated: "2026-12-15T15:00:00.000Z"
-last_activity: 2026-12-15 -- 02-36 Task 1 ausgefuehrt und committet (lokal gruen), Checkpoint Task 2 wartet auf Owner-Push-Entscheid fuer den docker.yml-Lauf
+stopped_at: "02-39 KOMPLETT (15.12.): deploy-harp-Lauf 49537749693 gruen auf 0da126a, alle 12 Projekte vollstaendig (192 neue Bilder, Hauptschritt 67,5 min unter dem 90-min-Rahmen), Owner-Abnahme 15.12. erteilt, damit auch 02-25 Task 3 abgeloest und 02-25 komplett. 02-36: Task 1 fertig (ea804d7/ee49a67), Owner-Entscheid dispatch e48e92f, Push erfolgt, Task 3 (Torlauf docker.yml auf phase-02) laeuft"
+last_updated: "2026-12-15T14:30:00.000Z"
+last_activity: 2026-12-15 -- 02-39 abgenommen und verbucht (SUMMARY-Abnahmevermerk, 02-25-SUMMARY, ROADMAP-Haken beide); 02-36 Task 3 Torlauf gestartet
 progress:
   total_phases: 15
   completed_phases: 1
