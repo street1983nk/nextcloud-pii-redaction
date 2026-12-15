@@ -166,3 +166,55 @@ Owner-Entscheid 15.12.2026 "Eine Flut + Kernel-Tabelle", umgesetzt:
   flood" ruft es auf, sobald die Flut lief, und ist damit Tor.
 - Gegen das echte Kernel-Log von Messung A geprueft: 5 Records, alle child,
   Exit 0. Lokale Tests mit den Mustern aus A und dem Ablauf aus Lauf 49474961060.
+
+Messung E (Lauf 49495181863 auf dd21af5, Auswertung Hauptsitzung):
+- Erwartung vor dem Lauf: je Architektur eine Flut, killed=child, OOM-RECORDS
+  sbx_mem=1 child=1 no_child=0 other=0.
+- Ergebnis: ein Bein gruen wie erwartet (repeats=1/1, OOM-RECORDS sbx_mem=1
+  child=1 no_child=0 other=0). Das andere Bein rot: OOM-RECORDS sbx_mem=2 child=1
+  no_child=1 other=0, Aussenblick killed=other. Das Tor urteilte richtig (kein
+  other), aber pytest starb im Fenster nach dem Kindstod und riss den Messschritt.
+  Das Fenster trifft also auch die Einzelflut, wie arm64_attempt_1 vom 14.12.
+
+Vorgeschlagener Fix "Reservepuffer" (pytest haelt vor der Flut 64 MiB und gibt
+sie als erste Aktion nach wait() frei): geprueft und NICHT gebaut. Grund, belegt
+am Code statt geraten:
+- Die erste Anweisung, die der Test nach dem Kindstod ausfuehren kann, liegt
+  hinter await child.run_child(...). Davor laufen in pytest: das Aufwachen der
+  asyncio-Schleife, die Behandlung des Kindendes, reap_group (killpg und
+  Einsammeln), das Lesen des stderr-Rests und der Bau von ChildFailed samt
+  Traceback. Jeder dieser Schritte kann Speicher anfordern, bevor der Puffer frei
+  waere.
+- Gleichzeitig laufen die Abtastfaeden weiter (PeakSampler alle 5 ms, OomWatch
+  alle 10 ms, HeadroomWatch alle 50 ms) und lesen /proc. Ihre Lesungen fordern
+  Kernel-Speicher an, der der cgroup angerechnet wird, unabhaengig von der
+  Python-Halde. Sie koennen den Puffer nicht abwarten.
+- Damit ist die Freigabe nicht die erste Aktion nach dem Kindstod; das Fenster
+  liegt vor ihr.
+- Weitere Spur, als Hypothese H5 gekennzeichnet, nicht gemessen: proc_pid_status
+  und do_task_stat (fs/proc/array.c) halten das mm des gelesenen Prozesses mit
+  get_task_mm/mmput fest. Liest der PeakSampler (/proc/<pid>/status und
+  /proc/<pid>/task/*/stat) das Kind genau im Augenblick seines Endes, bleibt dessen
+  Speicher der cgroup angerechnet, bis der Faden mmput ruft, obwohl das Kind schon
+  nicht mehr in der Taskliste steht. Das wuerde erklaeren, warum die Rate mit der
+  Abtastung stieg (02-28 nur PeakSampler: 1 von 3; 02-41 mit OomWatch zusaetzlich).
+  proc_sample.py gehoert 02-34 und bleibt unveraendert.
+
+Vorschlag statt Bau (Hauptsitzung legt ihn dem Owner vor): die Flut als eigenen
+letzten pytest-Aufruf im Workflow isolieren und dessen Exit 137 nur dann
+tolerieren, wenn (a) die Messzeile der Flut vollstaendig im Log steht und (b)
+OOM-RECORDS kein other zeigt; jeder andere Exit bleibt rot.
+Einschraenkung zu (a): stirbt pytest im Fenster, dann vor _flood_run zurueckkehrt;
+die Messzeile der Flut (mit oom_score-Vergleich und settle-Feldern) wird gerade
+in dem Fall NICHT geschrieben. Eine Toleranz nach (a) griffe also nie. Sie muesste
+sich auf Belege von aussen stuetzen: "flood started" im Log, OOM-RECORDS mit
+child mindestens 1 und other 0, Container laeuft, Herzschlag des Servers von
+aussen; der oom_score-Vergleich dieses Beins fehlte dann.
+
+Variante B (ebenfalls nur Vorschlag): die Flut startet ein kleiner Messprozess
+statt pytest selbst. Er hebt seinen eigenen oom_score_adj (erlaubt ohne Rechte)
+auf 999, startet das Jail-Kind, tastet ab und schreibt seine Lesungen laufend
+atomar in eine Datei. Im Fenster nach dem Kindstod ist er dann das hoechste
+Opfer, nicht pytest und nicht der Server; pytest liest danach die Datei und
+memory.events. Der oom_score-Vergleich bliebe erhalten, ein Tod des Messprozesses
+im Fenster waere ein benannter, erwarteter Ausgang.
