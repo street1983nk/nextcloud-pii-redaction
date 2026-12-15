@@ -183,7 +183,7 @@ Plans:
 
 **Wave 18** *(blocked on Wave 17 completion)*
 
-- [ ] 02-40-PLAN.md: L-02-19 maskierter Familienvergleich und Sperre der Senderufe, vorbestehende Filterlücke (Welle 18)
+- [x] 02-40-PLAN.md: L-02-19 maskierter Familienvergleich und Sperre der Senderufe, vorbestehende Filterlücke (Welle 18)
 
 **Research flag**: Netz-Namespace/Prozessisolation unter HaRP/Docker (bubblewrap meist durch seccomp gesperrt, sonst Restrisiko dokumentieren), LibreOffice-25.2-Härtungsschlüssel (Makros, externe Links) mit Netzwerkmitschnitt.
 
@@ -401,7 +401,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 →
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Zwei-App-Gerüst und Integrationsbeweis | 21/21 | Complete | 2026-11-15 |
-| 2. Sicherer Dateieingang und Kindprozess-Sandbox | 39/41 | In Progress|  |
+| 2. Sicherer Dateieingang und Kindprozess-Sandbox | 40/41 | In Progress|  |
 | 3. Positionsindex und Dokumentmodell | 0/TBD | Not started | - |
 | 4. Testsatz, Leck-Zoo und Eval-Harness | 0/TBD | Not started | - |
 | 5. Unabhängiger Leck-Prüfer | 0/TBD | Not started | - |

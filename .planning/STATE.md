@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: 02-40 Checkpoint nach Task 2 (Fix 5c5b124, Messmodul 018b90a), Freigabe 2 Fix-Lauf offen
-last_updated: "2026-12-15T16:32:35.766Z"
-last_activity: 2026-12-15 -- 02-40 Checkpoint: Beleg-Lauf 49590870030 auf fe88d9b grün (Lücke auf amd64 und arm64 belegt, l_02_19_measure.before c91cb2d), Fix 5c5b124 und Messmodul 018b90a lokal, Freigabe 2 Fix-Lauf offen; davor 02-38 komplett (Lauf 49574675230, gap_l_02_17, Auswertung ab62570 lokal); davor 02-36 komplett (Lauf 49567409866, gap_l_02_14, SUMMARY 90a095c); Commits lokal, nicht gepusht
+stopped_at: Completed 02-40-PLAN.md (AR-02-19 als Vorlage beim Owner)
+last_updated: "2026-12-15T19:23:12.391Z"
+last_activity: 2026-12-15 -- 02-40 komplett (Beleg-Lauf 49590870030 auf fe88d9b, Fix-Lauf 49612823819 auf f3a5ff4, l_02_19_measure before und after, SUMMARY 7ba7e0f); Auswertungs-Commits lokal, nicht gepusht
 progress:
   total_phases: 15
   completed_phases: 1
   total_plans: 62
-  completed_plans: 60
+  completed_plans: 61
   percent: 7
 ---
 
@@ -26,11 +26,11 @@ See: .planning/PROJECT.md (updated 2026-11-07)
 ## Current Position
 
 Phase: 2 of 15 (Sicherer Dateieingang und Kindprozess-Sandbox)
-Plan: 39 of 41 in current phase (02-01 bis 02-33, 02-35 bis 02-39 und 02-41 abgeschlossen; offen 02-34, 02-40)
-Status: Executing, 02-40 am Checkpoint (15.12.): Beleg-Lauf 49590870030 auf fe88d9b grün, Lücke belegt (inet, inet6, netlink mit oberen Bits ok, 3 Datagramme und 192 Bytes je Profil, beide Architekturen), Fix 5c5b124 (maskierter Familienvergleich, sendto mit Adresse, sendmsg, sendmmsg gesperrt), FREIGABE 2 offen, Task 3 (sendmsg-Rückfall nur bei gescheitertem Tor, AR-02-19) offen (SUMMARY 02-40); 02-38 komplett (15.12.): Lauf 49574675230 auf 0444302 grün, gap_l_02_17 (Zuordnung belegt, Ecke mit LibreOffice nicht erreicht, höchstens 10,4 CPU-s), OWNER-FRAGE offen: Zuordnung an CPU-Sekunden lassen oder an Signal und Speicherstand (SUMMARY 02-38); 02-36 komplett (15.12.): Torlauf 49567409866 grün, LibreOffice 4:26.8.3.1-0+deb13u1 (Owner-Frage: STACK.md-Zeile überholt); ecb5a30 und Doku-Commits lokal, nicht gepusht. 02-39 abgenommen (15.12., Lauf 49537749693), 02-25 komplett. OFFEN in Welle 12: 02-34 ruht weiter hinter den Sicherheitsfiltern des Modells, baut bei Wiederaufnahme nur noch die Bombenbauer
-Last activity: 2026-12-15 -- 02-40 Checkpoint: Beleg-Lauf 49590870030 grün, Fix 5c5b124 lokal, Freigabe 2 Fix-Lauf offen; davor 02-38 komplett (Lauf 49574675230, gap_l_02_17, Auswertung ab62570 lokal); davor 02-36 komplett (Lauf 49567409866, gap_l_02_14, SUMMARY 90a095c); Commits lokal, nicht gepusht
+Plan: 40 of 41 in current phase (02-01 bis 02-33 und 02-35 bis 02-41 abgeschlossen; offen 02-34)
+Status: Executing, 02-40 komplett (15.12.): Lücke L-02-19 vor dem Fix belegt (Lauf 49590870030: inet, inet6, netlink mit oberen Bits ok, 3 Datagramme und 192 Bytes je Profil) und nach dem Fix geschlossen (Lauf 49612823819: EACCES für jede Familie und jeden Sendeweg, 0 Datagramme, Positivkontrolle offen, beide Produkttore grün); sendmsg-Frage stellte sich nicht; OWNER: Vorlage AR-02-19 in SUMMARY 02-40 annehmen und in 02-ACCEPTED-RISKS.md eintragen. Offene Owner-Frage aus 02-38 (Zuordnung AR-02-17) bleibt. OFFEN in Welle 12: 02-34 ruht weiter hinter den Sicherheitsfiltern des Modells
+Last activity: 2026-12-15 -- 02-40 komplett (Läufe 49590870030 und 49612823819 grün, l_02_19_measure); Auswertungs-Commits lokal, nicht gepusht
 
-Progress: [██████████] 96%
+Progress: [██████████] 98%
 
 ## Performance Metrics
 
@@ -131,6 +131,7 @@ Recent decisions affecting current work:
 - [Phase 02-27]: Das Signalfenster ist ein Zahlenfenster von der eigenen pgid bis zur pid-Obergrenze, weil seccomp nur Registerwerte sieht; prlimit64 trägt eine Regel (pid ungleich 0) statt zweier Bedingungen auf demselben Argument, die libseccomp mit EINVAL abweist, und ist damit strenger als geplant
 - [Phase 02-27]: fcntl-Befehle werden maskiert verglichen (Maske 0xFFFFFFFF), weil der Kernel den Befehl als unsigned int liest und ein Roh-Syscall mit gesetzten oberen Bits eine EQ-Regel umgeht; dieselbe Falle gilt für jeden Argumentvergleich des Filters (Querprüfung in 02-40)
 - [Phase 02-27]: Eine Landlock-ABI unter 6 ist eine eigene Schicht landlock_scope mit eigenem Banner; geprüft wird allein die ABI (MIN_SCOPE_ABI), nie eine Kernel-Nummer, und ein fehlendes Landlock meldet nie zusätzlich die alte Fassung
+- [Phase 02-40]: Die Socket-Familie wird maskiert verglichen (SCMP_CMP_MASKED_EQ, datum_a Maske 0xFFFFFFFF, datum_b Familie; Familie 3 trennt die Belegungen), sendto mit Zieladresse, sendmsg und sendmmsg antworten EACCES; vorbestehende Lücke L-02-19 gemessen vor (Lauf 49590870030) und nach dem Fix (Lauf 49612823819)
 - [Phase 02-35]: Der Spitzenspeicher eines Kindes wird aus /proc/<pid>/status des laufenden Kindes abgetastet (PeakSampler, Takt 5 ms), nie aus einer Differenz des Maximums über alle beendeten Kinder: in dieser Suite enden vorher soffice-Kinder über einem Gibibyte, die Differenz wäre praktisch 0 und würde nichts entscheiden
 - [Phase 02-35]: Eine Null bei socket_fds_peak gilt nur zusammen mit samples und fd_readable als Beleg, und sie heisst 'keine offenen Sockets beobachtet', nicht 'kein Netz'; die Netzverweigerung belegt weiter die Jail-Probe, die im Messwert ausdrücklich socket_connect_proxy heisst
 - [Phase 02-35]: Die Grösse des Seitenbilds bestimmt die Abtastung, nicht die Erkennung: das alte 150-dpi-Bild gab 13 Abtastungen und damit weniger als die geforderten 20, deshalb A4 mit 32 Zeilen bei 300 dpi; die Zielzeit von 500 ms steht als begründete Konstante und bewusst nicht als Tor
@@ -160,7 +161,7 @@ None yet.
 ## Session Continuity
 
 Last session: 2026-12-15T16:32:35.750Z
-Stopped at: 02-40 Checkpoint nach Task 2 (Fix 5c5b124, Messmodul 018b90a), Freigabe 2 Fix-Lauf offen
+Stopped at: Completed 02-40-PLAN.md (AR-02-19 als Vorlage beim Owner)
 Resume file: .planning/phases/02-sicherer-dateieingang-und-kindprozess-sandbox/02-40-SUMMARY.md
 
 ## Quick Tasks Completed
