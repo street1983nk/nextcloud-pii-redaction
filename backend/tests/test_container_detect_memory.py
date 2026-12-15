@@ -52,11 +52,17 @@ What is measured in sbx, beside the models (no "memflood" in the name):
 Added by plan 02-41 (owner 2026-12-14 in AR-02-12, "Ja, umsetzen"):
 
 * l_02_12_oom_repeats: since 02-41 the jail sets oom_score_adj=1000 for every
-  child. The flood runs FLOOD_REPEATS times in a row in sbx-mem, because of
-  three flood runs in plan 02-28 the kernel twice took the child and once
-  pytest (killed=other, arm64 attempt 1 of run 49241106942); a single run
-  would have shown that only by chance. Each repeat must end with
-  killed=child, and the parent reads the oom_score_adj and the oom_score the
+  child. The flood runs FLOOD_REPEATS times in sbx-mem, once since the owner
+  decision of 2026-12-15 ("Eine Flut + Kernel-Tabelle"). Five repeats in a
+  row (runs 49454688309, 49468163245, 49474961060) let the kernel take the
+  child eight times in eight, but in the gap between the death of a child and
+  the next allocation of pytest a further OOM had no child with 1000 left and
+  took pytest; no wait can close that gap, the next allocation comes at once.
+  The repeats are therefore no longer the proof that the kernel takes the
+  child: the step "Kernel OOM records of the memory flood" of sandbox.yml
+  reads the task table of every OOM record of sbx-mem (ci/oom_records.py) and
+  is the gate for that. The flood must end with killed=child, and the parent
+  reads the oom_score_adj and the oom_score the
   kernel computes for the child, for pytest (/proc/self) and for the server
   (/proc/1) while the flood runs: the child must score above both. That is
   the reckoning of the kernel itself, not only the value the jail wrote.
@@ -67,7 +73,8 @@ Added by plan 02-41 (owner 2026-12-14 in AR-02-12, "Ja, umsetzen"):
   oom_score_adj 0) invoked the OOM killer and was taken, while no child lived
   and memory.current was still close to the limit. The oom_score_adj 1000 of
   the child protects only while a child lives; that window is a finding for
-  AR-02-12 (T-02-61), the wait keeps it out of the measurement.
+  AR-02-12 (T-02-61). The wait stays: it keeps the reading of pytest after
+  the one flood out of the window as far as a wait can.
 * l_02_12_oom_adj_<profile>: the probe probes/oom_adj.py in the jail of every
   one of the six profiles (in sbx, no "memflood" in the name). The parent
   sees exactly 1000, and the probe fails to write 0. In the jail it is
@@ -193,11 +200,12 @@ GUARD_KINDS: Final = ("render", "soffice")
 # STACK.md, amd64). A projection, never a measurement of the real child.
 PROJECTION_PAGES: Final = 300
 PAGE_SECONDS: Final = (8, 11)
-# Plan 02-41. In plan 02-28 one of three flood runs ended with killed=other
-# (pytest taken instead of the child). Five runs per architecture, ten in all,
-# make a kill of pytest visible that came up in a third of the runs; one run
-# per architecture would have shown it only by chance.
-FLOOD_REPEATS: Final = 5
+# Plan 02-41, owner 2026-12-15 ("Eine Flut + Kernel-Tabelle"): one flood per
+# run as in plan 02-28. Back to back floods put pytest into the gap after the
+# death of a child (run 49474961060: five kills of the child, then pytest in
+# the same second); that the kernel takes the child is held by the OOM records
+# of the runner kernel (ci/oom_records.py in sandbox.yml) instead.
+FLOOD_REPEATS: Final = 1
 # What the jail writes to /proc/self/oom_score_adj of every child (jail.OOM_SCORE_ADJ).
 CHILD_OOM_SCORE_ADJ: Final = 1000
 # The value of the server; the jailed probe tries to go back to it.
@@ -784,13 +792,14 @@ def test_l_02_12_memflood_the_cgroup_limit_is_read_before_any_flood(capsys: pyte
 async def test_l_02_12_memflood_a_flood_in_the_detect_jail_ends_at_the_oom_killer(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """One and a half times the cgroup limit in the detect jail, FLOOD_REPEATS times: the kernel ends the child.
+    """One and a half times the cgroup limit in the detect jail (FLOOD_REPEATS, one): the kernel ends the child.
 
-    Since plan 02-41 the jail sets oom_score_adj=1000. Every repeat must end
-    with killed=child, and the oom_score the kernel computes for the child
-    must lie above the one of pytest and of the server. No retry and no skip:
-    a repeat in which the kernel takes pytest ends this step red, and the
-    outside step of sandbox.yml reads killed=other. That is the finding.
+    Since plan 02-41 the jail sets oom_score_adj=1000. The flood must end with
+    killed=child, and the oom_score the kernel computes for the child must lie
+    above the one of pytest and of the server. No retry and no skip: a flood
+    in which the kernel takes pytest ends this step red, and the outside step
+    of sandbox.yml reads killed=other. That is the finding. The OOM records
+    step of sandbox.yml judges the victims from the kernel's own table.
     """
     interpreter = _interpreter()
     target_mib = flood_target_mib(_cgroup_limit_mib())

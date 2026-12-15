@@ -1354,6 +1354,10 @@ OUTSIDE_WORDS = ("killed=child", "killed=server", "killed=none", "killed=before_
 OUTSIDE_LINE = "L-02-12 killed="
 OUTSIDE_FILE = "l_02_12_outside.json"
 OUTSIDE_COPY = "docker cp sbx-mem:/app/tests/out/measurements.json"
+OUTSIDE_ANY_CHILD = 'grep -q "killed=child"'
+OUTSIDE_LAST_LINE = '"${RUNNER_TEMP}/memflood.log" | tail -n 1 ||'
+OOM_GATE_STEP = "Kernel OOM records of the memory flood"
+OOM_GATE_CALL = 'python3 -I ci/oom_records.py "${id}"'
 MEM_TEE = 'tee "${RUNNER_TEMP}/memflood.log"'
 MEM_PIPEFAIL = "set -o pipefail"
 
@@ -1412,6 +1416,10 @@ def outside_watch_problems(source: str) -> list[str]:
         found.append("the measurements of the capped container are never copied out of it")
     if any("oom_killed" in branch for branch in _branches(step)):
         found.append("the outside step decides who was killed from OOMKilled")
+    # Plan 02-41, run 49474961060: a killed=child anywhere in the log said
+    # child although pytest died in a later flood. Only the last line counts.
+    if OUTSIDE_ANY_CHILD in step or OUTSIDE_LAST_LINE not in step:
+        found.append("the outside step takes killed=child from any line instead of the last flood line")
     if source.find(f"- name: {MEM_MEASURE_STEP}") > source.find(f"- name: {MEM_OUTSIDE_STEP}"):
         found.append("the outside step runs before the measurement")
     return found
@@ -1455,3 +1463,42 @@ def test_self_the_outside_watch_rules_fire() -> None:
     assert outside_watch_problems(no_copy) == ["the measurements of the capped container are never copied out of it"]
     no_file = source.replace(OUTSIDE_FILE, "somewhere-else.json")
     assert outside_watch_problems(no_file) == ["the outside step leaves no measurement file on the runner"]
+    any_line = source.replace(OUTSIDE_LAST_LINE, '"${RUNNER_TEMP}/memflood.log" ||')
+    assert "the outside step takes killed=child from any line instead of the last flood line" in outside_watch_problems(
+        any_line
+    )
+
+
+# -- sandbox.yml: the kernel's own victims as the gate (plan 02-41, owner 15.12.2026) -------------
+
+
+def oom_gate_problems(source: str) -> list[str]:
+    """The OOM records of sbx-mem judged by ci/oom_records.py, on every end, after the outside view."""
+    found: list[str] = []
+    steps = [step for step in _steps(source) if step.startswith(f"{OOM_GATE_STEP}\n")]
+    if len(steps) != 1:
+        return ["the OOM records step is not there exactly once"]
+    step = steps[0]
+    if not re.search(r"(?m)^ {8}if: always\(\)", step):
+        found.append("the OOM records step does not run on every end of the measurement")
+    if OOM_GATE_CALL not in step:
+        found.append("the OOM records step does not judge the records with ci/oom_records.py")
+    if f"{OOM_GATE_CALL} ||" in step:
+        found.append("the OOM records step swallows the verdict")
+    if source.find(f"- name: {MEM_OUTSIDE_STEP}") > source.find(f"- name: {OOM_GATE_STEP}"):
+        found.append("the OOM records step runs before the outside view")
+    return found
+
+
+def test_the_kernel_records_of_sbx_mem_are_the_gate() -> None:
+    assert oom_gate_problems(SANDBOX.read_text(encoding="utf-8")) == []
+
+
+def test_self_the_oom_gate_rules_fire() -> None:
+    source = SANDBOX.read_text(encoding="utf-8")
+    without = source.replace(f"- name: {OOM_GATE_STEP}\n", "- name: Something else\n")
+    assert oom_gate_problems(without) == ["the OOM records step is not there exactly once"]
+    no_call = source.replace(OOM_GATE_CALL, "true")
+    assert oom_gate_problems(no_call) == ["the OOM records step does not judge the records with ci/oom_records.py"]
+    swallowed = source.replace(OOM_GATE_CALL, f"{OOM_GATE_CALL} || true")
+    assert oom_gate_problems(swallowed) == ["the OOM records step swallows the verdict"]

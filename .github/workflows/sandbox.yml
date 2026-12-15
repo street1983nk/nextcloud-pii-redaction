@@ -324,7 +324,12 @@ jobs:
           if [ -f "${RUNNER_TEMP}/memflood.log" ]; then
             grep -q "L-02-12 flood started" "${RUNNER_TEMP}/memflood.log" && flood_started=true
             grep -Eq "passed|failed|error|no tests ran" "${RUNNER_TEMP}/memflood.log" && test_ended=true
-            grep -q "killed=child" "${RUNNER_TEMP}/memflood.log" && child_line=true
+            # Only the LAST flood line counts (plan 02-41, run 49474961060): a
+            # killed=child of an earlier flood said child although pytest
+            # died in a later one. The last of "flood started", a flood result
+            # and the closing line of the test decides.
+            last=$(grep -E "L-02-12 flood started|key=l_02_12_(oom_repeats|flood) |^L-02-12 killed=" "${RUNNER_TEMP}/memflood.log" | tail -n 1 || echo "")
+            case "${last}" in *killed=child*) child_line=true ;; esac
           fi
           # Who the kernel took is decided by Running alone, never by
           # OOMKilled. Docker sets State.OOMKilled as soon as ANY process in
@@ -361,13 +366,16 @@ jobs:
           } > "${RUNNER_TEMP}/measurements/l_02_12_outside.json"
           docker cp sbx-mem:/app/tests/out/measurements.json "${RUNNER_TEMP}/measurements/measurements-mem.json" || echo "::notice::no measurement file in sbx-mem"
 
-      # Diagnosis of plan 02-41 (run 49454688309: the outside word other on both
-      # architectures, pytest ended with 137 in the first flood repeat while
-      # the child ran at oom_score_adj 1000). The kernel names its victims
-      # itself: every memcg OOM record with its task table (pid, rss,
-      # oom_score_adj, name), the oom-kill line and the "Killed process" line,
-      # in order, plus memory.oom.group and memory.events of sbx-mem. Read
-      # only; it judges nothing and hides no failure of the step before.
+      # Plan 02-41 (runs 49454688309, 49468163245, 49474961060). The kernel
+      # names its victims itself: every memcg OOM record with its task table
+      # (pid, rss, oom_score_adj, name), the oom-kill line and the "Killed
+      # process" line, in order, plus memory.oom.group and memory.events of
+      # sbx-mem. Owner 15.12.2026, "Eine Flut + Kernel-Tabelle": since the
+      # flood runs once per run, this table is the gate as well.
+      # ci/oom_records.py fails the step unless at least one record of sbx-mem
+      # took the child (oom_score_adj 1000) and no record passed over a living
+      # child; a victim without 1000 while no living child stood in the table
+      # (the gap right after the death of a child) is named, not failed.
       - name: Kernel OOM records of the memory flood
         if: always()
         run: |
@@ -386,6 +394,11 @@ jobs:
           # no record in dmesg, only in the journal.
           sudo journalctl --since "-30 min" -o short-iso --no-pager 2>/dev/null \
             | grep -iE 'oom|out of memory|killed process' | tail -n 40 || echo "no OOM line in the journal"
+          # The gate: only when the flood ran at all.
+          if [ -f "${RUNNER_TEMP}/memflood.log" ]; then
+            test -n "${id}"
+            sudo dmesg -T | python3 -I ci/oom_records.py "${id}"
+          fi
 
       # Read only, for the soffice diagnosis of plan 02-16: Landlock writes a
       # denial to the kernel audit only from ABI 7 (Linux 6.15) on and only

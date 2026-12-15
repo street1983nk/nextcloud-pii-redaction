@@ -126,3 +126,43 @@ Messung C (lokal, Fix-Stand, Tests und jail.py in den Container kopiert):
   Wiederholung, settle_current_bytes 146849792 bis 162721792 (unter 512 MiB),
   Kernel-Log 5 Kills, alle python3.13. Wie erwartet; der Beleg fuer den Runner
   kommt erst aus dem naechsten CI-Lauf.
+
+Messung D (Fix-Lauf 49474961060 auf 45e772e, Auswertung Hauptsitzung):
+- Erwartung vor dem Lauf: mit dem Warten nach jedem Kindstod 5 von 5 killed=child
+  je Architektur, settle_ms groesser 0 auf dem Runner, im Kernel-Log genau 5
+  Kills, alle das Kind.
+- Ergebnis: rot. Das Warten griff (settle_ms=0, memory.current rund 150 MB, also
+  schon frei), Wiederholungen 0 bis 3 killed=child. In Runde 4 starb pytest in
+  derselben Sekunde wie Kind-Kill 5. Kernel-Tabelle: 5 Kills des Kindes mit adj
+  1000, danach pytest mit adj 0 und 88 MB.
+- Warum Warten das Fenster nicht schliesst: das Warten laeuft erst, nachdem
+  pytest vom Ende des Kindes erfahren hat. Das Fenster liegt davor, zwischen dem
+  Tod des Kindes und der naechsten Allokation von pytest (Mikrosekunden). Hat
+  der Kernel den Speicher des Kindes in diesem Augenblick noch nicht ganz
+  zurueckgegeben, loest die Allokation einen OOM aus, in dessen Tabelle kein
+  lebendes Kind mit 1000 mehr steht; der Kernel nimmt den groessten uebrigen
+  Prozess. Je mehr Fluten Ruecken an Ruecken, desto oefter trifft man es.
+- Bisherige Kernel-Belege fuer das Kind als Opfer, solange es lebt: 8 von 8
+  Kind-Kills auf zwei Runner-Kerneln (7.0.0-1018-aws, 7.0.0-1020-azure) und 10
+  von 10 lokal (WSL2 6.6, Messungen A und C).
+
+Nebenbefund Aussenblick (Lauf 49474961060): der Klassifizierer griff
+"killed=child" irgendwo im memflood.log. Mit Wiederholungen matchte die Zeile von
+Runde 0, und auf einem Bein meldete er killed=child, obwohl pytest in Runde 4
+starb. Repariert: es zaehlt nur noch die letzte Zeile aus "flood started",
+Flutergebnis (key=l_02_12_oom_repeats oder key=l_02_12_flood) und Schlusszeile
+"L-02-12 killed=" (grep ... | tail -n 1); test_workflows prueft, dass der
+Schritt nicht mehr irgendwo greppt.
+
+Owner-Entscheid 15.12.2026 "Eine Flut + Kernel-Tabelle", umgesetzt:
+- FLOOD_REPEATS 1 (Muster 02-28), mit oom_score-Vergleich, adj-Zusicherungen und
+  dem Warten nach der Flut (settle_ms, settle_current_bytes, settled).
+- ci/oom_records.py liest dmesg des Runners und urteilt je OOM-Record von
+  sbx-mem (Container-ID im oom_memcg): child (Opfer adj 1000), no_child (Opfer
+  ohne 1000, kein lebendes Kind mit 1000 in der Tabelle; ein Kind, das eine
+  fruehere Killed-Zeile schon nannte, gilt als sterbend), other (Opfer ohne 1000,
+  obwohl ein lebendes Kind mit 1000 in der Tabelle stand). Exit 1, wenn kein
+  child oder ein other vorkommt. Der Schritt "Kernel OOM records of the memory
+  flood" ruft es auf, sobald die Flut lief, und ist damit Tor.
+- Gegen das echte Kernel-Log von Messung A geprueft: 5 Records, alle child,
+  Exit 0. Lokale Tests mit den Mustern aus A und dem Ablauf aus Lauf 49474961060.
