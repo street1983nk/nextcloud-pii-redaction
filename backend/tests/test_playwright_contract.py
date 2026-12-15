@@ -19,6 +19,9 @@ Read as text, no browser:
   as failure() in ReviewPlaceholder.vue), the two hints of the ready state
   assert their sentence, and translated() is defined once, in helpers.ts
   (plan 02-39, L-02-18).
+- The toast of the limit per user asserts its own sentence and the absence of
+  the general one, and the global timeout of the run stays under the job
+  ceiling of deploy-harp.yml.
 
 Each check is a function that returns its problems; the self tests feed it a
 broken copy and expect it to complain.
@@ -33,6 +36,7 @@ from tests.conftest import REPO_ROOT
 SUITE = REPO_ROOT / "ci" / "playwright"
 MODEL = REPO_ROOT / "php" / "lib" / "Model"
 VUE_REVIEW = REPO_ROOT / "php" / "src" / "ReviewPlaceholder.vue"
+START_TOAST = REPO_ROOT / "php" / "src" / "startToast.ts"
 L10N = REPO_ROOT / "php" / "l10n"
 DEPLOY = REPO_ROOT / ".github" / "workflows" / "deploy-harp.yml"
 PLAYWRIGHT_VERSION = "1.65.0"
@@ -69,6 +73,8 @@ GRID: dict[str, tuple[str, tuple[str, ...]]] = {
             "toast-nicht-verfuegbar",
             "toast-format",
             "toast-allgemein",
+            # Plan 02-39: the limit per user (L-02-11, plan 02-32), forged 429.
+            "toast-wiederholungsgrenze",
             "kopie-in-liste",
         ),
     ),
@@ -143,7 +149,19 @@ EXPANDED: dict[str, tuple[str, ...]] = {
         "'docx'",
         "'odt'",
     ),
-    "admin.spec.ts": ("backend_missing", "backend_disabled", "backend_unreachable", "no_app_api"),
+    "admin.spec.ts": (
+        "backend_missing",
+        "backend_disabled",
+        "backend_unreachable",
+        "no_app_api",
+        # Plan 02-39: reduced protection, one picture per layer word.
+        "const DEGRADED_PREFIX = 'geminderter-schutz-';",
+        "screenshot(page, 'admin', DEGRADED_PREFIX + layer, testInfo)",
+        "'seccomp'",
+        "'landlock'",
+        "'landlock_scope'",
+        "'jail'",
+    ),
     "notification.spec.ts": ("review_ready", "job_failed", "job_stale", "copy_created"),
 }
 
@@ -402,6 +420,49 @@ def translated_problems(texts: dict[str, str]) -> list[str]:
     return problems
 
 
+LIMIT_REASON = "too_many_conversions"
+
+
+def toast_sentence(start_toast: str, reason: str | None) -> str | None:
+    """The sentence refusal() in startToast.ts shows for a reason, or for the default branch."""
+    head = rf"case '{reason}':" if reason else r"default:"
+    match = re.search(rf"{head}(?:\s*//[^\n]*)*\s*return \[t\('pii_redaction', {QUOTED}\)", start_toast)
+    return match.group(1) if match else None
+
+
+def limit_toast_problems(spec: str, start_toast: str) -> list[str]:
+    problems = []
+    limit = toast_sentence(start_toast, LIMIT_REASON)
+    general = toast_sentence(start_toast, None)
+    if limit is None or general is None:
+        return ["startToast.ts has no sentence for too_many_conversions or no default sentence"]
+    if (
+        f"body: {{ reason: '{LIMIT_REASON}' }}" not in spec
+        or "state: 'toast-wiederholungsgrenze', status: 429" not in spec
+    ):
+        problems.append("the limit toast is not forged as a 429 with too_many_conversions")
+    if not re.search(
+        rf"expect\(shown\)\.toContainText\(\s*translated\(\s*testInfo,\s*'{re.escape(limit)}',?\s*\)", spec
+    ):
+        problems.append("the limit toast does not assert its sentence through translated()")
+    expected_absent = f"expect(shown).not.toContainText(translated(testInfo, '{general}'))"
+    if expected_absent not in spec:
+        problems.append("the limit toast does not assert the absence of the general sentence")
+    if spec.count(f"'{general}'") > 1:
+        problems.append("the general sentence stands in fileaction.spec.ts outside the counter check")
+    return problems
+
+
+def frame_problems(config: str, workflow: str) -> list[str]:
+    frame = re.search(r"\bglobalTimeout: (\d+) \* 60_000,", config)
+    ceiling = re.search(r"^  deploy-harp:\n(?:    .*\n|\s*\n)*?    timeout-minutes: (\d+)$", workflow, re.MULTILINE)
+    if frame is None or ceiling is None:
+        return ["globalTimeout or the timeout-minutes of the deploy-harp job not found"]
+    if int(frame.group(1)) >= int(ceiling.group(1)):
+        return [f"globalTimeout {frame.group(1)} min does not stay under the job ceiling of {ceiling.group(1)} min"]
+    return []
+
+
 def catalogues() -> dict[str, dict[str, str]]:
     return {
         name: json.loads((L10N / name).read_text(encoding="utf-8")).get("translations", {}) for name in CATALOGUE_FILES
@@ -468,6 +529,19 @@ def test_every_forged_refusal_asserts_its_sentences() -> None:
 
 def test_translated_is_defined_once_and_imported() -> None:
     assert translated_problems({**specs(), "helpers.ts": read("helpers.ts")}) == []
+
+
+def test_the_limit_toast_asserts_its_sentence_and_not_the_general_one() -> None:
+    start_toast = START_TOAST.read_text(encoding="utf-8")
+    assert limit_toast_problems(read("fileaction.spec.ts"), start_toast) == []
+    # Positive control: both sentences were read from startToast.ts.
+    assert (toast_sentence(start_toast, LIMIT_REASON) or "").startswith("Several of your documents")
+    assert toast_sentence(start_toast, None) == "The analysis could not start. Try again later."
+
+
+def test_the_global_timeout_stays_under_the_job_ceiling() -> None:
+    assert frame_problems(read("playwright.config.ts"), DEPLOY.read_text(encoding="utf-8")) == []
+    assert "globalTimeout: 90 * 60_000," in read("playwright.config.ts")
 
 
 def test_every_spec_writes_pictures_through_the_one_helper() -> None:
@@ -644,6 +718,44 @@ def test_self_translated_check_finds_a_second_definition_and_a_missing_import() 
         "helpers.ts": texts["helpers.ts"].replace("export function translated(", "function translated("),
     }
     assert translated_problems(private) == ["helpers.ts does not export translated"]
+
+
+def test_self_limit_toast_check_finds_a_kind_only_case() -> None:
+    spec = read("fileaction.spec.ts")
+    start_toast = START_TOAST.read_text(encoding="utf-8")
+    general = toast_sentence(start_toast, None)
+    absent = f"await expect(shown).not.toContainText(translated(testInfo, '{general}'));"
+    assert absent in spec
+    assert limit_toast_problems(spec.replace(absent, ""), start_toast) == [
+        "the limit toast does not assert the absence of the general sentence"
+    ]
+    # The general sentence as an expectation: the form that passes on the fallback toast.
+    expected_general = spec.replace(absent, f"await expect(shown).toContainText('{general}');")
+    assert limit_toast_problems(expected_general, start_toast) == [
+        "the limit toast does not assert the absence of the general sentence"
+    ]
+    reworded = spec.replace("did not finish in time. Wait", "did not finish. Wait", 1)
+    assert limit_toast_problems(reworded, start_toast) == [
+        "the limit toast does not assert its sentence through translated()"
+    ]
+    assert limit_toast_problems(spec.replace("status: 429", "status: 500", 1), start_toast) == [
+        "the limit toast is not forged as a 429 with too_many_conversions"
+    ]
+    doubled = spec + f"\nconst x = '{general}';\n"
+    assert limit_toast_problems(doubled, start_toast) == [
+        "the general sentence stands in fileaction.spec.ts outside the counter check"
+    ]
+
+
+def test_self_frame_check_finds_a_frame_over_the_ceiling() -> None:
+    config = read("playwright.config.ts")
+    workflow = DEPLOY.read_text(encoding="utf-8")
+    assert frame_problems(config.replace("globalTimeout: 90 *", "globalTimeout: 120 *"), workflow) == [
+        "globalTimeout 120 min does not stay under the job ceiling of 120 min"
+    ]
+    assert frame_problems(config.replace("globalTimeout:", "global:"), workflow) == [
+        "globalTimeout or the timeout-minutes of the deploy-harp job not found"
+    ]
 
 
 def test_self_hygiene_check_finds_a_fixed_wait_and_only() -> None:

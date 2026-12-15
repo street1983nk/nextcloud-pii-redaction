@@ -51,8 +51,11 @@ export default defineConfig({
 	// 43600377522 without its hangs) is about 50 minutes. Past 75 minutes the
 	// run stops by itself, names the test in progress and still writes the
 	// report, well before the job timeout of 120 minutes (setup and the drift
-	// steps need the rest).
-	globalTimeout: 75 * 60_000,
+	// steps need the rest). Plan 02-39 (L-02-18) adds about fifteen states per
+	// project, all on jobs that exist already (forged answers, no new job), so
+	// the frame grows from 75 to 90 minutes and stays under the job ceiling of
+	// deploy-harp.yml (120 minutes).
+	globalTimeout: 90 * 60_000,
 	expect: { timeout: 15_000 },
 	reporter: [['list'], ['html', { open: 'never' }]],
 	use: {

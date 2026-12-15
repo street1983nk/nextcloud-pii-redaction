@@ -43,6 +43,7 @@ import {
 	startJob,
 	toast,
 	toastClose,
+	translated,
 	unshare,
 	upload,
 	users,
@@ -301,6 +302,8 @@ test.describe('Start-Rückmeldung', () => {
 			{ state: 'toast-n-davor', status: 201, body: { jobId, ahead: 3 }, kind: 'success' as const },
 			{ state: 'toast-backend-nicht-bereit', status: 503, body: { reason: 'backend_unavailable' }, kind: 'warning' as const },
 			{ state: 'toast-allgemein', status: 500, body: {}, kind: 'error' as const },
+			// L-02-11 (plan 02-32): the limit per user refused the start.
+			{ state: 'toast-wiederholungsgrenze', status: 429, body: { reason: 'too_many_conversions' }, kind: 'error' as const },
 		];
 		for (const shot of cases) {
 			await page.route(START_ROUTE, (route) => route.fulfill({ status: shot.status, contentType: 'application/json', body: JSON.stringify(shot.body) }), { times: 1 });
@@ -313,6 +316,18 @@ test.describe('Start-Rückmeldung', () => {
 				// Errors and warnings stay until they are closed (UI-SPEC, 2.2.1).
 				await page.clock.fastForward(12_000);
 				await expect(shown).toBeVisible();
+			}
+			if (shot.status === 429) {
+				// refusal() in startToast.ts falls back to an error toast as well,
+				// so the kind alone passes without the case: the sentence decides,
+				// and the general sentence must not be there.
+				await expect(shown).toContainText(
+					translated(
+						testInfo,
+						'Several of your documents are still waiting for the analysis or did not finish in time. Wait until they are done, or save the document as PDF and analyse that file.',
+					),
+				);
+				await expect(shown).not.toContainText(translated(testInfo, 'The analysis could not start. Try again later.'));
 			}
 			await screenshot(page, 'dateien', shot.state, testInfo);
 			await closeToast(page);

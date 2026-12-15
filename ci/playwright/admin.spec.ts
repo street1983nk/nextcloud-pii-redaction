@@ -18,6 +18,14 @@
 // version check). Banner text is the text tone of its status pair, never the
 // muted grey; 16 px from banner to version line; focus on #pii-backend-state
 // after "Check again"; the button is disabled with "Checking…" meanwhile.
+//
+// Reduced protection (plan 02-39, L-02-18): the main run forges the answer of
+// admin/state with sandboxDegraded of one layer word each (the words of the
+// data-layer lines in php/templates/admin.php) and keeps the real state. The
+// real path: test_jail_container.py (the fields) and AdminSettingsTest.php
+// (the rendering). The sentences are $l->t() in the template and proven per
+// language there and in test_trilingual.py, so the browser checks
+// visibility, colour and the remedy line only.
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import {
 	ADMIN_PATH,
@@ -36,6 +44,17 @@ import {
 const VERSION = '0.1.0';
 const STATE_ROUTE = /\/apps\/pii_redaction\/admin\/state$/;
 const CHECKING = /^(Checking…|Wird geprüft…|Vérification…)$/;
+// The words of the data-layer lines of the admin template, in its order;
+// landlock_scope is the old Landlock ABI below 6 (plan 02-27, L-02-03).
+const DEGRADED_LAYERS = ['seccomp', 'landlock', 'landlock_scope', 'jail'] as const;
+// The banner that holds each line: jail fails closed (error), the others warn.
+const DEGRADED_KIND: Record<(typeof DEGRADED_LAYERS)[number], 'warning' | 'error'> = {
+	seccomp: 'warning',
+	landlock: 'warning',
+	landlock_scope: 'warning',
+	jail: 'error',
+};
+const DEGRADED_PREFIX = 'geminderter-schutz-';
 const STATUS_TEXT: Record<string, string> = {
 	error: '--color-error-text',
 	warning: '--color-warning-text',
@@ -216,6 +235,67 @@ test('Admin: Versionen weichen in Major.Minor ab @drift', async ({ page }, testI
 	await expectVersionLine(VERSION, registeredBackendVersion(), page);
 	await expectAppsLink(page, 'version_drift', testInfo);
 	await screenshot(page, 'admin', 'version_drift', testInfo);
+});
+
+test('Admin: geminderter Schutz je Schicht', async ({ page }, testInfo) => {
+	await openSection(page, testInfo);
+	const area = page.locator('#pii-sandbox-state');
+
+	// The lines the installed app renders must be exactly the words of this
+	// test; a missing line (plan 02-27 not in the tree) stops the test by name
+	// instead of skipping a picture.
+	const rendered = await area.locator('[data-layer]').evaluateAll((lines) => lines.map((line) => line.getAttribute('data-layer')));
+	if (JSON.stringify(rendered) !== JSON.stringify(DEGRADED_LAYERS)) {
+		throw new Error(`the admin template renders the data-layer lines ${JSON.stringify(rendered)}, this test knows ${JSON.stringify(DEGRADED_LAYERS)}`);
+	}
+
+	// The real answer with only sandboxDegraded swapped: the state stays a
+	// word of STATES, which admin.ts demands (T-02-46: closed words only).
+	let degraded: string[] = [];
+	await page.route(STATE_ROUTE, async (route) => {
+		const response = await route.fetch();
+		const real = (await response.json()) as Record<string, unknown>;
+		await route.fulfill({ response, contentType: 'application/json', body: JSON.stringify({ ...real, sandboxDegraded: degraded }) });
+	});
+
+	for (const layer of DEGRADED_LAYERS) {
+		degraded = [layer];
+		await recheck(page);
+		await expect(area).toBeVisible();
+		for (const other of DEGRADED_LAYERS) {
+			const line = area.locator(`[data-layer="${other}"]`);
+			if (other === layer) {
+				await expect(line).toBeVisible();
+			} else {
+				await expect(line).toBeHidden();
+			}
+		}
+		// Exactly one banner, the one that holds the line, with its remedy.
+		const shown = area.locator('[data-sandbox]').filter({ has: page.locator(`[data-layer="${layer}"]`) });
+		await expect(shown).toBeVisible();
+		await expect(area.locator('[data-sandbox]:visible')).toHaveCount(1);
+		await expect(shown.locator('.pii-banner__remedy')).toBeVisible();
+		const kind = DEGRADED_KIND[layer];
+		await expect(shown).toHaveClass(new RegExp(`(^|\\s)pii-banner--${kind}(\\s|$)`));
+		const expected = await resolvedColor(shown, STATUS_TEXT[kind]);
+		const muted = await resolvedColor(shown, '--color-text-maxcontrast');
+		const texts = shown.locator('.pii-banner__text:visible');
+		expect(await texts.count()).toBe(2);
+		for (let i = 0; i < (await texts.count()); i++) {
+			expect(await color(texts.nth(i))).toBe(expected);
+			expect(await color(texts.nth(i))).not.toBe(muted);
+		}
+		expect(await shown.innerText()).not.toMatch(/\d+\.\d+\.\d+/);
+		await screenshot(page, 'admin', DEGRADED_PREFIX + layer, testInfo);
+	}
+
+	// Counter check: full isolation hides the whole area again, no picture.
+	degraded = [];
+	await recheck(page);
+	await expect(area).toBeHidden();
+	for (const layer of DEGRADED_LAYERS) {
+		await expect(area.locator(`[data-layer="${layer}"]`)).toBeHidden();
+	}
 });
 
 const ERROR_STATES = [
