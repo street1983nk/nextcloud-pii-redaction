@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: "02-36 KOMPLETT (15.12.): Lauf 49567409866 workflow_dispatch auf phase-02 (e48e92f) gruen, SOFFICE-GATE und OCR-GATE am gepushten Digest beider Architekturen, Digest-Abgleich am laufenden Container gleich, merge skipped, kein Cache-Export; LibreOffice 4:26.8.3.1-0+deb13u1 aus trixie-security (Hauptversionswechsel 25.2 auf 26.8, Owner-Frage STACK.md). Fix ecb5a30 (LO-LAYER-Muster) und Doku lokal, nicht gepusht. Daneben 02-39 weiter am Checkpoint Task 3"
+stopped_at: "02-36 KOMPLETT (15.12.): Lauf 49567409866 workflow_dispatch auf phase-02 (e48e92f) gruen, SOFFICE-GATE und OCR-GATE am gepushten Digest beider Architekturen, Digest-Abgleich am laufenden Container gleich, merge skipped, kein Cache-Export; LibreOffice 4:26.8.3.1-0+deb13u1 aus trixie-security (Hauptversionswechsel 25.2 auf 26.8, Owner-Frage STACK.md). Fix ecb5a30 (LO-LAYER-Muster) und Doku lokal, nicht gepusht. Vorher 15.12.: 02-39 abgenommen (Lauf 49537749693), 02-25 komplett. Offen in Phase 2: 02-34, 02-38, 02-40"
 last_updated: "2026-12-15T14:30:00.000Z"
 last_activity: 2026-12-15 -- 02-36 komplett: Torlauf 49567409866 belegt, gap_l_02_14 geschrieben, ROADMAP-Haken gesetzt
 progress:
   total_phases: 15
   completed_phases: 1
   total_plans: 62
-  completed_plans: 57
+  completed_plans: 59
   percent: 7
 ---
 
@@ -26,8 +26,8 @@ See: .planning/PROJECT.md (updated 2026-11-07)
 ## Current Position
 
 Phase: 2 of 15 (Sicherer Dateieingang und Kindprozess-Sandbox)
-Plan: 36 of 41 in current phase (02-01 bis 02-24, 02-26, 02-27, 02-28, 02-29, 02-30, 02-31, 02-32, 02-33, 02-35, 02-36, 02-37 und 02-41 abgeschlossen; 02-39 Task 1 und 2 erledigt, Task 3 Checkpoint; 02-25 Task 1 und 2 erledigt, Task 3 wartet auf 02-39)
-Status: Executing, 02-36 komplett (15.12.): Torlauf 49567409866 grün, LibreOffice 4:26.8.3.1-0+deb13u1 (Owner-Frage: STACK.md-Zeile überholt); ecb5a30 und Doku-Commits lokal, nicht gepusht. 02-39 am Checkpoint Task 3 (15.12.): Task 1 und 2 lokal grün und committet (258963b, 307ff1f), nicht gepusht; wartet auf Owner-Freigabe zum Push, grünen deploy-harp-Lauf und gemeinsame UI-Abnahme. OFFEN in Welle 12: 02-34 ruht weiter hinter den Sicherheitsfiltern des Modells, baut bei Wiederaufnahme nur noch die Bombenbauer
+Plan: 38 of 41 in current phase (02-01 bis 02-33, 02-35, 02-36, 02-37, 02-39 und 02-41 abgeschlossen; offen 02-34, 02-38, 02-40)
+Status: Executing, 02-36 komplett (15.12.): Torlauf 49567409866 grün, LibreOffice 4:26.8.3.1-0+deb13u1 (Owner-Frage: STACK.md-Zeile überholt); ecb5a30 und Doku-Commits lokal, nicht gepusht. 02-39 abgenommen (15.12., Lauf 49537749693), 02-25 komplett. OFFEN in Welle 12: 02-34 ruht weiter hinter den Sicherheitsfiltern des Modells, baut bei Wiederaufnahme nur noch die Bombenbauer
 Last activity: 2026-12-15 -- 02-36 komplett (Lauf 49567409866, gap_l_02_14, SUMMARY 90a095c); Commits lokal, nicht gepusht
 
 Progress: [██████████] 96%
