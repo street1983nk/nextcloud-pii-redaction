@@ -978,6 +978,7 @@ ADDRESS = ctypes.create_string_buffer(
 )
 DATA = ctypes.create_string_buffer(b"n" * 16, 16)
 VECTOR = IoVec(ctypes.addressof(DATA), 16)
+DATA_AT, ADDRESS_AT = ctypes.addressof(DATA), ctypes.addressof(ADDRESS)
 
 
 def header(named):
@@ -1009,10 +1010,12 @@ CALLS = (
     ("inet_upper", lambda: raw("socket", 2 | UPPER, DGRAM, 0)),
     ("netlink_upper", lambda: raw("socket", 16 | UPPER, DGRAM, 0)),
     ("unix", lambda: raw("socket", 1, DGRAM, 0)),
+    ("unix_upper", lambda: raw("socket", 1 | UPPER, DGRAM, 0)),
+    ("family_3", lambda: raw("socket", 3, DGRAM, 0)),
     ("unix_pair", lambda: raw("socketpair", 1, STREAM, 0, ctypes.addressof(PAIR))),
-    ("sendto_address", lambda: raw("sendto", SENDER.fileno(), ctypes.addressof(DATA), 16, 0, ctypes.addressof(ADDRESS), 16)),
-    ("sendto_no_address_inet", lambda: raw("sendto", SENDER.fileno(), ctypes.addressof(DATA), 16, 0, 0, 0)),
-    ("sendto_no_address_pair", lambda: raw("sendto", NEAR.fileno(), ctypes.addressof(DATA), 16, 0, 0, 0)),
+    ("sendto_address", lambda: raw("sendto", SENDER.fileno(), DATA_AT, 16, 0, ADDRESS_AT, 16)),
+    ("sendto_no_address_inet", lambda: raw("sendto", SENDER.fileno(), DATA_AT, 16, 0, 0, 0)),
+    ("sendto_no_address_pair", lambda: raw("sendto", NEAR.fileno(), DATA_AT, 16, 0, 0, 0)),
     ("sendmsg_address", lambda: raw("sendmsg", SENDER.fileno(), ctypes.addressof(NAMED), 0)),
     ("sendmsg_pair", lambda: raw("sendmsg", NEAR.fileno(), ctypes.addressof(UNNAMED), 0)),
     ("sendmmsg_address", lambda: raw("sendmmsg", SENDER.fileno(), ctypes.addressof(MANY), 1, 0)),
@@ -1050,7 +1053,7 @@ NET_REFUSED_AFTER = (
     "sendmsg_pair",
     "sendmmsg_address",
 )
-NET_ALLOWED_AFTER = ("unix", "unix_pair", "sendto_no_address_pair")
+NET_ALLOWED_AFTER = ("unix", "unix_upper", "unix_pair", "sendto_no_address_pair")
 
 
 @pytest.mark.linux
@@ -1062,6 +1065,14 @@ def test_the_real_filter_refuses_the_families_with_upper_bits_and_the_addressed_
     so the kernel really hands out a socket for 2 | (1 << 32) and really sends
     the datagrams. sendto without an address on the unconnected IPv4 socket
     answers EDESTADDRREQ in both stages: the kernel, not the filter, decides it.
+
+    Family 3 tells the two orders of mask and value apart (measured 15.12.2026
+    in a local container of the image, amd64): the swapped order (mask 2, value
+    0xFFFFFFFF) still refuses 2, 10 and 16 and passes every other check here,
+    which fits libseccomp comparing against value & mask (an inference, not
+    read in its source), but it refuses 3 as well, whose bit 1 is set. With the
+    order of the product the kernel answers family 3 itself, after the filter
+    as before it.
     """
     if not available():
         pytest.skip("libseccomp not available on this host")
@@ -1085,3 +1096,4 @@ def test_the_real_filter_refuses_the_families_with_upper_bits_and_the_addressed_
     assert {name: after[name] for name in NET_REFUSED_AFTER} == dict.fromkeys(NET_REFUSED_AFTER, "EACCES"), report
     assert {name: after[name] for name in NET_ALLOWED_AFTER} == dict.fromkeys(NET_ALLOWED_AFTER, "ok"), report
     assert before["sendto_no_address_inet"] == after["sendto_no_address_inet"] == "EDESTADDRREQ", report
+    assert after["family_3"] == before["family_3"] != "EACCES", report

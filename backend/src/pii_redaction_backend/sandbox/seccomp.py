@@ -6,7 +6,8 @@ architecture (x32, i386 on amd64) gets its default action for a bad
 architecture, which kills the process.
 
 Default action ALLOW; ERRNO(EACCES) for socket() in the IPv4, IPv6, packet and
-netlink domains and for ten calls a parser never needs but an attacker would
+netlink domains (compared masked, see L-02-19 below), for the addressed send
+ways (sendto with a destination, sendmsg, sendmmsg) and for ten calls a parser never needs but an attacker would
 (reading other processes, io_uring, BPF, kernel keys). AF_UNIX stays open,
 LibreOffice talks to itself through a Unix socket. ERRNO(EPERM) for setsid()
 and setpgid() in every filter, so no child leaves the process group that the
@@ -66,6 +67,32 @@ RESIDUAL: no exhaustive enumeration - refused is what was read and measured
 (signal calls, pidfd, prlimit64, fcntl owner); further ways a kernel may offer
 to end a process are not enumerated, and the reference list test of
 test_seccomp.py is a drift guard, not a proof of completeness.
+
+A socket and an addressed datagram out of the jail (L-02-19, AR-02-19, threats
+T-02-67 to T-02-69). A finding of the shipped filter, older than the gap round
+that found it (it stands since plan 02-04): socket() was refused per family
+with an equality on the whole 64 bit register, while the kernel reads the
+family as int, so a raw syscall with upper bits set (2 | (1 << 32)) missed the
+rule and still got an IPv4 socket; and sendto, sendmsg and sendmmsg were on no
+list, while a UDP socket needs no connect(), an address in the call is enough,
+and Landlock covers TCP only. The network proof runs with --network none, where
+neither showed; in operation the container has a network. Both measured before
+this fix in the container (run 49590870030 of fe88d9b). Now the family is
+compared masked (the low 32 bits, ARG_MASK_32), sendto is refused whenever its
+destination argument is not 0, and sendmsg and sendmmsg are refused without a
+condition (SEND_SYSCALLS), all with EACCES. amd64 and arm64 have no send system
+call of their own: glibc maps send() to sendto with destination 0, which stays
+allowed, because without a destination a datagram reaches only a peer the
+socket is connected to, and connect() is refused in every profile.
+
+RESIDUAL: write on an inherited socket - write() and sendto without a
+destination on a socket descriptor a child inherited would still send; no
+filter can refuse write, children write files. No child inherits a socket
+today: run_child hands over stdin and stdout as DEVNULL and stderr as DEVNULL
+or PIPE, and subprocess closes every other descriptor.
+RESIDUAL: AF_UNIX sendmsg denied - the lock costs children sendmsg on AF_UNIX
+as well, so no child can pass descriptors; measured in l_02_19_unix_send_before
+and l_02_19_unix_send_after.
 """
 
 import ctypes
@@ -78,9 +105,11 @@ from typing import Any, Final
 SCMP_ACT_ALLOW: Final = 0x7FFF0000
 _SCMP_ACT_ERRNO: Final = 0x00050000
 # The operators of enum scmp_compare in seccomp.h, in the order of that
-# enumeration: NE 1, LT 2, LE 3, EQ 4, GE 5, GT 6, MASKED_EQ 7. The shipped
-# SCMP_CMP_EQ 4 carries the order, and the real filter tests of test_seccomp.py
+# enumeration: NE 1, LT 2, LE 3, EQ 4, GE 5, GT 6, MASKED_EQ 7. The equality
+# operator 4 carries the order, and the real filter tests of test_seccomp.py
 # are the proof: a wrong number would let a call through instead of refusing it.
+# No rule compares with the equality operator any more (L-02-19): it looks at
+# the whole 64 bit register, where the kernel reads many arguments as int.
 SCMP_CMP_NE: Final = 1
 SCMP_CMP_LT: Final = 2
 SCMP_CMP_EQ: Final = 4
@@ -96,6 +125,19 @@ AF_PACKET: Final = 17
 
 # socket() is refused for these domains; AF_UNIX (1) is deliberately absent.
 DENIED_DOMAINS: Final[tuple[int, ...]] = (AF_INET, AF_INET6, AF_PACKET, AF_NETLINK)
+# The mask of every comparison on an argument the kernel reads as a 32 bit
+# number: datum_a of a masked comparison is the mask, datum_b the value.
+ARG_MASK_32: Final = 0xFFFFFFFF
+
+# Refused with EACCES without any argument condition: the destination of
+# sendmsg and sendmmsg stands in struct msghdr behind a pointer and cannot be
+# read in a filter, so the call itself is refused (L-02-19).
+SEND_SYSCALLS: Final[tuple[str, ...]] = ("sendmsg", "sendmmsg")
+# Refused with EACCES when argument 4, the destination, is not 0. Only the
+# addressed form can name a target; without one sendto is send on a connected
+# socket, and connecting is refused in every profile.
+ADDRESSED_SEND: Final = "sendto"
+ADDRESS_ARG: Final = 4
 
 # Refused without any argument condition.
 DENIED_SYSCALLS: Final[tuple[str, ...]] = (
@@ -159,7 +201,7 @@ F_SETOWN_EX: Final = 15
 # The kernel reads the fcntl command as unsigned int while seccomp compares the
 # whole 64 bit register: a raw syscall with upper bits set (8 | (1 << 32)) would
 # miss an EQ rule and still run as F_SETOWN, so the comparison is masked.
-CMD_MASK: Final = 0xFFFFFFFF
+CMD_MASK: Final = ARG_MASK_32
 
 PID_CEILING_FILE: Final = "/proc/sys/kernel/pid_max"
 # 2 ** 22, the highest value the kernel accepts for pid_max.
@@ -315,6 +357,14 @@ def _add_signal_window(lib: Any, context: Any, stay: int, pgid: int, ceiling: in
             _check(lib.seccomp_rule_add_exact_array(context, stay, number, 1, condition))
 
 
+def _add_send_rules(lib: Any, context: Any, refuse: int) -> None:
+    """sendto with a destination, sendmsg and sendmmsg: EACCES, every name resolved fail closed."""
+    addressed = (ScmpArgCmp * 1)(ScmpArgCmp(ADDRESS_ARG, SCMP_CMP_NE, 0, 0))
+    _check(lib.seccomp_rule_add_exact_array(context, refuse, _resolve(lib, ADDRESSED_SEND), 1, addressed))
+    for name in SEND_SYSCALLS:
+        _check(lib.seccomp_rule_add_exact_array(context, refuse, _resolve(lib, name), 0, None))
+
+
 def install_network_denylist(
     lib: Any = None, *, deny_connect: bool = False, pgid: int | None = None, ceiling: int | None = None
 ) -> None:
@@ -341,7 +391,8 @@ def install_network_denylist(
         refuse = errno_action(errno.EACCES)
         socket_nr = _resolve(lib, "socket")
         for domain in DENIED_DOMAINS:
-            condition = (ScmpArgCmp * 1)(ScmpArgCmp(0, SCMP_CMP_EQ, domain, 0))
+            # Masked: the kernel reads the family as int (L-02-19).
+            condition = (ScmpArgCmp * 1)(ScmpArgCmp(0, SCMP_CMP_MASKED_EQ, ARG_MASK_32, domain))
             _check(lib.seccomp_rule_add_exact_array(context, refuse, socket_nr, 1, condition))
         for name in DENIED_SYSCALLS:
             _check(lib.seccomp_rule_add_exact_array(context, refuse, _resolve(lib, name), 0, None))
@@ -351,6 +402,7 @@ def install_network_denylist(
         for name in DENIED_GROUP_SYSCALLS:
             _check(lib.seccomp_rule_add_exact_array(context, stay, _resolve(lib, name), 0, None))
         _add_signal_window(lib, context, stay, _own_pgid() if pgid is None else pgid, ceiling)
+        _add_send_rules(lib, context, refuse)
         _check(lib.seccomp_load(context))
     finally:
         lib.seccomp_release(context)
