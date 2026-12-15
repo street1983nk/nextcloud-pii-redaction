@@ -14,6 +14,11 @@ Read as text, no browser:
 - The closed lists the specs may forge from mirror php/lib/Model value by
   value, so page.route can never show a state the server does not know.
 - No fixed waits (waitForTimeout) and no test.only in the specs.
+- Every forged refusal of the pre-check and protection_broken asserts its
+  title and remedy against the shipped catalogue (REFUSAL_TEXTS, same pairs
+  as failure() in ReviewPlaceholder.vue), the two hints of the ready state
+  assert their sentence, and translated() is defined once, in helpers.ts
+  (plan 02-39, L-02-18).
 
 Each check is a function that returns its problems; the self tests feed it a
 broken copy and expect it to complain.
@@ -27,6 +32,8 @@ from tests.conftest import REPO_ROOT
 
 SUITE = REPO_ROOT / "ci" / "playwright"
 MODEL = REPO_ROOT / "php" / "lib" / "Model"
+VUE_REVIEW = REPO_ROOT / "php" / "src" / "ReviewPlaceholder.vue"
+L10N = REPO_ROOT / "php" / "l10n"
 DEPLOY = REPO_ROOT / ".github" / "workflows" / "deploy-harp.yml"
 PLAYWRIGHT_VERSION = "1.65.0"
 
@@ -93,6 +100,9 @@ GRID: dict[str, tuple[str, tuple[str, ...]]] = {
             "abgelehnt-wrong_type",
             "signatur-bestaetigen",
             "signatur-bestaetigt-bereit",
+            # Plan 02-39 (L-02-18): the two hints of the ready state, forged.
+            "bereit-makros-entfernt",
+            "bereit-besitzerschutz-entfaellt",
         ),
     ),
     "benachrichtigung": ("notification.spec.ts", ("popover",)),
@@ -118,6 +128,17 @@ EXPANDED: dict[str, tuple[str, ...]] = {
         "backend_state_lost",
         "target_not_writable",
         "render_timeout",
+        "protection_broken",
+        # Plan 02-39: the forged refusals of the pre-check (REFUSAL_REASONS).
+        "`abgelehnt-${reason}`",
+        "encrypted_pdf",
+        "encrypted_document",
+        "damaged",
+        "too_large",
+        "too_many_pages",
+        "unsafe_content",
+        "unsupported_format",
+        "protection_missing",
         "'pdf'",
         "'docx'",
         "'odt'",
@@ -273,6 +294,120 @@ def render_timeout_fr_check_problems(spec: str) -> list[str]:
     return problems
 
 
+# The refusals of the pre-check that are forged (wrong_type stays a real run), and the
+# one failure word with a card of its own; together the keys of REFUSAL_TEXTS.
+REFUSAL_WANTED = (
+    "encrypted_pdf",
+    "encrypted_document",
+    "damaged",
+    "too_large",
+    "too_many_pages",
+    "unsafe_content",
+    "unsupported_format",
+    "protection_missing",
+)
+OWN_CARD_FAILURES = ("protection_broken",)
+CATALOGUE_FILES = ("de_DE.json", "fr.json", "de.json")
+TITLE_ASSERTION = "await expect(page.locator(`${STATE} .pii-note__title`)).toHaveText(translated(testInfo, title));"
+REMEDY_ASSERTION = (
+    "await expect(page.locator(`${STATE} .pii-note__text`).first()).toHaveText(translated(testInfo, remedy));"
+)
+HINT_STATES = {
+    "bereit-makros-entfernt": "expectOneHint(MACROS_NOTE, OWNER_PROTECTION_NOTE)",
+    "bereit-besitzerschutz-entfaellt": "expectOneHint(OWNER_PROTECTION_NOTE, MACROS_NOTE)",
+}
+QUOTED = r"'((?:[^'\\]|\\.)*)'"
+
+
+def function_body(spec: str, name: str) -> str | None:
+    """The text of a top-level TypeScript function, from its name to the closing brace in column 0."""
+    match = re.search(rf"^function {name}\(.*?^\}}$", spec, re.MULTILINE | re.DOTALL)
+    return match.group(0) if match else None
+
+
+def refusal_pairs(spec: str) -> dict[str, tuple[str, str]] | None:
+    match = re.search(r"const REFUSAL_TEXTS\b[^=]*=\s*\{(.*?)^\};", spec, re.DOTALL | re.MULTILINE)
+    if match is None:
+        return None
+    entries = re.findall(rf"^\t(\w+): \[\s*{QUOTED},\s*{QUOTED},?\s*\]", match.group(1), re.MULTILINE)
+    keys = re.findall(r"^\t(\w+):", match.group(1), re.MULTILINE)
+    pairs = {key: (title, remedy) for key, title, remedy in entries}
+    # A key whose value is not two plain strings has no pair: it counts as missing.
+    return {key: pairs[key] for key in keys if key in pairs}
+
+
+def vue_pairs(vue: str) -> dict[str, tuple[str, str]]:
+    found = re.findall(
+        rf"case '([a-z_]+)':\s*return \[t\('pii_redaction', {QUOTED}\), t\('pii_redaction', {QUOTED}\)\]", vue
+    )
+    return {reason: (title, remedy) for reason, title, remedy in found}
+
+
+def refusal_text_problems(spec: str, vue: str, catalogues: dict[str, dict[str, str]]) -> list[str]:
+    problems = []
+    listed = re.search(r"const REFUSAL_REASONS = \[(.*?)\] as const;", spec, re.DOTALL)
+    reasons = re.findall(r"'([a-z_]+)'", listed.group(1)) if listed else []
+    if sorted(reasons) != sorted(REFUSAL_WANTED):
+        problems.append(f"REFUSAL_REASONS is {reasons}, expected {list(REFUSAL_WANTED)}")
+    pairs = refusal_pairs(spec)
+    if pairs is None:
+        return [*problems, "review.spec.ts has no REFUSAL_TEXTS"]
+    wanted = set(reasons) | set(OWN_CARD_FAILURES)
+    problems += [f"REFUSAL_TEXTS has no pair for {reason}" for reason in sorted(wanted - set(pairs))]
+    problems += [f"REFUSAL_TEXTS holds {reason}, which is no forged refusal" for reason in sorted(set(pairs) - wanted)]
+    shown = vue_pairs(vue)
+    for reason, pair in sorted(pairs.items()):
+        if shown.get(reason) != pair:
+            problems.append(f"REFUSAL_TEXTS[{reason}] differs from failure() in ReviewPlaceholder.vue")
+        for name, catalogue in catalogues.items():
+            problems += [f"{name} has no translation of {text!r}" for text in pair if not catalogue.get(text)]
+    body = function_body(spec, "expectRefusalText") or ""
+    if TITLE_ASSERTION not in body:
+        problems.append("expectRefusalText does not assert the title through translated()")
+    if REMEDY_ASSERTION not in body:
+        problems.append("expectRefusalText does not assert the remedy through translated()")
+    if "check: expectRefusalText(reason)," not in spec:
+        problems.append("the refusal states do not check their text")
+    if "check: reason in REFUSAL_TEXTS ? expectRefusalText(reason) : expectCardText," not in spec:
+        problems.append("protection_broken does not check its text")
+    for state, check in HINT_STATES.items():
+        block = re.search(rf"state: '{state}',[^}}]*\}},\s*check: ([^\n]*),\n", spec)
+        if block is None or block.group(1) != check:
+            problems.append(f"state {state} does not check its hint with {check}")
+    hint = function_body(spec, "expectOneHint") or ""
+    for needle in (
+        "const sentence = translated(testInfo, shown);",
+        "toHaveText(sentence)",
+        "translated(testInfo, absent)",
+    ):
+        if needle not in hint:
+            problems.append(f"expectOneHint lacks {needle}")
+    return problems
+
+
+def translated_problems(texts: dict[str, str]) -> list[str]:
+    """translated() is defined once, in helpers.ts; every spec that uses it imports it."""
+    problems = []
+    defined = [name for name, text in texts.items() for _ in re.finditer(r"\bfunction translated\b", text)]
+    if defined != ["helpers.ts"]:
+        problems.append(f"function translated is defined in {defined}, expected once in helpers.ts")
+    elif "export function translated(" not in texts["helpers.ts"]:
+        problems.append("helpers.ts does not export translated")
+    for name, text in texts.items():
+        if name == "helpers.ts" or "translated(" not in text:
+            continue
+        imported = re.search(r"^import \{([^}]*)\} from './helpers';", text, re.MULTILINE)
+        if imported is None or not re.search(r"^\ttranslated,$", imported.group(1), re.MULTILINE):
+            problems.append(f"{name} uses translated() without importing it from helpers")
+    return problems
+
+
+def catalogues() -> dict[str, dict[str, str]]:
+    return {
+        name: json.loads((L10N / name).read_text(encoding="utf-8")).get("translations", {}) for name in CATALOGUE_FILES
+    }
+
+
 def hygiene_problems(texts: dict[str, str]) -> list[str]:
     problems = []
     for name, text in texts.items():
@@ -319,6 +454,20 @@ def test_the_french_render_timeout_check_selects_one_paragraph() -> None:
 
 def test_no_fixed_waits_and_no_only() -> None:
     assert hygiene_problems({**specs(), "helpers.ts": read("helpers.ts")}) == []
+
+
+def test_every_forged_refusal_asserts_its_sentences() -> None:
+    vue = VUE_REVIEW.read_text(encoding="utf-8")
+    assert refusal_text_problems(read("review.spec.ts"), vue, catalogues()) == []
+    # Positive control: the pairs were read at all, from the spec and from the Vue.
+    pairs = refusal_pairs(read("review.spec.ts"))
+    assert pairs is not None
+    assert len(pairs) == len(REFUSAL_WANTED) + len(OWN_CARD_FAILURES)
+    assert vue_pairs(vue)["wrong_type"][0] == "The content does not match the file type"
+
+
+def test_translated_is_defined_once_and_imported() -> None:
+    assert translated_problems({**specs(), "helpers.ts": read("helpers.ts")}) == []
 
 
 def test_every_spec_writes_pictures_through_the_one_helper() -> None:
@@ -443,6 +592,58 @@ def test_self_render_timeout_fr_check_finds_the_strict_mode_form() -> None:
     assert render_timeout_fr_check_problems("await expectNoCanary(page);") == [
         "review.spec.ts has no French render_timeout check"
     ]
+
+
+def test_self_refusal_text_check_finds_a_cut_table() -> None:
+    spec = read("review.spec.ts")
+    vue = VUE_REVIEW.read_text(encoding="utf-8")
+    table = catalogues()
+    cut = re.sub(r"^\tprotection_broken: \[.*?^\t\],\n", "", spec, flags=re.MULTILINE | re.DOTALL)
+    assert cut != spec
+    assert refusal_text_problems(cut, vue, table) == ["REFUSAL_TEXTS has no pair for protection_broken"]
+    short_list = spec.replace("\t'too_large',\n", "", 1)
+    assert short_list != spec
+    assert refusal_text_problems(short_list, vue, table) == [
+        f"REFUSAL_REASONS is {[r for r in REFUSAL_WANTED if r != 'too_large']}, expected {list(REFUSAL_WANTED)}",
+        "REFUSAL_TEXTS holds too_large, which is no forged refusal",
+    ]
+    reworded = spec.replace("'The file is damaged'", "'The file is broken'")
+    assert refusal_text_problems(reworded, vue, table) == [
+        "REFUSAL_TEXTS[damaged] differs from failure() in ReviewPlaceholder.vue",
+        "de_DE.json has no translation of 'The file is broken'",
+        "fr.json has no translation of 'The file is broken'",
+        "de.json has no translation of 'The file is broken'",
+    ]
+    no_title = spec.replace(TITLE_ASSERTION, "await expectCardText(page);")
+    assert refusal_text_problems(no_title, vue, table) == [
+        "expectRefusalText does not assert the title through translated()"
+    ]
+    only_colour = spec.replace("check: expectRefusalText(reason),", "check: expectCardText,")
+    assert refusal_text_problems(only_colour, vue, table) == ["the refusal states do not check their text"]
+    swapped = spec.replace(HINT_STATES["bereit-besitzerschutz-entfaellt"], HINT_STATES["bereit-makros-entfernt"])
+    assert refusal_text_problems(swapped, vue, table) == [
+        "state bereit-besitzerschutz-entfaellt does not check its hint with "
+        + HINT_STATES["bereit-besitzerschutz-entfaellt"]
+    ]
+    no_absent = spec.replace("translated(testInfo, absent)", "absent")
+    assert refusal_text_problems(no_absent, vue, table) == ["expectOneHint lacks translated(testInfo, absent)"]
+
+
+def test_self_translated_check_finds_a_second_definition_and_a_missing_import() -> None:
+    texts = {**specs(), "helpers.ts": read("helpers.ts")}
+    doubled = {**texts, "fileaction.spec.ts": texts["fileaction.spec.ts"] + "\nfunction translated(a, b) {}\n"}
+    assert (
+        "function translated is defined in ['fileaction.spec.ts', 'helpers.ts'], expected once in helpers.ts"
+        in translated_problems(doubled)
+    )
+    unimported = {**texts, "review.spec.ts": texts["review.spec.ts"].replace("\ttranslated,\n", "", 1)}
+    assert unimported["review.spec.ts"] != texts["review.spec.ts"]
+    assert translated_problems(unimported) == ["review.spec.ts uses translated() without importing it from helpers"]
+    private = {
+        **texts,
+        "helpers.ts": texts["helpers.ts"].replace("export function translated(", "function translated("),
+    }
+    assert translated_problems(private) == ["helpers.ts does not export translated"]
 
 
 def test_self_hygiene_check_finds_a_fixed_wait_and_only() -> None:

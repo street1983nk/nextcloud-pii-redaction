@@ -127,6 +127,33 @@ export function language(testInfo: TestInfo): 'en' | 'de' | 'fr' | 'de-du' {
 	return testInfo.project.metadata?.language;
 }
 
+/** The catalogue of the installed app by the language ci/seed.sh gave the user. */
+export const CATALOGUES = { de: 'de_DE', fr: 'fr', 'de-du': 'de' } as const;
+
+/**
+ * A sentence as the user of the project reads it: the English source for an
+ * English user, otherwise its entry in the catalogue the server of this run
+ * ships. No sentence is written down here a second time, and a missing or
+ * untranslated entry fails instead of passing as English. The one definition
+ * of the suite (L-02-18): every spec imports it from here.
+ */
+export function translated(testInfo: TestInfo, source: string): string {
+	const lang = language(testInfo);
+	if (lang === 'en') {
+		return source;
+	}
+	const root = process.env.NC_ROOT;
+	if (root === undefined || root === '') {
+		throw new Error('NC_ROOT is not set; the catalogues are read from the installed app');
+	}
+	const catalogue = JSON.parse(readFileSync(`${root}/apps/pii_redaction/l10n/${CATALOGUES[lang]}.json`, 'utf8')) as { translations?: Record<string, unknown> };
+	const text = catalogue.translations?.[source];
+	if (typeof text !== 'string' || text === '' || text === source) {
+		throw new Error(`the catalogue ${CATALOGUES[lang]} has no translation of: ${source}`);
+	}
+	return text;
+}
+
 /** Checks that need no picture per project run once, in en-w1280-light. */
 export function isFunctional(testInfo: TestInfo): boolean {
 	return testInfo.project.metadata?.functional === true;
@@ -563,6 +590,9 @@ export type Forged = {
 	pagesDone?: number | null;
 	pagesTotal?: number | null;
 	backendReady?: boolean;
+	// Hints of the ready state (L-02-18): plain booleans, so no closed list.
+	macrosRemoved?: boolean;
+	ownerProtectionDropped?: boolean;
 };
 
 function checkForged(forged: Forged): void {
@@ -610,6 +640,8 @@ export async function forgeState(page: Page, jobId: number, forged: Forged): Pro
 		pagesDone: forged.pagesDone ?? null,
 		pagesTotal: forged.pagesTotal ?? null,
 		backendReady: forged.backendReady ?? true,
+		macrosRemoved: forged.macrosRemoved ?? false,
+		ownerProtectionDropped: forged.ownerProtectionDropped ?? false,
 	};
 	await page.route(new RegExp(`/apps/pii_redaction/review/${jobId}(\\?.*)?$`), async (route) => {
 		const response = await route.fetch();

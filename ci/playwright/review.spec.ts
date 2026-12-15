@@ -13,6 +13,16 @@
 // render_timeout, which only arises in the soffice step and runs on the DOCX
 // (FAILURE_FILES, owner 29.11.2026).
 //
+// Plan 02-39 (L-02-18): the other eight refusals of the pre-check, the
+// protection_broken failure and the two hints of the ready state (macros
+// removed, owner protection dropped) are forged on the same base job. Their
+// real path: ci/refusals.sh (encrypted_pdf, encrypted_document,
+// too_many_pages, e2e), the container corpus 47 of 47 for the verdicts of the
+// pre-check, plans 02-29 to 02-32 for the new words and flags. Each of them
+// asserts its title and remedy against the shipped catalogue (REFUSAL_TEXTS,
+// translated()), so a missing case shows as a red run, never as a picture of
+// the fallback card.
+//
 // Mandatory assertions: no file name in DOM, title and start state for "not
 // available" and "deleted"; no-store on image and status, nosniff on the
 // image; focus in #pii-review-state after "Create placeholder copy"; the
@@ -60,6 +70,7 @@ import {
 	sharer,
 	startJob,
 	textContrast,
+	translated,
 	unshare,
 	upload,
 	users,
@@ -134,7 +145,7 @@ async function expectCardText(page: Page): Promise<void> {
 
 // -- forged states (closed lists) ---------------------------------------------
 
-type ForgedShot = { state: string; forged: Forged; file?: string; check?: (page: Page) => Promise<void> };
+type ForgedShot = { state: string; forged: Forged; file?: string; check?: (page: Page, testInfo: TestInfo) => Promise<void> };
 
 // One picture per reason of the UI-SPEC table; check_error stands for
 // "any other reason" (it has no sentence of its own).
@@ -146,7 +157,84 @@ const FAILURE_REASONS = [
 	'target_not_writable',
 	'check_error',
 	'render_timeout',
+	// L-02-09: a failure, not a refusal, but with a card of its own, so its
+	// sentences stand in REFUSAL_TEXTS too.
+	'protection_broken',
 ] as const;
+
+// The refusals of the pre-check that are forged (L-02-18). wrong_type is not
+// here: it stays the real run further down (plan 02-23).
+const REFUSAL_REASONS = [
+	'encrypted_pdf',
+	'encrypted_document',
+	'damaged',
+	'too_large',
+	'too_many_pages',
+	'unsafe_content',
+	'unsupported_format',
+	'protection_missing',
+] as const;
+
+// Title and remedy of each card as released in 02-TEXTS.md. The English source
+// is the key of the catalogue, so translated() finds the sentence the user of
+// the project reads; the eight refusals plus protection_broken, no more and no
+// fewer (test_playwright_contract.py).
+const REFUSAL_TEXTS: Record<string, [string, string]> = {
+	encrypted_pdf: ['The PDF is password-protected', 'Remove the password and analyse the file again.'],
+	encrypted_document: ['The document is password-protected', 'Save it without a password and analyse the file again.'],
+	damaged: ['The file is damaged', 'Open it in the original program, save it again and analyse that.'],
+	too_large: ['The file is too large to analyse', 'It exceeds a safety limit. Split it into smaller files or reduce the images.'],
+	too_many_pages: ['The document has more than 300 pages', 'Split it into parts of at most 300 pages and analyse each part.'],
+	unsafe_content: ['The file contains unsafe parts', 'It was not analysed, for protection. Save it as PDF in the original program and analyse that.'],
+	unsupported_format: ['Format not supported', 'Only PDF, DOCX and ODT can be analysed.'],
+	protection_missing: [
+		'Word and ODT files cannot be analysed on this server',
+		'A protection for the conversion is missing. Save the document as PDF and analyse that file, or tell your administrators.',
+	],
+	protection_broken: [
+		'The analysis is not possible right now',
+		'A protection for the analysis could not be started. Tell your administrators and analyse the file again afterwards.',
+	],
+};
+
+/**
+ * The card of a reason shows its own title and remedy, not the fallback card
+ * ("The analysis failed"), which a missing case in failure() or a missing
+ * catalogue key would put there; then the colour checks of every card.
+ */
+function expectRefusalText(reason: string): (page: Page, testInfo: TestInfo) => Promise<void> {
+	const pair = REFUSAL_TEXTS[reason];
+	if (pair === undefined) {
+		throw new Error(`REFUSAL_TEXTS has no sentences for ${reason}`);
+	}
+	const [title, remedy] = pair;
+	return async (page, testInfo) => {
+		await expect(page.locator(`${STATE} .pii-note__title`)).toHaveText(translated(testInfo, title));
+		await expect(page.locator(`${STATE} .pii-note__text`).first()).toHaveText(translated(testInfo, remedy));
+		await expectCardText(page);
+	};
+}
+
+// The two hints of the ready state (php/src/ReviewPlaceholder.vue): each is one
+// info card with one sentence and no title.
+const MACROS_NOTE = 'Macros were removed for the analysis. The original stays unchanged.';
+const OWNER_PROTECTION_NOTE =
+	'The copy does not carry the print, copy and change restrictions of the original. Set them again in the copy before handing it out. The original stays unchanged.';
+
+/**
+ * Exactly one card with the sentence of the hint, and the other hint absent:
+ * a swapped condition in the Vue would show the wrong card or both.
+ */
+function expectOneHint(shown: string, absent: string): (page: Page, testInfo: TestInfo) => Promise<void> {
+	return async (page, testInfo) => {
+		const sentence = translated(testInfo, shown);
+		const note = page.locator('#pii-review .pii-note__text', { hasText: sentence });
+		await expect(note).toHaveCount(1);
+		await expect(note).toBeVisible();
+		await expect(note).toHaveText(sentence);
+		await expect(page.locator('#pii-review .pii-note__text', { hasText: translated(testInfo, absent) })).toHaveCount(0);
+	};
+}
 
 // render_timeout only arises in the soffice step (DOCX/ODT), and its card asks
 // for a PDF, so its state runs on the DOCX fixture (owner 29.11.2026); every
@@ -180,7 +268,12 @@ const FORGED: ForgedShot[] = [
 		state: `fehlgeschlagen-${reason}`,
 		forged: { status: 'failed', reason } as Forged,
 		file: FAILURE_FILES[reason],
-		check: expectCardText,
+		check: reason in REFUSAL_TEXTS ? expectRefusalText(reason) : expectCardText,
+	})),
+	...REFUSAL_REASONS.map((reason) => ({
+		state: `abgelehnt-${reason}`,
+		forged: { status: 'failed', reason } as Forged,
+		check: expectRefusalText(reason),
 	})),
 	{ state: 'abgelaufen', forged: { status: 'expired', reason: null }, check: expectCardText },
 	{
@@ -192,9 +285,19 @@ const FORGED: ForgedShot[] = [
 			await expect(page.locator('#pii-review img')).toHaveCount(0);
 		},
 	},
+	{
+		state: 'bereit-makros-entfernt',
+		forged: { status: 'review', macrosRemoved: true },
+		check: expectOneHint(MACROS_NOTE, OWNER_PROTECTION_NOTE),
+	},
+	{
+		state: 'bereit-besitzerschutz-entfaellt',
+		forged: { status: 'review', ownerProtectionDropped: true },
+		check: expectOneHint(OWNER_PROTECTION_NOTE, MACROS_NOTE),
+	},
 ];
 
-test('Prüfseite: Warteschlange, Lauf, Fehlgründe und Abgelaufen (geschlossene Liste)', async ({ page }, testInfo) => {
+test('Prüfseite: Warteschlange, Lauf, Fehlgründe, Ablehnungen, Hinweise und Abgelaufen (geschlossene Liste)', async ({ page }, testInfo) => {
 	const who = projectUser(testInfo);
 	const jobs = new Map<string, number>([[PDF, await baseJob(who, testInfo)]]);
 	await login(page, who);
@@ -216,7 +319,7 @@ test('Prüfseite: Warteschlange, Lauf, Fehlgründe und Abgelaufen (geschlossene 
 		} else {
 			await expect(page.locator(STATE)).not.toBeEmpty();
 		}
-		await shot.check?.(page);
+		await shot.check?.(page, testInfo);
 		if (shot.file !== undefined) {
 			// The heading names the file: proves the state runs on that job.
 			await expect(page.locator('#pii-review h2')).toHaveText(shot.file);
@@ -433,32 +536,6 @@ const SIGNED_FILE = 'pdf_signed.pdf';
 
 function corpusFile(name: string): Uint8Array {
 	return readFileSync(`${CORPUS}${name}`);
-}
-
-// The catalogue of the installed app by the language ci/seed.sh gave the user.
-const CATALOGUES = { de: 'de_DE', fr: 'fr', 'de-du': 'de' } as const;
-
-/**
- * A sentence as the user of the project reads it: the English source for an
- * English user, otherwise its entry in the catalogue the server of this run
- * ships. No sentence is written down here a second time, and a missing or
- * untranslated entry fails instead of passing as English.
- */
-function translated(testInfo: TestInfo, source: string): string {
-	const lang = language(testInfo);
-	if (lang === 'en') {
-		return source;
-	}
-	const root = process.env.NC_ROOT;
-	if (root === undefined || root === '') {
-		throw new Error('NC_ROOT is not set; the catalogues are read from the installed app');
-	}
-	const catalogue = JSON.parse(readFileSync(`${root}/apps/pii_redaction/l10n/${CATALOGUES[lang]}.json`, 'utf8')) as { translations?: Record<string, unknown> };
-	const text = catalogue.translations?.[source];
-	if (typeof text !== 'string' || text === '' || text === source) {
-		throw new Error(`the catalogue ${CATALOGUES[lang]} has no translation of: ${source}`);
-	}
-	return text;
 }
 
 test('Prüfseite: Ablehnung mit Grund und Abhilfe (falsch benannte Datei)', async ({ page }, testInfo) => {
