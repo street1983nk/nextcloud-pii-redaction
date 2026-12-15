@@ -18,6 +18,7 @@ The sizes of the bombs are pinned against the product cap of the soffice profile
 """
 
 import base64
+import functools
 import io
 import struct
 import zipfile
@@ -101,7 +102,8 @@ DATA_URI_BASE64: Final = ";base64,"
 Build = Callable[[Path], Path]
 
 
-def _cases() -> dict[str, tuple[str, Build, tuple[str, ...]]]:
+@functools.cache
+def bomb_cases() -> dict[str, tuple[str, Build, tuple[str, ...]]]:
     """name -> (format, builder, the member names the carrier must hold)."""
     bomb = emf_dib_bomb(EMF_BOMB_SIDE, EMF_BOMB_SIDE)
     text_bomb = emf_dib_bomb(EMF_TEXT_BOMB_SIDE, EMF_TEXT_BOMB_SIDE)
@@ -145,7 +147,7 @@ CASE_NAMES: Final = (
 def built(tmp_path_factory: pytest.TempPathFactory) -> dict[str, tuple[str, Path, tuple[str, ...]]]:
     folder = tmp_path_factory.mktemp("bombs")
     out = {}
-    for name, (fmt, build, members) in _cases().items():
+    for name, (fmt, build, members) in bomb_cases().items():
         out[name] = (fmt, build(folder / f"{name}.{fmt}"), members)
     return out
 
