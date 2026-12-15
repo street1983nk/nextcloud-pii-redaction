@@ -44,6 +44,10 @@ class Recorder:
         self.calls.append(("setrlimit", (name, value)))
         self._maybe_fail(f"setrlimit:{name}")
 
+    def raise_oom_score(self, value: int) -> None:
+        self.calls.append(("oom", value))
+        self._maybe_fail("oom")
+
     def prctl(self, option: int, value: int) -> None:
         self.calls.append(("prctl", (option, value)))
         self._maybe_fail("prctl")
@@ -71,6 +75,7 @@ class Recorder:
     def ops(self) -> jail.Ops:
         return jail.Ops(
             setrlimit=self.setrlimit,
+            raise_oom_score=self.raise_oom_score,
             prctl=self.prctl,
             landlock_abi=self.landlock_abi,
             landlock_restrict=self.landlock_restrict,
@@ -172,11 +177,68 @@ def test_the_layers_come_in_the_fixed_order() -> None:
     recorder = Recorder()
     jail.main(["render", "--", "/usr/bin/python3", "-I", "x"], recorder.ops())
     kinds = recorder.kinds()
-    first_other = kinds.index("prctl")
+    first_other = kinds.index("oom")
     assert set(kinds[:first_other]) == {"setrlimit"}
-    assert kinds[first_other:] == ["prctl", "landlock", "seccomp", "execv"]
-    assert recorder.calls[first_other] == ("prctl", (38, 1))
+    assert kinds[first_other:] == ["oom", "prctl", "landlock", "seccomp", "execv"]
+    assert recorder.calls[first_other + 1] == ("prctl", (38, 1))
     assert recorder.calls[-1] == ("execv", ("/usr/bin/python3", ["/usr/bin/python3", "-I", "x"]))
+
+
+# -- oom_score_adj (owner 14.12.2026 in AR-02-12, plan 02-41) -----------------------
+
+
+def test_the_oom_score_adj_is_the_highest_value_the_kernel_takes() -> None:
+    assert jail.OOM_SCORE_ADJ == 1000
+    assert jail.OOM_SCORE_ADJ_PATH == "/proc/self/oom_score_adj"
+
+
+@pytest.mark.parametrize("name", sorted(PROFILES))
+def test_every_profile_raises_the_oom_score_once_to_1000(name: str) -> None:
+    recorder = Recorder()
+    jail.main([name, "--", "/bin/true"], recorder.ops())
+    assert [value for kind, value in recorder.calls if kind == "oom"] == [1000]
+
+
+@pytest.mark.parametrize("name", sorted(PROFILES))
+def test_the_oom_score_comes_after_the_last_rlimit_and_before_every_lock(name: str) -> None:
+    # Landlock closes /proc for the child, so the write must come before it;
+    # the rlimits stay first, as the order test above fixes for render.
+    recorder = Recorder()
+    jail.main([name, "--", "/bin/true"], recorder.ops())
+    kinds = recorder.kinds()
+    last_rlimit = max(i for i, kind in enumerate(kinds) if kind == "setrlimit")
+    oom = kinds.index("oom")
+    assert last_rlimit < oom
+    assert oom < kinds.index("prctl") < kinds.index("landlock") < kinds.index("seccomp") < kinds.index("execv")
+
+
+def test_a_failed_oom_score_stops_the_start_before_any_lock() -> None:
+    recorder = Recorder(fail="oom")
+    assert jail.main(["detect", "--", "/bin/true"], recorder.ops()) == jail.EXIT_LAYER_FAILED
+    kinds = recorder.kinds()
+    assert "oom" in kinds
+    assert not {"prctl", "landlock", "seccomp", "execv"} & set(kinds)
+
+
+def test_a_wrong_read_back_value_stops_the_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The system op raises ValueError for a read back that is no number; run()
+    # treats ValueError like OSError. Recorded through a replaced op.
+    recorder = Recorder()
+
+    def unreadable(_value: int) -> None:
+        recorder.calls.append(("oom", _value))
+        raise ValueError("no number")
+
+    ops = replace(recorder.ops(), raise_oom_score=unreadable)
+    assert jail.main(["detect", "--", "/bin/true"], ops) == jail.EXIT_LAYER_FAILED
+    assert "execv" not in recorder.kinds()
+    assert "prctl" not in recorder.kinds()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the refusal is the Windows branch of the system op")
+def test_on_windows_the_system_op_raises_like_setrlimit() -> None:
+    with pytest.raises(OSError, match="no oom_score_adj on Windows"):
+        jail.system_ops().raise_oom_score(jail.OOM_SCORE_ADJ)
 
 
 def test_the_limits_follow_the_profile_and_the_core_is_zero() -> None:
@@ -313,7 +375,9 @@ def test_without_landlock_the_child_still_starts() -> None:
     assert recorder.kinds()[-2:] == ["seccomp", "execv"]
 
 
-@pytest.mark.parametrize("failing", ["seccomp", "landlock", "prctl", "setrlimit:RLIMIT_CORE", "setrlimit:RLIMIT_CPU"])
+@pytest.mark.parametrize(
+    "failing", ["seccomp", "landlock", "prctl", "oom", "setrlimit:RLIMIT_CORE", "setrlimit:RLIMIT_CPU"]
+)
 def test_a_layer_that_fails_to_load_stops_the_start(failing: str) -> None:
     recorder = Recorder(fail=failing)
     assert jail.main(["render", "--", "/bin/true"], recorder.ops()) == jail.EXIT_LAYER_FAILED

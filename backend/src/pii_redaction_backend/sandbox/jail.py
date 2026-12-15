@@ -11,11 +11,19 @@ replaces itself with the command through os.execv:
 1. rlimits of the profile: CPU seconds, largest file, open files, address
    space (when the profile has one) and always a core size of 0, so a crashing
    parser leaves no memory image with document content behind;
-2. PR_SET_NO_NEW_PRIVS, so no set-uid program can gain rights later;
-3. Landlock: read only the system paths of the profile plus the job paths,
+2. oom_score_adj 1000 (owner 2026-12-14 in AR-02-12, plan 02-41): under memory
+   pressure in the cgroup the kernel shall pick the child, never the server,
+   which runs as PID 1 in the same cgroup. Measured in plan 02-28 without it,
+   two of three flood runs ended with the child killed and one with pytest
+   killed. Raising the value needs no right; lowering it below the lowest
+   value ever set needs CAP_SYS_RESOURCE, which the container does not have.
+   The value is read back, and a value other than 1000 ends the jail with
+   exit 71. It comes before Landlock, which closes /proc for the child;
+3. PR_SET_NO_NEW_PRIVS, so no set-uid program can gain rights later;
+4. Landlock: read only the system paths of the profile plus the job paths,
    write only the job paths, and create a Unix socket only in the socket
    paths of the profile (LibreOffice: /tmp, nothing else);
-4. seccomp: no INET, INET6, PACKET or NETLINK socket, no ptrace and friends;
+5. seccomp: no INET, INET6, PACKET or NETLINK socket, no ptrace and friends;
    for a profile with deny_connect (every profile since 28.11.) also no
    connect() at all; in every profile setsid() and setpgid() fail with EPERM,
    so no descendant leaves the group the server kills (AR-02-01, quick
@@ -58,6 +66,12 @@ MODULE: Final = "pii_redaction_backend.sandbox.jail"
 EXIT_USAGE: Final = 2
 EXIT_LAYER_FAILED: Final = 71
 PR_SET_NO_NEW_PRIVS: Final = 38
+# The highest value the kernel takes: the child is the first choice of the
+# OOM killer. Every profile, no switch: the jail is always a Python process,
+# the value survives execv and is inherited by every fork (soffice.bin too),
+# and the server keeps its own value.
+OOM_SCORE_ADJ: Final = 1000
+OOM_SCORE_ADJ_PATH: Final = "/proc/self/oom_score_adj"
 
 # The persistent volume holds state.db and the files of other jobs; a child
 # may only write below its work folder.
@@ -70,6 +84,8 @@ class Ops:
     """Every system call the jail makes, replaceable for the tests."""
 
     setrlimit: Callable[[str, tuple[int, int]], None]
+    # Only raises, which needs no right; before Landlock, which closes /proc.
+    raise_oom_score: Callable[[int], None]
     prctl: Callable[[int, int], None]
     landlock_abi: Callable[[], int]
     landlock_restrict: Callable[[tuple[str, ...], tuple[str, ...], tuple[str, ...]], object]
@@ -152,6 +168,7 @@ def run(call: Call, ops: Ops) -> int:
     try:
         for name, value in limits(call.profile):
             ops.setrlimit(name, value)
+        ops.raise_oom_score(OOM_SCORE_ADJ)
         ops.prctl(PR_SET_NO_NEW_PRIVS, 1)
         if ops.landlock_abi() > 0:
             ops.landlock_restrict(
@@ -176,6 +193,23 @@ def _setrlimit(name: str, value: tuple[int, int]) -> None:
     import resource
 
     resource.setrlimit(getattr(resource, name), value)
+
+
+def _raise_oom_score(value: int) -> None:
+    if sys.platform == "win32":
+        raise OSError(0, "no oom_score_adj on Windows")
+    fd = os.open(OOM_SCORE_ADJ_PATH, os.O_WRONLY | os.O_CLOEXEC)
+    try:
+        os.write(fd, str(value).encode("ascii"))
+    finally:
+        os.close(fd)
+    fd = os.open(OOM_SCORE_ADJ_PATH, os.O_RDONLY | os.O_CLOEXEC)
+    try:
+        text = os.read(fd, 32).decode("ascii")
+    finally:
+        os.close(fd)
+    if int(text.strip()) != value:
+        raise OSError(0, f"oom_score_adj reads {text.strip()}, not {value}")
 
 
 def _prctl(option: int, value: int) -> None:
@@ -206,6 +240,7 @@ def system_ops() -> Ops:
     """The real system calls (Linux)."""
     return Ops(
         setrlimit=_setrlimit,
+        raise_oom_score=_raise_oom_score,
         prctl=_prctl,
         landlock_abi=_landlock_abi,
         landlock_restrict=_landlock_restrict,

@@ -466,6 +466,7 @@ def test_the_deny_connect_jail_installs_seccomp_with_deny_connect(profile: str) 
     calls: list[str] = []
     ops = jail.Ops(
         setrlimit=lambda name, _value: calls.append(name),
+        raise_oom_score=lambda value: calls.append(f"oom {value}"),
         prctl=lambda _option, _value: calls.append("prctl"),
         landlock_abi=lambda: 6,
         landlock_restrict=lambda *_paths: calls.append("landlock"),
@@ -474,7 +475,7 @@ def test_the_deny_connect_jail_installs_seccomp_with_deny_connect(profile: str) 
         execv=lambda path, _args: calls.append(f"exec {path}"),
     )
     assert jail_layers.deny_connect_main([profile, "--", "/usr/bin/true"], ops) == jail.EXIT_LAYER_FAILED
-    assert calls[-4:] == ["prctl", "landlock", "seccomp True", "exec /usr/bin/true"]
+    assert calls[-5:] == ["oom 1000", "prctl", "landlock", "seccomp True", "exec /usr/bin/true"]
     # The product jail of the same profile hands on what the profile says.
     calls.clear()
     call = jail.parse([profile, "--", "/usr/bin/true"])

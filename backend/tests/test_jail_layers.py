@@ -49,6 +49,7 @@ def test_the_partial_jail_applies_its_layers_in_product_order() -> None:
     ops = replace(
         base,
         setrlimit=lambda name, _value: calls.append(name),
+        raise_oom_score=lambda value: calls.append(f"oom {value}"),
         prctl=lambda _option, _value: calls.append("prctl"),
         landlock_abi=lambda: 6,
         landlock_restrict=lambda *_paths: calls.append("landlock"),
@@ -57,7 +58,7 @@ def test_the_partial_jail_applies_its_layers_in_product_order() -> None:
     call = jail.parse(["soffice", "--", "/usr/bin/soffice"])
     assert call is not None
     assert jail.run(call, ops) == jail.EXIT_LAYER_FAILED  # a fake execv returns
-    assert calls[-3:] == ["prctl", "landlock", "exec /usr/bin/soffice"]
+    assert calls[-4:] == ["oom 1000", "prctl", "landlock", "exec /usr/bin/soffice"]
     assert "seccomp" not in calls
 
 
@@ -249,6 +250,7 @@ def test_a_variant_runs_in_product_order() -> None:
     ops = replace(
         jail_layers.variant_ops(("refer", "deny-connect")),
         setrlimit=lambda name, _value: calls.append(name),
+        raise_oom_score=lambda value: calls.append(f"oom {value}"),
         prctl=lambda _option, _value: calls.append("prctl"),
         landlock_abi=lambda: 6,
         landlock_restrict=lambda *_paths: calls.append("landlock"),
@@ -258,7 +260,7 @@ def test_a_variant_runs_in_product_order() -> None:
     call = jail.parse(["soffice", "--", "/usr/bin/soffice"])
     assert call is not None
     assert jail.run(call, ops) == jail.EXIT_LAYER_FAILED  # a fake execv returns
-    assert calls[-4:] == ["prctl", "landlock", "seccomp True", "exec /usr/bin/soffice"]
+    assert calls[-5:] == ["oom 1000", "prctl", "landlock", "seccomp True", "exec /usr/bin/soffice"]
 
 
 def test_each_grant_right_is_one_landlock_right_and_read_is_the_product_read_set() -> None:
