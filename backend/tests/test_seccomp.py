@@ -13,6 +13,7 @@ from pii_redaction_backend.sandbox.seccomp import (
     AF_INET6,
     AF_NETLINK,
     AF_PACKET,
+    ARG_MASK_32,
     CMD_MASK,
     DENIED_PIDFD_SYSCALLS,
     DENIED_SYSCALLS,
@@ -28,6 +29,7 @@ from pii_redaction_backend.sandbox.seccomp import (
     SCMP_CMP_LT,
     SCMP_CMP_MASKED_EQ,
     SCMP_CMP_NE,
+    SEND_SYSCALLS,
     SIGNAL_SYSCALLS,
     available,
     errno_action,
@@ -65,7 +67,11 @@ REFERENCE_LIMITS = ("prlimit64",)
 REFERENCE_OWNERS = ("fcntl",)
 REFERENCE_OPTIONAL = ("fcntl64",)
 WINDOW_CALLS = (*REFERENCE_SIGNALS, *REFERENCE_PIDFD, *REFERENCE_LIMITS, *REFERENCE_OWNERS, *REFERENCE_OPTIONAL)
-ALL_CALLS = ("socket", "connect", *DENIED_SYSCALLS, *GROUP_CALLS, *WINDOW_CALLS)
+# The ways to address a datagram without connect() (L-02-19, plan 02-40), spelled
+# out here as well: sendto with a destination, sendmsg and sendmmsg.
+REFERENCE_SENDS = ("sendmsg", "sendmmsg")
+ADDRESSED = "sendto"
+ALL_CALLS = ("socket", "connect", *DENIED_SYSCALLS, *GROUP_CALLS, *WINDOW_CALLS, ADDRESSED, *REFERENCE_SENDS)
 NUMBERS = {name: index + 100 for index, name in enumerate(ALL_CALLS)}
 # The two edges of the window in every rule check: numbers of this test.
 WINDOW_PGID = 4242
@@ -149,12 +155,14 @@ def test_the_denylist_refuses_four_socket_domains_and_ten_calls() -> None:
     fake = FakeSeccomp()
     install_network_denylist(fake)
     refuse = errno_action(errno.EACCES)
-    socket_rules = [rule for rule in fake.rules if rule[1] == NUMBERS["socket"]]
+    socket_rules = [rule for rule in fake.detail if rule[1] == NUMBERS["socket"]]
+    # Masked (L-02-19): the kernel reads the family as int, so the comparison
+    # looks at the low 32 bits only; datum_a is the mask, datum_b the family.
     assert socket_rules == [
-        (refuse, NUMBERS["socket"], 1, [(0, SCMP_CMP_EQ, domain)])
+        (refuse, NUMBERS["socket"], 1, [(0, SCMP_CMP_MASKED_EQ, ARG_MASK_32, domain)])
         for domain in (AF_INET, AF_INET6, AF_PACKET, AF_NETLINK)
     ]
-    group = {NUMBERS[name] for name in (*GROUP_CALLS, *WINDOW_CALLS)}
+    group = {NUMBERS[name] for name in (*GROUP_CALLS, *WINDOW_CALLS, ADDRESSED, *REFERENCE_SENDS)}
     plain = [rule for rule in fake.rules if rule[1] != NUMBERS["socket"] and rule[1] not in group]
     assert plain == [(refuse, NUMBERS[name], 0, []) for name in DENIED_SYSCALLS]
     assert fake.calls[-2:] == [f"load:{CONTEXT:#x}", f"release:{CONTEXT:#x}"]
@@ -221,8 +229,9 @@ def test_a_failing_connect_rule_raises_and_loads_nothing() -> None:
 def test_unix_sockets_stay_open() -> None:
     fake = FakeSeccomp()
     install_network_denylist(fake)
-    socket_rules = [rule for rule in fake.rules if rule[1] == NUMBERS["socket"]]
-    domains = {condition[2] for rule in socket_rules for condition in rule[3]}
+    socket_rules = [rule for rule in fake.detail if rule[1] == NUMBERS["socket"]]
+    # The family is datum_b of the masked comparison.
+    domains = {condition[3] for rule in socket_rules for condition in rule[3]}
     assert 1 not in domains  # AF_UNIX
     assert domains == {2, 10, 16, 17}
 
@@ -497,7 +506,8 @@ def test_without_a_window_the_filter_stays_the_one_of_before(pgid: int) -> None:
     window = {NUMBERS[name] for name in WINDOW_CALLS}
     # Not one signal call, pidfd call, limit or owner command is touched.
     assert all(rule[1] not in window for rule in fake.rules)
-    assert len(fake.rules) == 4 + len(DENIED_SYSCALLS) + len(GROUP_CALLS)
+    # The send rules of L-02-19 belong to the network part and hold without a window, too.
+    assert len(fake.rules) == 4 + len(DENIED_SYSCALLS) + len(GROUP_CALLS) + 1 + len(REFERENCE_SENDS)
     assert fake.calls[-2:] == [f"load:{CONTEXT:#x}", f"release:{CONTEXT:#x}"]
 
 
@@ -750,3 +760,328 @@ def test_the_real_filter_refuses_the_owner_commands_with_upper_bits_set(tmp_path
     _, before_line, after_line = result.stdout.splitlines()
     assert _stage(before_line)["setown_upper"] == "ok", result.stdout
     assert _stage(after_line)["setown_upper"] == "EPERM", result.stdout
+
+
+# -- L-02-19: the masked family comparison and the addressed send ways (plan 02-40) --------------
+
+
+def test_the_reference_list_of_the_send_ways_holds() -> None:
+    """Drift guard: the two calls refused without condition and the one refused with a destination."""
+    assert SEND_SYSCALLS == REFERENCE_SENDS
+    assert seccomp.ADDRESSED_SEND == ADDRESSED
+
+
+@pytest.mark.parametrize(("pgid", "deny_connect"), [(WINDOW_PGID, False), (WINDOW_PGID, True), (0, False)])
+def test_sendto_is_refused_only_with_a_destination(pgid: int, deny_connect: bool) -> None:
+    """Argument 4 of sendto is the destination; 0 means none, so the call reaches nobody new.
+
+    In every profile and with or without the signal window: the send rules
+    belong to the network part of the filter.
+    """
+    fake = FakeSeccomp()
+    install_network_denylist(fake, deny_connect=deny_connect, pgid=pgid, ceiling=WINDOW_CEILING)
+    refuse = errno_action(errno.EACCES)
+    number = NUMBERS[ADDRESSED]
+    assert [rule for rule in fake.detail if rule[1] == number] == [(refuse, number, 1, [(4, SCMP_CMP_NE, 0, 0)])]
+
+
+@pytest.mark.parametrize("name", REFERENCE_SENDS)
+def test_sendmsg_and_sendmmsg_are_refused_without_any_condition(name: str) -> None:
+    # The destination stands in struct msghdr behind a pointer, a filter cannot read it.
+    fake = _windowed()
+    refuse = errno_action(errno.EACCES)
+    number = NUMBERS[name]
+    assert [rule for rule in fake.rules if rule[1] == number] == [(refuse, number, 0, [])]
+
+
+def test_a_failing_send_rule_raises_and_loads_nothing() -> None:
+    # The send rules come last; the rule before the two unconditional ones is sendto.
+    total = len(_windowed().rules)
+    fake = FakeSeccomp(fail_rule=total - len(REFERENCE_SENDS))
+    with pytest.raises(OSError, match="Bad address"):
+        install_network_denylist(fake, pgid=WINDOW_PGID, ceiling=WINDOW_CEILING)
+    assert fake.rules[-1][1] == NUMBERS[ADDRESSED]
+    assert not any(call.startswith("load") for call in fake.calls)
+
+
+@pytest.mark.parametrize("name", [ADDRESSED, *REFERENCE_SENDS])
+def test_an_unknown_send_name_raises_and_loads_nothing(name: str) -> None:
+    # Fail closed through _resolve: a send way that cannot be refused stops the child.
+    fake = FakeSeccomp(unknown=name)
+    with pytest.raises(OSError, match="unknown to libseccomp"):
+        install_network_denylist(fake, pgid=WINDOW_PGID, ceiling=WINDOW_CEILING)
+    assert not any(call.startswith("load") for call in fake.calls)
+
+
+def test_negative_no_family_rule_compares_with_eq() -> None:
+    """An EQ rule on the family is the finding of L-02-19, so it counts as a failure here."""
+    fake = _windowed()
+    operators = {condition[1] for rule in fake.detail if rule[1] == NUMBERS["socket"] for condition in rule[3]}
+    assert operators == {SCMP_CMP_MASKED_EQ}
+    assert SCMP_CMP_EQ not in operators
+
+
+# The classification of every argument comparison of the filter: per system call
+# and argument either "masked" (a masked comparison on the low 32 bits) or
+# "fail_closed" (a pairing that refuses a value with upper bits set whenever it
+# refuses its low part). A comparison missing here fails the audit.
+MASKED_OR_FAIL_CLOSED: dict[tuple[str, int], tuple[str, str]] = {
+    ("socket", 0): ("masked", "family read as int by the kernel"),
+    ("fcntl", 1): ("masked", "command read as unsigned int by the kernel (02-27)"),
+    ("fcntl64", 1): ("masked", "command read as unsigned int by the kernel (02-27)"),
+    **{
+        (name, 0): ("fail_closed", "upper bits lie above the pid ceiling, the GT rule refuses them")
+        for name in REFERENCE_SIGNALS
+    },
+    ("prlimit64", 0): ("fail_closed", "a value with upper bits is not 0, the NE 0 rule refuses it"),
+    ("sendto", 4): ("fail_closed", "a pointer with upper bits is not 0, the NE 0 rule refuses it"),
+}
+UPPER = 1 << 32
+LOW_MASK = 0xFFFFFFFF
+# What an upper half can hold: one bit, and every bit (a sign extended negative int).
+UPPER_HALVES = (UPPER, LOW_MASK << 32)
+_OPERATORS = {
+    SCMP_CMP_NE: lambda value, a, _b: value != a,
+    SCMP_CMP_LT: lambda value, a, _b: value < a,
+    SCMP_CMP_EQ: lambda value, a, _b: value == a,
+    SCMP_CMP_GT: lambda value, a, _b: value > a,
+    SCMP_CMP_MASKED_EQ: lambda value, a, b: value & a == b,
+}
+
+
+def _refused(conditions: list[list[tuple[int, int, int, int]]], value: int) -> bool:
+    """Whether one of the rules (each a list of conditions on the same argument) matches value."""
+    return any(all(_OPERATORS[op](value, a, b) for _, op, a, b in rule) for rule in conditions)
+
+
+def upper_bit_escapes(conditions: list[list[tuple[int, int, int, int]]]) -> list[int]:
+    """Values with upper bits set that pass although their low 32 bits are refused.
+
+    The samples are the edges of every datum of the rules: what a comparison
+    can tell apart lies at its own numbers.
+    """
+    lows: set[int] = {0, 1, 2, 8, 15, LOW_MASK}
+    for rule in conditions:
+        for _, _, a, b in rule:
+            lows |= {value & LOW_MASK for value in (a - 1, a, a + 1, b) if value >= 0}
+    return sorted(
+        low | half
+        for low in lows
+        for half in UPPER_HALVES
+        if _refused(conditions, low) and not _refused(conditions, low | half)
+    )
+
+
+def masked_or_fail_closed_rows(fake: FakeSeccomp) -> list[dict[str, object]]:
+    """One row per (system call, argument) with conditions: its class, the reason, and the verdict."""
+    names = {number: name for name, number in NUMBERS.items()}
+    grouped: dict[tuple[str, int], list[list[tuple[int, int, int, int]]]] = {}
+    for _, number, count, conditions in fake.detail:
+        if count == 0:
+            continue
+        for argument in sorted({condition[0] for condition in conditions}):
+            grouped.setdefault((names[number], argument), []).append(conditions)
+    rows: list[dict[str, object]] = []
+    for (name, argument), conditions in sorted(grouped.items()):
+        kind, reason = MASKED_OR_FAIL_CLOSED.get((name, argument), ("unclassified", "-"))
+        masked = all(op == SCMP_CMP_MASKED_EQ and a == ARG_MASK_32 for rule in conditions for _, op, a, _ in rule)
+        escapes = upper_bit_escapes(conditions)
+        holds = kind in {"masked", "fail_closed"} and not escapes and (kind != "masked" or masked)
+        rows.append(
+            {"call": name, "arg": argument, "class": kind, "reason": reason, "escapes": len(escapes), "holds": holds}
+        )
+    return rows
+
+
+def test_every_argument_comparison_is_masked_or_fail_closed() -> None:
+    """The cross check of L-02-19 in a form that can fail, over every rule of the filter.
+
+    Today's comparisons and their class: the family of socket is masked (this
+    plan); the fcntl commands are masked (02-27); the pid comparisons of kill,
+    tkill, tgkill, rt_sigqueueinfo and rt_tgsigqueueinfo are fail closed,
+    because a value with upper bits set lies above the pid ceiling and the GT
+    rule refuses it; prlimit64 is fail closed through NE 0, and so is argument
+    4 of sendto, because a pointer with upper bits set is not 0 either. The
+    verdict is computed, not stated: for every sampled low value the rules
+    refuse, the same value with upper bits set must be refused as well. A
+    comparison that is in no class, or a class that does not hold, fails.
+    """
+    rows = masked_or_fail_closed_rows(_windowed())
+    report = "\n".join(str(row) for row in rows)
+    assert {(str(row["call"]), int(str(row["arg"]))) for row in rows} == set(MASKED_OR_FAIL_CLOSED), report
+    assert all(row["holds"] for row in rows), report
+
+
+def test_negative_the_audit_catches_an_eq_on_the_family_and_an_unclassified_rule() -> None:
+    """The audit is not blind: the comparison of before plan 02-40 fails it, and so does a new rule."""
+    # The shipped rule before the fix: EQ 2 on the whole register.
+    assert upper_bit_escapes([[(0, SCMP_CMP_EQ, AF_INET, 0)]]) == [AF_INET | UPPER, AF_INET | (LOW_MASK << 32)]
+    # The masked form of the same rule lets nothing through.
+    assert upper_bit_escapes([[(0, SCMP_CMP_MASKED_EQ, ARG_MASK_32, AF_INET)]]) == []
+    # A rule nobody classified fails the audit even where it has no escape.
+    fake = _windowed()
+    fake.detail.append((errno_action(errno.EACCES), NUMBERS["connect"], 1, [(0, SCMP_CMP_NE, 0, 0)]))
+    rows = masked_or_fail_closed_rows(fake)
+    unclassified = [row for row in rows if row["call"] == "connect"]
+    assert unclassified == [
+        {"call": "connect", "arg": 0, "class": "unclassified", "reason": "-", "escapes": 0, "holds": False}
+    ]
+
+
+# A child that walks the socket and send calls as raw syscalls, once before and
+# once after the filter (deny_connect as every product profile has it). Written
+# without the probe of the container measurement: the counter check takes its
+# own way to the same calls. The IPv4 sender, the receiver and the Unix pair are
+# made before the filter, so the send calls after it act on real sockets.
+NET_CHILD = """
+import ctypes, errno, os, socket, struct
+
+from pii_redaction_backend.sandbox import seccomp
+
+NUMBERS = {
+    "x86_64": {"socket": 41, "sendto": 44, "sendmsg": 46, "sendmmsg": 307, "socketpair": 53},
+    "aarch64": {"socket": 198, "sendto": 206, "sendmsg": 211, "sendmmsg": 269, "socketpair": 199},
+}[os.uname().machine]
+LIBC = ctypes.CDLL(None, use_errno=True)
+LIBC.syscall.restype = ctypes.c_long
+UPPER = 1 << 32
+DGRAM, STREAM = 2, 1
+
+
+class IoVec(ctypes.Structure):
+    _fields_ = (("base", ctypes.c_void_p), ("length", ctypes.c_size_t))
+
+
+class MsgHdr(ctypes.Structure):
+    _fields_ = (
+        ("name", ctypes.c_void_p),
+        ("namelen", ctypes.c_uint32),
+        ("iov", ctypes.POINTER(IoVec)),
+        ("iovlen", ctypes.c_size_t),
+        ("control", ctypes.c_void_p),
+        ("controllen", ctypes.c_size_t),
+        ("flags", ctypes.c_int),
+    )
+
+
+class MMsgHdr(ctypes.Structure):
+    _fields_ = (("hdr", MsgHdr), ("length", ctypes.c_uint))
+
+
+RECEIVER = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+RECEIVER.bind(("127.0.0.1", 0))
+SENDER = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+NEAR, FAR = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+port = RECEIVER.getsockname()[1]
+ADDRESS = ctypes.create_string_buffer(
+    struct.pack("=H", socket.AF_INET) + struct.pack("!H", port) + socket.inet_aton("127.0.0.1") + bytes(8), 16
+)
+DATA = ctypes.create_string_buffer(b"n" * 16, 16)
+VECTOR = IoVec(ctypes.addressof(DATA), 16)
+
+
+def header(named):
+    built = MsgHdr()
+    built.name = ctypes.addressof(ADDRESS) if named else None
+    built.namelen = 16 if named else 0
+    built.iov = ctypes.pointer(VECTOR)
+    built.iovlen = 1
+    return built
+
+
+NAMED, UNNAMED = header(True), header(False)
+MANY = (MMsgHdr * 1)()
+MANY[0].hdr = header(True)
+PAIR = (ctypes.c_int * 2)(-1, -1)
+
+
+def raw(name, *args):
+    ctypes.set_errno(0)
+    code = LIBC.syscall(ctypes.c_long(NUMBERS[name]), *(ctypes.c_long(value) for value in args))
+    if code < 0:
+        raise OSError(ctypes.get_errno(), "raw call")
+    if name == "socket":
+        os.close(code)
+
+
+CALLS = (
+    ("inet", lambda: raw("socket", 2, DGRAM, 0)),
+    ("inet_upper", lambda: raw("socket", 2 | UPPER, DGRAM, 0)),
+    ("netlink_upper", lambda: raw("socket", 16 | UPPER, DGRAM, 0)),
+    ("unix", lambda: raw("socket", 1, DGRAM, 0)),
+    ("unix_pair", lambda: raw("socketpair", 1, STREAM, 0, ctypes.addressof(PAIR))),
+    ("sendto_address", lambda: raw("sendto", SENDER.fileno(), ctypes.addressof(DATA), 16, 0, ctypes.addressof(ADDRESS), 16)),
+    ("sendto_no_address_inet", lambda: raw("sendto", SENDER.fileno(), ctypes.addressof(DATA), 16, 0, 0, 0)),
+    ("sendto_no_address_pair", lambda: raw("sendto", NEAR.fileno(), ctypes.addressof(DATA), 16, 0, 0, 0)),
+    ("sendmsg_address", lambda: raw("sendmsg", SENDER.fileno(), ctypes.addressof(NAMED), 0)),
+    ("sendmsg_pair", lambda: raw("sendmsg", NEAR.fileno(), ctypes.addressof(UNNAMED), 0)),
+    ("sendmmsg_address", lambda: raw("sendmmsg", SENDER.fileno(), ctypes.addressof(MANY), 1, 0)),
+)
+
+
+def attempt(call):
+    pid = os.fork()
+    if pid == 0:
+        try:
+            call()
+        except OSError as error:
+            os._exit(error.errno or 255)
+        os._exit(0)
+    _, status = os.waitpid(pid, 0)
+    code = os.waitstatus_to_exitcode(status)
+    return "ok" if code == 0 else errno.errorcode.get(code, str(code))
+
+
+def words(stage):
+    return " ".join([stage] + [f"{name}={attempt(call)}" for name, call in CALLS])
+
+
+print(words("before"))
+seccomp.install_network_denylist(deny_connect=True)
+print(words("after"))
+"""
+
+NET_REFUSED_AFTER = (
+    "inet",
+    "inet_upper",
+    "netlink_upper",
+    "sendto_address",
+    "sendmsg_address",
+    "sendmsg_pair",
+    "sendmmsg_address",
+)
+NET_ALLOWED_AFTER = ("unix", "unix_pair", "sendto_no_address_pair")
+
+
+@pytest.mark.linux
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="needs Linux")
+def test_the_real_filter_refuses_the_families_with_upper_bits_and_the_addressed_sends(tmp_path: Path) -> None:
+    """socket with and without upper bits, the three addressed ways, and what stays for AF_UNIX.
+
+    Negative control in the same run: before the filter every call answers ok,
+    so the kernel really hands out a socket for 2 | (1 << 32) and really sends
+    the datagrams. sendto without an address on the unconnected IPv4 socket
+    answers EDESTADDRREQ in both stages: the kernel, not the filter, decides it.
+    """
+    if not available():
+        pytest.skip("libseccomp not available on this host")
+    script = tmp_path / "child.py"
+    script.write_text(NET_CHILD, encoding="utf-8")
+    result = subprocess.run(  # noqa: S603 - fixed interpreter, script written by this test
+        [sys.executable, "-I", str(script)],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+        start_new_session=True,
+    )
+    assert result.returncode == 0, result.stderr
+    before_line, after_line = result.stdout.splitlines()
+    before, after = _stage(before_line), _stage(after_line)
+    report = f"{before_line}\n{after_line}"
+    assert {name: before[name] for name in (*NET_REFUSED_AFTER, *NET_ALLOWED_AFTER)} == dict.fromkeys(
+        (*NET_REFUSED_AFTER, *NET_ALLOWED_AFTER), "ok"
+    ), report
+    assert {name: after[name] for name in NET_REFUSED_AFTER} == dict.fromkeys(NET_REFUSED_AFTER, "EACCES"), report
+    assert {name: after[name] for name in NET_ALLOWED_AFTER} == dict.fromkeys(NET_ALLOWED_AFTER, "ok"), report
+    assert before["sendto_no_address_inet"] == after["sendto_no_address_inet"] == "EDESTADDRREQ", report
