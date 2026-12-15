@@ -406,15 +406,28 @@ GATE_NEEDS = {
     "gate=$(docker exec smoke /app/.venv/bin/python -I /tmp/soffice_gate.py) || gate_status=$?": "its exit is kept",
     'test "${gate_status}" = "0"': "a failed conversion fails the job",
     "dpkg-query -W -f '${Version}' libreoffice-core-nogui": "the package version stands in the log",
+    'echo "RUNNING-IMAGE id=${running_image} digests=${running_digests}"': "the log names the image the gate ran in",
+    'echo "LO-LAYER cached=${lo_layer}"': "the log says whether LibreOffice came out of the build cache",
 }
+
+# Only main and release tags publish (L-02-14): a run started by hand on a phase
+# branch builds, pushes a digest and runs the gate, but moves no tag and does not
+# write the build cache that main reads.
+PUBLISH_REFS = "github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')"
 
 
 def smoke_gate_findings(workflow: str) -> list[str]:
     """docker.yml converts a DOCX on the pushed digest, and the tagging merge job needs that job."""
     findings = [f"missing: {needle} ({reason})" for needle, reason in GATE_NEEDS.items() if needle not in workflow]
     merge = workflow.partition("\n  merge:\n")[2]
-    if "needs: build" not in merge.split("steps:")[0]:
+    head = merge.split("steps:")[0]
+    if "needs: build" not in head:
         findings.append("the merge job does not wait for the build job")
+    if f"    if: {PUBLISH_REFS}\n" not in head:
+        findings.append("the merge job tags on any ref")
+    cache_to = [line.strip() for line in workflow.splitlines() if line.strip().startswith("cache-to:")]
+    if any(f"({PUBLISH_REFS}) && " not in line for line in cache_to):
+        findings.append("the build writes the shared build cache on any ref")
     return findings
 
 
@@ -431,4 +444,23 @@ def test_the_gate_rule_fires() -> None:
     ]
     assert smoke_gate_findings(workflow.replace("    needs: build\n", "")) == [
         "the merge job does not wait for the build job"
+    ]
+    assert smoke_gate_findings(workflow.replace(f"    if: {PUBLISH_REFS}\n", "")) == [
+        "the merge job tags on any ref"
+    ]
+    # The run the plan replaced: cache-to without a condition, as before L-02-14.
+    unconditional = re.sub(
+        r"^( +cache-to: ).*$",
+        lambda m: m.group(1) + "type=registry,ref=${{ env.IMAGE }}:buildcache-${{ matrix.arch }},mode=max",
+        workflow,
+        flags=re.MULTILINE,
+    )
+    assert unconditional != workflow
+    assert smoke_gate_findings(unconditional) == ["the build writes the shared build cache on any ref"]
+    assert smoke_gate_findings(workflow.replace('echo "LO-LAYER cached=${lo_layer}"', "true")) == [
+        'missing: echo "LO-LAYER cached=${lo_layer}" (the log says whether LibreOffice came out of the build cache)'
+    ]
+    running = 'echo "RUNNING-IMAGE id=${running_image} digests=${running_digests}"'
+    assert smoke_gate_findings(workflow.replace(running, "true")) == [
+        f"missing: {running} (the log names the image the gate ran in)"
     ]
