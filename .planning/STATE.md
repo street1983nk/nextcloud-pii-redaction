@@ -3,9 +3,9 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: "02-39 CHECKPOINT Task 3 (15.12.). Task 1 (258963b) und Task 2 (307ff1f) lokal gruen: Pruefseite fotografiert acht gefaelschte Ablehnungen, protection_broken und beide Hinweiskarten mit Satzpruefung ueber translated(); Admin-Banner geminderter-schutz je Schicht; toast-wiederholungsgrenze mit Gegenprobe; globalTimeout 90; Vertragstor erweitert. Wartet auf Owner: Push-Freigabe, gruener deploy-harp-Lauf, gemeinsame Abnahme. Nicht gepusht"
-last_updated: "2026-12-15T13:00:00.000Z"
-last_activity: 2026-12-15 -- 02-39 Task 1 und 2 ausgefuehrt und committet (lokal gruen), Checkpoint Task 3 wartet auf Owner-Push, CI-Lauf und gemeinsame Abnahme
+stopped_at: "02-36 CHECKPOINT Task 2 (15.12.). Task 1 lokal gruen (ea804d7 RED, ee49a67 GREEN): docker.yml merge-Job und cache-to nur auf main und Release-Tags, Smoke-Zeilen RUNNING-IMAGE und LO-LAYER, Gate mit Selbsttests. Wartet auf Owner: Push und gh workflow run docker.yml --ref phase-02. Daneben 02-39 weiter am Checkpoint Task 3. Nicht gepusht"
+last_updated: "2026-12-15T15:00:00.000Z"
+last_activity: 2026-12-15 -- 02-36 Task 1 ausgefuehrt und committet (lokal gruen), Checkpoint Task 2 wartet auf Owner-Push-Entscheid fuer den docker.yml-Lauf
 progress:
   total_phases: 15
   completed_phases: 1
@@ -26,9 +26,9 @@ See: .planning/PROJECT.md (updated 2026-11-07)
 ## Current Position
 
 Phase: 2 of 15 (Sicherer Dateieingang und Kindprozess-Sandbox)
-Plan: 35 of 41 in current phase (02-01 bis 02-24, 02-26, 02-27, 02-28, 02-29, 02-30, 02-31, 02-32, 02-33, 02-35, 02-37 und 02-41 abgeschlossen; 02-39 Task 1 und 2 erledigt, Task 3 Checkpoint; 02-25 Task 1 und 2 erledigt, Task 3 wartet auf 02-39)
-Status: Executing, 02-39 am Checkpoint Task 3 (15.12.): Task 1 und 2 lokal grün und committet (258963b, 307ff1f), nicht gepusht; wartet auf Owner-Freigabe zum Push, grünen deploy-harp-Lauf und gemeinsame UI-Abnahme. OFFEN in Welle 12: 02-34 ruht weiter hinter den Sicherheitsfiltern des Modells, baut bei Wiederaufnahme nur noch die Bombenbauer
-Last activity: 2026-12-15 -- 02-39 Task 1 und 2 committet, SUMMARY mit Status Checkpoint; Commits lokal, nicht gepusht
+Plan: 35 of 41 in current phase (02-01 bis 02-24, 02-26, 02-27, 02-28, 02-29, 02-30, 02-31, 02-32, 02-33, 02-35, 02-37 und 02-41 abgeschlossen; 02-39 Task 1 und 2 erledigt, Task 3 Checkpoint; 02-36 Task 1 erledigt, Task 2 Checkpoint; 02-25 Task 1 und 2 erledigt, Task 3 wartet auf 02-39)
+Status: Executing, 02-36 am Checkpoint Task 2 (15.12.): Task 1 lokal grün und committet (ea804d7, ee49a67), nicht gepusht; wartet auf Owner-Freigabe für Push und docker.yml-Lauf auf phase-02. 02-39 am Checkpoint Task 3 (15.12.): Task 1 und 2 lokal grün und committet (258963b, 307ff1f), nicht gepusht; wartet auf Owner-Freigabe zum Push, grünen deploy-harp-Lauf und gemeinsame UI-Abnahme. OFFEN in Welle 12: 02-34 ruht weiter hinter den Sicherheitsfiltern des Modells, baut bei Wiederaufnahme nur noch die Bombenbauer
+Last activity: 2026-12-15 -- 02-36 Task 1 committet, SUMMARY mit Status Checkpoint (e9d9398); Commits lokal, nicht gepusht
 
 Progress: [██████████] 96%
 
