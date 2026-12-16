@@ -1512,7 +1512,10 @@ def _png(path: Path) -> Path:
 def profile_works(pdf: Path, docx: Path, png: Path, models: Path, tesseract: str | None) -> list[Work | str]:
     """The work of every profile but soffice (a gate of its own); a string where the work cannot run here."""
     works: list[Work | str] = [
-        Work("render", "render", ("module", "render", str(pdf), f"{OUT}/page.png", "72"), (str(pdf),)),
+        # Since plan 03-04 the render child takes the output FOLDER and writes one PNG per page
+        # plus meta.json into it; a file path here made every page save fail (sandbox run
+        # 49851687229: result=fail:exit2, and the two l_02_01 group tests failed with it).
+        Work("render", "render", ("module", "render", str(pdf), OUT, "72"), (str(pdf),)),
         Work("render", "placeholder", ("module", "placeholder", f"{OUT}/ph.pdf", "990002"), ()),
         Work("precheck", "precheck", ("precheck", str(pdf), str(docx)), (str(pdf), str(docx))),
         Work("sanitize", "sanitize", ("sanitize", str(docx), f"{OUT}/clean.docx"), (str(docx),)),
