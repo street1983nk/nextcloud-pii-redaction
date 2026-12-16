@@ -40,7 +40,7 @@ def _pixels(page: Any, dpi: int) -> tuple[int, int]:
     return box.width, box.height
 
 
-def _page_dpi(page: Any, dpi: int) -> int:
+def page_dpi(page: Any, dpi: int) -> int:
     """dpi itself, or the largest dpi from MIN_DPI on whose image stays within MAX_RENDER_PIXELS."""
     area = page.rect.width * page.rect.height
     if not area > 0:
@@ -73,12 +73,12 @@ def main(argv: list[str]) -> int:
             reduced: list[int] = []
             if pages > MAX_PAGES:
                 # Nothing is rendered; the numbers of page 1 keep meta.json complete.
-                width, height = _pixels(document[0], _page_dpi(document[0], dpi))
+                width, height = _pixels(document[0], page_dpi(document[0], dpi))
             else:
                 width = height = 0
                 for number in range(1, pages + 1):
                     page = document[number - 1]
-                    chosen = _page_dpi(page, dpi)
+                    chosen = page_dpi(page, dpi)
                     if chosen < dpi:
                         reduced.append(number)
                     pixmap = page.get_pixmap(dpi=chosen)

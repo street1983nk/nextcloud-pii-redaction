@@ -35,7 +35,8 @@ EXPECTED_TESSDATA = "/usr/share/tesseract-ocr/5/tessdata"
 EXPECTED_LANGUAGE = "deu+eng+fra"
 FULL_DPI = 300
 IMAGE_RECT = (100.0, 100.0, 300.0, 200.0)
-BIG_SIDE = 14400.0
+BIG_SIDE = 5000.0
+HUGE_SIDE = 14400.0
 
 
 def _pdf(path: Path, width: float = 595.0, height: float = 842.0) -> Path:
@@ -183,6 +184,7 @@ def test_a_page_over_the_pixel_cap_lowers_the_dpi_and_reports_low_resolution(
         seen.append(dpi)
         return page.get_textpage()
 
+    monkeypatch.setattr(worker, "TESSDATA", str(tmp_path))
     monkeypatch.setattr(worker, "ocr_textpage", plain)
     assert worker.main([str(pdf), "1", str(outdir)]) == 0
     answer = _answer(outdir)
@@ -207,6 +209,7 @@ def test_a_normal_page_keeps_300_dpi_and_has_no_low_resolution_hint(
         seen.append(dpi)
         return page.get_textpage()
 
+    monkeypatch.setattr(worker, "TESSDATA", str(tmp_path))
     monkeypatch.setattr(worker, "ocr_textpage", plain)
     assert worker.main([str(pdf), "1", str(outdir)]) == 0
     answer = _answer(outdir)
@@ -229,6 +232,7 @@ def test_glyphless_spans_become_an_ocr_unit_with_word_numbers_and_an_image_hint(
         _glyphless("Abc Def", 120.0, 120.0),
         _glyphless("Layer", 72.0, 60.0, font="Helvetica"),
     )
+    monkeypatch.setattr(worker, "TESSDATA", str(tmp_path))
     monkeypatch.setattr(worker, "read_ocr", lambda _page, _dpi: raw)
     assert worker.main([str(pdf), "1", str(outdir)]) == 0
     answer = _answer(outdir)
@@ -266,6 +270,7 @@ def test_a_failed_append_gives_failed_and_leaves_the_index_loadable(
 ) -> None:
     pdf, outdir = _indexed(tmp_path)
     before = len(load(outdir / INDEX_DIR).units)
+    monkeypatch.setattr(worker, "TESSDATA", str(tmp_path))
     monkeypatch.setattr(worker, "read_ocr", lambda _page, _dpi: _raw(_glyphless("Abc", 120.0, 120.0)))
 
     def refuse(_directory: Path, _unit: Any) -> None:
@@ -318,3 +323,19 @@ def test_the_answer_file_is_private_and_no_temp_file_stays(tmp_path: Path, monke
     assert not list(outdir.glob("*.tmp"))
     if hasattr(__import__("os"), "geteuid"):
         assert (outdir / "ocr-1.json").stat().st_mode & 0o777 == 0o600
+
+
+def test_a_page_too_large_even_at_the_lowest_dpi_is_reported_unread(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """14400 pt square needs under 36 dpi for MAX_RENDER_PIXELS: no OCR, an honest image_text_unread."""
+    pdf, outdir = _indexed(tmp_path, width=HUGE_SIDE, height=HUGE_SIDE)
+    assert (HUGE_SIDE * 36 / 72) ** 2 > MAX_RENDER_PIXELS
+    calls: list[int] = []
+    monkeypatch.setattr(worker, "TESSDATA", str(tmp_path))
+    monkeypatch.setattr(worker, "read_ocr", lambda _page, dpi: calls.append(dpi))
+    assert worker.main([str(pdf), "1", str(outdir)]) == 0
+    answer = _answer(outdir)
+    assert answer["verdict"] == "failed"
+    assert "image_text_unread" in _types(answer)
+    assert calls == []

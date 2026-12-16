@@ -23,6 +23,10 @@ MAX_HINT_COUNT: Final = 10_000_000
 TINY_PT: Final = 1.0
 INDEX_DIR: Final = "index"
 HINTS_FILE: Final = "hints.json"
+# Whether text read from images becomes the hint image_text_ocr, which the reviewer
+# must acknowledge (F2 in 03-TEXTS.md, owner answer "ja" on 2026-12-16). With False
+# the word stays in HintType, but plan 03-12 makes no such hint.
+OCR_HINT: Final[bool] = True
 
 _ROTATIONS: Final = frozenset((0, 90, 180, 270))
 _MATRIX_LEN: Final = 6
