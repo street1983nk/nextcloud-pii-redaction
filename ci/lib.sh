@@ -151,7 +151,14 @@ sqlite_file() {
 db_query() {
 	if [ "${DB_KIND:-sqlite}" = "mariadb" ]; then
 		: "${DB_CONTAINER:?DB_CONTAINER is required on the mariadb leg}"
-		docker exec "${DB_CONTAINER}" mariadb -u"${DB_USER}" -p"${DB_PASS}" "${DB_NAME}" -N -B -e "$1"
+		# In batch mode mariadb prints a NULL column as the four letters NULL, the
+		# SQLite leg below prints it empty. deploy-harp run 49851687561: the hint
+		# row of document_properties has NULL in page, x0, y0, x1 and y1
+		# (Version000300Date20261216000000.php), so ci/hints.sh counted six words
+		# instead of one and only the mariadb leg failed. Both legs now hand out the
+		# same empty field; a value that reads NULL cannot be told from NULL here.
+		docker exec "${DB_CONTAINER}" mariadb -u"${DB_USER}" -p"${DB_PASS}" "${DB_NAME}" -N -B -e "$1" \
+			| awk -F '\t' -v OFS='\t' '{ for (i = 1; i <= NF; i++) if ($i == "NULL") $i = ""; print }'
 	else
 		: "${DB_FILE:?DB_FILE is not set, call sqlite_file first}"
 		python3 - "${DB_FILE}" "$1" <<'PY'
