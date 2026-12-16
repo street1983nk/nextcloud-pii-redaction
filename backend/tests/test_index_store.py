@@ -72,6 +72,13 @@ def written(tmp_path: Path) -> Path:
     return _write(tmp_path / "index")
 
 
+def _columns(unit: Unit) -> tuple[object, ...]:
+    """A unit as comparable values; boxes as bytes, because NaN is not equal to itself."""
+    anchor = None if unit.anchor is None else unit.anchor.tobytes()
+    columns = (unit.codes, unit.box, unit.origin, unit.vis, unit.word)
+    return (unit.uid, unit.kind, unit.page, unit.part, *(c.tobytes() for c in columns), anchor)
+
+
 def _header(directory: Path) -> dict:
     return json.loads((directory / "header.json").read_text(encoding="ascii"))
 
@@ -91,7 +98,7 @@ def test_round_trip_over_all_columns(written: Path) -> None:
     assert index.pages == tuple(PAGES)
     first, second = index.units
     expected = _page_unit(0, "Ab x\nCd")
-    assert first == expected
+    assert _columns(first) == _columns(expected)
     assert first.text() == "Ab x\nCd"
     assert math.isnan(first.box[16])
     assert second.kind is UnitKind.XML
@@ -156,9 +163,14 @@ def test_floats_stand_little_endian(written: Path) -> None:
 
 def test_a_writer_without_close_leaves_no_loadable_index(tmp_path: Path) -> None:
     directory = tmp_path / "index"
-    with pytest.raises(RuntimeError), IndexWriter(directory, fmt="pdf", engine=ENGINE, pages=PAGES) as writer:
-        writer.add_unit(_page_unit(0, "Ab"))
-        raise RuntimeError
+
+    def aborted() -> None:
+        with IndexWriter(directory, fmt="pdf", engine=ENGINE, pages=PAGES) as writer:
+            writer.add_unit(_page_unit(0, "Ab"))
+            raise RuntimeError
+
+    with pytest.raises(RuntimeError):
+        aborted()
     assert not (directory / "header.json").exists()
     with pytest.raises(ValueError, match="header"):
         load(directory)
@@ -228,12 +240,12 @@ def test_load_refuses_an_index_over_the_size_cap(written: Path, monkeypatch: pyt
 def test_writing_over_the_size_cap_stops_at_the_write(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(store, "MAX_INDEX_BYTES", 200)
     directory = tmp_path / "index"
-    with IndexWriter(directory, fmt="pdf", engine=ENGINE, pages=PAGES) as writer:
-        with pytest.raises(ValueError, match="size"):
-            writer.add_unit(_page_unit(0, "A" * 20))
-        assert not list(directory.glob("u0.*"))
-        with pytest.raises(ValueError, match="size"):
-            writer.close()
+    writer = IndexWriter(directory, fmt="pdf", engine=ENGINE, pages=PAGES)
+    with pytest.raises(ValueError, match="size"):
+        writer.add_unit(_page_unit(0, "A" * 20))
+    assert not list(directory.glob("u0.*"))
+    with pytest.raises(ValueError, match="size"):
+        writer.close()
     assert not (directory / "header.json").exists()
 
 
@@ -368,7 +380,7 @@ def test_two_appends_give_three_units_in_order(written: Path) -> None:
     append_unit(written, _page_unit(3, "Ij", page=2, kind=UnitKind.OCR))
     index = load(written)
     assert [u.uid for u in index.units] == [0, 1, 5, 3]
-    assert index.units[2] == _page_unit(5, "Gh", kind=UnitKind.OCR)
+    assert _columns(index.units[2]) == _columns(_page_unit(5, "Gh", kind=UnitKind.OCR))
     assert index.stream().text.endswith("\nGh\nIj")
 
 
@@ -406,7 +418,7 @@ def test_aborted_append_keeps_the_old_header_and_the_next_append_cleans_up(
     # The half unit stands as orphan columns; the header and the index are the old ones.
     assert list(written.glob("u5.*"))
     assert (written / "header.json").read_bytes() == before
-    assert load(written) == old
+    assert [_columns(u) for u in load(written).units] == [_columns(u) for u in old.units]
     # A stray orphan of another id is removed as well.
     (written / "u9.chr").write_bytes(b"\x00" * 4)
     append_unit(written, _page_unit(5, "Kl", kind=UnitKind.OCR))

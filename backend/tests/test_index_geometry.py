@@ -11,6 +11,7 @@ import math
 from array import array
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any, cast
 
 import numpy as np
 import pymupdf
@@ -216,12 +217,13 @@ def _rotated_a4(rotation: int, cropbox: pymupdf.Rect | None = None) -> tuple[pym
 
 def _info(page: pymupdf.Page) -> PageInfo:
     crop = page.cropbox
+    m = page.rotation_matrix
     return PageInfo(
         n=1,
         width_pt=crop.width,
         height_pt=crop.height,
         rotation=page.rotation,
-        matrix=tuple(page.rotation_matrix),
+        matrix=(m.a, m.b, m.c, m.d, m.e, m.f),
     )
 
 
@@ -232,7 +234,7 @@ def test_to_display_equals_rect_times_rotation_matrix_times_dpi(rotation: int, d
     with doc:
         rect = (200.0, 278.0, 246.0, 306.0)
         expected = pymupdf.Rect(rect) * page.rotation_matrix * pymupdf.Matrix(dpi / 72, dpi / 72)
-        assert to_display(rect, _info(page), dpi) == pytest.approx(tuple(expected))
+        assert to_display(rect, _info(page), dpi) == pytest.approx((expected.x0, expected.y0, expected.x1, expected.y1))
 
 
 def test_measured_probe_rotation_90_covers_the_measured_ink() -> None:
@@ -245,7 +247,7 @@ def test_measured_probe_rotation_90_covers_the_measured_ink() -> None:
 
 
 def _text_box(page: pymupdf.Page) -> tuple[float, float, float, float]:
-    raw = page.get_text("rawdict", clip=pymupdf.INFINITE_RECT())
+    raw = cast("dict[str, Any]", page.get_text("rawdict", clip=pymupdf.INFINITE_RECT()))
     boxes = [
         char["bbox"]
         for block in raw["blocks"]
@@ -343,4 +345,4 @@ def test_fraction_clamps_a_box_wholly_off_the_page() -> None:
 
 
 def test_store_codes_origin_in_the_order_of_the_closed_list() -> None:
-    assert store.ORIGINS == tuple(Origin)
+    assert tuple(Origin) == store.ORIGINS
