@@ -1,6 +1,6 @@
 """The test files of the position index, made in a temporary folder, never checked in.
 
-usage: python3 ci/make_index_fixtures.py [--no-images] <outdir>
+usage: python3 ci/make_index_fixtures.py [--no-images] [--mixed] <outdir>
 
 One file per case class of 03-RESEARCH.md (Pattern 4, the measured table, the
 Wave 0 gaps), each with its own marker: the canary PIIKANARIE7Q4XZ9 plus a
@@ -15,7 +15,8 @@ Pillow, imported only inside the image functions. The block letter file
 font in this file, so a runner without Pillow can still prove the OCR path.
 With --no-images the builder leaves the Pillow cases out without importing
 Pillow; without the option and without Pillow it stops with exit 1 and
-writes nothing.
+writes nothing. --mixed adds the two files of ci/hints.sh with several hint
+classes each (pdf_hints_mixed.pdf, docx_hints_mixed.docx).
 
 PDF cases: visible base text; text at negative coordinates, below the
 MediaBox and inside the MediaBox but outside a shifted CropBox; render
@@ -1658,6 +1659,69 @@ OFFICE_CASES: Final[tuple[Case, ...]] = (
 )
 
 
+# -- the mixed files of ci/hints.sh (03-15) ----------------------------------------------------
+#
+# One job each in the real setup instead of one per class: a PDF with four hint
+# classes and a DOCX with two, made of the same primitives and markers as the
+# single cases above. Written only with --mixed, so the case tables, the
+# sandbox fixtures and the tests of the single cases stay as they are.
+
+
+def make_pdf_hints_mixed() -> bytes:
+    """Text left of the page, render mode 3, a layer that is off and an Info author, beside visible text."""
+    content = (
+        HEAD
+        + _text(72, 700, "Vermerk ohne Personenbezug")
+        + _text(-400, 600, _line("pdf_offpage_negative"))
+        # q/Q: the render mode belongs to the graphics state and would hide the layer line too.
+        + b"q\n"
+        + _text(72, 560, _line("pdf_invisible_tr3"), ops=b"3 Tr ")
+        + b"Q\n"
+        + b"/OC /OC1 BDC\n"
+        + _text(72, 520, _line("pdf_hidden_layer"))
+        + b"EMC\n"
+    )
+    info = b"<< /Author " + _ansi(MARKERS["pdf_info"]) + b" /Title (Vermerk) /Producer (make_index_fixtures) >>"
+    return _page_pdf(
+        content,
+        resources=b"/Properties << /OC1 6 0 R >> ",
+        catalog=b"/OCProperties << /OCGs [6 0 R] /D << /Order [6 0 R] /OFF [6 0 R] >> >> ",
+        extra=(b"<< /Type /OCG /Name (Vertraulich) >>", info),
+        trailer=b"/Info 7 0 R ",
+    )
+
+
+def make_docx_hints_mixed() -> bytes:
+    """w:vanish in a run and a comment whose text carries a marker, beside visible text."""
+    body = (
+        _para("Vermerk ohne Personenbezug")
+        + _para(_line("docx_vanish_run"), "<w:vanish/>")
+        + '<w:p><w:commentRangeStart w:id="0"/>'
+        + _run("Bezugstext des Kommentars")
+        + '<w:commentRangeEnd w:id="0"/><w:r><w:commentReference w:id="0"/></w:r></w:p>'
+    )
+    comment = (
+        '<w:comment w:id="0" w:author="Jasper Quandtmeyer" w:date="2026-11-03T09:00:00Z" w:initials="JQ">'
+        + _para(_line("docx_comment"))
+        + "</w:comment>"
+    )
+    return _docx(
+        body,
+        parts=(("word/comments.xml", _wpart("comments", comment), CT_COMMENTS),),
+        relations=(("rIdComments", R_COMMENTS, "comments.xml"),),
+    )
+
+
+MIXED_CASES: Final[tuple[Case, ...]] = (
+    (
+        "pdf_hints_mixed.pdf",
+        make_pdf_hints_mixed,
+        ("pdf_offpage_negative", "pdf_invisible_tr3", "pdf_hidden_layer", "pdf_info"),
+    ),
+    ("docx_hints_mixed.docx", make_docx_hints_mixed, ("docx_vanish_run", "docx_comment")),
+)
+
+
 # The cases whose picture Pillow renders; --no-images leaves them out without importing Pillow.
 PILLOW_CASES: Final = frozenset(
     {"pdf_ocr_image.pdf", "pdf_ocr_inline.pdf", "pdf_ocr_large.pdf", "docx_image.docx", "odt_image.odt"}
@@ -1707,12 +1771,14 @@ def pillow_present() -> bool:
         return False
 
 
-USAGE: Final = "usage: make_index_fixtures.py [--no-images] <outdir>"
+USAGE: Final = "usage: make_index_fixtures.py [--no-images] [--mixed] <outdir>"
+OPTIONS: Final = frozenset({"--no-images", "--mixed"})
 
 
 def main(argv: list[str]) -> int:
     images = "--no-images" not in argv
-    rest = [arg for arg in argv if arg != "--no-images"]
+    mixed = "--mixed" in argv
+    rest = [arg for arg in argv if arg not in OPTIONS]
     if len(rest) != 1 or rest[0].startswith("-"):
         print(USAGE, file=sys.stderr)
         return 2
@@ -1722,10 +1788,14 @@ def main(argv: list[str]) -> int:
         return 1
     outdir = Path(rest[0])
     made = write_all(outdir, images=images)
+    if mixed:
+        made += _write_cases(outdir, MIXED_CASES)
     names = sorted({name for name, _, _ in made})
     for name in names:
         print(name, (outdir / name).stat().st_size)
     expected = {name for name, _, _ in all_cases()} - (set() if images else PILLOW_CASES)
+    if mixed:
+        expected |= {name for name, _, _ in MIXED_CASES}
     if set(names) != expected:
         print(f"{len(expected - set(names))} files not written, Pillow is missing", file=sys.stderr)
         return 1

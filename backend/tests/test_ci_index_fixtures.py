@@ -727,3 +727,29 @@ def test_the_script_writes_every_case_and_refuses_a_wrong_call(tmp_path: Path) -
     assert len(written) >= 34
     assert clean
     assert builder().main([]) == 2
+
+
+def test_the_mixed_files_of_hints_sh_carry_every_marker_of_their_classes(tmp_path: Path) -> None:
+    module = builder()
+
+    code = module.main(["--no-images", "--mixed", str(tmp_path)])
+    pdf = (tmp_path / "pdf_hints_mixed.pdf").read_bytes()
+    with zipfile.ZipFile(tmp_path / "docx_hints_mixed.docx") as package:
+        document = package.read("word/document.xml").decode("utf-8")
+        comments = package.read("word/comments.xml").decode("utf-8")
+
+    assert code == 0
+    for case in ("pdf_offpage_negative", "pdf_invisible_tr3", "pdf_hidden_layer", "pdf_info"):
+        present = MARKERS[case].encode() in pdf
+        assert present, f"pdf_hints_mixed lacks marker {fingerprint(MARKERS[case])}"
+    # The render mode 3 stays inside q/Q, so the layer line after it is painted normally.
+    assert re.search(rb"q\nBT [^\n]*3 Tr [^\n]*ET\nQ\n/OC /OC1 BDC", pdf) is not None
+    assert b"/OFF [6 0 R]" in pdf
+    assert b"/Info 7 0 R" in pdf
+    vanish = re.search(r"<w:r><w:rPr><w:vanish/></w:rPr><w:t[^>]*>([^<]*)</w:t>", document)
+    hidden_run = vanish is not None and MARKERS["docx_vanish_run"] in vanish.group(1)
+    in_comment = MARKERS["docx_comment"] in comments
+    only_comment = MARKERS["docx_comment"] not in document
+    assert hidden_run, f"docx_hints_mixed: no w:vanish run with {fingerprint(MARKERS['docx_vanish_run'])}"
+    assert in_comment
+    assert only_comment
