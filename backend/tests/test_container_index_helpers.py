@@ -159,7 +159,9 @@ def _odt(content: str, styles: str = "") -> bytes:
     head = f'xmlns:office="{OFFICE}" xmlns:text="{TEXT}" xmlns:draw="{DRAW}" xmlns:xlink="{XLINK}"'
     members = {
         "mimetype": "application/vnd.oasis.opendocument.text",
-        "content.xml": f"<office:document-content {head}><office:body>{content}</office:body></office:document-content>",
+        "content.xml": (
+            f"<office:document-content {head}><office:body>{content}</office:body></office:document-content>"
+        ),
         "styles.xml": f"<office:document-styles {head}>{styles}</office:document-styles>",
     }
     return _zip(members)
@@ -267,16 +269,23 @@ def test_the_median_of_an_odd_and_an_even_count() -> None:
 
 
 def test_the_projection_is_named_as_one() -> None:
-    projection = ocr_projection(page_ms=2000, start_ms=500)
+    # child_ms is the median of a whole OCR child on a page, its start included; start_ms is that start alone.
+    projection = ocr_projection(child_ms=2000, start_ms=500)
     assert PROJECTION_PAGES == 300
     assert projection == {
         "pages": 300,
-        "page_ms": 2000,
+        "child_ms": 2000,
         "start_ms": 500,
-        "projected_s": 750,
+        "projected_s": 600,
+        "start_s": 150,
         "start_share": 0.25,
         "is_projection": True,
     }
+
+
+def test_the_projection_needs_a_measured_child() -> None:
+    with pytest.raises(ValueError, match="measured OCR child"):
+        ocr_projection(child_ms=0, start_ms=0)
 
 
 # -- the fuzzy search of an OCR marker -------------------------------------------------------------
@@ -319,15 +328,15 @@ def _edits(a: str, b: str) -> int:
 @pytest.mark.parametrize(
     "text",
     [
-        "Akte PIIKANARIE7Q4XZ9P0CRBITMAP Ende",
-        "Akte PIIKANARIE7Q4XZ9POCRBlTMAP",
-        "PIIKANARIE7Q4XZ9 POCRBITMAP",
-        "PIIKANAR1E7Q4XZ9P0CRBITMAP",
+        "Akte MUSTERAKTE7Q4XZ9P0CRBITMAP Ende",
+        "Akte MUSTERAKTE7Q4XZ9POCRBlTMAP",
+        "MUSTERAKTE7Q4XZ9 POCRBITMAP",
+        "MUSTERAKT37Q4XZ9P0CRBITMAP",
         "nichts davon",
     ],
 )
 def test_counter_check_the_fuzzy_search_agrees_with_a_brute_force(text: str) -> None:
-    needle = "PIIKANARIE7Q4XZ9POCRBITMAP"
+    needle = "MUSTERAKTE7Q4XZ9POCRBITMAP"
     folded = text.casefold()
     best = min(
         (
@@ -362,7 +371,7 @@ def test_a_box_lies_inside_when_its_centre_does() -> None:
 
 
 def test_special_chars_name_code_points_and_counts_only() -> None:
-    text = "Ra­fﬃela Pfﬂiegert x­"
+    text = "Ra\u00adf\ufb03ela Pf\ufb02iegert\u00a0x\u00ad"
     assert special_chars(text) == {"U+00A0": 1, "U+00AD": 2, "U+FB02": 1, "U+FB03": 1}
     assert special_chars("plain") == {}
 
