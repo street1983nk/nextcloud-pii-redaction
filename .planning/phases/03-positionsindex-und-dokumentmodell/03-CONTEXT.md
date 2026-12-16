@@ -19,6 +19,8 @@ Jedes Dokument bekommt genau einen Positionsindex, auf dem Anzeige, Suche, Erken
 ### OCR-Einbindung (DOC-04)
 - **D-03-02 (Owner 16.12.2026):** Eingebettete Bilder in Text-PDFs werden immer automatisch in den Index aufgenommen, ohne Größenschwelle und ohne Schalter. Ehrliche Fortschrittsanzeige; RAM-Wächter und Ein-Auftrag-Regel aus Phase 2 gelten unverändert. Begründung: Leckrate-0-Regel und "bestes Ergebnis vor Aufwand".
 
+- **D-03-05 (Owner 16.12.2026):** Die OCR gilt auch für Bilder in DOCX/ODT, über deren LibreOffice-Vorschau-PDF (gleiche Strecke wie Text-PDFs). DOC-04 ist damit um diesen Satz erweitert.
+
 ### Index-Lebensdauer (DOC-01)
 - **D-03-03 (Owner 16.12.2026):** Der Index lebt genau so lange wie der Auftrag, im Auftragsspeicher des Backends, und wird mit dem Auftrag gelöscht. Kein Zwischenspeicher über Aufträge hinweg, kein zweiter Aufbewahrungsort für Dokumenttext.
 

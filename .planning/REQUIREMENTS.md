@@ -36,7 +36,7 @@ Quellen: PROJECT.md, research/SUMMARY.md (mit Konfliktauflösung), Spike 06.11.2
 - [ ] **DOC-01**: Ein einziger Positionsindex je Dokument trägt Anzeige, Suche, Erkennung und Schwärzung (PDF Zeichen-Boxen, DOCX/ODT Textstrom mit Quellanker über alle Teile)
 - [ ] **DOC-02**: Text wird normalisiert (Ligaturen, weiche Trennstriche, geschützte Leerzeichen, Nullbreite) und auf Originalpositionen zurückgeführt
 - [ ] **DOC-03**: Unsichtbare Inhalte (unsichtbarer oder weißer Text, ausgeschaltete Ebenen, außerhalb des Seitenbereichs, verborgener Text, nicht angezeigte Kopf- und Fußzeilen, Metadaten) werden erkannt und in der Prüfung als Hinweis gezeigt
-- [ ] **DOC-04**: Bilder in Text-PDFs werden per OCR in die Erkennung einbezogen
+- [ ] **DOC-04**: Bilder in Text-PDFs werden per OCR in die Erkennung einbezogen; ebenso Bilder in DOCX/ODT über deren Vorschau-PDF (Owner-Erweiterung 16.12.2026)
 
 ### Erkennung (DET)
 
