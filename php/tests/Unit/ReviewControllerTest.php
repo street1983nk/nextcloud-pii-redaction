@@ -311,7 +311,9 @@ final class ReviewControllerTest extends TestCase {
 
 		$this->cleanTables();
 		$job = $this->inReview();
-		self::assertSame(Http::STATUS_NOT_FOUND, $this->controller()->pageImage($job->getId(), 2)->getStatus());
+		// pagesTotal is 3: page 4 and page 0 are not pages of the job.
+		self::assertSame(Http::STATUS_NOT_FOUND, $this->controller()->pageImage($job->getId(), 4)->getStatus());
+		self::assertSame(Http::STATUS_NOT_FOUND, $this->controller()->pageImage($job->getId(), 0)->getStatus());
 		$this->signedIn = 'bob';
 		self::assertSame(Http::STATUS_NOT_FOUND, $this->controller()->pageImage($job->getId(), 1)->getStatus());
 		self::assertSame([], $this->pageCalls);
@@ -383,6 +385,195 @@ final class ReviewControllerTest extends TestCase {
 
 		self::assertSame(Http::STATUS_NOT_FOUND, $response->getStatus());
 		self::assertSame(Status::Review, $this->mapper->find($job->getId())->getStatusEnum());
+	}
+
+	// -- page images beyond page 1 (plan 03-10) ---------------------------------
+
+	public function testPageTwoOfThreeComesFromTheContainerWithTheSameGuards(): void {
+		$job = $this->inReview();
+		$this->pagePng = self::PNG;
+
+		$response = $this->controller()->pageImage($job->getId(), 2);
+
+		self::assertSame(Http::STATUS_OK, $response->getStatus());
+		self::assertGuarded($response);
+		self::assertSame([[$job->getId(), 2, 'alice']], $this->pageCalls);
+	}
+
+	public function testTheLastPageIsServedAndTheOneAfterIsNot(): void {
+		$job = $this->inReview();
+		$this->pagePng = self::PNG;
+
+		self::assertSame(Http::STATUS_OK, $this->controller()->pageImage($job->getId(), 3)->getStatus());
+		$after = $this->controller()->pageImage($job->getId(), 4);
+		self::assertSame(Http::STATUS_NOT_FOUND, $after->getStatus());
+		self::assertGuarded($after);
+		self::assertSame([[$job->getId(), 3, 'alice']], $this->pageCalls);
+	}
+
+	public function testPageTwoOfAForeignJobIs404WithoutAContainerCall(): void {
+		$job = $this->inReview();
+		$this->pagePng = self::PNG;
+		$this->signedIn = 'bob';
+
+		$response = $this->controller()->pageImage($job->getId(), 2);
+
+		self::assertSame(Http::STATUS_NOT_FOUND, $response->getStatus());
+		self::assertGuarded($response);
+		self::assertSame([], $this->pageCalls);
+	}
+
+	// -- hints and their acknowledgment (plan 03-10, D-03-01) ---------------
+
+	private const WHITE = ['type' => 'white_text', 'page' => 2, 'rect' => [1000, 2000, 3000, 2500], 'count' => 3];
+	private const PROPS = ['type' => 'document_properties', 'page' => null, 'rect' => null, 'count' => 1];
+
+	private function inReviewWithHints(): Job {
+		$job = $this->inReview();
+		$this->service->recordHints($job, [self::WHITE, self::PROPS]);
+		return $job;
+	}
+
+	private function acknowledgments(int $jobId): int {
+		return count(array_filter(
+			$this->actions($jobId),
+			static fn (string $action): bool => $action === 'hints_acknowledged',
+		));
+	}
+
+	public function testThePageCarriesTheHintsAndTheOpenAcknowledgment(): void {
+		$job = $this->inReviewWithHints();
+
+		$this->controller()->page($job->getId());
+
+		$state = $this->initial();
+		self::assertSame([self::WHITE, self::PROPS], $state['hints']);
+		self::assertFalse($state['hintsAcknowledged']);
+	}
+
+	public function testOutsideReviewThePageCarriesNoHints(): void {
+		$job = $this->started();
+		$this->service->recordHints($job, [self::WHITE]);
+
+		$this->controller()->page($job->getId());
+
+		$state = $this->initial();
+		self::assertSame([], $state['hints']);
+		self::assertFalse($state['hintsAcknowledged']);
+	}
+
+	public function testThePlaceholderWithHintsAndWithoutAcknowledgmentIs409(): void {
+		$job = $this->inReviewWithHints();
+
+		$response = $this->controller()->placeholder($job->getId());
+
+		self::assertSame(Http::STATUS_CONFLICT, $response->getStatus());
+		self::assertSame(['status' => 'review', 'hintsPending' => true], $response->getData());
+		self::assertGuarded($response);
+		self::assertSame(Status::Review, $this->mapper->find($job->getId())->getStatusEnum());
+		self::assertNotContains('placeholder_requested', $this->actions($job->getId()));
+	}
+
+	public function testThePlaceholderAfterTheAcknowledgmentIs202(): void {
+		$job = $this->inReviewWithHints();
+		$this->clock += 5;
+		self::assertSame(Http::STATUS_OK, $this->controller()->hintsSeen($job->getId())->getStatus());
+
+		$response = $this->controller()->placeholder($job->getId());
+
+		self::assertSame(Http::STATUS_ACCEPTED, $response->getStatus());
+		self::assertSame(Status::Approved, $this->mapper->find($job->getId())->getStatusEnum());
+	}
+
+	public function testAnAcknowledgmentOfAnEarlierListDoesNotOpenTheCopy(): void {
+		$job = $this->inReviewWithHints();
+		$this->clock += 5;
+		$this->controller()->hintsSeen($job->getId());
+		// A new analysis stored a new list after the acknowledgment.
+		$this->clock += 60;
+		$this->service->recordHints($job, [self::PROPS]);
+
+		$response = $this->controller()->placeholder($job->getId());
+
+		self::assertSame(Http::STATUS_CONFLICT, $response->getStatus());
+		self::assertSame(['status' => 'review', 'hintsPending' => true], $response->getData());
+		self::assertSame(Status::Review, $this->mapper->find($job->getId())->getStatusEnum());
+
+		// The second acknowledgment, for the new list, is written and counts.
+		$this->clock += 5;
+		self::assertSame(['hintsAcknowledged' => true], $this->controller()->hintsSeen($job->getId())->getData());
+		self::assertSame(2, $this->acknowledgments($job->getId()));
+		self::assertSame(Http::STATUS_ACCEPTED, $this->controller()->placeholder($job->getId())->getStatus());
+	}
+
+	public function testWithoutHintsThePlaceholderNeedsNoAcknowledgment(): void {
+		$job = $this->inReview();
+
+		$response = $this->controller()->placeholder($job->getId());
+
+		self::assertSame(Http::STATUS_ACCEPTED, $response->getStatus());
+		self::assertSame(0, $this->acknowledgments($job->getId()));
+	}
+
+	public function testTheAcknowledgmentIsStoredOnceWithTheUid(): void {
+		$job = $this->inReviewWithHints();
+
+		$first = $this->controller()->hintsSeen($job->getId());
+		$second = $this->controller()->hintsSeen($job->getId());
+
+		self::assertSame(Http::STATUS_OK, $first->getStatus());
+		self::assertSame(['hintsAcknowledged' => true], $first->getData());
+		self::assertGuarded($first);
+		self::assertSame(Http::STATUS_OK, $second->getStatus());
+		self::assertSame(1, $this->acknowledgments($job->getId()));
+
+		$this->controller()->page($job->getId());
+		self::assertTrue($this->initial()['hintsAcknowledged']);
+	}
+
+	public function testTheAcknowledgmentOfAForeignJobIs404(): void {
+		$job = $this->inReviewWithHints();
+		$this->signedIn = 'bob';
+
+		$response = $this->controller()->hintsSeen($job->getId());
+
+		self::assertSame(Http::STATUS_NOT_FOUND, $response->getStatus());
+		self::assertSame([], $response->getData());
+		self::assertSame(0, $this->acknowledgments($job->getId()));
+	}
+
+	public function testTheAcknowledgmentOutsideReviewIs409(): void {
+		$job = $this->started();
+		$this->service->recordHints($job, [self::WHITE]);
+
+		$response = $this->controller()->hintsSeen($job->getId());
+
+		self::assertSame(Http::STATUS_CONFLICT, $response->getStatus());
+		self::assertSame(['status' => 'queued'], $response->getData());
+		self::assertSame(0, $this->acknowledgments($job->getId()));
+	}
+
+	public function testTheAcknowledgmentWithoutHintsIs409(): void {
+		$job = $this->inReview();
+
+		$response = $this->controller()->hintsSeen($job->getId());
+
+		self::assertSame(Http::STATUS_CONFLICT, $response->getStatus());
+		self::assertSame(['status' => 'review', 'hintsPending' => false], $response->getData());
+		self::assertSame(0, $this->acknowledgments($job->getId()));
+	}
+
+	public function testTheAcknowledgmentUnderABlockOrAfterAChangeIsRefused(): void {
+		$job = $this->inReviewWithHints();
+		$this->downloadAllowed = false;
+		self::assertSame(['reason' => 'download_blocked'], $this->controller()->hintsSeen($job->getId())->getData());
+
+		$this->downloadAllowed = true;
+		$this->etag = 'etag-2';
+		$response = $this->controller()->hintsSeen($job->getId());
+		self::assertSame(Http::STATUS_CONFLICT, $response->getStatus());
+		self::assertSame(['reason' => 'original_changed'], $response->getData());
+		self::assertSame(0, $this->acknowledgments($job->getId()));
 	}
 
 	// -- the signature question (D-02-04) ------------------------------------

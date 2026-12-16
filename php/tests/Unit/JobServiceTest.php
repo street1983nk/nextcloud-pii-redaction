@@ -637,6 +637,60 @@ final class JobServiceTest extends TestCase {
 		self::assertTrue($this->service->hintsAcknowledged($job));
 	}
 
+	public function testTheViewCarriesHintsAndAcknowledgmentOnlyInReview(): void {
+		$job = $this->claimed();
+		$hint = ['type' => 'hidden_layer', 'page' => 1, 'rect' => [100, 200, 300, 400], 'count' => 2];
+		$this->service->recordHints($job, [$hint]);
+		$analyzing = $this->service->view($job->getId(), 'alice');
+		self::assertNotNull($analyzing);
+		self::assertSame([], $analyzing['hints']);
+		self::assertFalse($analyzing['hintsAcknowledged']);
+
+		$this->service->toReview($job, 3, 992, 1403);
+		$review = $this->service->view($job->getId(), 'alice');
+		self::assertNotNull($review);
+		self::assertSame([$hint], $review['hints']);
+		self::assertFalse($review['hintsAcknowledged']);
+
+		$this->clock += 5;
+		$this->service->acknowledgeHints($this->reload($job), 'alice');
+		self::assertTrue($this->service->view($job->getId(), 'alice')['hintsAcknowledged'] ?? false);
+	}
+
+	public function testAcknowledgeHintsWritesOneEventPerList(): void {
+		$job = $this->inReview();
+		self::assertFalse($this->service->hasHints($job));
+		$this->service->recordHints($job, [['type' => 'comments', 'page' => null, 'rect' => null, 'count' => 1]]);
+		self::assertTrue($this->service->hasHints($job));
+
+		$this->service->acknowledgeHints($job, 'alice');
+		$this->service->acknowledgeHints($job, 'alice');
+		$count = static fn (array $actions): int => count(array_keys($actions, JobEventMapper::ACTION_HINTS_ACKNOWLEDGED, true));
+		self::assertSame(1, $count($this->actions($job->getId())));
+
+		$this->clock += 60;
+		$this->service->recordHints($job, [['type' => 'attachment', 'page' => null, 'rect' => null, 'count' => 1]]);
+		$this->service->acknowledgeHints($job, 'alice');
+		self::assertSame(2, $count($this->actions($job->getId())));
+	}
+
+	public function testAcknowledgeHintsRefusesAnotherStateAndAnotherUser(): void {
+		$job = $this->claimed();
+		$this->service->recordHints($job, [['type' => 'comments', 'page' => null, 'rect' => null, 'count' => 1]]);
+		try {
+			$this->service->acknowledgeHints($job, 'alice');
+			self::fail('a job outside review took an acknowledgment');
+		} catch (\LogicException) {
+		}
+		$this->service->toReview($job, 3, 992, 1403);
+		try {
+			$this->service->acknowledgeHints($this->reload($job), 'bob');
+			self::fail('another user acknowledged the hints');
+		} catch (\LogicException) {
+		}
+		self::assertNotContains(JobEventMapper::ACTION_HINTS_ACKNOWLEDGED, $this->actions($job->getId()));
+	}
+
 	public function testAnAcknowledgmentInTheSecondOfTheListCounts(): void {
 		$job = $this->claimed();
 		$this->service->recordHints($job, [['type' => 'form_field', 'page' => 1, 'rect' => null, 'count' => 1]]);

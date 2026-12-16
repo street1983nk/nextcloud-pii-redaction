@@ -26,7 +26,8 @@ use OCP\Util;
 use Psr\Log\LoggerInterface;
 
 /**
- * The review page of a job, its page image and the placeholder action
+ * The review page of a job, its page images, the acknowledgment of the
+ * hints (plan 03-10) and the placeholder action
  * (UI-SPEC Fläche 2, RESEARCH Pattern 3).
  *
  * Every route asks JobService::recheckMember first: the caller started the
@@ -111,6 +112,10 @@ final class ReviewController extends Controller {
 			// L-02-07: the note of the dropped owner protection, a bool and
 			// nothing else. No file name, no path, no value from the file.
 			'ownerProtectionDropped' => $view['ownerProtectionDropped'],
+			// Plan 03-10 (D-03-01): kind, page, area and count of each hint,
+			// never content; both fields are empty outside review.
+			'hints' => $blocked ? [] : $view['hints'],
+			'hintsAcknowledged' => !$blocked && $view['hintsAcknowledged'],
 		];
 		if ($name !== null) {
 			$state['fileName'] = $name;
@@ -128,7 +133,8 @@ final class ReviewController extends Controller {
 	/**
 	 * GET /apps/pii_redaction/review/{jobId}/page/{n}
 	 *
-	 * Page 1 of a job in review as PNG. 404 for everything that is not the
+	 * Page n of a job in review as PNG, 1 <= n <= pagesTotal of the job (plan
+	 * 03-10: the jump to the location of a hint). 404 for everything that is not the
 	 * caller's or not there, 409 when the file changed (the job turns stale
 	 * on the spot), 403 under a download block, 502 when the container gives
 	 * no usable image.
@@ -149,11 +155,15 @@ final class ReviewController extends Controller {
 			return self::refusal(Http::STATUS_FORBIDDEN);
 		}
 		$job = $this->jobs->forMember($jobId, $uid);
-		if ($job === null || $job->getStatusEnum() !== Status::Review || $n !== 1) {
+		if ($job === null || $job->getStatusEnum() !== Status::Review) {
+			return self::refusal(Http::STATUS_NOT_FOUND);
+		}
+		$total = $job->getPagesTotal();
+		if ($n < 1 || $total === null || $n > $total) {
 			return self::refusal(Http::STATUS_NOT_FOUND);
 		}
 
-		$png = $this->exApp->page($jobId, 1, $uid);
+		$png = $this->exApp->page($jobId, $n, $uid);
 		if ($png === null) {
 			$this->logger->info('PII Redaction: page image not available', ['jobId' => $jobId]);
 			return self::refusal(Http::STATUS_BAD_GATEWAY);
@@ -188,6 +198,13 @@ final class ReviewController extends Controller {
 		if ($job->getStatusEnum() !== Status::Review) {
 			return self::secured(new JSONResponse(['status' => $job->getStatus()], Http::STATUS_CONFLICT));
 		}
+		// D-03-01, T-03-22: with hints the copy waits for the stored
+		// acknowledgment of the current list. The browser locks the button
+		// as well, but a direct POST must not get past this point.
+		if ($this->jobs->hasHints($job) && !$this->jobs->hintsAcknowledged($job)) {
+			$this->logger->info('PII Redaction: copy refused, hints not acknowledged', ['jobId' => $jobId]);
+			return self::secured(new JSONResponse(['status' => Status::Review->value, 'hintsPending' => true], Http::STATUS_CONFLICT));
+		}
 		if (!$this->exApp->startAllowed()) {
 			return self::conflict(Reason::BackendUnavailable);
 		}
@@ -195,6 +212,43 @@ final class ReviewController extends Controller {
 		$this->jobs->toApproved($job, $uid);
 		$this->events->record($jobId, $uid, JobEventMapper::ACTION_PLACEHOLDER_REQUESTED);
 		return self::secured(new JSONResponse(['status' => Status::Approved->value], Http::STATUS_ACCEPTED));
+	}
+
+	/**
+	 * POST /apps/pii_redaction/review/{jobId}/hints/seen
+	 *
+	 * The initiator acknowledges the hints of the job (D-03-01, T-03-25: an
+	 * event with uid and time). Only in review and only when there are
+	 * hints; a second call on the same list writes nothing. CSRF stays on.
+	 */
+	#[\OCP\AppFramework\Http\Attribute\NoAdminRequired]
+	#[\OCP\AppFramework\Http\Attribute\FrontpageRoute(verb: 'POST', url: '/review/{jobId}/hints/seen', requirements: ['jobId' => '\d+'])]
+	public function hintsSeen(int $jobId): JSONResponse {
+		$uid = $this->uid();
+		$verdict = $uid === null ? null : $this->jobs->recheckMember($jobId, $uid);
+		if ($uid === null || $verdict === null || $verdict === Recheck::Missing) {
+			return self::secured(new JSONResponse([], Http::STATUS_NOT_FOUND));
+		}
+		if ($verdict === Recheck::Changed) {
+			return self::conflict(Reason::OriginalChanged);
+		}
+		if ($verdict === Recheck::DownloadBlocked) {
+			return self::conflict(Reason::DownloadBlocked);
+		}
+		$job = $this->jobs->forMember($jobId, $uid);
+		if ($job === null) {
+			return self::secured(new JSONResponse([], Http::STATUS_NOT_FOUND));
+		}
+		if ($job->getStatusEnum() !== Status::Review) {
+			return self::secured(new JSONResponse(['status' => $job->getStatus()], Http::STATUS_CONFLICT));
+		}
+		if (!$this->jobs->hasHints($job)) {
+			return self::secured(new JSONResponse(['status' => Status::Review->value, 'hintsPending' => false], Http::STATUS_CONFLICT));
+		}
+
+		$this->jobs->acknowledgeHints($job, $uid);
+		$this->logger->info('PII Redaction: hints acknowledged', ['jobId' => $jobId]);
+		return self::secured(new JSONResponse(['hintsAcknowledged' => true], Http::STATUS_OK));
 	}
 
 	/**

@@ -149,9 +149,12 @@ final class JobControllerTest extends TestCase {
 		self::assertSame(Http::STATUS_OK, $response->getStatus());
 		$body = $this->body($response);
 		self::assertSame(
-			['jobId', 'status', 'stage', 'reason', 'ahead', 'pagesDone', 'pagesTotal', 'backendReady', 'outputFileId', 'outputName', 'recheck', 'macrosRemoved', 'signatureConfirmed', 'ownerProtectionDropped'],
+			['jobId', 'status', 'stage', 'reason', 'ahead', 'pagesDone', 'pagesTotal', 'backendReady', 'outputFileId', 'outputName', 'recheck', 'macrosRemoved', 'signatureConfirmed', 'ownerProtectionDropped', 'hints', 'hintsAcknowledged'],
 			array_keys($body),
 		);
+		// Plan 03-10: outside review no hints and no acknowledgment.
+		self::assertSame([], $body['hints']);
+		self::assertFalse($body['hintsAcknowledged']);
 		self::assertSame('queued', $body['status']);
 		self::assertTrue($body['backendReady']);
 		self::assertFalse($body['macrosRemoved']);
@@ -198,6 +201,27 @@ final class JobControllerTest extends TestCase {
 		self::assertFalse($body['macrosRemoved']);
 		self::assertFalse($body['signatureConfirmed']);
 		self::assertNoStore($response);
+	}
+
+	/**
+	 * Plan 03-10: the polling page learns the hints when the job reaches
+	 * review, kind, page, area and count only (T-03-05).
+	 */
+	public function testTheStatusCarriesTheHintsOnlyInReview(): void {
+		$this->controller()->create(42);
+		$claim = $this->mapper->claimNext();
+		self::assertNotNull($claim);
+		$hint = ['type' => 'covered_text', 'page' => 1, 'rect' => [10, 20, 30, 40], 'count' => 2];
+		$this->service->recordHints($claim['job'], [$hint]);
+
+		$analyzing = $this->body($this->controller()->show($claim['job']->getId()));
+		self::assertSame([], $analyzing['hints']);
+		self::assertFalse($analyzing['hintsAcknowledged']);
+
+		$this->service->toReview($claim['job'], 1, 992, 1403);
+		$review = $this->body($this->controller()->show($claim['job']->getId()));
+		self::assertSame([$hint], $review['hints']);
+		self::assertFalse($review['hintsAcknowledged']);
 	}
 
 	public function testTheStatusReportsADownloadBlockAddedAfterTheStart(): void {

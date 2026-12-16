@@ -51,6 +51,9 @@ final class JobController extends Controller {
 		'jobId', 'status', 'stage', 'reason', 'ahead', 'pagesDone', 'pagesTotal',
 		'backendReady', 'outputFileId', 'outputName', 'recheck',
 		'macrosRemoved', 'signatureConfirmed', 'ownerProtectionDropped',
+		// Plan 03-10: kind, page, area and count of each hint and the
+		// acknowledgment flag, filled only in review (T-03-05).
+		'hints', 'hintsAcknowledged',
 	];
 
 	public function __construct(

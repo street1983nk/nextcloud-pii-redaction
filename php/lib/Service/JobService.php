@@ -174,7 +174,7 @@ final class JobService {
 	 * there, not theirs, or the file is no longer readable for them. The
 	 * three cases are one answer, so nothing can be told apart from outside.
 	 *
-	 * @return array{jobId: int, fileId: int, status: string, stage: ?string, reason: ?string, ahead: ?int, pagesDone: ?int, pagesTotal: ?int, backendReady: bool, outputFileId: ?int, outputName: ?string, fileName: ?string, createdAt: int, image: ?array{width: int, height: int}, recheck: string, macrosRemoved: bool, signatureConfirmed: bool, ownerProtectionDropped: bool}|null
+	 * @return array{jobId: int, fileId: int, status: string, stage: ?string, reason: ?string, ahead: ?int, pagesDone: ?int, pagesTotal: ?int, backendReady: bool, outputFileId: ?int, outputName: ?string, fileName: ?string, createdAt: int, image: ?array{width: int, height: int}, recheck: string, macrosRemoved: bool, signatureConfirmed: bool, ownerProtectionDropped: bool, hints: list<array{type: string, page: ?int, rect: ?list<int>, count: int}>, hintsAcknowledged: bool}|null
 	 */
 	public function view(int $jobId, string $uid, ?Recheck $known = null): ?array {
 		$job = $this->forMember($jobId, $uid);
@@ -216,7 +216,36 @@ final class JobService {
 			// in the log until now (T-02-27), so the review page says it too.
 			// Like the two above, the field lives only as an event of the job.
 			'ownerProtectionDropped' => $this->events->hasAction($job->getId(), JobEventMapper::ACTION_OWNER_PROTECTION_DROPPED),
+			// Plan 03-10 (D-03-01): the hints and whether the initiator
+			// acknowledged them, only in review. Each hint carries its kind,
+			// page, area and count, never content (T-03-05). At most
+			// QueueController::MAX_HINTS rows exist, the ack refuses more.
+			'hints' => $status === Status::Review ? $this->hints->findForJob($job->getId()) : [],
+			'hintsAcknowledged' => $status === Status::Review && $this->hintsAcknowledged($job),
 		];
+	}
+
+	/**
+	 * Whether the job has hints the initiator must acknowledge before the
+	 * copy may be created (plan 03-10).
+	 */
+	public function hasHints(Job $job): bool {
+		return $this->hints->countForJob($job->getId()) > 0;
+	}
+
+	/**
+	 * Stores the acknowledgment of the current hints (T-03-25: uid and time
+	 * in the protocol). Decided by hintsAcknowledged, not by hasAction: an
+	 * acknowledgment of an earlier analysis must not stand in for the
+	 * current list. A second click on the same list writes nothing.
+	 */
+	public function acknowledgeHints(Job $job, string $uid): void {
+		$this->expect($job, Status::Review);
+		$this->expectInitiator($job, $uid);
+		if ($this->hintsAcknowledged($job)) {
+			return;
+		}
+		$this->events->record($job->getId(), $uid, JobEventMapper::ACTION_HINTS_ACKNOWLEDGED);
 	}
 
 	/**
@@ -527,7 +556,7 @@ final class JobService {
 
 	private function expectInitiator(Job $job, string $uid): void {
 		if ($uid === '' || $uid !== $job->getInitiatorUid()) {
-			throw new \LogicException('only the initiator decides on the signature');
+			throw new \LogicException('only the initiator decides on the job');
 		}
 	}
 
