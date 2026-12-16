@@ -16,6 +16,7 @@ from typing import Any
 
 import pymupdf
 import pytest
+from pymupdf import mupdf
 
 from pii_redaction_backend.index import pdf
 from pii_redaction_backend.index.model import MAX_HINT_COUNT, Hint, HintType, Origin, Visibility
@@ -529,7 +530,7 @@ def unloadable(data: bytes, number: int) -> bool:
     with pymupdf.open("pdf", data) as document:
         try:
             document.xref_get_key(number, "Type")
-        except pymupdf.mupdf.FzErrorFormat:
+        except mupdf.FzErrorFormat:
             return True
     return False
 
