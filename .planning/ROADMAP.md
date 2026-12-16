@@ -217,7 +217,7 @@ Plans:
 - [x] 03-13-PLAN.md: Runner-Einbindung, Antwortprüfung, Index-Lebensdauer, Server-Grenztor
 - [x] 03-14-PLAN.md: Containerbelege und Profilmessung (Leiter)
 - [ ] 03-15-PLAN.md: Ende-zu-Ende-Lauf der Hinweise, Kanarienregel für den Index
-- [ ] 03-16-PLAN.md: Playwright-Raster und Vertragstor
+- [x] 03-16-PLAN.md: Playwright-Raster und Vertragstor
 - [ ] 03-17-PLAN.md: Push, Messauswertung, Owner-Entscheide, RESIDUAL (Checkpoint)
 - [ ] 03-18-PLAN.md: Gemeinsame UI-Abnahme (Checkpoint)
 **Research flag**: Abbildung DOCX/ODT-Fund auf Vorschau-Kästchen (Tabellen, Silbentrennung, Felder), Verfahren über Nachher-Rendering vorbereiten (Festlegung in Phase 7), Umgang mit unsichtbaren Inhalten.
@@ -422,7 +422,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 →
 |-------|----------------|--------|-----------|
 | 1. Zwei-App-Gerüst und Integrationsbeweis | 21/21 | Complete | 2026-11-15 |
 | 2. Sicherer Dateieingang und Kindprozess-Sandbox | 41/41 | In Progress|  |
-| 3. Positionsindex und Dokumentmodell | 14/18 | In Progress|  |
+| 3. Positionsindex und Dokumentmodell | 15/18 | In Progress|  |
 | 4. Testsatz, Leck-Zoo und Eval-Harness | 0/TBD | Not started | - |
 | 5. Unabhängiger Leck-Prüfer | 0/TBD | Not started | - |
 | 6. Echte Schwärzung Text-PDF | 0/TBD | Not started | - |
