@@ -30,6 +30,7 @@ from pii_redaction_backend.runner import runner
 from pii_redaction_backend.sandbox import probe
 from pii_redaction_backend.store import repo
 from pii_redaction_backend.workers import child, soffice
+from pii_redaction_backend.workers.index_ocr import TESSDATA
 from tests.index_markers import CANARY, MARKERS, fingerprint
 
 TOKEN = "0123456789abcdef0123456789abcdef"  # noqa: S105 - a test value in the shape of a claim token
@@ -157,6 +158,16 @@ class Fake:
         self.verdict: object = None
         self.cleaned: object = None
         self.meta: dict[str, object] | None = None
+        # The index child (plan 03-13): None runs the real workers/index.py on a
+        # PDF and writes a plain ok answer with an index folder for DOCX and ODT
+        # (the fake DOCX of these tests is no document the office reader takes);
+        # otherwise as above. ocr_answers per page; a page without one answers
+        # ok without hints. ocr_errors: the error the OCR child of that page raises.
+        self.index_answer: object = None
+        self.ocr_answers: dict[int, object] = {}
+        self.ocr_errors: dict[int, Exception] = {}
+        # (child, read paths) of every Python child, in order.
+        self.reads: list[tuple[str, tuple[str, ...]]] = []
         self.jail_marks = 0
         # What probe.current() answers for this run: a healthy host, so every
         # test that says nothing about it measures a normal server (L-02-02).
@@ -221,13 +232,24 @@ class Fake:
         # placeholder is a render of no source.
         assert profile == ("render" if name == "placeholder" else name)
         assert write == (str(cwd),)
-        assert all(Path(path).is_relative_to(cwd) for path in read)
+        # The OCR child reads the language data besides the job folder (profile index_ocr).
+        assert all(Path(path).is_relative_to(cwd) or (name, path) == ("index_ocr", TESSDATA) for path in read)
         self.events.append(("child", name, *args[4:]))
+        self.reads.append((name, read))
         if self.child_gate is not None and name == "render":
             await self.child_gate.wait()
         if name in self.child_errors:
             raise self.child_errors[name]
-        if name == "precheck":
+        if name == "index_ocr" and int(args[5]) in self.ocr_errors:
+            raise self.ocr_errors[int(args[5])]
+        if name == "index":
+            self._index(args[4:])
+        elif name == "index_ocr":
+            page = int(args[5])
+            self._answer(
+                Path(args[6]) / f"ocr-{page}.json", self.ocr_answers.get(page, _ocr_answer(page, hints=[], words=0))
+            )
+        elif name == "precheck":
             self._precheck(args[4:])
         elif name == "sanitize":
             self._sanitize(args[4:])
@@ -250,6 +272,18 @@ class Fake:
             path.write_text(answer, encoding="utf-8")
         else:
             _write_json(path, answer)
+
+    def _index(self, argv: list[str]) -> None:
+        outdir = Path(argv[3])
+        if self.index_answer is None and argv[1] == "pdf":
+            from pii_redaction_backend.workers import index
+
+            assert index.main(argv) == 0
+            return
+        (outdir / "index").mkdir()
+        (outdir / "index" / "header.json").write_text("{}", encoding="utf-8")
+        answer = _index_answer(hints=[], ocrPages=[]) if self.index_answer is None else self.index_answer
+        self._answer(outdir / "hints.json", answer)
 
     def _precheck(self, argv: list[str]) -> None:
         if self.verdict is None:
@@ -428,8 +462,9 @@ async def test_analyze_pdf_reports_its_stages_and_acks_review(fake: Fake) -> Non
         ("progress", "checking", None, None),
         ("progress", "rendering", 0, None),
         ("progress", "rendering", 1, 2),
+        ("progress", "indexing", None, None),
     ]
-    assert fake.children() == ["precheck", "render"]
+    assert fake.children() == ["precheck", "render", "index"]
     (ack,) = fake.acks()
     assert ack[1] == "review"
     assert ack[2]["pages_total"] == 2
@@ -471,8 +506,8 @@ async def test_analyze_docx_cleans_then_converts_the_clean_copy(fake: Fake) -> N
     fake.claims = [_claim(expected="docx")]
     await fake.runner().run_once()
 
-    assert fake.stages() == ["fetching", "checking", "converting", "rendering", "rendering"]
-    assert fake.children() == ["precheck", "sanitize", "render"]
+    assert fake.stages() == ["fetching", "checking", "converting", "rendering", "rendering", "indexing"]
+    assert fake.children() == ["precheck", "sanitize", "render", "index"]
     (sanitize,) = [event for event in fake.events if event[:2] == ("child", "sanitize")]
     folder = fake.work_dir(7)
     source, fmt, clean = sanitize[2:5]
@@ -498,7 +533,7 @@ async def test_analyze_odt_runs_the_same_way(fake: Fake) -> None:
     fake.claims = [_claim(expected="odt")]
     await fake.runner().run_once()
 
-    assert fake.children() == ["precheck", "sanitize", "render"]
+    assert fake.children() == ["precheck", "sanitize", "render", "index"]
     assert fake.converted_sources[0].suffix == ".odt"
     assert fake.acks()[0][2]["macros_removed"] is False
 
@@ -600,7 +635,7 @@ async def test_positive_control_a_pdf_still_reaches_review_without_a_layer(fake:
     assert ack[1] == "review"
     assert ack[2]["pages_total"] == 2
     assert fake.fetches == 1
-    assert fake.children() == ["precheck", "render"]
+    assert fake.children() == ["precheck", "render", "index"]
 
 
 async def test_positive_control_a_docx_runs_as_before_with_both_layers_active(fake: Fake) -> None:
@@ -614,7 +649,7 @@ async def test_positive_control_a_docx_runs_as_before_with_both_layers_active(fa
     (ack,) = fake.acks()
     assert ack[1] == "review"
     assert fake.fetches == 1
-    assert fake.children() == ["precheck", "sanitize", "render"]
+    assert fake.children() == ["precheck", "sanitize", "render", "index"]
     assert fake.converted == ["7"]
 
 
@@ -689,7 +724,7 @@ async def test_a_signed_pdf_after_confirmation_takes_the_normal_way(fake: Fake) 
     fake.claims = [_claim(confirmed=True)]
     await fake.runner().run_once()
 
-    assert fake.children() == ["precheck", "render"]
+    assert fake.children() == ["precheck", "render", "index"]
     assert fake.acks()[0][1] == "review"
 
 
@@ -1681,3 +1716,358 @@ def test_read_hints_and_read_ocr_take_what_the_real_children_write(
     # The same answer is not taken for another page.
     with pytest.raises(ValueError, match="page"):
         runner._read_ocr(tmp_path / "ocr-2.json", 1)
+
+
+# -- index and OCR in the analysis (plan 03-13, D-03-02, D-03-03) ---------------------------
+
+
+def _left_in(folder: Path) -> set[str]:
+    """What of the document could still be in the job folder after a job: index, answers, images, meta."""
+    names = {path.name for path in folder.iterdir()} if folder.exists() else set()
+    return {
+        name
+        for name in names
+        if name in {"index", "hints.json", "candidates.json", "meta.json", "pdf"}
+        or (name.startswith(("page-", "ocr-", "src")))
+    }
+
+
+def _ack_hints(fake: Fake) -> list[dict[str, Any]]:
+    (ack,) = fake.acks()
+    assert ack[1] == "review", ack
+    return [hint.to_answer() for hint in ack[2]["hints"]]
+
+
+async def test_analysis_indexes_then_reads_the_image_pages_and_acks_the_hints(fake: Fake) -> None:
+    fake.index_answer = _index_answer(ocrPages=[1, 2])
+    fake.ocr_answers = {2: _ocr_answer(2)}
+    fake.claims = [_claim()]
+    assert await fake.runner().run_once() is True
+
+    assert fake.progress_events()[-5:] == [
+        ("progress", "rendering", 1, 2),
+        ("progress", "indexing", None, None),
+        ("progress", "reading_images", 0, 2),
+        ("progress", "reading_images", 1, 2),
+        ("progress", "reading_images", 2, 2),
+    ]
+    assert fake.stages() == ["fetching", "checking", "rendering", "rendering", "indexing"] + ["reading_images"] * 3
+    assert fake.children() == ["precheck", "render", "index", "index_ocr", "index_ocr"]
+    folder = fake.work_dir(7)
+    (index_call,) = [event for event in fake.events if event[:2] == ("child", "index")]
+    assert index_call[2:] == (str(folder / "src.pdf"), "pdf", "-", str(folder))
+    ocr_calls = [event[2:] for event in fake.events if event[:2] == ("child", "index_ocr")]
+    assert ocr_calls == [(str(folder / "src.pdf"), "1", str(folder)), (str(folder / "src.pdf"), "2", str(folder))]
+    assert [read for name, read in fake.reads if name == "index_ocr"] == [(str(folder / "src.pdf"), TESSDATA)] * 2
+    # Index hints first, OCR hint of page 2 in its place: HintType order, then page.
+    assert _ack_hints(fake) == [
+        _hint_answer(),
+        _hint_answer("document_properties", None),
+        _hint_answer("image_text_ocr", 2, [100, 200, 5000, 6000], 4),
+    ]
+    # Success: the index and the page images stay for the review, the source goes.
+    assert (folder / "index").is_dir()
+    assert (folder / "page-1.png").is_file()
+    assert (folder / "meta.json").is_file()
+    assert not list(folder.glob("src*"))
+    assert not (folder / "pdf").exists()
+
+
+async def test_the_real_index_child_runs_in_the_analysis_and_its_hints_reach_the_ack(fake: Fake) -> None:
+    # Gegenprobe without a hand-made answer: the real workers/index.py on the source.
+    fake.claims = [_claim()]
+    await fake.runner().run_once()
+
+    folder = fake.work_dir(7)
+    raw = json.loads((folder / "hints.json").read_text(encoding="utf-8"))
+    assert raw["ocrPages"] == []
+    assert _ack_hints(fake) == raw["hints"]
+    assert (folder / "index").is_dir()
+    assert "index_ocr" not in fake.children()
+
+
+async def test_without_ocr_pages_there_is_no_reading_images_stage_and_no_ocr_child(fake: Fake) -> None:
+    fake.index_answer = _index_answer(ocrPages=[])
+    fake.claims = [_claim()]
+    await fake.runner().run_once()
+
+    assert "reading_images" not in fake.stages()
+    assert fake.stages()[-1] == "indexing"
+    assert "index_ocr" not in fake.children()
+    assert len(_ack_hints(fake)) == 2
+
+
+async def test_the_docx_index_child_reads_the_original_and_the_preview_never_the_clean_copy(fake: Fake) -> None:
+    fake.source = _docx_bytes()
+    fake.verdict = _docx_verdict()
+    fake.cleaned = _cleaned()
+    fake.index_answer = _index_answer(ocrPages=[3])
+    fake.claims = [_claim(expected="docx")]
+    await fake.runner().run_once()
+
+    folder = fake.work_dir(7)
+    preview = folder / "pdf" / "src-clean.pdf"
+    (index_call,) = [event for event in fake.events if event[:2] == ("child", "index")]
+    assert index_call[2:] == (str(folder / "src.docx"), "docx", str(preview), str(folder))
+    (index_read,) = [read for name, read in fake.reads if name == "index"]
+    assert index_read == (str(folder / "src.docx"), str(preview))
+    assert not any("src-clean.docx" in path for path in index_read)
+    # The OCR child reads the preview, the PDF the review page shows.
+    (ocr_call,) = [event for event in fake.events if event[:2] == ("child", "index_ocr")]
+    assert ocr_call[2:] == (str(preview), "3", str(folder))
+    assert fake.acks()[0][1] == "review"
+    assert not list(folder.glob("src*"))
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(child.ChildFailed(2), id="exit-2"),
+        pytest.param(child.ChildTimeout(), id="wall-clock"),
+        pytest.param(child.ChildFailed(-SIGXCPU), id="rlimit-cpu-sigxcpu"),
+        pytest.param(child.ChildFailed(-9), id="sigkill-oom-or-cpu"),
+        pytest.param(child.ChildFailed(-6), id="abort-under-rlimit-as"),
+        pytest.param(child.ChildFailed(1), id="memoryerror-exit-1"),
+    ],
+)
+async def test_a_failed_index_child_ends_with_index_failed_and_leaves_nothing_of_the_document(
+    fake: Fake, error: Exception
+) -> None:
+    fake.child_errors = {"index": error}
+    fake.claims = [_claim()]
+    await fake.runner().run_once()
+
+    assert fake.acks() == [("ack", "failed", {"reason": Reason.INDEX_FAILED})]
+    folder = fake.work_dir(7)
+    assert _left_in(folder) == set()
+    assert "index_ocr" not in fake.children()
+    assert fake.jail_marks == 0
+
+
+async def test_index_failure_cleanup_takes_what_the_child_left_behind(fake: Fake) -> None:
+    # The child wrote its index and answers, then the answer turns out broken.
+    fake.index_answer = _index_answer(ocrPages=[5])  # page 5 of a 2 page document
+    fake.claims = [_claim()]
+    await fake.runner().run_once()
+
+    assert fake.acks() == [("ack", "failed", {"reason": Reason.INDEX_FAILED})]
+    assert _left_in(fake.work_dir(7)) == set()
+
+
+async def test_fail_removes_index_answers_images_and_meta(tmp_path: Path) -> None:
+    folder = tmp_path / "job"
+    folder.mkdir()
+    (folder / "index").mkdir()
+    (folder / "index" / "units.bin").write_bytes(b"x")
+    for name in ("hints.json", "hints.json.tmp", "ocr-1.json", "ocr-12.json.tmp", "candidates.json"):
+        (folder / name).write_text("{}", encoding="utf-8")
+    for name in ("page-1.png", "page-300.png", "meta.json", "src.pdf"):
+        (folder / name).write_bytes(b"x")
+    (folder / "verdict.json").write_text("{}", encoding="utf-8")
+    runner._remove_index(folder)
+    runner._remove_sources(folder)
+
+    # Gegenprobe by listing, not by the patterns of _remove_index: only the
+    # closed answers of precheck and sanitize stay (words, no document content).
+    assert sorted(path.name for path in folder.iterdir()) == ["verdict.json"]
+
+
+async def test_exit_71_of_the_index_child_is_protection_broken(fake: Fake) -> None:
+    fake.child_errors = {"index": child.ChildFailed(71)}
+    fake.claims = [_claim()]
+    await fake.runner().run_once()
+
+    assert fake.acks() == [("ack", "failed", {"reason": Reason.PROTECTION_BROKEN})]
+    assert fake.jail_marks == 1
+    assert _left_in(fake.work_dir(7)) == set()
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "missing",
+        "not json",
+        _index_answer(verdict="failed"),
+        _index_answer(hints=[_hint_answer(page=9)]),
+        _index_answer(chars="many"),
+    ],
+)
+async def test_a_broken_index_answer_is_index_failed(fake: Fake, answer: object) -> None:
+    fake.index_answer = answer
+    fake.claims = [_claim()]
+    await fake.runner().run_once()
+
+    assert fake.acks() == [("ack", "failed", {"reason": Reason.INDEX_FAILED})]
+    assert _left_in(fake.work_dir(7)) == set()
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(child.ChildTimeout(), id="wall-clock"),
+        pytest.param(child.ChildFailed(-9), id="sigkill"),
+        pytest.param(child.ChildFailed(-SIGXCPU), id="sigxcpu"),
+        pytest.param(child.ChildFailed(2), id="exit-2"),
+        pytest.param(child.ChildFailed(-6), id="abort"),
+    ],
+)
+async def test_an_ocr_child_that_ends_hard_becomes_image_text_unread_and_the_job_goes_on(
+    fake: Fake, error: Exception
+) -> None:
+    fake.index_answer = _index_answer(hints=[], ocrPages=[1, 2])
+    fake.ocr_answers = {1: _ocr_answer(1, hints=[_hint_answer("ocr_low_resolution", 1)], words=3)}
+    fake.ocr_errors = {2: error}
+    fake.claims = [_claim()]
+    await fake.runner().run_once()
+
+    assert _ack_hints(fake) == [
+        _hint_answer("image_text_unread", 2),
+        _hint_answer("ocr_low_resolution", 1),
+    ]
+    assert fake.stages()[-3:] == ["reading_images"] * 3
+    assert fake.progress_events()[-1] == ("progress", "reading_images", 2, 2)
+    assert fake.jail_marks == 0
+
+
+@pytest.mark.parametrize(
+    "answer",
+    ["missing", "not json", _ocr_answer(2, hints=[_hint_answer("white_text", 2)]), _ocr_answer(1)],
+)
+async def test_a_broken_ocr_answer_becomes_image_text_unread(fake: Fake, answer: object) -> None:
+    fake.index_answer = _index_answer(hints=[], ocrPages=[2])
+    fake.ocr_answers = {2: answer}
+    fake.claims = [_claim()]
+    await fake.runner().run_once()
+
+    assert _ack_hints(fake) == [_hint_answer("image_text_unread", 2)]
+
+
+async def test_exit_71_of_an_ocr_child_is_protection_broken(fake: Fake) -> None:
+    fake.index_answer = _index_answer(ocrPages=[1, 2])
+    fake.ocr_errors = {1: child.ChildFailed(71)}
+    fake.claims = [_claim()]
+    await fake.runner().run_once()
+
+    assert fake.acks() == [("ack", "failed", {"reason": Reason.PROTECTION_BROKEN})]
+    assert fake.jail_marks == 1
+    # No OCR on page 2 without a layer of the jail.
+    assert fake.children().count("index_ocr") == 1
+    assert _left_in(fake.work_dir(7)) == set()
+
+
+async def test_many_ocr_hints_are_merged_within_the_cap(fake: Fake) -> None:
+    pages = list(range(1, 3))
+    fake.index_answer = _index_answer(hints=[_hint_answer(page=page) for page in pages] * 100, ocrPages=pages)
+    fake.ocr_answers = {
+        page: _ocr_answer(
+            page, hints=[_hint_answer("image_text_ocr", page, [n, n, n + 1, n + 1], 1) for n in range(150)]
+        )
+        for page in pages
+    }
+    fake.claims = [_claim()]
+    await fake.runner().run_once()
+
+    hints = _ack_hints(fake)
+    assert len(hints) <= MAX_HINTS
+    totals: dict[str, int] = {}
+    for hint in hints:
+        totals[hint["type"]] = totals.get(hint["type"], 0) + hint["count"]
+    assert totals == {"white_text": 200, "image_text_ocr": 300}
+
+
+async def test_an_abort_after_the_index_step_removes_the_folder(fake: Fake) -> None:
+    fake.index_answer = _index_answer(ocrPages=[1, 2])
+    fake.claims = [_claim()]
+
+    async def refuse_reading(
+        _client: object, _job: nc.Claim, stage: Stage, done: int | None, total: int | None
+    ) -> nc.Outcome:
+        fake.events.append(("progress", stage.value, done, total))
+        return nc.Outcome.REFUSED if stage is Stage.READING_IMAGES and done == 1 else nc.Outcome.OK
+
+    worker = fake.runner(progress=refuse_reading)
+    await worker.run_once()
+
+    assert fake.acks() == []
+    assert not fake.work_dir(7).exists()
+    assert fake.children().count("index_ocr") == 1
+
+
+async def test_purge_after_a_review_removes_the_index_with_the_folder(fake: Fake) -> None:
+    fake.index_answer = _index_answer(ocrPages=[1])
+    fake.claims = [_claim(), _claim(Task.PURGE)]
+    worker = fake.runner()
+    await worker.run_once()
+    folder = fake.work_dir(7)
+    assert (folder / "index").is_dir()
+    await worker.run_once()
+
+    assert not folder.exists()
+    assert fake.acks()[-1][1] == "purged"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(child.ChildTimeout(), id="wall-clock"),
+        pytest.param(child.ChildFailed(-SIGXCPU), id="sigxcpu"),
+        pytest.param(child.ChildFailed(-9), id="sigkill"),
+        pytest.param(child.ChildFailed(128 + 9), id="exit-137"),
+        pytest.param(child.ChildFailed(-6), id="sigabrt"),
+        pytest.param(child.ChildFailed(1), id="exit-1"),
+        pytest.param(child.ChildFailed(2), id="exit-2"),
+        pytest.param(child.ChildFailed(-SIGXFSZ), id="sigxfsz"),
+    ],
+)
+def test_child_failure_reason_of_the_index_child_is_index_failed(error: Exception) -> None:
+    assert runner._child_failure_reason("index", error) is Reason.INDEX_FAILED
+    # The OCR child gets no word of its own: the caller makes image_text_unread of it.
+    assert runner._child_failure_reason("index_ocr", error) is None
+
+
+def test_child_failure_reason_exit_71_stays_protection_broken_for_both_index_children() -> None:
+    assert runner._child_failure_reason("index", child.ChildFailed(71)) is Reason.PROTECTION_BROKEN
+    assert runner._child_failure_reason("index_ocr", child.ChildFailed(71)) is Reason.PROTECTION_BROKEN
+
+
+@pytest.mark.parametrize(
+    ("kind", "error", "reason"),
+    [
+        ("render", child.ChildTimeout(), Reason.RENDER_FAILED),
+        ("render", child.ChildFailed(-9), Reason.RENDER_FAILED),
+        ("render", child.ChildFailed(2), Reason.RENDER_FAILED),
+        ("soffice", child.ChildTimeout(), Reason.RENDER_TIMEOUT),
+        ("soffice", child.ChildFailed(-9), Reason.RENDER_FAILED),
+        ("soffice", child.ChildFailed(-9, cpu_s=125.0), Reason.RENDER_TIMEOUT),
+        ("soffice", child.ChildFailed(-SIGXCPU), Reason.RENDER_TIMEOUT),
+        ("precheck", child.ChildTimeout(), Reason.TOO_LARGE),
+        ("precheck", child.ChildFailed(-SIGXFSZ), Reason.TOO_LARGE),
+        ("precheck", child.ChildFailed(2), Reason.DAMAGED),
+        ("sanitize", child.ChildFailed(-SIGXCPU), Reason.TOO_LARGE),
+        ("sanitize", child.ChildFailed(-9), Reason.DAMAGED),
+        ("render", child.ChildFailed(71), Reason.PROTECTION_BROKEN),
+        ("soffice", child.ChildFailed(71), Reason.PROTECTION_BROKEN),
+    ],
+)
+def test_child_failure_reason_regression_of_the_other_children(kind: str, error: Exception, reason: Reason) -> None:
+    assert runner._child_failure_reason(kind, error) is reason
+
+
+def test_the_ocr_answer_name_is_the_one_of_the_child() -> None:
+    from pii_redaction_backend.workers import index_ocr
+
+    assert runner.ocr_answer_name(7) == index_ocr.answer_name(7) == "ocr-7.json"
+
+
+async def test_reading_images_counts_do_not_overwrite_the_page_total_of_the_state_row(fake: Fake) -> None:
+    # reading_images counts pages with images (here 1), the state row keeps the document pages (2).
+    fake.index_answer = _index_answer(ocrPages=[2])
+    fake.claims = [_claim()]
+    await fake.runner().run_once()
+
+    assert ("progress", "reading_images", 1, 1) in fake.progress_events()
+    db = repo.connect(fake.state_db())
+    row = repo.get_job(db, 7)
+    db.close()
+    assert row is not None
+    assert row["pages_total"] == 2
