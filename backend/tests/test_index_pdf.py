@@ -434,6 +434,7 @@ def test_a_replacement_character_makes_a_page_an_ocr_candidate() -> None:
     # a page without image and without drawing, once with and once without U+FFFD in its text.
     class Page:
         def get_image_info(self, *, xrefs: bool) -> list[Any]:
+            assert xrefs
             return []
 
     log = pdf._Log(texts=[], paints=[], drawn=False)
