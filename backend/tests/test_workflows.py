@@ -871,6 +871,9 @@ SANDBOX_NEEDS = (
     # layer of this build may be called a growth (plan 02-35, L-02-13).
     "docker image history",
     "IMAGE-LAYER",
+    # The index fixtures of phase 3 come from the runner like the corpus (plan 03-14).
+    "make_index_fixtures",
+    "PII_INDEX_FIXTURES",
 )
 _TOLERANCE = (
     "|| true",
@@ -945,6 +948,70 @@ def test_self_the_sandbox_rules_fire_without_the_layer_step() -> None:
 
     assert LAYER_STEP not in without
     assert sorted(sandbox_problems(without)) == ["missing 'IMAGE-LAYER'", "missing 'docker image history'"]
+
+
+# -- sandbox.yml: the index fixtures of phase 3 (plan 03-14) ---------------------------------
+
+INDEX_STEP = "      - name: Make the index fixtures"
+SERVER_STEP = "      - name: Start the server as PID 1 without a network"
+INDEX_MAKE = "pii-sandbox:test -I /ci/make_index_fixtures.py /out"
+INDEX_CI_MOUNT = '-v "${GITHUB_WORKSPACE}/ci:/ci:ro"'
+INDEX_MOUNT = '-v "${INDEX_FIXTURES}:/index-fixtures:ro"'
+INDEX_ENV = "-e PII_INDEX_FIXTURES=/index-fixtures"
+
+
+def index_fixture_problems(source: str) -> list[str]:
+    """The fixtures of ci/make_index_fixtures.py: made in the test image before the server starts, mounted read only."""
+    found: list[str] = []
+    if INDEX_STEP not in source:
+        return ["no step makes the index fixtures"]
+    step = source.partition(INDEX_STEP)[2].partition("\n      - name: ")[0]
+    if INDEX_MAKE not in step:
+        found.append("the step does not run make_index_fixtures.py in the test image")
+    if INDEX_CI_MOUNT not in step:
+        found.append("ci/ is not mounted read only into the fixture run")
+    if "--network none" not in step:
+        found.append("the fixture run has a network")
+    if source.index(INDEX_STEP) > source.index(SERVER_STEP):
+        found.append("the fixtures are made after the server started")
+    server = source.partition(SERVER_STEP)[2].partition("\n      - name: ")[0]
+    if INDEX_MOUNT not in server:
+        found.append("sbx does not mount the index fixtures read only")
+    runs = [line for line in source.splitlines() if "docker exec" in line and "/app/tests\n" in line + "\n"]
+    if not runs or any(INDEX_ENV not in line for line in runs):
+        found.append("the container run does not name PII_INDEX_FIXTURES")
+    return found
+
+
+def test_the_index_fixtures_are_made_and_mounted() -> None:
+    assert index_fixture_problems(SANDBOX.read_text(encoding="utf-8")) == []
+
+
+def test_self_the_index_fixture_rules_fire_without_the_step() -> None:
+    source = SANDBOX.read_text(encoding="utf-8")
+    head, _, rest = source.partition(INDEX_STEP)
+    without = head + "      - name: " + rest.partition("\n      - name: ")[2]
+    assert INDEX_STEP not in without
+    assert index_fixture_problems(without) == ["no step makes the index fixtures"]
+    assert "missing 'make_index_fixtures'" in sandbox_problems(without)
+
+
+def test_self_the_index_fixture_rules_fire_on_each_part() -> None:
+    source = SANDBOX.read_text(encoding="utf-8")
+    writable = source.replace(INDEX_CI_MOUNT, '-v "${GITHUB_WORKSPACE}/ci:/ci"')
+    assert index_fixture_problems(writable) == ["ci/ is not mounted read only into the fixture run"]
+    unmounted = source.replace(INDEX_MOUNT, "")
+    assert index_fixture_problems(unmounted) == ["sbx does not mount the index fixtures read only"]
+    unnamed = source.replace(INDEX_ENV + " ", "")
+    assert index_fixture_problems(unnamed) == ["the container run does not name PII_INDEX_FIXTURES"]
+    head, step, rest = source.partition(INDEX_STEP)
+    body, sep, tail = rest.partition("\n      - name: ")
+    networked = head + step + body.replace("--network none", "--network bridge") + sep + tail
+    assert index_fixture_problems(networked) == ["the fixture run has a network"]
+    collect = "      - name: Collect the measurements"
+    removed = head + sep.lstrip("\n") + tail
+    moved = removed.replace(collect, step + body + "\n" + collect, 1)
+    assert index_fixture_problems(moved) == ["the fixtures are made after the server started"]
 
 
 CORPUS_MOUNT = '-v "${CORPUS}:/corpus:ro"'
