@@ -24,15 +24,16 @@ from xml.etree import ElementTree as ET
 import pytest
 
 from tests.index_markers import fingerprint
+from tests.test_container_detect_memory import GRID_MIB
 from tests.test_container_index import (
     DROPPED_SIGNAL,
-    GRID_MIB,
     INDEX_GRID_MIB,
     INDEX_PAGES,
     LADDER_FACTORS,
     OCR_PAGE_LIMIT,
     PROJECTION_PAGES,
     box_inside,
+    candidate_shares,
     false_alarms,
     fuzzy_hit,
     image_dropped,
@@ -355,6 +356,36 @@ def test_counter_check_the_fuzzy_search_agrees_with_a_brute_force(text: str) -> 
         assert found is None
 
 
+# -- the candidate list of 03-07 as counts --------------------------------------------------------
+
+
+def test_candidate_shares_count_one_several_and_none() -> None:
+    data = {
+        "paragraphs": [
+            [0, 0, 10, [[1, 0, 1, 10, 1.0]]],
+            [0, 11, 20, []],
+            [1, 0, 30, [[1, 0, 1, 5, 1.0], [2, 0, 2, 5, 0.9]]],
+        ],
+        "unmatched": 1,
+        "too_short": 0,
+        "ambiguous": 0,
+    }
+    assert candidate_shares(data) == {
+        "paragraphs": 3,
+        "one": 1,
+        "several": 1,
+        "none": 1,
+        "unmatched": 1,
+        "too_short": 0,
+        "ambiguous": 0,
+    }
+
+
+def test_candidate_shares_refuse_a_list_without_paragraphs() -> None:
+    with pytest.raises(ValueError, match="no candidate list"):
+        candidate_shares({"unmatched": 0})
+
+
 # -- the place of an OCR word ------------------------------------------------------------------
 
 
@@ -393,11 +424,24 @@ def test_the_container_module_names_markers_only_through_fingerprint() -> None:
         "record_measurement('l_03_x', {'m': marker('pdf_base')})",
         "pytest.fail(f'{needle} missing')",
         "_say(capsys, f'{needle}')",
+        "assert found, str(needle)",
+        "assert found, ' '.join([needle])",
     ],
 )
 def test_self_marker_leaks_fire(line: str) -> None:
     source = f"def test_x():\n    needle = marker('pdf_base')\n    {line}\n"
     assert marker_leaks(source) != []
+
+
+def test_self_a_value_computed_from_a_marker_is_no_marker() -> None:
+    # A hit, a count or an index found with the marker carries no marker text.
+    source = (
+        "def test_x():\n"
+        "    needle = marker('pdf_base')\n"
+        "    hit = fuzzy_hit(text, needle)\n"
+        "    assert hit, f'{hit} {len(needle)}'\n"
+    )
+    assert marker_leaks(source) == []
 
 
 def test_self_marker_leaks_keep_the_fingerprint() -> None:
