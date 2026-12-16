@@ -22,9 +22,18 @@ Decisions:
 - Annotations: every annotation except Popup (it belongs to its parent) and
   Widget reports annotation_text with page and rectangle; a FileAttachment
   reports attachment. A widget with a value reports form_field.
+- An object number without an xref entry (below /Size, in no subsection;
+  1800107.pdf of the real corpus) makes pymupdf raise FzErrorFormat on every
+  read. Nothing loads such an object: no viewer shows it and a rewrite drops
+  it. The Info and XMP counts skip it, its hint lapses, the index goes on;
+  every loadable object still reports. Only this error is caught: a damaged
+  object with an entry raises FzErrorSyntax and still ends the index
+  (fail closed, measured by hand).
 """
 
 from typing import Any, Final
+
+from pymupdf import mupdf
 
 from pii_redaction_backend.index.geometry import display_fraction
 from pii_redaction_backend.index.model import MAX_HINT_COUNT, Hint, HintType, PageInfo
@@ -106,8 +115,12 @@ def _info_count(document: Any) -> int:
     if kind != "xref":
         return 0
     xref = int(value.split()[0])
+    try:
+        keys = document.xref_get_keys(xref)
+    except mupdf.FzErrorFormat:  # no xref entry: nothing loads it
+        return 0
     count = 0
-    for key in document.xref_get_keys(xref):
+    for key in keys:
         if key in NEUTRAL_INFO:
             continue
         key_kind, key_value = document.xref_get_key(xref, key)
@@ -120,7 +133,11 @@ def _info_count(document: Any) -> int:
 def _xmp_count(document: Any) -> int:
     count = 0
     for xref in range(1, document.xref_length()):
-        if document.xref_get_key(xref, "Type") != ("name", "/Metadata") or not document.xref_is_stream(xref):
+        try:
+            kind = document.xref_get_key(xref, "Type")
+        except mupdf.FzErrorFormat:  # no xref entry: nothing loads it
+            continue
+        if kind != ("name", "/Metadata") or not document.xref_is_stream(xref):
             continue
         if xmp_reports(document.xref_stream(xref) or b""):
             count += 1
