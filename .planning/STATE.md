@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 03-05-PLAN.md
-last_updated: "2026-12-16T09:45:00.000Z"
-last_activity: "2026-12-16: 03-05 komplett, lokal committet, kein Push"
+stopped_at: Completed 03-06-PLAN.md
+last_updated: "2026-12-16T11:30:00.000Z"
+last_activity: "2026-12-16: 03-06 komplett, lokal committet, kein Push"
 progress:
   total_phases: 15
   completed_phases: 2
   total_plans: 80
-  completed_plans: 67
+  completed_plans: 68
   percent: 13
 ---
 
@@ -26,11 +26,11 @@ See: .planning/PROJECT.md (updated 2026-11-07)
 ## Current Position
 
 Phase: 3 of 15 (Positionsindex und Dokumentmodell)
-Plan: 6 of 18 in current phase (03-01 bis 03-05 abgeschlossen)
-Status: Ready to execute; 03-05 komplett: geometry.py (areas_for_span als einzige Flächenfunktion, to_display mit Drehung an einer Stelle, display_fraction) und store.py (Spaltenablage 0700/0600, UTF-32LE-.chr, MAX_INDEX_BYTES, load mit Ablehnungen, append_unit mit atomarem Kopf-Austausch). DOC-03 bleibt offen bis zum Phasenabschluss. Nächster Schritt: 03-06.
-Last activity: 2026-12-16: 03-05 komplett, lokal committet, kein Push
+Plan: 7 of 18 in current phase (03-01 bis 03-06 abgeschlossen)
+Status: Ready to execute; 03-06 komplett: office.py (office_units mit Anker auf das Original über alle Teile, Rundweg belegt; office_hints für comments, tracked_changes, document_properties, embedded_object, alt_text, field_code, hidden_part ohne Text und Lage). DOC-03 bleibt offen bis zum Phasenabschluss. Nächster Schritt: 03-07.
+Last activity: 2026-12-16: 03-06 komplett, lokal committet, kein Push
 
-Progress: [████████░░] 83%
+Progress: [████████░░] 85%
 
 ## Performance Metrics
 
@@ -87,6 +87,7 @@ Progress: [████████░░] 83%
 | Phase 03 P03 | 30 min | 2 tasks | 1 files |
 | Phase 03 P04 | 15 min | 2 tasks | 7 files |
 | Phase 03 P05 | ca. 45 min | 1 tasks | 4 files |
+| Phase 03 P06 | ca. 60 min | 2 tasks | 2 files |
 
 ## Accumulated Context
 
@@ -153,6 +154,9 @@ Recent decisions affecting current work:
 - [Phase 03-05]: PageInfo.width_pt/height_pt sind die ungedrehten CropBox-Maße (03-09 füllt aus page.cropbox, nicht page.rect); die Anzeige rechnet nur to_display mit PageInfo.matrix
 - [Phase 03-05]: Index-Kopf hat zusätzlich slots (Slot-Namen text, tail, @attr), der Slot-Code in .anc zeigt darauf; Zeilengrenze im Index ist ein Zeichen mit NaN-Box
 - [Phase 03-05]: Breite-0-Fläche weitet auf das nächste breite Zeichen derselben Zeile (links zuerst), sonst halbe Boxhöhe, mindestens 1 pt; OCR-Zeichen weiten auf die ganze Wortbox
+- [Phase 03-06]: DOCX/ODT-Anker auf das Original; XmlUnit.elements = Position in element_table(root) (list(root.iter())), für tail-Zeichen das Elternelement; synthetische Zeichen und Zeilengrenzen mit offset None
+- [Phase 03-06]: Unbekannte XML-Teile (auch per Markup-Erkennung) werden gelesen, ein nicht parsbarer beendet den Lauf; in fremden Namensräumen geht jeder Attributwert in den Strom
+- [Phase 03-06]: CLASS_HINTS bestätigt (sdt alias/tag und ODF-Feldwerte als field_code, bedingter Text nur falscher Zweig als hidden_text in 03-07); document_properties zählt auch Freitextfelder, hidden_part zählt Vorschaubilder und Teile ohne Beziehung
 
 ### Pending Todos
 
@@ -176,9 +180,9 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-12-16T09:45:00.000Z
-Stopped at: Completed 03-05-PLAN.md
-Resume file: .planning/phases/03-positionsindex-und-dokumentmodell/03-05-SUMMARY.md
+Last session: 2026-12-16T11:30:00.000Z
+Stopped at: Completed 03-06-PLAN.md
+Resume file: .planning/phases/03-positionsindex-und-dokumentmodell/03-06-SUMMARY.md
 
 ## Quick Tasks Completed
 
