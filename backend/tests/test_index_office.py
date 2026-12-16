@@ -11,6 +11,7 @@ not by the depth-first walk of office.py; the coverage test counts the text of
 every part with xml.etree.ElementTree, a parser office.py never uses.
 """
 
+import dataclasses
 import io
 import zipfile
 from collections.abc import Iterator
@@ -23,10 +24,10 @@ import pytest
 from lxml import etree  # pyright: ignore[reportAttributeAccessIssue] - compiled module, no stubs pinned
 
 from pii_redaction_backend.index import office
-from pii_redaction_backend.index.model import Anchor
+from pii_redaction_backend.index.model import Anchor, Hint, HintType
 from pii_redaction_backend.intake.xmlcheck import make_parser
 from tests.conftest import ci_module
-from tests.index_markers import CANARY, MARKERS, SYNTHETIC_TEXT, fingerprint
+from tests.index_markers import CANARY, CLASS_HINTS, MARKERS, SYNTHETIC_TEXT, fingerprint
 
 OFFICE_SOURCE = Path(office.__file__)
 XML_PARTS = (".xml", ".rels")
@@ -325,3 +326,134 @@ def test_office_reads_xml_only_through_the_one_parser() -> None:
     assert source.count("XMLParser(") == 0
     assert "parse_part" in source
     assert "xmlcheck" in source
+
+
+# -- Task 2: metadata and part hints -----------------------------------------------------------
+
+# The hint words this plan reports; the display words (hidden_text, white_text, tiny_text,
+# unused_header_footer) are plan 03-07, image_text_ocr is the OCR path.
+PLAN_WORDS = frozenset(
+    {"comments", "tracked_changes", "document_properties", "embedded_object", "alt_text", "field_code", "hidden_part"}
+)
+# Word -> (files that must report it, counterpart files of the same construction that must not).
+POSITIVE_AND_COUNTERPART = {
+    "comments": (("docx_comment.docx", "odt_annotation.odt"), ("docx_props_neutral.docx", "odt_meta_neutral.odt")),
+    "tracked_changes": (
+        ("docx_tracked_delete.docx", "odt_tracked_delete.odt"),
+        ("docx_props_neutral.docx", "odt_meta_neutral.odt"),
+    ),
+    "document_properties": (
+        ("docx_properties.docx", "docx_people.docx", "odt_meta_creator.odt"),
+        ("docx_props_neutral.docx", "odt_meta_neutral.odt"),
+    ),
+    "embedded_object": (("docx_ole.docx",), ("docx_image.docx", "docx_alt_text.docx")),
+    "alt_text": (("docx_alt_text.docx", "odt_svg.odt"), ("docx_image.docx", "odt_text_box.odt")),
+    "field_code": (
+        ("docx_field_simple.docx", "docx_field_instr.docx", "docx_sdt.docx", "odt_variable.odt"),
+        ("docx_props_neutral.docx", "odt_hidden_text.odt", "odt_conditional.odt"),
+    ),
+    "hidden_part": (
+        ("docx_glossary.docx", "docx_custom_xml.docx", "docx_doc_var.docx"),
+        ("docx_header_even.docx", "docx_props_neutral.docx"),
+    ),
+}
+
+
+def _words(result: Any) -> set[str]:
+    return {hint.type.value for hint in result.hints}
+
+
+def _count(result: Any, word: str) -> int:
+    return sum(hint.count for hint in result.hints if hint.type.value == word)
+
+
+def test_every_office_word_of_class_hints_is_a_hint_type() -> None:
+
+    words = {word for case, word in CLASS_HINTS.items() if case.startswith(("docx_", "odt_"))}
+    assert words <= {member.value for member in HintType}
+    assert words >= PLAN_WORDS
+
+
+def test_each_fixture_reports_exactly_the_plan_words_its_classes_expect(
+    made: tuple[Path, list[tuple[str, str, str]]], results: dict[str, Any]
+) -> None:
+
+    _, cases = made
+    expected: dict[str, set[str]] = {}
+    for name, case, _marker in cases:
+        word = CLASS_HINTS.get(case)
+        expected.setdefault(name, set())
+        if word in PLAN_WORDS:
+            expected[name].add(word)
+    for name, words in expected.items():
+        got = _words(results[name]) & PLAN_WORDS
+        assert got == words, f"{name}: reported {sorted(got)}, expected {sorted(words)}"
+
+
+@pytest.mark.parametrize("word", sorted(POSITIVE_AND_COUNTERPART))
+def test_hint_positive_and_counterpart(word: str, results: dict[str, Any]) -> None:
+    positives, counterparts = POSITIVE_AND_COUNTERPART[word]
+    for name in positives:
+        assert word in _words(results[name]), f"{word} missing in {name}"
+    for name in counterparts:
+        assert word not in _words(results[name]), f"{word} is a false alarm in {name}"
+
+
+def test_hint_counts_are_the_number_of_places(results: dict[str, Any]) -> None:
+    assert _count(results["docx_comment.docx"], "comments") == 1
+    assert _count(results["odt_annotation.odt"], "comments") == 1
+    assert _count(results["docx_tracked_delete.docx"], "tracked_changes") == 2  # one w:ins, one w:del
+    assert _count(results["odt_tracked_delete.odt"], "tracked_changes") == 1
+    assert _count(results["docx_properties.docx"], "document_properties") == 3  # creator, company, custom
+    assert _count(results["docx_people.docx"], "document_properties") == 1
+    assert _count(results["odt_meta_creator.odt"], "document_properties") == 1
+    assert _count(results["docx_alt_text.docx"], "alt_text") == 1  # one drawing with descr and title
+    assert _count(results["odt_svg.odt"], "alt_text") == 2
+    assert _count(results["docx_sdt.docx"], "field_code") == 1
+    assert _count(results["docx_ole.docx"], "embedded_object") == 1
+
+
+def test_hints_carry_no_text(results: dict[str, Any]) -> None:
+
+    assert [item.name for item in dataclasses.fields(Hint)] == ["type", "page", "rect", "count"]
+    for name, result in results.items():
+        for hint in result.hints:
+            assert hint.page is None, f"office hint with a page in {name}"
+            assert hint.rect is None, f"office hint with a rect in {name}"
+            assert set(hint.to_answer()) == {"type", "page", "rect", "count"}
+            words = {hint.type.value for hint in result.hints}
+            assert len(words) == len(result.hints), f"a word twice in {name}"
+
+
+def _extended(tmp_path: Path, source: bytes, suffix: str, extra: dict[str, bytes]) -> Any:
+    base = tmp_path / f"base{suffix}"
+    base.write_bytes(source)
+    members = _members(base)
+    members.update(extra)
+    target = tmp_path / f"extended{suffix}"
+    _rezip(target, members)
+    return office.office_units(base, _fmt(suffix)), office.office_units(target, _fmt(suffix))
+
+
+def test_odt_object_folder_is_an_embedded_object(tmp_path: Path) -> None:
+    content = (
+        b'<?xml version="1.0"?><office:document-content '
+        b'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"/>'
+    )
+    base, extended = _extended(tmp_path, builder().make_odt_meta_neutral(), ".odt", {"Object 1/content.xml": content})
+    assert "embedded_object" not in _words(base)
+    assert _count(extended, "embedded_object") == 1
+
+
+def test_unreferenced_part_and_thumbnail_are_hidden_parts(tmp_path: Path) -> None:
+    extra = {"word/stray.xml": b'<?xml version="1.0"?><Rest/>', "docProps/thumbnail.jpeg": b"\xff\xd8\xff"}
+    base, extended = _extended(tmp_path, builder().make_docx_props_neutral(), ".docx", extra)
+    assert "hidden_part" not in _words(base)
+    assert _count(extended, "hidden_part") == 2
+
+
+def test_odt_part_missing_in_the_manifest_is_a_hidden_part(tmp_path: Path) -> None:
+    extra = {"Thumbnails/thumbnail.png": b"\x89PNG\r\n\x1a\n"}
+    base, extended = _extended(tmp_path, builder().make_odt_meta_neutral(), ".odt", extra)
+    assert "hidden_part" not in _words(base)
+    assert _count(extended, "hidden_part") == 1
