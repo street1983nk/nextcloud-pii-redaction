@@ -23,10 +23,13 @@ Tasks (01-SKELETON.md):
   word; a signed PDF the initiator has not confirmed yet ends with
   ``ack(confirm)`` (D-02-04). DOCX/ODT go through the cleaner child first
   (SAFE-03) and LibreOffice only ever sees the cleaned copy. Page 1 as PNG,
-  the page count against the one cap of intake.limits (D-02-08), then
-  ``ack(review)`` with what the pre-check and the cleaner changed (D-02-10,
-  D-02-12). The server process parses no user file: it only reads the closed
-  answers of the children and checks them again (T-02-15, T-02-49).
+  the page count against the one cap of intake.limits (D-02-08). Then the
+  position index in the index child (stage ``indexing``) and one OCR child
+  per page the index names for OCR (stage ``reading_images`` n of m, plan
+  03-13), then ``ack(review)`` with what the pre-check and the cleaner
+  changed (D-02-10, D-02-12) and the merged hints. The server process parses
+  no user file: it only reads the closed answers of the children and checks
+  them again (T-02-15, T-02-49, T-03-32, T-03-34).
 - ``apply``: the placeholder PDF without any source, ``ack(verified)`` with
   hash and size.
 - ``purge``: delete ``work/<job>`` and the state row, ``ack(purged)``.
@@ -50,10 +53,10 @@ import time
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final, Literal
+from typing import Any, Final, Literal, overload
 
 from pii_redaction_backend import companion, config, nc
-from pii_redaction_backend.index.model import MAX_HINT_COUNT, MAX_HINTS, Hint, HintType
+from pii_redaction_backend.index.model import HINTS_FILE, INDEX_DIR, MAX_HINT_COUNT, MAX_HINTS, Hint, HintType
 from pii_redaction_backend.intake import limits
 from pii_redaction_backend.intake.verdict import OK, VERDICTS
 from pii_redaction_backend.model import AckResult, Reason, Stage, Task
@@ -62,6 +65,11 @@ from pii_redaction_backend.sandbox import probe
 from pii_redaction_backend.sandbox.profiles import profile_for
 from pii_redaction_backend.store import repo
 from pii_redaction_backend.workers import child, soffice
+
+# Two constants of the OCR child; at the top that module imports only the standard
+# library and index.model, PyMuPDF only inside its functions (tests/test_server_boundary.py).
+from pii_redaction_backend.workers.index_ocr import TESSDATA
+from pii_redaction_backend.workers.index_ocr import answer_name as ocr_answer_name
 from pii_redaction_backend.workers.pagefiles import page_name
 
 LOGGER = logging.getLogger(__name__)
@@ -224,7 +232,11 @@ def _layer_failed(exc: BaseException) -> bool:
     return isinstance(exc, child.ChildFailed) and exc.exit_code == _EXIT_LAYER_FAILED
 
 
-def _child_failure_reason(kind: str, exc: Exception) -> Reason:
+@overload
+def _child_failure_reason(kind: Literal["index_ocr"], exc: Exception) -> Reason | None: ...
+@overload
+def _child_failure_reason(kind: str, exc: Exception) -> Reason: ...
+def _child_failure_reason(kind: str, exc: Exception) -> Reason | None:
     """The word for a child that did not end well.
 
     Exit 71 is the jail, not the file: protection_broken (L-02-09, plan 02-31),
@@ -255,9 +267,22 @@ def _child_failure_reason(kind: str, exc: Exception) -> Reason:
     Quick 261129-74c (L-3): an OOM SIGKILL of soffice reads render_timeout in
     the rare case that it used more than one core within its wall clock (see
     _soffice_out_of_time); both words leave nothing behind.
+
+    Plan 03-13 (owner 16.12.2026: an own, honest word): every failure of the
+    index child is index_failed, the wall clock (ChildTimeout), RLIMIT_CPU
+    (SIGXCPU or SIGKILL), the OOM killer (SIGKILL), an abort under RLIMIT_AS
+    and any other exit alike; never render_failed, render_timeout or
+    too_large, because the file passed the pre-check and rendered. The OCR
+    child gets no word (None): the caller turns its failure into the hint
+    image_text_unread for its page and the job goes on. Exit 71 stays
+    protection_broken in both, before anything else.
     """
     if _layer_failed(exc):
         return Reason.PROTECTION_BROKEN
+    if kind == "index":
+        return Reason.INDEX_FAILED
+    if kind == "index_ocr":
+        return None
     if kind == "soffice":
         return Reason.RENDER_TIMEOUT if _soffice_out_of_time(exc) else Reason.RENDER_FAILED
     if kind not in _CHECK_CHILDREN:
@@ -437,8 +462,12 @@ class Runner:
         self, job: nc.Claim, stage: "_StageBox", value: Stage, done: int | None, total: int | None
     ) -> None:
         stage.value, stage.done, stage.total = value, done, total
+        # reading_images counts the pages with images (plan 03-13); the state row keeps the document pages.
+        pages_total = None if value is Stage.READING_IMAGES else total
         await self._db(
-            lambda db: repo.upsert_job(db, job.job_id, task=job.task, stage=value, now=self._now(), pages_total=total)
+            lambda db: repo.upsert_job(
+                db, job.job_id, task=job.task, stage=value, now=self._now(), pages_total=pages_total
+            )
         )
         outcome = await self._progress(self._client, job, value, done, total)
         if outcome is nc.Outcome.REFUSED:
@@ -459,7 +488,11 @@ class Runner:
 
     async def _fail(self, job: nc.Claim, reason: Reason) -> None:
         LOGGER.info("task failed", extra={"job_id": job.job_id, "task": job.task.value, "reason": reason.value})
-        await asyncio.to_thread(_remove_sources, self._work_dir(job.job_id))
+        folder = self._work_dir(job.job_id)
+        await asyncio.to_thread(_remove_sources, folder)
+        # A failed job never shows its pages (pageImage only in review): the index,
+        # the answers, the page images and meta.json go as well (D-03-03, plan 03-13).
+        await asyncio.to_thread(_remove_index, folder)
         await self._close(job, AckResult.FAILED, reason=reason)
 
     # -- analyze ------------------------------------------------------------------
@@ -555,6 +588,18 @@ class Runner:
                 # only now, in the PDF of LibreOffice.
                 raise _Fail(Reason.TOO_MANY_PAGES)
             await self._report(job, stage, Stage.RENDERING, 1, pages)
+
+            # The position index (D-03-03), no counter: one child for the whole file.
+            await self._report(job, stage, Stage.INDEXING, None, None)
+            index = await self._index(job, folder, source, pdf, job.expected, pages)
+            hints = list(index.hints)
+            if index.ocr_pages:
+                total = len(index.ocr_pages)
+                await self._report(job, stage, Stage.READING_IMAGES, 0, total)
+                for done, page in enumerate(index.ocr_pages, start=1):
+                    hints += await self._ocr_page(job, folder, pdf, page)
+                    await self._report(job, stage, Stage.READING_IMAGES, done, total)
+            merged = _merge_hints(hints)
         except _Abort:
             await asyncio.to_thread(_remove, folder)
             return
@@ -584,8 +629,102 @@ class Runner:
         await asyncio.to_thread(_remove_sources, folder)
         await self._db(lambda db: repo.upsert_job(db, job.job_id, task=job.task, stage=Stage.DONE, now=self._now()))
         await self._close(
-            job, AckResult.REVIEW, pages_total=pages, etag_seen=fetched.etag, image=(width, height), **flags
+            job,
+            AckResult.REVIEW,
+            pages_total=pages,
+            etag_seen=fetched.etag,
+            image=(width, height),
+            hints=merged,
+            **flags,
         )
+
+    async def _index(
+        self,
+        job: nc.Claim,
+        folder: Path,
+        source: Path,
+        pdf: Path,
+        fmt: Literal["pdf", "docx", "odt"],
+        pages: int,
+    ) -> IndexAnswer:
+        """The index child on the source (D-03-03) and its checked answer; every failure is its word.
+
+        A PDF is its own shown PDF. DOCX and ODT: the index reads the ORIGINAL
+        src.<fmt> for the anchors of the redaction (plan 03-06) and the
+        LibreOffice preview for pages and places, never the cleaned copy.
+        """
+        preview = INDEX_NO_PREVIEW if fmt == "pdf" else str(pdf)
+        read = (str(source),) if fmt == "pdf" else (str(source), str(pdf))
+        args = child.python_child("index", str(source), fmt, preview, str(folder))
+        try:
+            run = self._run_child(args, profile="index", cwd=folder, read=read, write=(str(folder),))
+            await self._timed("index", run)
+        except (child.ChildTimeout, child.ChildFailed) as exc:
+            self._note_jail(exc)
+            reason = _child_failure_reason("index", exc)
+            LOGGER.info(
+                "index step failed",
+                extra={
+                    "job_id": job.job_id,
+                    "child": "index",
+                    "exc_type": type(exc).__name__,
+                    "exit_code": getattr(exc, "exit_code", None),
+                    "signal": getattr(exc, "signal", None),
+                    "reason": reason.value,
+                },
+            )
+            raise _Fail(reason) from None
+        try:
+            return await asyncio.to_thread(_read_hints, folder / HINTS_FILE, pages)
+        except (ValueError, OSError) as exc:
+            LOGGER.info(
+                "check answer refused",
+                extra={"job_id": job.job_id, "child": "index", "exc_type": type(exc).__name__},
+            )
+            raise _Fail(Reason.INDEX_FAILED) from None
+
+    async def _ocr_page(self, job: nc.Claim, folder: Path, pdf: Path, page: int) -> list[Hint]:
+        """One OCR child for one page of the shown PDF and its checked hints (DOC-04).
+
+        A child that ends hard (wall clock, RLIMIT_CPU, RLIMIT_AS, the OOM
+        killer, any exit) or an answer outside its shape gives the hint
+        image_text_unread for the page, and the job goes on (T-03-35): the
+        reviewer is told instead of silence. Exit 71 ends the job with
+        protection_broken: no further child runs without a layer of the jail.
+        """
+        unread = [Hint(HintType.IMAGE_TEXT_UNREAD, page, None, 1)]
+        args = child.python_child("index_ocr", str(pdf), str(page), str(folder))
+        try:
+            run = self._run_child(
+                args, profile="index_ocr", cwd=folder, read=(str(pdf), TESSDATA), write=(str(folder),)
+            )
+            await self._timed("index_ocr", run)
+        except (child.ChildTimeout, child.ChildFailed) as exc:
+            self._note_jail(exc)
+            reason = _child_failure_reason("index_ocr", exc)
+            LOGGER.info(
+                "ocr step failed",
+                extra={
+                    "job_id": job.job_id,
+                    "child": "index_ocr",
+                    "exc_type": type(exc).__name__,
+                    "exit_code": getattr(exc, "exit_code", None),
+                    "signal": getattr(exc, "signal", None),
+                    "reason": HintType.IMAGE_TEXT_UNREAD.value if reason is None else reason.value,
+                },
+            )
+            if reason is not None:
+                raise _Fail(reason) from None
+            return unread
+        try:
+            answer = await asyncio.to_thread(_read_ocr, folder / ocr_answer_name(page), page)
+        except (ValueError, OSError) as exc:
+            LOGGER.info(
+                "check answer refused",
+                extra={"job_id": job.job_id, "child": "index_ocr", "exc_type": type(exc).__name__},
+            )
+            return unread
+        return list(answer.hints)
 
     async def _soffice(self, job: nc.Claim, clean: Path, folder: Path) -> Path:
         """LibreOffice on the cleaned copy; a stopped or failed child becomes its word (quick 261128-st4)."""
@@ -779,6 +918,35 @@ def _remove_sources(folder: Path) -> None:
     for path in folder.glob(f"{SOURCE_STEM}*"):
         path.unlink(missing_ok=True)
     shutil.rmtree(folder / "pdf", ignore_errors=True)
+
+
+# What the index step and the render child leave in the job folder (plan 03-13):
+# the index, the answers of the index children (with their temp files), the
+# candidate list and every page image with meta.json.
+_INDEX_LEFTOVERS: Final = (
+    f"{HINTS_FILE}*",
+    "ocr-*.json*",
+    "candidates.json*",
+    "page-*.png*",
+    f"{META_FILE}*",
+)
+
+
+def _remove_index(folder: Path) -> None:
+    """Delete the index, its answers, the page images and meta.json (D-03-03, fail path only).
+
+    They carry document content (the index as text, the page images as
+    pixels) and a failed job never shows them, so after a failure nothing of
+    the document stays in the volume. The success path keeps them for the
+    review and later phases until purge; _remove_sources stays as it is.
+    """
+    shutil.rmtree(folder / INDEX_DIR, ignore_errors=True)
+    for pattern in _INDEX_LEFTOVERS:
+        for path in folder.glob(pattern):
+            if path.is_dir() and not path.is_symlink():
+                shutil.rmtree(path, ignore_errors=True)
+            else:
+                path.unlink(missing_ok=True)
 
 
 def _name_source(folder: Path, fmt: str) -> Path:
