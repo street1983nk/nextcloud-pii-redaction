@@ -126,7 +126,7 @@ def test_the_page_cases_cover_the_fixture_list(results: dict[str, pdf.PdfResult]
     cases = set(page_cases(results))
     assert set(VISIBILITY_CASES) <= cases
     assert set(PLAIN) <= cases
-    assert len(cases) == 23
+    assert len(cases) == 24
 
 
 def test_every_line_ends_with_a_border_without_box(results: dict[str, pdf.PdfResult]) -> None:
@@ -144,15 +144,26 @@ def test_every_line_ends_with_a_border_without_box(results: dict[str, pdf.PdfRes
 
 @pytest.mark.parametrize(("case", "flag"), VISIBILITY_CASES.items())
 def test_every_marker_character_carries_its_class(results: dict[str, pdf.PdfResult], case: str, flag: int) -> None:
-    bits = marker_vis(results[case], case)
+    result = results[case]
+    if flag == Visibility.OFFPAGE:
+        # The line of pdf_offpage_negative reaches back onto the page with its last characters:
+        # every character wholly outside the shown page carries the class, and there are some.
+        info = result.pages[0]
+        sheet = pymupdf.Rect(0, 0, info.width_pt, info.height_pt)
+        bits = [
+            vis
+            for raw in hits(result, marker(case))
+            for _, box, _, vis in chars_of(result, raw)
+            if not math.isnan(box[0]) and not pymupdf.Rect(box).intersects(sheet)
+        ]
+    else:
+        bits = marker_vis(result, case)
     carried = bool(bits) and all(vis & flag for vis in bits)
     assert carried, f"{case} {fingerprint(marker(case))}"
 
 
 @pytest.mark.parametrize("case", VISIBILITY_CASES)
-def test_every_visibility_case_gives_its_hint_with_page_and_rect(
-    results: dict[str, pdf.PdfResult], case: str
-) -> None:
+def test_every_visibility_case_gives_its_hint_with_page_and_rect(results: dict[str, pdf.PdfResult], case: str) -> None:
     word = HintType(CLASS_HINTS[case])
     found = [hint for hint in results[case].hints if hint.type is word]
     assert found, case
@@ -191,7 +202,8 @@ def test_offpage_text_keeps_its_real_place_and_the_hint_is_clamped(results: dict
     result = results["pdf_offpage_negative"]
     boxes = [box for raw in hits(result, marker("pdf_offpage_negative")) for _, box, _, _ in chars_of(result, raw)]
     assert boxes
-    assert all(box[2] < 0 for box in boxes)
+    # The line starts at x = -400: the first marker characters stand left of the page.
+    assert boxes[0][2] < 0
     rects = [hint.rect for hint in result.hints if hint.type is HintType.OFFPAGE_TEXT]
     assert rects
     assert all(rect is not None and rect[0] == 0 for rect in rects)
@@ -211,16 +223,22 @@ def test_text_outside_a_shifted_cropbox_is_read_from_a_copy(results: dict[str, p
 
 def test_the_cropbox_copy_matches_the_place_of_the_page_painting(made: Path, results: dict[str, pdf.PdfResult]) -> None:
     # Independent check of the moved boxes: the painting log of the ORIGINAL page sees the text
-    # (it is only the text extraction that clips); the union of the index boxes lies inside it.
+    # (it is only the text extraction that clips). The log holds tight glyph boxes, the index the
+    # font boxes (ascender to descender), so the centre of every logged line must lie inside the
+    # union of the index boxes of the whole line, and the right end of the marker must meet it.
     with pymupdf.open(made / "pdf_offpage_cropbox.pdf") as document:
         logged = [pymupdf.Rect(rect) for art, rect in document[0].get_bboxlog() if art == "fill-text"]
     result = results["pdf_offpage_cropbox"]
-    boxes = [box for raw in hits(result, marker("pdf_offpage_cropbox")) for _, box, _, _ in chars_of(result, raw)]
-    union = pymupdf.Rect(boxes[0][:4])
+    unit = result.units[0]
+    boxes = [pymupdf.Rect(*unit.box[i * 4 : i * 4 + 4]) for i in range(unit.chars) if not math.isnan(unit.box[i * 4])]
+    union = boxes[0]
     for box in boxes:
-        union |= pymupdf.Rect(box)
-    inside = any((rect + (-2, -2, 2, 2)).contains(union) for rect in logged)
-    assert inside
+        union |= box
+    assert len(logged) == 1
+    centre = (logged[0].tl + logged[0].br) / 2
+    assert union.contains(centre)
+    assert abs(union.x0 - logged[0].x0) < 1
+    assert abs(union.x1 - logged[0].x1) < 1
 
 
 def test_hidden_layer_characters_come_after_a_line_border(results: dict[str, pdf.PdfResult]) -> None:
@@ -230,7 +248,11 @@ def test_hidden_layer_characters_come_after_a_line_border(results: dict[str, pdf
         assert found, case
         unit = result.units[0]
         first = found[0].start
-        assert unit.text()[first - 1] == pdf.LINE
+        text = unit.text()
+        start = text.rindex(pdf.LINE, 0, first) + 1
+        # The whole line of the marker comes from the layer run, after a border of its own.
+        assert start > 0
+        assert all(unit.vis[i] & Visibility.HIDDEN_LAYER for i in range(start, first))
         assert HintType.HIDDEN_LAYER in words(result)
 
 
@@ -257,8 +279,8 @@ def test_the_special_characters_are_found_and_the_raw_span_covers_them(results: 
     assert len(named) == 1
     raw_marker = "".join(ch for ch, _, _, _ in chars_of(result, found[0]))
     raw_name = "".join(ch for ch, _, _, _ in chars_of(result, named[0]))
-    assert {"­", "​", "‍"} <= set(raw_marker)
-    assert {" ", "ﬁ", "﻿", "́"} <= set(raw_name)
+    assert {"\u00ad", "\u200b", "\u200d"} <= set(raw_marker)
+    assert {"\u00a0", "\ufb01", "\ufeff", "\u0301"} <= set(raw_name)
 
 
 # -- pages ---------------------------------------------------------------------------------------------
@@ -270,7 +292,8 @@ def test_page_info_holds_the_rotation_matrix_and_the_unrotated_cropbox(
 ) -> None:
     with pymupdf.open(made / f"{case}.pdf") as document:
         page = document[0]
-        expected = (tuple(page.rotation_matrix), page.rotation, page.cropbox.width, page.cropbox.height)
+        m = page.rotation_matrix
+        expected = ((m.a, m.b, m.c, m.d, m.e, m.f), page.rotation, page.cropbox.width, page.cropbox.height)
     info = results[case].pages[0]
     assert (info.matrix, info.rotation, info.width_pt, info.height_pt) == expected
     assert info.n == 1
@@ -303,7 +326,8 @@ def test_counterparts_list_is_known() -> None:
 
 
 def test_the_source_clips_nothing_and_uses_no_engine_search() -> None:
-    code = "\n".join(line for line in PDF_SOURCE.read_text(encoding="utf-8").splitlines() if not line.strip().startswith("#"))
+    lines = PDF_SOURCE.read_text(encoding="utf-8").splitlines()
+    code = "\n".join(line for line in lines if not line.strip().startswith("#"))
     assert "INFINITE_RECT" in code
     assert "TEXT_IGNORE_ACTUALTEXT" in code
     assert "OCProperties" in code
