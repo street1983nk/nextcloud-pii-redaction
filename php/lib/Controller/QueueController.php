@@ -8,6 +8,7 @@ use OCA\PiiRedaction\AppInfo\Application;
 use OCA\PiiRedaction\BackgroundJob\PublishJob;
 use OCA\PiiRedaction\Db\Job;
 use OCA\PiiRedaction\Db\JobMapper;
+use OCA\PiiRedaction\Model\HintType;
 use OCA\PiiRedaction\Model\Reason;
 use OCA\PiiRedaction\Model\Recheck;
 use OCA\PiiRedaction\Model\Stage;
@@ -45,6 +46,14 @@ final class QueueController extends OCSController {
 	public const MAX_PAGES = 100000;
 	/** The ceiling of the external links the sanitizer may report removed. */
 	public const MAX_LINKS_REMOVED = 10000;
+	/** The ceiling of the hints of one review ack (MAX_HINTS of index/model.py, plan 03-08). */
+	public const MAX_HINTS = 200;
+	/** A side of a hint rectangle on the scale of the page (RECT_SCALE of index/model.py). */
+	public const HINT_RECT_SCALE = 10000;
+	/** The ceiling of the count of one hint (MAX_HINT_COUNT of index/model.py). */
+	public const MAX_HINT_COUNT = 10000000;
+	/** The keys of one hint, exactly these (Hint.to_answer() of the container). */
+	private const HINT_KEYS = ['count', 'page', 'rect', 'type'];
 	/** The ceiling of a side of the page image in pixels. */
 	public const MAX_IMAGE_SIDE = 20000;
 	/** Mirror of PublishService::MAX_OUTPUT_BYTES (32 MiB, 01-SKELETON.md). */
@@ -153,7 +162,9 @@ final class QueueController extends OCSController {
 	 *
 	 * The three sanitizer flags of a review ack are untyped on purpose: the
 	 * framework would cast "yes" to a bool and "7" to an int, and only a
-	 * real JSON bool or int in range is taken (plan 02-15).
+	 * real JSON bool or int in range is taken (plan 02-15). The hints of a
+	 * review ack are untyped for the same reason; the field is required
+	 * there, an empty list included (plan 03-08).
 	 *
 	 * @param array<mixed>|null $image
 	 * @param array<mixed>|null $output
@@ -173,6 +184,7 @@ final class QueueController extends OCSController {
 		mixed $macrosRemoved = null,
 		mixed $externalLinksRemoved = null,
 		mixed $ownerProtectionDropped = null,
+		mixed $hints = null,
 	): DataResponse {
 		$foreign = $this->rejectForeignCaller();
 		if ($foreign !== null) {
@@ -188,7 +200,7 @@ final class QueueController extends OCSController {
 		}
 
 		return match ($result) {
-			'review' => $this->ackReview($job, $pagesTotal, $etagSeen, $image, [$macrosRemoved, $externalLinksRemoved, $ownerProtectionDropped]),
+			'review' => $this->ackReview($job, $pagesTotal, $etagSeen, $image, [$macrosRemoved, $externalLinksRemoved, $ownerProtectionDropped], $hints),
 			'verified' => $this->ackVerified($job, $output),
 			'failed' => $this->ackFailed($job, $reason),
 			'purged' => $this->ackPurged($job),
@@ -203,7 +215,7 @@ final class QueueController extends OCSController {
 	 * @param array<mixed>|null $image
 	 * @param array{0: mixed, 1: mixed, 2: mixed} $flags macrosRemoved, externalLinksRemoved, ownerProtectionDropped
 	 */
-	private function ackReview(Job $job, ?int $pagesTotal, ?string $etagSeen, ?array $image, array $flags): DataResponse {
+	private function ackReview(Job $job, ?int $pagesTotal, ?string $etagSeen, ?array $image, array $flags, mixed $hints): DataResponse {
 		$width = self::side($image['width'] ?? null);
 		$height = self::side($image['height'] ?? null);
 		[$macros, $links, $owner] = $flags;
@@ -213,6 +225,11 @@ final class QueueController extends OCSController {
 		}
 		if (!self::optionalBool($macros) || !self::optionalBool($owner)
 			|| ($links !== null && (!is_int($links) || $links < 0 || $links > self::MAX_LINKS_REMOVED))) {
+			return self::badRequest();
+		}
+		// Checked as a whole before any state changes: one bad hint refuses the ack.
+		$checkedHints = self::checkedHints($hints, $pagesTotal);
+		if ($checkedHints === null) {
 			return self::badRequest();
 		}
 		if ($job->getStatusEnum() !== Status::Analyzing || $job->getTaskEnum() !== Task::Analyze) {
@@ -238,6 +255,7 @@ final class QueueController extends OCSController {
 		}
 
 		$this->service->recordAckFlags($job, $macros === true, is_int($links) ? $links : 0, $owner === true);
+		$this->service->recordHints($job, $checkedHints);
 		$this->service->toReview($job, $pagesTotal, $width, $height);
 		return new DataResponse(['ok' => true]);
 	}
@@ -325,6 +343,66 @@ final class QueueController extends OCSController {
 			return false;
 		}
 		return $done === null || $total === null || $done <= $total;
+	}
+
+	/**
+	 * The hints of a review ack when every one of them is in shape, else
+	 * null (plan 03-08, T-03-17, T-03-18). Only words of HintType and whole
+	 * numbers get through, so no text of the document can reach the table:
+	 * a list of at most MAX_HINTS objects with exactly the keys type, page,
+	 * rect and count; page null or 1 to $pagesTotal; rect null or four whole
+	 * numbers 0 to HINT_RECT_SCALE with x0 <= x1 and y0 <= y1, and only
+	 * with a page; count a whole number 1 to MAX_HINT_COUNT.
+	 *
+	 * @return list<array{type: string, page: ?int, rect: ?list<int>, count: int}>|null
+	 */
+	private static function checkedHints(mixed $hints, int $pagesTotal): ?array {
+		if (!is_array($hints) || !array_is_list($hints) || count($hints) > self::MAX_HINTS) {
+			return null;
+		}
+		$checked = [];
+		foreach ($hints as $hint) {
+			if (!is_array($hint)) {
+				return null;
+			}
+			$keys = array_map('strval', array_keys($hint));
+			sort($keys);
+			if ($keys !== self::HINT_KEYS) {
+				return null;
+			}
+			$type = $hint['type'];
+			$page = $hint['page'];
+			$rect = $hint['rect'];
+			$count = $hint['count'];
+			if (!is_string($type) || HintType::tryFrom($type) === null) {
+				return null;
+			}
+			if ($page !== null && (!is_int($page) || $page < 1 || $page > $pagesTotal)) {
+				return null;
+			}
+			if ($rect !== null && ($page === null || !self::hintRectInShape($rect))) {
+				return null;
+			}
+			if (!is_int($count) || $count < 1 || $count > self::MAX_HINT_COUNT) {
+				return null;
+			}
+			/** @var list<int>|null $rect */
+			$checked[] = ['type' => $type, 'page' => $page, 'rect' => $rect, 'count' => $count];
+		}
+		return $checked;
+	}
+
+	/** Four whole numbers on the scale of the page, the corners in order. */
+	private static function hintRectInShape(mixed $rect): bool {
+		if (!is_array($rect) || !array_is_list($rect) || count($rect) !== 4) {
+			return false;
+		}
+		foreach ($rect as $side) {
+			if (!is_int($side) || $side < 0 || $side > self::HINT_RECT_SCALE) {
+				return false;
+			}
+		}
+		return $rect[0] <= $rect[2] && $rect[1] <= $rect[3];
 	}
 
 	/** Absent, or a real JSON bool. */

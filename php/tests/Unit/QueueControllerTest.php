@@ -104,8 +104,8 @@ final class QueueControllerTest extends TestCase {
 	 * @param array{jobId: int, token: string} $claim
 	 * @param array<string, mixed>|null $image
 	 */
-	private function ackReview(array $claim, string $etagSeen = 'etag-1', ?array $image = ['width' => 992, 'height' => 1403]): DataResponse {
-		return $this->controller()->ack($claim['jobId'], $claim['token'], 'review', null, 3, $etagSeen, $image, null);
+	private function ackReview(array $claim, string $etagSeen = 'etag-1', ?array $image = ['width' => 992, 'height' => 1403], mixed $hints = []): DataResponse {
+		return $this->controller()->ack($claim['jobId'], $claim['token'], 'review', null, 3, $etagSeen, $image, null, hints: $hints);
 	}
 
 	private function job(int $jobId): Job {
@@ -363,7 +363,7 @@ final class QueueControllerTest extends TestCase {
 		$claim = $this->claimedAnalyze();
 		$response = $this->controller()->ack(
 			$claim['jobId'], $claim['token'], 'review', null, 3, 'etag-1', ['width' => 992, 'height' => 1403], null,
-			$macros, $links, $owner,
+			$macros, $links, $owner, [],
 		);
 		self::assertSame(Http::STATUS_BAD_REQUEST, $response->getStatus());
 		self::assertSame(Status::Analyzing, $this->job($claim['jobId'])->getStatusEnum());
@@ -373,7 +373,7 @@ final class QueueControllerTest extends TestCase {
 		$claim = $this->claimedAnalyze();
 		$response = $this->controller()->ack(
 			$claim['jobId'], $claim['token'], 'review', null, 3, 'etag-1', ['width' => 992, 'height' => 1403], null,
-			true, 10000, true,
+			true, 10000, true, [],
 		);
 		self::assertSame(Http::STATUS_OK, $response->getStatus());
 		$actions = $this->actions($claim['jobId']);
@@ -390,6 +390,108 @@ final class QueueControllerTest extends TestCase {
 		self::assertNotContains(JobEventMapper::ACTION_MACROS_REMOVED, $actions);
 		self::assertNotContains(JobEventMapper::ACTION_EXTERNAL_LINKS_REMOVED, $actions);
 		self::assertNotContains(JobEventMapper::ACTION_OWNER_PROTECTION_DROPPED, $actions);
+	}
+
+	// -- hints of the review ack (plan 03-08) -----------------------------------
+
+	/**
+	 * A hint in the form of Hint.to_answer() of the container.
+	 *
+	 * @return array<string, mixed>
+	 */
+	private static function hint(string $type = 'white_text', mixed $page = 2, mixed $rect = [0, 10, 500, 600], mixed $count = 12): array {
+		return ['type' => $type, 'page' => $page, 'rect' => $rect, 'count' => $count];
+	}
+
+	/**
+	 * One case per rule, against a job of three pages. Every value is
+	 * written out here, none is read from the product.
+	 *
+	 * @return array<string, array{0: mixed}>
+	 */
+	public static function badHints(): array {
+		$tooMany = array_fill(0, 201, ['type' => 'tiny_text', 'page' => 1, 'rect' => null, 'count' => 1]);
+		return [
+			'a word outside HintType' => [[self::hint('Max Mustermann')]],
+			'a word in another case' => [[self::hint('White_Text')]],
+			'an extra field' => [[self::hint() + ['snippet' => 'Max Mustermann']]],
+			'a missing field' => [[['type' => 'white_text', 'page' => 2, 'count' => 12]]],
+			'page 0' => [[self::hint(page: 0)]],
+			'a page beyond pagesTotal' => [[self::hint(page: 4)]],
+			'a rectangle side above 10000' => [[self::hint(rect: [0, 10, 10001, 600])]],
+			'a negative rectangle side' => [[self::hint(rect: [-1, 10, 500, 600])]],
+			'a rectangle without a page' => [[self::hint(page: null)]],
+			'x0 above x1' => [[self::hint(rect: [600, 10, 500, 600])]],
+			'y0 above y1' => [[self::hint(rect: [0, 700, 500, 600])]],
+			'a rectangle of three' => [[self::hint(rect: [0, 10, 500])]],
+			'count 0' => [[self::hint(count: 0)]],
+			'count above 10000000' => [[self::hint(count: 10000001)]],
+			'201 entries' => [$tooMany],
+			'text instead of a number' => [[self::hint(count: '12')]],
+			'a float page' => [[self::hint(page: 2.0)]],
+			'the field missing' => [null],
+			'an object instead of a list' => [['first' => self::hint()]],
+			'a hint that is no object' => [['white_text']],
+		];
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('badHints')]
+	public function testAckReviewWithHintsOutOfShapeIs400WithoutAnyChange(mixed $hints): void {
+		$claim = $this->claimedAnalyze();
+		$before = $this->actions($claim['jobId']);
+
+		$response = $this->ackReview($claim, hints: $hints);
+
+		self::assertSame(Http::STATUS_BAD_REQUEST, $response->getStatus());
+		self::assertSame(Status::Analyzing, $this->job($claim['jobId'])->getStatusEnum());
+		self::assertSame(0, $this->hints->countForJob($claim['jobId']));
+		self::assertSame($before, $this->actions($claim['jobId']));
+		self::assertSame([], $this->sent);
+	}
+
+	public function testAckReviewStoresThreeHintsInTheFormOfTheAck(): void {
+		$claim = $this->claimedAnalyze();
+		$hints = [
+			['type' => 'white_text', 'page' => 2, 'rect' => [0, 10, 500, 600], 'count' => 12],
+			['type' => 'document_properties', 'page' => null, 'rect' => null, 'count' => 1],
+			['type' => 'comments', 'page' => 3, 'rect' => null, 'count' => 10000000],
+		];
+
+		$response = $this->ackReview($claim, hints: $hints);
+
+		self::assertSame(Http::STATUS_OK, $response->getStatus());
+		self::assertSame(Status::Review, $this->job($claim['jobId'])->getStatusEnum());
+		self::assertSame($hints, $this->hints->findForJob($claim['jobId']));
+		self::assertSame(3, $this->hints->countForJob($claim['jobId']));
+	}
+
+	public function testAckReviewTakesTheEdgesOfEveryRange(): void {
+		$claim = $this->claimedAnalyze();
+		$hints = [
+			['type' => 'ocr_low_resolution', 'page' => 1, 'rect' => [0, 0, 10000, 10000], 'count' => 1],
+			['type' => 'tiny_text', 'page' => 3, 'rect' => [5, 5, 5, 5], 'count' => 1],
+		];
+
+		self::assertSame(Http::STATUS_OK, $this->ackReview($claim, hints: $hints)->getStatus());
+		self::assertSame($hints, $this->hints->findForJob($claim['jobId']));
+	}
+
+	public function testAckReviewTakesAnEmptyHintList(): void {
+		$claim = $this->claimedAnalyze();
+
+		$response = $this->ackReview($claim, hints: []);
+
+		self::assertSame(Http::STATUS_OK, $response->getStatus());
+		self::assertSame(Status::Review, $this->job($claim['jobId'])->getStatusEnum());
+		self::assertSame(0, $this->hints->countForJob($claim['jobId']));
+	}
+
+	public function testAckReviewTakesExactlyTwoHundredHints(): void {
+		$claim = $this->claimedAnalyze();
+		$hints = array_fill(0, 200, ['type' => 'tiny_text', 'page' => 1, 'rect' => null, 'count' => 1]);
+
+		self::assertSame(Http::STATUS_OK, $this->ackReview($claim, hints: $hints)->getStatus());
+		self::assertSame(200, $this->hints->countForJob($claim['jobId']));
 	}
 
 	/**

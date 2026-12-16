@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OCA\PiiRedaction\Tests\Unit;
 
 use OCA\PiiRedaction\Db\JobEventMapper;
+use OCA\PiiRedaction\Db\JobHintMapper;
 use OCA\PiiRedaction\Db\JobMapper;
 use OCA\PiiRedaction\Service\ExAppService;
 use OCA\PiiRedaction\Service\FileAccess;
@@ -41,6 +42,7 @@ trait JobServiceFactory {
 	private int $clock = 1_800_000_000;
 	private JobMapper $mapper;
 	private JobEventMapper $events;
+	private JobHintMapper $hints;
 	private JobService $service;
 	private FileAccess $access;
 
@@ -88,6 +90,7 @@ trait JobServiceFactory {
 		$time->method('getDateTime')->willReturnCallback(fn (): \DateTime => new \DateTime('@' . $this->clock));
 		$this->mapper = new JobMapper($this->db, $time);
 		$this->events = new JobEventMapper($this->db, $time);
+		$this->hints = new JobHintMapper($this->db, $this->createMock(LoggerInterface::class));
 
 		$this->access = new FileAccess(
 			$this->rootFolder(),
@@ -120,6 +123,7 @@ trait JobServiceFactory {
 		$this->service = new JobService(
 			$this->mapper,
 			$this->events,
+			$this->hints,
 			$this->access,
 			$exApp,
 			$sender,
@@ -132,7 +136,7 @@ trait JobServiceFactory {
 	}
 
 	private function cleanTables(): void {
-		foreach (['pii_jobs', 'pii_job_events', 'pii_slot'] as $table) {
+		foreach (['pii_jobs', 'pii_job_events', 'pii_job_hints', 'pii_slot'] as $table) {
 			self::assertTrue(
 				$this->db->tableExists($table),
 				"table {$table} is missing: php.yml has to enable the app before the suite",

@@ -6,6 +6,7 @@ namespace OCA\PiiRedaction\Service;
 
 use OCA\PiiRedaction\Db\Job;
 use OCA\PiiRedaction\Db\JobEventMapper;
+use OCA\PiiRedaction\Db\JobHintMapper;
 use OCA\PiiRedaction\Db\JobMapper;
 use OCA\PiiRedaction\Db\RetriedTransaction;
 use OCA\PiiRedaction\Model\Lang;
@@ -72,6 +73,7 @@ final class JobService {
 	public function __construct(
 		private JobMapper $jobs,
 		private JobEventMapper $events,
+		private JobHintMapper $hints,
 		private FileAccess $files,
 		private ExAppService $exApp,
 		private NotificationSender $notifications,
@@ -384,6 +386,41 @@ final class JobService {
 		if ($ownerProtectionDropped) {
 			$this->events->record($job->getId(), $uid, JobEventMapper::ACTION_OWNER_PROTECTION_DROPPED);
 		}
+	}
+
+	/**
+	 * The hints the container reported with ack(review) (plan 03-08, DOC-03),
+	 * already checked by QueueController::ackReview: HintType words and
+	 * numbers only. They replace every earlier list of the job, so a new
+	 * analysis never appends to the hints of an old one.
+	 *
+	 * @param list<array{type: string, page: ?int, rect: ?list<int>, count: int}> $hints
+	 */
+	public function recordHints(Job $job, array $hints): void {
+		$this->hints->insertForJob($job->getId(), $hints, $this->time->getTime());
+	}
+
+	/**
+	 * Whether the initiator acknowledged the current hints of the job (plan
+	 * 03-10 asks this before the job may go on). True when the job has no
+	 * hints, there is nothing to acknowledge. Otherwise only an
+	 * acknowledgment that is not older than the current list counts: one
+	 * from an earlier analysis of the same job stays in the protocol but
+	 * no longer counts (checker W4 of plan 03-08).
+	 *
+	 * The same second counts as "not older" (plan 03-08: "nicht vor"). A
+	 * tie with an old acknowledgment would need the job to leave review,
+	 * be claimed, analyzed and acked again within the second of the click;
+	 * review and analyzing exclude each other. A strict "after" would
+	 * instead throw away a real acknowledgment in the second of the ack.
+	 */
+	public function hintsAcknowledged(Job $job): bool {
+		$stored = $this->hints->latestCreatedAt($job->getId());
+		if ($stored === null) {
+			return true;
+		}
+		$seen = $this->events->lastActionAt($job->getId(), JobEventMapper::ACTION_HINTS_ACKNOWLEDGED);
+		return $seen !== null && $seen >= $stored;
 	}
 
 	public function toApproved(Job $job, string $uid): void {

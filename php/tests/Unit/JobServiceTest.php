@@ -553,6 +553,105 @@ final class JobServiceTest extends TestCase {
 		self::assertNull($this->service->view($job->getId(), 'bob'));
 	}
 
+	// -- hints (plan 03-08) ------------------------------------------------------
+
+	public function testRecordHintsStoresTheListInTheFormOfTheAck(): void {
+		$job = $this->claimed();
+		$hints = [
+			['type' => 'hidden_layer', 'page' => 1, 'rect' => [100, 200, 300, 400], 'count' => 2],
+			['type' => 'xmp_metadata', 'page' => null, 'rect' => null, 'count' => 1],
+		];
+
+		$this->service->recordHints($job, $hints);
+
+		self::assertSame($hints, $this->hints->findForJob($job->getId()));
+		self::assertSame(2, $this->hints->countForJob($job->getId()));
+		self::assertSame($this->clock, $this->hints->latestCreatedAt($job->getId()));
+	}
+
+	public function testASecondRecordHintsReplacesTheList(): void {
+		$job = $this->claimed();
+		$this->service->recordHints($job, [
+			['type' => 'white_text', 'page' => 1, 'rect' => null, 'count' => 1],
+			['type' => 'tiny_text', 'page' => 1, 'rect' => null, 'count' => 1],
+			['type' => 'comments', 'page' => null, 'rect' => null, 'count' => 4],
+		]);
+		$this->clock += 60;
+		$second = [['type' => 'attachment', 'page' => null, 'rect' => null, 'count' => 1]];
+
+		$this->service->recordHints($job, $second);
+
+		self::assertSame(1, $this->hints->countForJob($job->getId()));
+		self::assertSame($second, $this->hints->findForJob($job->getId()));
+		self::assertSame($this->clock, $this->hints->latestCreatedAt($job->getId()));
+	}
+
+	public function testAnEmptyListClearsTheHintsOfTheJobOnly(): void {
+		$job = $this->claimed();
+		$this->service->recordHints($job, [['type' => 'bookmarks', 'page' => null, 'rect' => null, 'count' => 3]]);
+		// A row of another job stays where it is.
+		$this->hints->insertForJob($job->getId() + 1000, [['type' => 'bookmarks', 'page' => null, 'rect' => null, 'count' => 3]], $this->clock);
+
+		$this->service->recordHints($job, []);
+
+		self::assertSame(0, $this->hints->countForJob($job->getId()));
+		self::assertNull($this->hints->latestCreatedAt($job->getId()));
+		self::assertSame(1, $this->hints->countForJob($job->getId() + 1000));
+	}
+
+	public function testTheMapperRefusesAWordOutsideHintType(): void {
+		$job = $this->claimed();
+		$this->service->recordHints($job, [['type' => 'comments', 'page' => null, 'rect' => null, 'count' => 1]]);
+		try {
+			$this->hints->insertForJob($job->getId(), [['type' => 'Max Mustermann', 'page' => null, 'rect' => null, 'count' => 1]], $this->clock);
+			self::fail('a word outside HintType was stored');
+		} catch (\InvalidArgumentException) {
+		}
+		// Refused before the transaction: the old list is untouched.
+		self::assertSame(1, $this->hints->countForJob($job->getId()));
+	}
+
+	public function testHintsAreAcknowledgedOnlyByAnAcknowledgmentOfTheCurrentList(): void {
+		$job = $this->claimed();
+		$id = $job->getId();
+		// Without hints there is nothing to acknowledge.
+		self::assertTrue($this->service->hintsAcknowledged($job));
+
+		$this->service->recordHints($job, [['type' => 'white_text', 'page' => 1, 'rect' => null, 'count' => 1]]);
+		self::assertFalse($this->service->hintsAcknowledged($job));
+
+		$this->clock += 30;
+		$this->events->record($id, 'alice', JobEventMapper::ACTION_HINTS_ACKNOWLEDGED);
+		self::assertTrue($this->service->hintsAcknowledged($job));
+		self::assertSame($this->clock, $this->events->lastActionAt($id, JobEventMapper::ACTION_HINTS_ACKNOWLEDGED));
+
+		// A new analysis of the same job: the old acknowledgment stays in
+		// the protocol but does not count for the new list.
+		$this->clock += 30;
+		$this->service->recordHints($job, [['type' => 'covered_text', 'page' => 1, 'rect' => null, 'count' => 1]]);
+		self::assertFalse($this->service->hintsAcknowledged($job));
+		self::assertContains(JobEventMapper::ACTION_HINTS_ACKNOWLEDGED, $this->actions($id));
+
+		$this->clock += 30;
+		$this->events->record($id, 'alice', JobEventMapper::ACTION_HINTS_ACKNOWLEDGED);
+		self::assertTrue($this->service->hintsAcknowledged($job));
+	}
+
+	public function testAnAcknowledgmentInTheSecondOfTheListCounts(): void {
+		$job = $this->claimed();
+		$this->service->recordHints($job, [['type' => 'form_field', 'page' => 1, 'rect' => null, 'count' => 1]]);
+		// Plan 03-08: "not before" the list, so the same second counts.
+		$this->events->record($job->getId(), 'alice', JobEventMapper::ACTION_HINTS_ACKNOWLEDGED);
+		self::assertTrue($this->service->hintsAcknowledged($job));
+	}
+
+	public function testLastActionAtIsNullWithoutTheEventAndRefusesAForeignWord(): void {
+		$job = $this->claimed();
+		self::assertNull($this->events->lastActionAt($job->getId(), JobEventMapper::ACTION_HINTS_ACKNOWLEDGED));
+		$this->expectException(\InvalidArgumentException::class);
+		$this->events->lastActionAt($job->getId(), "x' OR '1'='1");
+	}
+
 	public function testHasActionRefusesAWordOutsideTheClosedLists(): void {
 		$this->expectException(\InvalidArgumentException::class);
 		$this->events->hasAction(1, "x' OR '1'='1");

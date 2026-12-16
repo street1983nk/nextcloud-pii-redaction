@@ -93,7 +93,7 @@ final class ModelTest extends TestCase {
 	}
 
 	public function testTheJobEventActionsAreClosed(): void {
-		foreach (['placeholder_requested', 'signature_notice', 'signature_confirmed', 'macros_removed', 'external_links_removed', 'owner_protection_dropped', 'confirm', 'review_ready'] as $action) {
+		foreach (['placeholder_requested', 'signature_notice', 'signature_confirmed', 'macros_removed', 'external_links_removed', 'owner_protection_dropped', 'hints_acknowledged', 'confirm', 'review_ready'] as $action) {
 			self::assertTrue(JobEventMapper::isAllowedAction($action), $action);
 		}
 		foreach (['signature_noticed', '', 'Signature_notice', 'macros removed'] as $action) {
