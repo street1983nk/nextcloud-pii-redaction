@@ -211,7 +211,7 @@ Plans:
 - [x] 03-07-PLAN.md: DOCX/ODT-Anzeigeregeln und vorbereitete Vorschau-Kandidaten
 - [x] 03-08-PLAN.md: Hinweise in der PHP-App: Listen, Tabelle, ack-Prüfung
 - [x] 03-09-PLAN.md: PDF-Weg mit allen gemessenen Fallgruben, Rundweg auf Pixelebene
-- [ ] 03-10-PLAN.md: Sammelbereich, Sprung, serverseitige Kenntnisnahme, Kataloge
+- [x] 03-10-PLAN.md: Sammelbereich, Sprung, serverseitige Kenntnisnahme, Kataloge
 - [ ] 03-11-PLAN.md: Index-Kind mit Profil index
 - [ ] 03-12-PLAN.md: OCR-Kind je Seite mit Profil index_ocr
 - [ ] 03-13-PLAN.md: Runner-Einbindung, Antwortprüfung, Index-Lebensdauer, Server-Grenztor
@@ -422,7 +422,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 →
 |-------|----------------|--------|-----------|
 | 1. Zwei-App-Gerüst und Integrationsbeweis | 21/21 | Complete | 2026-11-15 |
 | 2. Sicherer Dateieingang und Kindprozess-Sandbox | 41/41 | In Progress|  |
-| 3. Positionsindex und Dokumentmodell | 9/18 | In Progress|  |
+| 3. Positionsindex und Dokumentmodell | 10/18 | In Progress|  |
 | 4. Testsatz, Leck-Zoo und Eval-Harness | 0/TBD | Not started | - |
 | 5. Unabhängiger Leck-Prüfer | 0/TBD | Not started | - |
 | 6. Echte Schwärzung Text-PDF | 0/TBD | Not started | - |
