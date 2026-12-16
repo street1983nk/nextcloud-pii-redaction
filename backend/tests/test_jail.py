@@ -287,8 +287,9 @@ def test_only_libreoffice_gets_a_socket_path(name: str) -> None:
 # precheck and sanitize (R2, sandbox run of df2d2e5) reach no socket, the HaRP
 # socket included. Owner 28.11.: detect too (sandbox run 46123496042 of 4fd4b05,
 # its work ran with connect() refused, models loaded) and ocr, closed before
-# Tesseract is in the image. No profile keeps connect().
-CONNECT_REFUSED = frozenset({"soffice", "render", "precheck", "sanitize", "detect", "ocr"})
+# Tesseract is in the image. index (plan 03-11) is born closed; its sandbox
+# run under the refusal comes with the ladder of plan 03-14. No profile keeps connect().
+CONNECT_REFUSED = frozenset({"soffice", "render", "precheck", "sanitize", "detect", "ocr", "index"})
 CONNECT_KEPT: frozenset[str] = frozenset()
 
 

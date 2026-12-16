@@ -32,7 +32,15 @@ MiB: Final = 1024 * 1024
 # What one child of each kind needs on top of the running container.
 # vorläufig, nach Messung Phase 1/2 festschreiben (provisional: the CI legs of
 # plan 17 measure peak_child_rss_kb per kind; no threshold without measurement).
-NEED: Final[dict[str, int]] = {"render": 512 * MiB, "soffice": 1024 * MiB}
+NEED: Final[dict[str, int]] = {
+    "render": 512 * MiB,
+    "soffice": 1024 * MiB,
+    # Startwert, gemessen wird in Plan 03-14 (VmPeak-Leiter 1,25/1,5/2 am echten
+    # Korpus, Spitzen-RSS), festgesetzt in 03-17 (rounded up to 256 MiB, pattern
+    # of soffice and detect). The index child holds one Anchor object per
+    # DOCX/ODT character (plan 03-06).
+    "index": 768 * MiB,
+}
 # Kept free besides the need, for the container itself and the kernel.
 # vorläufig, nach Messung Phase 1/2 festschreiben.
 RESERVE: Final = 256 * MiB

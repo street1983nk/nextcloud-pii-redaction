@@ -158,7 +158,7 @@ def test_the_skeleton_example_limit_minus_anon_capped_by_memavailable(tmp_path: 
 
 
 def test_the_needs_are_the_provisional_skeleton_values() -> None:
-    assert memory_guard.NEED == {"render": 512 * MIB, "soffice": 1024 * MIB}
+    assert memory_guard.NEED == {"render": 512 * MIB, "soffice": 1024 * MIB, "index": 768 * MIB}
     assert memory_guard.RESERVE == 256 * MIB
 
 

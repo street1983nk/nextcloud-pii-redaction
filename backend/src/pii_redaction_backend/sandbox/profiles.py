@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from typing import Final
 
 from pii_redaction_backend.config import MAX_SOURCE_BYTES
+from pii_redaction_backend.index.store import MAX_INDEX_BYTES
 
 MIB: Final = 1024 * 1024
 GIB: Final = 1024 * MIB
@@ -173,6 +174,14 @@ PROFILES: Final[Mapping[str, Profile]] = types.MappingProxyType(
         # 2400 to 3300 s. That is a projection from the research, not a measurement
         # of the real detection child, which comes in a later phase.
         "detect": _profile("detect", wall_s=3600, address_space=9728 * MIB, file_size=64 * MIB, deny_connect=True),
+        # The index child (plan 03-11) reads the source with MuPDF or the
+        # original with lxml, plus the preview PDF, and writes only <outdir>/index
+        # and hints.json. Startwert, gemessen wird in Plan 03-14 (VmPeak-Leiter
+        # 1,25/1,5/2 am echten Korpus), festgesetzt in 03-17. Start values, not a
+        # measurement: wall clock 300 s, 2 GiB address space (one Anchor object
+        # per DOCX/ODT character, plan 03-06, is roughly a million objects for
+        # 300 pages), file size the index cap MAX_INDEX_BYTES of index/store.py.
+        "index": _profile("index", wall_s=300, address_space=2 * GIB, file_size=MAX_INDEX_BYTES, deny_connect=True),
     }
 )
 

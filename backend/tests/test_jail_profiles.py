@@ -5,6 +5,8 @@ from pathlib import Path
 import pytest
 
 from pii_redaction_backend.config import MAX_SOURCE_BYTES
+from pii_redaction_backend.index.store import MAX_INDEX_BYTES
+from pii_redaction_backend.resources import memory_guard
 from pii_redaction_backend.sandbox import profiles
 from pii_redaction_backend.sandbox.profiles import GIB, MIB, PROFILES, profile_for
 
@@ -23,8 +25,8 @@ def forbidden_paths(paths: tuple[str, ...]) -> list[str]:
     return found
 
 
-def test_there_are_exactly_six_profiles() -> None:
-    assert set(PROFILES) == {"render", "precheck", "sanitize", "soffice", "ocr", "detect"}
+def test_there_are_exactly_seven_profiles() -> None:
+    assert set(PROFILES) == {"render", "precheck", "sanitize", "soffice", "ocr", "detect", "index"}
 
 
 def test_the_profiles_cannot_be_changed_at_run_time() -> None:
@@ -43,7 +45,15 @@ def test_cpu_is_the_wall_clock_plus_five_and_core_is_zero(name: str) -> None:
 
 def test_the_wall_clocks_match_the_research_table() -> None:
     walls = {name: profile.wall_s for name, profile in PROFILES.items()}
-    assert walls == {"precheck": 60, "sanitize": 60, "soffice": 120, "render": 60, "ocr": 120, "detect": 3600}
+    assert walls == {
+        "precheck": 60,
+        "sanitize": 60,
+        "soffice": 120,
+        "render": 60,
+        "ocr": 120,
+        "detect": 3600,
+        "index": 300,
+    }
 
 
 def test_every_profile_has_an_address_space_limit() -> None:
@@ -163,6 +173,7 @@ def test_the_python_children_are_marked() -> None:
         "precheck",
         "sanitize",
         "detect",
+        "index",
     }
 
 
@@ -200,3 +211,37 @@ def test_only_libreoffice_may_create_a_socket_and_only_in_tmp() -> None:
     assert sockets == {"soffice": (SOCKET_ROOT,)}
     # No profile writes /tmp itself: the socket rule is the only right there.
     assert all(SOCKET_ROOT not in profile.write_paths for profile in PROFILES.values())
+
+
+def _comment_above(path: Path, anchor: str) -> str:
+    """The comment block right above the first line that starts with anchor."""
+    lines = path.read_text(encoding="utf-8").splitlines()
+    at = next(number for number, line in enumerate(lines) if line.strip().startswith(anchor))
+    block: list[str] = []
+    for line in reversed(lines[:at]):
+        if not line.strip().startswith("#"):
+            break
+        block.append(line)
+    return "\n".join(reversed(block))
+
+
+def test_the_index_profile_is_closed_and_capped() -> None:
+    index = PROFILES["index"]
+    assert index.deny_connect is True
+    assert index.address_space is not None
+    assert index.address_space == 2 * GIB
+    assert index.file_size >= MAX_INDEX_BYTES
+    assert index.python_child is True
+    assert index.wall_s == 300
+    assert index.write_paths == ()
+
+
+def test_the_index_start_values_are_marked_for_the_ladder() -> None:
+    # Gate: the start values must not stay unnoticed; 03-17 turns this into "VmPeak".
+    profile_comment = _comment_above(Path(profiles.__file__), '"index": _profile(')
+    need_comment = _comment_above(Path(memory_guard.__file__), '"index":')
+    for comment in (profile_comment, need_comment):
+        assert "03-14" in comment
+        assert "03-17" in comment
+        assert "Startwert" in comment
+    assert memory_guard.NEED["index"] == 768 * MIB
