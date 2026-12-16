@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: "03-03 Task 2 checkpoint:decision (Textfreigabe + F1-F3)"
-last_updated: "2026-12-16T10:00:00.000Z"
-last_activity: "2026-12-16: 03-03 Task 1 (Textentwurf 03-TEXTS.md) committet, wartet auf Owner-Freigabe und F1-F3, kein Push"
+stopped_at: Completed 03-02-PLAN.md
+last_updated: "2026-12-16T08:04:49.169Z"
+last_activity: "2026-12-16: 03-03 komplett, lokal committet, kein Push"
 progress:
   total_phases: 15
   completed_phases: 2
   total_plans: 80
-  completed_plans: 64
+  completed_plans: 65
   percent: 13
 ---
 
@@ -26,11 +26,11 @@ See: .planning/PROJECT.md (updated 2026-11-07)
 ## Current Position
 
 Phase: 3 of 15 (Positionsindex und Dokumentmodell)
-Plan: 3 of 18 in current phase (03-01 und 03-02 abgeschlossen, 03-03 am Checkpoint)
-Status: Checkpoint 03-03 Task 2: Entwurf 03-TEXTS.md (6 Gruppen, 26 Hinweistypen, DE/de_DE/EN/FR) committet (6590f0c), wartet auf Owner-Freigabe und Antworten F1 (Schwelle tiny_text, Vorschlag 1 pt), F2 (Bildtext als Hinweis, Vorschlag ja), F3 (Überschrift "Nicht sichtbare Inhalte", Office-Hinweise ohne Sprungknopf). Vorlage in 03-03-SUMMARY.md. 03-10 baut erst nach Freigabe. 03-02 komplett (index/model.py, normalize.py). Nächster Schritt: Owner-Antwort einarbeiten, sonst 03-04.
-Last activity: 2026-12-16: 03-03 Textentwurf committet, Checkpoint Textfreigabe, kein Push
+Plan: 4 of 18 in current phase (03-01, 03-02 und 03-03 abgeschlossen)
+Status: Ready to execute; 03-03 komplett: 03-TEXTS.md am 2026-12-16 vom Owner freigegeben ("Ich gebe sie frei"), F1 1 pt (TINY_PT bleibt 1.0), F2 ja (image_text_ocr ist Hinweis mit Kenntnisnahme-Pflicht), F3 bestätigt (Office-Hinweise ohne Sprungknopf, "Ohne Seitenlage"). Nächster Schritt: 03-04.
+Last activity: 2026-12-16: 03-03 komplett, lokal committet, kein Push
 
-Progress: [█░░░░░░░░░] 11% der Phase 3
+Progress: [████████░░] 81%
 
 ## Performance Metrics
 
@@ -84,6 +84,7 @@ Progress: [█░░░░░░░░░] 11% der Phase 3
 | Phase 02 P23 | 15 min | 2 tasks | 6 files |
 | Phase 03 P01 | ca. 30 min | 2 tasks | 3 files |
 | Phase 03 P02 | ca. 35 min | 1 tasks | 5 files |
+| Phase 03 P03 | 30 min | 2 tasks | 1 files |
 
 ## Accumulated Context
 
@@ -143,6 +144,7 @@ Recent decisions affecting current work:
 - [Phase 03-01]: Text innerhalb der MediaBox, aber außerhalb einer versetzten CropBox fehlt in PyMuPDF-rawdict trotz clip=INFINITE_RECT() (gemessen: 0 von 33 Zeichen); Fixture pdf_offpage_cropbox, Lösung in 03-09
 - [Phase 03-01]: Markierungen = Kanarienwert plus Suffix (P/D/O je Format), MARKERS in Bauer und Tests im Gleichstand per ast; Asserts tragen nur Wahrheitswerte, Markierungen nur als fingerprint (AST-Tor)
 - [Phase 03-02]: Hint.page ist 1-basiert; Stream.unit_starts hält den Roh-Startindex je Einheit; DROP-Zeichen bilden immer eine eigene Gruppe, damit nie ein U+00AD den normalisierten Strom erreicht (Abweichung vom Recherche-Entwurf)
+- [Phase 03]: 03-03: Texte der Phase 3 freigegeben (Owner 16.12.2026); F1 tiny_text unter 1 pt; F2 image_text_ocr ist Hinweis mit Kenntnisnahme-Pflicht; F3 Office-Hinweise ohne Seitenlage haben keinen Sprungknopf, D-03-01 damit erfüllt
 
 ### Pending Todos
 

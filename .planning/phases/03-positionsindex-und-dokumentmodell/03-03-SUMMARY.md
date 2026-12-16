@@ -1,13 +1,13 @@
 ---
 phase: 03-positionsindex-und-dokumentmodell
 plan: 03
-status: checkpoint
+status: complete
 subsystem: texte
-tags: [texte, l10n, freigabe, hinweise, checkpoint]
+tags: [texte, l10n, freigabe, hinweise]
 requires:
   - "03-02: HintType mit 26 Wörtern (backend/src/pii_redaction_backend/index/model.py, d1c5c8b)"
 provides:
-  - ".planning/phases/03-positionsindex-und-dokumentmodell/03-TEXTS.md: Entwurf aller neuen Texte der Phase 3 in EN, DE, de_DE, FR (6 Gruppen) mit Owner-Fragen F1 bis F3; Freigabe offen"
+  - ".planning/phases/03-positionsindex-und-dokumentmodell/03-TEXTS.md: Entwurf aller neuen Texte der Phase 3 in EN, DE, de_DE, FR (6 Gruppen), freigegeben am 2026-12-16 mit F1 1 pt, F2 ja, F3 bestätigt"
 affects: [03-09, 03-10, 03-12, 03-16]
 tech-stack:
   added: []
@@ -26,20 +26,20 @@ decisions:
 metrics:
   duration: 25 min
   completed: 2026-12-16
-  tasks: 1 von 2 (Task 2 ist der Freigabe-Checkpoint)
+  tasks: 2
   files: 1
 ---
 
-# Phase 3 Plan 03: Textentwurf der Phase 3 Summary (Checkpoint)
+# Phase 3 Plan 03: Texte der Phase 3, Entwurf und Freigabe Summary
 
-Entwurf aller neuen nutzersichtbaren Texte der Phase 3 in `03-TEXTS.md`: Sammelbereich "Nicht sichtbare Inhalte", Kenntnisnahme-Haken mit Sperre und Fehlerkarten, 26 inhaltsfreie Hinweistypen, Stufen `indexing`/`reading_images`, Fehlergrund `index_failed` und Seitenbeschriftung "Seite n von m"; DE/de_DE/EN/FR im Gleichstand, regelgeprüft. **Status: Checkpoint, Owner-Freigabe und Antworten auf F1 bis F3 stehen aus.** Der Abschnitt "Freigabe" in 03-TEXTS.md ist leer.
+Entwurf aller neuen nutzersichtbaren Texte der Phase 3 in `03-TEXTS.md`: Sammelbereich "Nicht sichtbare Inhalte", Kenntnisnahme-Haken mit Sperre und Fehlerkarten, 26 inhaltsfreie Hinweistypen, Stufen `indexing`/`reading_images`, Fehlergrund `index_failed` und Seitenbeschriftung "Seite n von m"; DE/de_DE/EN/FR im Gleichstand, regelgeprüft und am 2026-12-16 vom Owner freigegeben ("Ich gebe sie frei"; F1 1 pt, F2 ja, F3 bestätigt). 03-10 und 03-16 haben damit eine feste Quelle.
 
 ## Erledigt
 
 | Task | Name | Commit | Dateien |
 |---|---|---|---|
 | 1 | Textentwurf 03-TEXTS.md | 6590f0c | .planning/phases/03-positionsindex-und-dokumentmodell/03-TEXTS.md |
-| 2 | Freigabe der Texte und Antworten auf F1 bis F3 | offen (checkpoint:decision) | 03-TEXTS.md, Abschnitt "Freigabe" |
+| 2 | Freigabe der Texte und Antworten auf F1 bis F3 | 246f8a9 | 03-TEXTS.md, Abschnitt "Freigabe" |
 
 ## Prüfung des Entwurfs
 
@@ -49,7 +49,7 @@ Entwurf aller neuen nutzersichtbaren Texte der Phase 3 in `03-TEXTS.md`: Sammelb
 - ASCII-Umlaut-Prüfung über Wortliste: ein Treffer "Nachverfolgte" ist ein Fehlalarm (nach + verfolgt, kein ue-Ersatz), sonst keiner.
 - Positivkontrolle: eine verfälschte Kopie mit Gedankenstrich, "fuer" und "ici ?" ohne U+00A0 löst alle drei Meldungen aus.
 
-## Owner-Vorlage (Task 2, checkpoint:decision)
+## Owner-Vorlage (Task 2, so vorgelegt)
 
 Texte gruppenweise in `03-TEXTS.md` (Deutsch zuerst):
 
@@ -78,11 +78,19 @@ None - Task 1 wie geschrieben ausgeführt. Ein Hinweis für Plan 03-10 steht in 
 
 Keine neue Fläche. T-03-05 ist im Entwurf mitigiert: Regel im Kopf von 03-TEXTS.md, alle Platzhalter sind Zahlen (Prüfskript vergleicht Platzhalter je Zeile), kein Hinweistext nennt Inhalt, Autor, Teilname oder Dateiname.
 
+## Freigabe (Task 2)
+
+Owner-Entscheid vom 2026-12-16 nach vollständiger Ansicht aller sechs Gruppen, Wortlaut "Ich gebe sie frei". F1: 1 pt, `TINY_PT` bleibt 1.0 (03-09 ändert nichts). F2: ja, `image_text_ocr` ist Hinweis mit Kenntnisnahme-Pflicht (03-12 erzeugt ihn). F3: bestätigt, Bildtext und Metadaten unter "Nicht sichtbare Inhalte", Office-Hinweise ohne Sprungknopf mit "Ohne Seitenlage", D-03-01 gilt mit dieser Einschränkung als erfüllt. Die drei Festlegungen des Entwurfs sind mitfreigegeben. Eingetragen im Abschnitt "Freigabe" von 03-TEXTS.md, sonst keine Zeile des Entwurfs geändert.
+
 ## Known Stubs
 
-Abschnitt "Freigabe" in 03-TEXTS.md ist bewusst leer, bis der Owner antwortet (Task 2).
+Keine. Der Abschnitt "Freigabe" in 03-TEXTS.md ist seit Task 2 gefüllt.
 
 ## Self-Check: PASSED
 
 - FOUND: .planning/phases/03-positionsindex-und-dokumentmodell/03-TEXTS.md
 - FOUND: 6590f0c
+- FOUND: 4828c1b (Checkpoint)
+- FOUND: 246f8a9 (Freigabevermerk)
+
+Hinweis zu den Anforderungen: DOC-03 und DOC-04 bleiben in REQUIREMENTS.md offen. Dieser Plan liefert nur ihre Texte; erfüllt sind sie erst mit den Bau-Plänen der Phase (03-06 bis 03-13, 03-10 für die Darstellung). Ein Abhaken durch requirements.mark-complete wurde zurückgenommen.
