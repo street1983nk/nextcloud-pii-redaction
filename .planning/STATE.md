@@ -3,15 +3,15 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 02-34-PLAN.md (alle 41 Pläne der Phase 2 abgeschlossen)
-last_updated: "2026-12-16T01:15:00.000Z"
-last_activity: 2026-12-16 -- Phase 2 formal abgeschlossen (Verifikation passed, Anforderungen abgehakt)
+stopped_at: Completed 03-01-PLAN.md
+last_updated: "2026-12-16T07:35:00.000Z"
+last_activity: 2026-12-16 -- 03-01 komplett (Index-Testdateien ohne PyMuPDF), lokal committet, kein Push
 progress:
   total_phases: 15
   completed_phases: 2
-  total_plans: 62
-  completed_plans: 62
-  percent: 7
+  total_plans: 80
+  completed_plans: 63
+  percent: 13
 ---
 
 # Project State
@@ -21,16 +21,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-07)
 
 **Core value:** Eine Datei aus Nextcloud wird mit einem Klick lokal auf personenbezogene Daten geprüft; nach menschlicher Prüfung entsteht neben dem Original eine geschwärzte oder pseudonymisierte Kopie, in der nachweislich nichts Geschwärztes mehr steckt. Kein Inhalt verlässt den Server.
-**Current focus:** Phase 2: Sicherer Dateieingang und Kindprozess-Sandbox
+**Current focus:** Phase 3: Positionsindex und Dokumentmodell
 
 ## Current Position
 
-Phase: 2 of 15 ABGESCHLOSSEN 16.12.2026; naechste Phase 3
-Plan: 41 of 41 in current phase (02-01 bis 02-41 abgeschlossen)
-Status: Executing, alle Pläne der Phase 2 fertig; 02-34 komplett (15.12.): Lauf 49637224913 auf 93ace5b, Attempt 1 amd64 rot nur durch den vorbestehenden Abtast-Wettlauf im Flutwächtertest aus 02-26, Rerun amd64 (Attempt 2) grün; gap_l_02_10 in 02-MEASUREMENTS.json, AR-02-10-Befund in SUMMARY 02-34 (SVG-use-Bombe endet am Deckel, EMF 28000² dekodiert unter dem Deckel mit 1,4 GB, EMF 50000² stillschweigend verworfen). Nächster Schritt: Phasenprüfung Phase 2. Offen: Wettlauf im Flutwächtertest (deferred-items.md), Owner-Frage aus 02-38 (Zuordnung AR-02-17) siehe 6e3a4a7.
-Last activity: 2026-12-15 -- 02-34 komplett, Abschluss lokal committet, kein Push
+Phase: 3 of 15 (Positionsindex und Dokumentmodell)
+Plan: 1 of 18 in current phase (03-01 abgeschlossen)
+Status: Executing; 03-01 komplett: ci/make_index_fixtures.py baut 79 Testdateien (86 Fallklassen) ohne PyMuPDF, Markierungstabelle backend/tests/index_markers.py, 34 Tests, volle Suite 2486 passed, Exit 0. Nächster Schritt: übrige Pläne der Welle 1 (03-02, 03-03, 03-04).
+Last activity: 2026-12-16 -- 03-01 komplett, lokal committet, kein Push
 
-Progress: [██████████] 100%
+Progress: [█░░░░░░░░░] 6% der Phase 3
 
 ## Performance Metrics
 
@@ -82,6 +82,7 @@ Progress: [██████████] 100%
 | Phase 02 P21 | 15 min | 2 tasks | 8 files |
 | Phase 02 P22 | 75 min | 2 tasks | 8 files |
 | Phase 02 P23 | 15 min | 2 tasks | 6 files |
+| Phase 03 P01 | ca. 30 min | 2 tasks | 3 files |
 
 ## Accumulated Context
 
@@ -138,6 +139,9 @@ Recent decisions affecting current work:
 - [Phase 02-35]: Image-Grössen werden nur innerhalb eines Laufs verglichen: als Zuwachs gilt allein die Schichtgrösse aus docker image history (mit --human=false, sonst sind es keine Zahlen), die Gesamtgrösse steht als Zustand daneben, weil LibreOffice zwischen den Läufen ungepinnt von u8 auf u12 gewandert ist
 - [Phase 02-38]: Zuordnung render_timeout/render_failed bleibt bis zum Owner-Entscheid an den CPU-Sekunden; gap_l_02_17 (Lauf 49574675230) zeigt die Ecke mit LibreOffice nicht erreicht
 
+- [Phase 03-01]: Text innerhalb der MediaBox, aber außerhalb einer versetzten CropBox fehlt in PyMuPDF-rawdict trotz clip=INFINITE_RECT() (gemessen: 0 von 33 Zeichen); Fixture pdf_offpage_cropbox, Lösung in 03-09
+- [Phase 03-01]: Markierungen = Kanarienwert plus Suffix (P/D/O je Format), MARKERS in Bauer und Tests im Gleichstand per ast; Asserts tragen nur Wahrheitswerte, Markierungen nur als fingerprint (AST-Tor)
+
 ### Pending Todos
 
 None yet.
@@ -160,9 +164,9 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-12-15T16:32:35.750Z
-Stopped at: Completed 02-40-PLAN.md (AR-02-19 als Vorlage beim Owner)
-Resume file: .planning/phases/02-sicherer-dateieingang-und-kindprozess-sandbox/02-40-SUMMARY.md
+Last session: 2026-12-16T07:35:00.000Z
+Stopped at: Completed 03-01-PLAN.md
+Resume file: .planning/phases/03-positionsindex-und-dokumentmodell/03-01-SUMMARY.md
 
 ## Quick Tasks Completed
 
