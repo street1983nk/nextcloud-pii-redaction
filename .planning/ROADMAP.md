@@ -212,7 +212,7 @@ Plans:
 - [x] 03-08-PLAN.md: Hinweise in der PHP-App: Listen, Tabelle, ack-Prüfung
 - [x] 03-09-PLAN.md: PDF-Weg mit allen gemessenen Fallgruben, Rundweg auf Pixelebene
 - [x] 03-10-PLAN.md: Sammelbereich, Sprung, serverseitige Kenntnisnahme, Kataloge
-- [ ] 03-11-PLAN.md: Index-Kind mit Profil index
+- [x] 03-11-PLAN.md: Index-Kind mit Profil index
 - [ ] 03-12-PLAN.md: OCR-Kind je Seite mit Profil index_ocr
 - [ ] 03-13-PLAN.md: Runner-Einbindung, Antwortprüfung, Index-Lebensdauer, Server-Grenztor
 - [ ] 03-14-PLAN.md: Containerbelege und Profilmessung (Leiter)
