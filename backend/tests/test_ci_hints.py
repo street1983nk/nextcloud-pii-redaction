@@ -45,18 +45,20 @@ def lib_canary() -> str:
 
 
 def bash() -> str:
-    """Git Bash on Windows (not the WSL bash of System32), bash from PATH elsewhere."""
-    if os.name == "nt":
-        git = shutil.which("git")
-        if git is not None:
-            for candidate in (Path(git).parents[1] / "bin" / "bash.exe", Path(git).parents[1] / "usr" / "bin" / "bash.exe"):
-                if candidate.is_file():
-                    return str(candidate)
-        pytest.fail("no Git Bash found next to git")
+    """Git Bash on Windows (never the WSL bash of System32), bash from PATH elsewhere."""
     found = shutil.which("bash")
-    if found is None:
-        pytest.fail("no bash on PATH")
-    return found
+    if os.name != "nt":
+        if found is None:
+            pytest.fail("no bash on PATH")
+        return found
+    candidates = [Path(found)] if found is not None else []
+    git = shutil.which("git")
+    if git is not None:
+        candidates += [parent / "bin" / "bash.exe" for parent in Path(git).parents[:3]]
+    for candidate in candidates:
+        if candidate.is_file() and "system32" not in str(candidate).lower():
+            return str(candidate)
+    pytest.fail("no Git Bash found")
 
 
 def run_search(function: str, *args: str, canary: str | None = None) -> subprocess.CompletedProcess[str]:
@@ -86,6 +88,7 @@ def write_index(directory: Path, text: str) -> Path:
         origins=[Origin.PAGE] * size,
         vis=[0] * size,
     )
+    directory.parent.mkdir(parents=True, exist_ok=True)
     with IndexWriter(directory, fmt="pdf", engine=ENGINE, pages=[PAGE]) as writer:
         writer.add_unit(unit)
     return directory
