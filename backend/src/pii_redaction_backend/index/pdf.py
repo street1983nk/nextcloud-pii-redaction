@@ -98,7 +98,7 @@ type Box = tuple[float, float, float, float]
 @dataclass(slots=True)
 class _Char:
     text: str
-    box: Box
+    bbox: Box
     origin: Origin
     vis: Visibility
     color: int
@@ -173,8 +173,8 @@ def _read(page: Any, flags: int, shift: tuple[float, float] = (0.0, 0.0)) -> lis
                         extra = Visibility.VISIBLE
                     moved = (box[0] + dx, box[1] + dy, box[2] + dx, box[3] + dy)
                     if _accent_advance(span, char["c"], chars):
-                        last = chars[-1].box
-                        chars[-1].box = _union(last, moved)
+                        last = chars[-1].bbox
+                        chars[-1].bbox = _union(last, moved)
                         continue
                     chars.extend(_Char(code, moved, Origin.PAGE, vis | extra, color) for code in char["c"])
             if chars:
@@ -188,16 +188,16 @@ class _Pool:
     def __init__(self, chars: Iterable[_Char]) -> None:
         self._rows: dict[tuple[str, int], list[Box]] = {}
         for char in chars:
-            self._rows.setdefault((char.text, _row(char.box)), []).append(char.box)
+            self._rows.setdefault((char.text, _row(char.bbox)), []).append(char.bbox)
 
     def take(self, char: _Char) -> bool:
-        row = _row(char.box)
+        row = _row(char.bbox)
         for near in (row, row - 1, row + 1):
             boxes = self._rows.get((char.text, near))
             if not boxes:
                 continue
             for position, box in enumerate(boxes):
-                if all(abs(a - b) <= MATCH_PT for a, b in zip(box, char.box, strict=True)):
+                if all(abs(a - b) <= MATCH_PT for a, b in zip(box, char.bbox, strict=True)):
                     del boxes[position]
                     return True
         return False
@@ -287,10 +287,10 @@ def _painting_log(page: Any, markup: list[Box]) -> _Log:
 
 def _line_box(line: list[_Char]) -> Box:
     return (
-        min(c.box[0] for c in line),
-        min(c.box[1] for c in line),
-        max(c.box[2] for c in line),
-        max(c.box[3] for c in line),
+        min(c.bbox[0] for c in line),
+        min(c.bbox[1] for c in line),
+        max(c.bbox[2] for c in line),
+        max(c.bbox[3] for c in line),
     )
 
 
@@ -309,14 +309,14 @@ def _paint_order(line: list[_Char], log: _Log) -> None:
                 char.vis |= Visibility.WHITE
         return
     for char in line:
-        x = (char.box[0] + char.box[2]) / 2
-        y = (char.box[1] + char.box[3]) / 2
+        x = (char.bbox[0] + char.bbox[2]) / 2
+        y = (char.bbox[1] + char.bbox[3]) / 2
         own = [i for i, r in texts if _holds_point(r, x, y)]
         # Without its own entry (text of a layer, render mode 7) everything counts as painted before.
         at = own[-1] if own else math.inf
         if _white(char.color) and not any(i < at and _holds_point(r, x, y, 0.0) for i, r in paints):
             char.vis |= Visibility.WHITE
-        if own and any(i > at and _holds_box(r, char.box) for i, r in paints):
+        if own and any(i > at and _holds_box(r, char.bbox) for i, r in paints):
             char.vis |= Visibility.COVERED
 
 
@@ -363,8 +363,8 @@ def _set_origins(lines: list[list[_Char]], owners: list[tuple[Box, Origin]]) -> 
     for char in (c for line in lines for c in line):
         if char.origin is not Origin.PAGE:
             continue
-        x = (char.box[0] + char.box[2]) / 2
-        y = (char.box[1] + char.box[3]) / 2
+        x = (char.bbox[0] + char.bbox[2]) / 2
+        y = (char.bbox[1] + char.bbox[3]) / 2
         for rect, origin in owners:
             if _holds_point(rect, x, y, 0.0):
                 char.origin = origin
@@ -404,7 +404,7 @@ def _glyph(char: _Char) -> _Char:
 def _offpage(lines: list[list[_Char]], info: PageInfo) -> None:
     sheet = (0.0, 0.0, info.width_pt, info.height_pt)
     for char in (c for line in lines for c in line):
-        if not _meets(char.box, sheet):
+        if not _meets(char.bbox, sheet):
             char.vis |= Visibility.OFFPAGE
 
 
@@ -418,7 +418,7 @@ def _unit(uid: int, number: int, lines: list[list[_Char]]) -> tuple[Unit, list[r
         start = len(text)
         for char in line:
             text.append(char.text)
-            boxes.append(char.box)
+            boxes.append(char.bbox)
             origins.append(char.origin)
             vis.append(int(char.vis))
         spans.append(range(start, len(text)))
