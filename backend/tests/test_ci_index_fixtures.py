@@ -307,12 +307,19 @@ def test_the_tounicode_line_normalizes_to_the_marker_and_the_name(
     assert all(ch in text for ch in codes.values())
 
 
-def test_the_block_font_has_every_capital_and_digit_and_no_two_alike() -> None:
-    font = builder().BLOCK_FONT
+def test_the_stroke_font_has_every_capital_and_digit_and_no_two_alike() -> None:
+    module = builder()
+    font = module.STROKE_FONT
 
-    assert set(font) == set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
-    assert all(len(rows) == 7 and all(re.fullmatch(r"[#.]{5}", row) for row in rows) for rows in font.values())
-    assert len(set(font.values())) == len(font)
+    assert set(font) == set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ")
+    for char, (advance, lines) in font.items():
+        points = [point for line in lines for point in line]
+        inside = all(-0.01 <= x <= advance + 2.5 and -0.01 <= y <= 15.01 for x, y in points)
+        assert inside, f"glyph {char!r} leaves its box"
+        assert (char == " ") == (not lines)
+    # Rendered alone, no two glyphs give the same pixels.
+    alone = {char: module.block_pixels(char)[2] for char in font if char != " "}
+    assert len(set(alone.values())) == len(alone)
 
 
 def _image_stream(raw: bytes) -> tuple[int, int, bytes]:
@@ -322,41 +329,112 @@ def _image_stream(raw: bytes) -> tuple[int, int, bytes]:
     return width, height, zlib.decompress(raw[match.end() : match.end() + length])
 
 
-def read_block_text(width: int, height: int, pixels: bytes, module: ModuleType) -> str:
-    """Sample the centre of every raster cell and map each 5x7 raster back to its character."""
-    cell, margin, advance = module.BITMAP_CELL, module.BITMAP_MARGIN, module.BITMAP_ADVANCE
-    assert len(pixels) == width * height
-    assert height == (7 + 2 * margin) * cell
-    reverse = {rows: char for char, rows in module.BLOCK_FONT.items()}
-    count = (width // cell - 2 * margin + 1) // advance
+def _ink_columns(width: int, height: int, pixels: bytes) -> list[tuple[int, int]]:
+    """Runs of columns with ink (a pixel darker than mid grey), left to right."""
+    inked = [any(pixels[y * width + x] < 128 for y in range(height)) for x in range(width)]
+    runs: list[tuple[int, int]] = []
+    start = None
+    for x, ink in enumerate([*inked, False]):
+        if ink and start is None:
+            start = x
+        elif not ink and start is not None:
+            runs.append((start, x))
+            start = None
+    return runs
+
+
+def read_stroke_text(width: int, height: int, pixels: bytes, module: ModuleType) -> str:
+    """Read the image back by ink columns, not by the layout of the builder.
+
+    Every glyph of this font is one connected run of inked columns (no glyph has
+    a vertical gap, the gap between glyphs is wider than the pen), and the space
+    is a gap clearly wider than the normal one. Each run is matched against
+    every glyph rendered alone, cut the same way, by the smallest sum of
+    absolute grey differences; this is a pattern other than block_layout().
+    """
+    cell = module.STROKE_UNIT_PX
+    templates: dict[str, tuple[int, int, bytes]] = {}
+    for char in module.STROKE_FONT:
+        if char == " ":
+            continue
+        w, h, px = module.block_pixels(char)
+        ((x0, x1),) = _ink_columns(w, h, px)
+        templates[char] = (x1 - x0, h, bytes(px[y * w + x] for y in range(h) for x in range(x0, x1)))
     text = []
-    for index in range(count):
-        rows = []
-        for row in range(7):
-            y = (margin + row) * cell + cell // 2
-            bits = ""
-            for col in range(5):
-                x = (margin + index * advance + col) * cell + cell // 2
-                bits += "#" if pixels[y * width + x] < 128 else "."
-            rows.append(bits)
-        text.append(reverse.get(tuple(rows), "?"))
+    runs = _ink_columns(width, height, pixels)
+    normal_gap = module.STROKE_GAP * cell
+    for index, (x0, x1) in enumerate(runs):
+        if index and x0 - runs[index - 1][1] > normal_gap + 3 * cell:
+            text.append(" ")
+        cut = bytes(pixels[y * width + x] for y in range(height) for x in range(x0, x1))
+        best, best_cost = "?", None
+        for char, (tw, th, tpx) in templates.items():
+            if tw != x1 - x0 or th != height:
+                continue
+            cost = sum(abs(a - b) for a, b in zip(cut, tpx, strict=True))
+            if best_cost is None or cost < best_cost:
+                best, best_cost = char, cost
+        text.append(best)
     return "".join(text)
 
 
-def test_the_block_letters_read_back_as_the_marker(pdf_made: tuple[Path, list[tuple[str, str, str]]]) -> None:
+def test_the_stroke_letters_read_back_as_word_and_marker(pdf_made: tuple[Path, list[tuple[str, str, str]]]) -> None:
     outdir, _ = pdf_made
     module = builder()
     width, height, pixels = _image_stream((outdir / "pdf_ocr_bitmap.pdf").read_bytes())
     marker = MARKERS["pdf_ocr_bitmap"]
 
-    same = read_block_text(width, height, pixels, module) == marker
-    assert same, f"pdf_ocr_bitmap: raster does not read back as marker {fingerprint(marker)}"
-    # Self test: one flipped cell centre turns a character into another raster.
-    broken = bytearray(pixels)
-    centre = (module.BITMAP_MARGIN * module.BITMAP_CELL + module.BITMAP_CELL // 2) * (width + 1)
-    broken[centre] = 255 - broken[centre]
-    changed = read_block_text(width, height, bytes(broken), module) != marker
+    same = read_stroke_text(width, height, pixels, module) == module.BITMAP_WORD + marker
+    assert same, f"pdf_ocr_bitmap: image does not read back as the word and marker {fingerprint(marker)}"
+    # The edge is anti-aliased: grey values between ink and paper exist.
+    assert len(set(pixels)) > 16
+    # Self test: one glyph swapped for another gives another reading.
+    swapped = module.BITMAP_WORD + ("O" if marker[0] != "O" else "Q") + marker[1:]
+    w2, h2, px2 = module.block_pixels(swapped)
+    changed = read_stroke_text(w2, h2, px2, module) != module.BITMAP_WORD + marker
     assert changed
+
+
+def test_the_no_images_option_writes_every_file_without_a_pillow_picture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for name in [name for name in sys.modules if name == "PIL" or name.startswith("PIL.")]:
+        monkeypatch.delitem(sys.modules, name)
+    monkeypatch.setitem(sys.modules, "PIL", None)
+    module = builder()
+
+    code = module.main(["--no-images", str(tmp_path / "out")])
+    written = {path.name for path in (tmp_path / "out").iterdir()}
+    expected = {name for name, _, _ in module.all_cases()} - module.PILLOW_CASES
+
+    assert code == 0
+    assert written == expected
+    assert "pdf_ocr_bitmap.pdf" in written
+    assert not written & module.PILLOW_CASES
+    assert "PIL" not in [name for name in sys.modules if sys.modules[name] is not None]
+    # Without the option and without Pillow: a clear stop, no file at all.
+    code = module.main([str(tmp_path / "strict")])
+    assert code == 1
+    assert not (tmp_path / "strict").exists()
+    assert "--no-images" in capsys.readouterr().err
+
+
+def test_the_pillow_cases_are_exactly_the_cases_that_need_pillow(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in [name for name in sys.modules if name == "PIL" or name.startswith("PIL.")]:
+        monkeypatch.delitem(sys.modules, name)
+    monkeypatch.setitem(sys.modules, "PIL", None)
+    module = builder()
+
+    needs = set()
+    for name, build, _ in module.all_cases():
+        try:
+            build()
+        except module.PillowMissing:
+            needs.add(name)
+
+    assert needs == set(module.PILLOW_CASES)
 
 
 def test_the_bitmap_case_is_built_without_pillow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

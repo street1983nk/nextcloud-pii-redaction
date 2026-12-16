@@ -17,9 +17,9 @@ Proofs (gates):
   lies in an image rectangle of the page (get_image_info checks the place,
   never the text). Counter check: the same index before the OCR child does not
   hold the marker. Success criterion 4.
-* test_l_03_ocr_bitmap: the block letter file of 03-01 (no Pillow) the same
-  way; found with at most one edit, or this run is red (the OCR proof of
-  ci/hints.sh in 03-15 rests on it).
+* test_l_03_ocr_bitmap: the block letter file (stroke font since 03-15, no Pillow) the same
+  way; found with no edit at all, or this run is red: the OCR proof of
+  ci/hints.sh (03-15) searches the exact canary in the index.
 * test_l_03_ocr_through_preview_docx_odt: a picture in a DOCX and in an ODT
   through the real product path (pre-check, sanitizer, soffice, render, index,
   OCR, tests/product_path.py), the marker with origin ocr in the OCR unit of a
@@ -865,7 +865,7 @@ async def test_l_03_ocr_finds_text_in_pdf_image(case: str, tmp_path: Path, capsy
 
 
 async def test_l_03_ocr_bitmap(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """The block letter file: the OCR proof of ci/hints.sh (03-15) is worthless without it, so it is red here."""
+    """The block letter file: ci/hints.sh (03-15) searches the exact canary in the index, so no edit is allowed."""
     fields, hit = await _pdf_ocr_case(BITMAP_CASE, tmp_path)
     line = measured("l_03_ocr_bitmap", fields)
     _say(capsys, line)
@@ -874,7 +874,7 @@ async def test_l_03_ocr_bitmap(tmp_path: Path, capsys: pytest.CaptureFixture[str
     assert fields["absent_before_ocr"], line
     assert hit.found, f"{line}: the block letters were not read with at most {OCR_EDITS} edit"
     assert hit.edits is not None
-    assert hit.edits <= OCR_EDITS, line
+    assert hit.edits == 0, f"{line}: ci/hints.sh needs the canary read without an edit"
     assert hit.all_ocr, line
     assert hit.inside == hit.boxes, line
 

@@ -1,6 +1,6 @@
 """The test files of the position index, made in a temporary folder, never checked in.
 
-usage: python3 ci/make_index_fixtures.py <outdir>
+usage: python3 ci/make_index_fixtures.py [--no-images] <outdir>
 
 One file per case class of 03-RESEARCH.md (Pattern 4, the measured table, the
 Wave 0 gaps), each with its own marker: the canary PIIKANARIE7Q4XZ9 plus a
@@ -11,10 +11,11 @@ with the API that later finds it proves nothing. The PDF files are written as
 raw objects with content streams without a filter, like ci/make_fixtures.py;
 the DOCX and ODT files as raw XML packed with zipfile; the OCR images with
 Pillow, imported only inside the image functions. The block letter file
-(pdf_ocr_bitmap) needs no Pillow at all: its pixels come from a 5x7 raster
+(pdf_ocr_bitmap) needs no Pillow at all: its pixels come from a stroke
 font in this file, so a runner without Pillow can still prove the OCR path.
-Without Pillow the builder writes every other file, names each skipped one
-on stderr and exits with 1.
+With --no-images the builder leaves the Pillow cases out without importing
+Pillow; without the option and without Pillow it stops with exit 1 and
+writes nothing.
 
 PDF cases: visible base text; text at negative coordinates, below the
 MediaBox and inside the MediaBox but outside a shifted CropBox; render
@@ -55,7 +56,10 @@ Every person, place and address is invented; domains end in .example; the
 canary never stands in a file name.
 """
 
+import importlib.util
 import io
+import itertools
+import math
 import struct
 import sys
 import zipfile
@@ -666,70 +670,149 @@ def make_pdf_ocr_large() -> bytes:
     )
 
 
-# A 5x7 raster font for capitals and digits, standard library only (pdf_ocr_bitmap).
-BLOCK_FONT: Final[dict[str, tuple[str, ...]]] = {
-    "A": (".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"),
-    "B": ("####.", "#...#", "#...#", "####.", "#...#", "#...#", "####."),
-    "C": (".###.", "#...#", "#....", "#....", "#....", "#...#", ".###."),
-    "D": ("####.", "#...#", "#...#", "#...#", "#...#", "#...#", "####."),
-    "E": ("#####", "#....", "#....", "####.", "#....", "#....", "#####"),
-    "F": ("#####", "#....", "#....", "####.", "#....", "#....", "#...."),
-    "G": (".###.", "#...#", "#....", "#.###", "#...#", "#...#", ".####"),
-    "H": ("#...#", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"),
-    "I": (".###.", "..#..", "..#..", "..#..", "..#..", "..#..", ".###."),
-    "J": ("..###", "...#.", "...#.", "...#.", "...#.", "#..#.", ".##.."),
-    "K": ("#...#", "#..#.", "#.#..", "##...", "#.#..", "#..#.", "#...#"),
-    "L": ("#....", "#....", "#....", "#....", "#....", "#....", "#####"),
-    "M": ("#...#", "##.##", "#.#.#", "#.#.#", "#...#", "#...#", "#...#"),
-    "N": ("#...#", "#...#", "##..#", "#.#.#", "#..##", "#...#", "#...#"),
-    "O": (".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."),
-    "P": ("####.", "#...#", "#...#", "####.", "#....", "#....", "#...."),
-    "Q": (".###.", "#...#", "#...#", "#...#", "#.#.#", "#..#.", ".##.#"),
-    "R": ("####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#"),
-    "S": (".####", "#....", "#....", ".###.", "....#", "....#", "####."),
-    "T": ("#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."),
-    "U": ("#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."),
-    "V": ("#...#", "#...#", "#...#", "#...#", "#...#", ".#.#.", "..#.."),
-    "W": ("#...#", "#...#", "#...#", "#.#.#", "#.#.#", "#.#.#", ".#.#."),
-    "X": ("#...#", "#...#", ".#.#.", "..#..", ".#.#.", "#...#", "#...#"),
-    "Y": ("#...#", "#...#", ".#.#.", "..#..", "..#..", "..#..", "..#.."),
-    "Z": ("#####", "....#", "...#.", "..#..", ".#...", "#....", "#####"),
-    "0": (".###.", "#...#", "#..##", "#.#.#", "##..#", "#...#", ".###."),
-    "1": ("..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###."),
-    "2": (".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####"),
-    "3": ("#####", "...#.", "..#..", "...#.", "....#", "#...#", ".###."),
-    "4": ("...#.", "..##.", ".#.#.", "#..#.", "#####", "...#.", "...#."),
-    "5": ("#####", "#....", "####.", "....#", "....#", "#...#", ".###."),
-    "6": ("..##.", ".#...", "#....", "####.", "#...#", "#...#", ".###."),
-    "7": ("#####", "....#", "...#.", "..#..", ".#...", ".#...", ".#..."),
-    "8": (".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###."),
-    "9": (".###.", "#...#", "#...#", ".####", "....#", "...#.", ".##.."),
+# A stroke font for capitals and digits, standard library only (pdf_ocr_bitmap).
+#
+# 03-14 measured that Tesseract cannot read a 5x7 raster font (best 13 edits on
+# 26 characters, l_03_ocr_bitmap): square cells and stair steps do not look like
+# print. The letters here are line strokes and elliptic arcs on a grid of 14
+# units cap height, drawn with a round pen and an anti-aliased edge (coverage
+# from the distance to the nearest stroke), like a bold sans serif. The I has
+# bars at top and bottom so it never reads as l or 1. Each glyph is a tuple of
+# polylines in font units, y grows downwards, x from 0 to its advance width.
+#
+# Measured in the test image of 03-14 through MuPDF's OCR the way
+# workers/index_ocr.py calls it (deu+eng+fra, 300 dpi, full=False), 03-15: the
+# marker alone was never read without an edit (a space between the letters and
+# the first digit, or 7 as "/" and 9 as "Y"); with the word BITMAP_WORD in
+# front it is read exactly at the chosen pen, size and gap and at every
+# neighbour of pen 1.9/2.3, size 3.5 px per unit and gap 4.0. Size 4.5 px per
+# unit drops the last character, so the size stays at 4.
+BITMAP_WORD: Final = "MERKZEICHEN "
+
+Point = tuple[float, float]
+Polyline = tuple[Point, ...]
+
+
+def _arc(cx: float, cy: float, rx: float, ry: float, start: float, end: float) -> Polyline:
+    """Points of an elliptic arc from start to end degrees (counter clockwise on paper, y down)."""
+    steps = max(8, int(abs(end - start) / 7.5))
+    points = []
+    for step in range(steps + 1):
+        angle = math.radians(start + (end - start) * step / steps)
+        points.append((cx + rx * math.cos(angle), cy - ry * math.sin(angle)))
+    return tuple(points)
+
+
+def _ellipse(cx: float, cy: float, rx: float, ry: float) -> Polyline:
+    return _arc(cx, cy, rx, ry, 0, 360)
+
+
+STROKE_FONT: Final[dict[str, tuple[float, tuple[Polyline, ...]]]] = {
+    "A": (10, (((0, 14), (5, 0), (10, 14)), ((2, 9.5), (8, 9.5)))),
+    "B": (
+        9.5,
+        (
+            ((0, 0), (0, 14)),
+            ((0, 0), (5.5, 0), *_arc(5.5, 3.5, 3.5, 3.5, 90, -90), (0, 7)),
+            ((0, 7), (6, 7), *_arc(6, 10.5, 3.5, 3.5, 90, -90), (0, 14)),
+        ),
+    ),
+    "C": (10.5, (_arc(5.5, 7, 5.5, 7, 40, 320),)),
+    "D": (10.5, (((0, 0), (0, 14)), ((0, 0), (4, 0), *_arc(4, 7, 6, 7, 90, -90), (0, 14)))),
+    "E": (9, (((9, 0), (0, 0), (0, 14), (9, 14)), ((0, 7), (7.5, 7)))),
+    "F": (9, (((9, 0), (0, 0), (0, 14)), ((0, 7), (7.5, 7)))),
+    "G": (11, (_arc(5.5, 7, 5.5, 7, 40, 340), ((10.7, 9), (10.7, 8), (6, 8)))),
+    "H": (10, (((0, 0), (0, 14)), ((10, 0), (10, 14)), ((0, 7), (10, 7)))),
+    "I": (6, (((3, 0), (3, 14)), ((0, 0), (6, 0)), ((0, 14), (6, 14)))),
+    "J": (8, (((8, 0), (8, 10), *_arc(4, 10, 4, 4, 0, -180)),)),
+    "K": (10, (((0, 0), (0, 14)), ((10, 0), (0, 9)), ((3.5, 6), (10, 14)))),
+    "L": (9, (((0, 0), (0, 14), (9, 14)),)),
+    "M": (12, (((0, 14), (0, 0), (6, 12), (12, 0), (12, 14)),)),
+    "N": (10, (((0, 14), (0, 0), (10, 14), (10, 0)),)),
+    "O": (12, (_ellipse(6, 7, 6, 7),)),
+    "P": (9.5, (((0, 14), (0, 0), (5.5, 0), *_arc(5.5, 4, 4, 4, 90, -90), (0, 8)),)),
+    "Q": (12, (_ellipse(6, 7, 6, 7), ((7, 10), (12, 15)))),
+    "R": (9.5, (((0, 14), (0, 0), (5.5, 0), *_arc(5.5, 4, 4, 4, 90, -90), (0, 8)), ((5, 8), (9.5, 14)))),
+    "S": (10, (_arc(5, 3.5, 5, 3.5, 20, 270) + _arc(5, 10.5, 5, 3.5, 90, -160),)),
+    "T": (10, (((0, 0), (10, 0)), ((5, 0), (5, 14)))),
+    "U": (10, (((0, 0), (0, 9), *_arc(5, 9, 5, 5, 180, 360), (10, 0)),)),
+    "V": (10, (((0, 0), (5, 14), (10, 0)),)),
+    "W": (14, (((0, 0), (3.5, 14), (7, 3), (10.5, 14), (14, 0)),)),
+    "X": (10, (((0, 0), (10, 14)), ((10, 0), (0, 14)))),
+    "Y": (10, (((0, 0), (5, 7), (10, 0)), ((5, 7), (5, 14)))),
+    "Z": (10, (((0, 0), (10, 0), (0, 14), (10, 14)),)),
+    "0": (10, (_ellipse(5, 7, 5, 7),)),
+    "1": (9, (((1.5, 3), (5.5, 0), (5.5, 14)), ((1.5, 14), (9, 14)))),
+    "2": (10, ((*_arc(5, 4, 5, 4, 160, -30), (0, 14), (10, 14)),)),
+    "3": (10, (_arc(5, 3.5, 5, 3.5, 150, -90) + _arc(5, 10.5, 5, 3.5, 90, -150),)),
+    "4": (11, (((8, 14), (8, 0), (0, 10), (11, 10)),)),
+    "5": (10, (((9.5, 0), (1, 0), (0.5, 6.4), *_arc(5, 9.5, 5, 4.5, 140, -150)),)),
+    "6": (10, ((*_arc(5, 7, 5, 7, 60, 190), (0, 10)), _ellipse(5, 10, 5, 4))),
+    "7": (10, (((0, 0), (10, 0), (2, 14)),)),
+    "8": (10, (_ellipse(5, 3.5, 4.3, 3.5), _ellipse(5, 10.5, 5, 3.5))),
+    "9": (10, (_ellipse(5, 4.5, 5, 4.5), ((10, 4.5), (9.3, 8.5), (7.5, 12), (5.5, 14)))),
+    " ": (5, ()),
 }
-BITMAP_CELL: Final = 8  # pixels per raster point, a square of 8 x 8
-BITMAP_MARGIN: Final = 2  # white raster points around the text
-BITMAP_ADVANCE: Final = 6  # raster points per character: 5 for the glyph, 1 gap
+STROKE_UNIT_PX: Final = 4  # pixels per font unit: 56 px cap height, about 13 pt at 300 dpi
+STROKE_PEN: Final = 2.1  # pen width in font units, 15 % of the cap height
+STROKE_GAP: Final = 3.5  # font units between two glyphs
+STROKE_MARGIN: Final = 10  # white font units around the text
+
+
+def _segment_distance(px: float, py: float, a: Point, b: Point) -> float:
+    ax, ay = a
+    dx, dy = b[0] - ax, b[1] - ay
+    length = dx * dx + dy * dy
+    t = 0.0 if length == 0 else max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / length))
+    return math.hypot(px - ax - t * dx, py - ay - t * dy)
+
+
+def block_layout(text: str) -> list[tuple[float, str]]:
+    """Left edge in font units of every character of text."""
+    x = float(STROKE_MARGIN)
+    places = []
+    for char in text:
+        places.append((x, char))
+        x += STROKE_FONT[char][0] + STROKE_GAP
+    return places
 
 
 def block_pixels(text: str) -> tuple[int, int, bytes]:
-    """Grey pixels (0 ink, 255 paper) of text in the block font: width, height, rows."""
-    columns = 2 * BITMAP_MARGIN + BITMAP_ADVANCE * len(text) - 1
-    rows = 7 + 2 * BITMAP_MARGIN
-    width, height = columns * BITMAP_CELL, rows * BITMAP_CELL
-    grid = [[False] * columns for _ in range(rows)]
-    for index, char in enumerate(text):
-        for row, bits in enumerate(BLOCK_FONT[char]):
-            for col, bit in enumerate(bits):
-                grid[BITMAP_MARGIN + row][BITMAP_MARGIN + index * BITMAP_ADVANCE + col] = bit == "#"
+    """Grey pixels (0 ink, 255 paper) of text in the stroke font: width, height, rows."""
+    places = block_layout(text)
+    last_x, last_char = places[-1]
+    width = math.ceil((last_x + STROKE_FONT[last_char][0] + STROKE_MARGIN) * STROKE_UNIT_PX)
+    height = math.ceil((14 + 2 * STROKE_MARGIN) * STROKE_UNIT_PX)
+    ink = [[0.0] * width for _ in range(height)]
+    half = STROKE_PEN * STROKE_UNIT_PX / 2
+    for left, char in places:
+        segments = []
+        for line in STROKE_FONT[char][1]:
+            pts = [((left + x) * STROKE_UNIT_PX, (STROKE_MARGIN + y) * STROKE_UNIT_PX) for x, y in line]
+            segments.extend(itertools.pairwise(pts))
+        if not segments:
+            continue
+        xs = [p[0] for seg in segments for p in seg]
+        ys = [p[1] for seg in segments for p in seg]
+        x0, x1 = max(0, int(min(xs) - half - 2)), min(width, int(max(xs) + half + 3))
+        y0, y1 = max(0, int(min(ys) - half - 2)), min(height, int(max(ys) + half + 3))
+        for row in range(y0, y1):
+            cy = row + 0.5
+            for col in range(x0, x1):
+                cx = col + 0.5
+                distance = min(_segment_distance(cx, cy, a, b) for a, b in segments)
+                cover = max(0.0, min(1.0, half + 0.5 - distance))
+                if cover > ink[row][col]:
+                    ink[row][col] = cover
     out = bytearray()
-    for row in grid:
-        line = b"".join((b"\x00" if ink else b"\xff") * BITMAP_CELL for ink in row)
-        out += line * BITMAP_CELL
+    for line in ink:
+        out += bytes(255 - round(255 * value) for value in line)
     return width, height, bytes(out)
 
 
 def make_pdf_ocr_bitmap() -> bytes:
-    """The marker in block letters as a grey image, standard library only (no Pillow)."""
-    width, height, pixels = block_pixels(MARKERS["pdf_ocr_bitmap"])
+    """The marker in the stroke font as a grey image, standard library only (no Pillow)."""
+    width, height, pixels = block_pixels(BITMAP_WORD + MARKERS["pdf_ocr_bitmap"])
     return _image_page(width, height, _image_object(width, height, pixels, b"/DeviceGray"), scale=PT_PER_PX_300)
 
 
@@ -1575,11 +1658,19 @@ OFFICE_CASES: Final[tuple[Case, ...]] = (
 )
 
 
-def _write_cases(outdir: Path, cases: tuple[Case, ...]) -> list[tuple[str, str, str]]:
+# The cases whose picture Pillow renders; --no-images leaves them out without importing Pillow.
+PILLOW_CASES: Final = frozenset(
+    {"pdf_ocr_image.pdf", "pdf_ocr_inline.pdf", "pdf_ocr_large.pdf", "docx_image.docx", "odt_image.odt"}
+)
+
+
+def _write_cases(outdir: Path, cases: tuple[Case, ...], *, images: bool = True) -> list[tuple[str, str, str]]:
     """Write each case; a case that needs Pillow without Pillow is named on stderr and skipped."""
     outdir.mkdir(parents=True, exist_ok=True)
     made: list[tuple[str, str, str]] = []
     for name, build, classes in cases:
+        if not images and name in PILLOW_CASES:
+            continue
         try:
             data = build()
         except PillowMissing:
@@ -1590,36 +1681,53 @@ def _write_cases(outdir: Path, cases: tuple[Case, ...]) -> list[tuple[str, str, 
     return made
 
 
-def write_pdf_cases(outdir: Path) -> list[tuple[str, str, str]]:
+def write_pdf_cases(outdir: Path, *, images: bool = True) -> list[tuple[str, str, str]]:
     """Every PDF case: (file name, case class, marker) per class."""
-    return _write_cases(outdir, PDF_CASES)
+    return _write_cases(outdir, PDF_CASES, images=images)
 
 
-def write_office_cases(outdir: Path) -> list[tuple[str, str, str]]:
+def write_office_cases(outdir: Path, *, images: bool = True) -> list[tuple[str, str, str]]:
     """Every DOCX and ODT case: (file name, case class, marker) per class."""
-    return _write_cases(outdir, OFFICE_CASES)
+    return _write_cases(outdir, OFFICE_CASES, images=images)
 
 
 def all_cases() -> tuple[Case, ...]:
     return PDF_CASES + OFFICE_CASES
 
 
-def write_all(outdir: Path) -> list[tuple[str, str, str]]:
-    return write_pdf_cases(outdir) + write_office_cases(outdir)
+def write_all(outdir: Path, *, images: bool = True) -> list[tuple[str, str, str]]:
+    return write_pdf_cases(outdir, images=images) + write_office_cases(outdir, images=images)
+
+
+def pillow_present() -> bool:
+    """Whether PIL can be imported, without importing it."""
+    try:
+        return importlib.util.find_spec("PIL") is not None
+    except (ImportError, ValueError):
+        return False
+
+
+USAGE: Final = "usage: make_index_fixtures.py [--no-images] <outdir>"
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 1:
-        print("usage: make_index_fixtures.py <outdir>", file=sys.stderr)
+    images = "--no-images" not in argv
+    rest = [arg for arg in argv if arg != "--no-images"]
+    if len(rest) != 1 or rest[0].startswith("-"):
+        print(USAGE, file=sys.stderr)
         return 2
-    outdir = Path(argv[0])
-    made = write_all(outdir)
+    if images and not pillow_present():
+        # No silent gap: without the option every file is required.
+        print("Pillow is missing: pass --no-images to write only the files without a Pillow picture", file=sys.stderr)
+        return 1
+    outdir = Path(rest[0])
+    made = write_all(outdir, images=images)
     names = sorted({name for name, _, _ in made})
     for name in names:
         print(name, (outdir / name).stat().st_size)
-    expected = {name for name, _, _ in all_cases()}
+    expected = {name for name, _, _ in all_cases()} - (set() if images else PILLOW_CASES)
     if set(names) != expected:
-        print(f"{len(expected) - len(names)} files not written, Pillow is missing", file=sys.stderr)
+        print(f"{len(expected - set(names))} files not written, Pillow is missing", file=sys.stderr)
         return 1
     return 0
 
