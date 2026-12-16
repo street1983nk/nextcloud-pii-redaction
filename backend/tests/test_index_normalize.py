@@ -5,6 +5,7 @@ computed with the code under test (rule: the counter check never uses the
 pattern of the implementation).
 """
 
+import itertools
 import random
 
 import pytest
@@ -37,7 +38,7 @@ def test_soft_hyphens_drop_and_the_span_keeps_them() -> None:
     assert len(raw) == 12
     assert raw_span(groups, 0, len(text)) == range(12)
     # A span that starts and ends around the second hyphen still covers it.
-    span = raw_span(groups, 5, 7)
+    span = raw_span(groups, 4, 7)
     assert raw[span.start : span.stop] == f"er{SHY}m"
 
 
@@ -156,7 +157,7 @@ def test_search_through_ligature_and_zero_width() -> None:
 
 def test_search_query_is_normalized_the_same_way() -> None:
     stream = join_units(["Herr Max Muster"])
-    assert search(stream, f"Herr\u00a0Max") == [range(0, 8)]
+    assert search(stream, "Herr\u00a0Max") == [range(0, 8)]
     assert search(stream, f"Mus{SHY}ter") == [range(9, 15)]
 
 
@@ -197,7 +198,7 @@ COMBINING = frozenset("\u0301\u0308\u0327\u030a")
 
 
 def _random_strings(count: int, seed: int) -> list[str]:
-    rng = random.Random(seed)
+    rng = random.Random(seed)  # noqa: S311 - fixed test strings, no secret
     return ["".join(rng.choice(ALPHABET) for _ in range(rng.randint(0, 40))) for _ in range(count)]
 
 
@@ -207,7 +208,7 @@ def test_property_normalize_map() -> None:
         # (a) one group per output character
         assert len(groups) == len(text)
         # (b) groups do not fall
-        for before, after in zip(groups, groups[1:], strict=False):
+        for before, after in itertools.pairwise(groups):
             assert before[0] <= after[0]
             assert before[1] <= after[1]
         # (c) every span lies inside the raw string
@@ -239,7 +240,7 @@ def test_property_span_covers_dropped_chars_inside() -> None:
 
 
 def test_property_search_maps_back_to_the_raw_text() -> None:
-    rng = random.Random(1983)
+    rng = random.Random(1983)  # noqa: S311 - fixed test strings, no secret
     for raw in _random_strings(200, 77):
         units = [raw, "".join(rng.choice("abc\u00ad") for _ in range(10))]
         stream = join_units(units)
