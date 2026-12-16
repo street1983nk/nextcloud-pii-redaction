@@ -40,6 +40,10 @@ NEED: Final[dict[str, int]] = {
     # of soffice and detect). The index child holds one Anchor object per
     # DOCX/ODT character (plan 03-06).
     "index": 768 * MiB,
+    # Startwert, Leiter in 03-14, festgesetzt in 03-17: the OCR child of one
+    # page (plan 03-12) holds the page image at up to MAX_RENDER_PIXELS and
+    # Tesseract's buffers; same start value as the index child.
+    "index_ocr": 768 * MiB,
 }
 # Kept free besides the need, for the container itself and the kernel.
 # vorläufig, nach Messung Phase 1/2 festschreiben.

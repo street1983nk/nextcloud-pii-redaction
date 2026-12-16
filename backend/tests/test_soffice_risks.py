@@ -515,6 +515,7 @@ def test_the_work_list_names_every_profile_but_soffice(tmp_path: Path) -> None:
     absent = [work for work in works if isinstance(work, str)]
     assert any("profile=detect" in line and "result=no-models" in line for line in absent)
     assert any("profile=ocr" in line and "result=absent" in line for line in absent)
+    assert any("profile=index_ocr" in line and "result=ladder-03-14" in line for line in absent)
     covered = {line.split("profile=")[1].split()[0] for line in absent} | {profile for profile, _ in named}
     assert covered == set(profiles.PROFILES) - {"soffice"}
 

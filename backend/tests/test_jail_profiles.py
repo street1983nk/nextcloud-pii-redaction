@@ -8,7 +8,7 @@ from pii_redaction_backend.config import MAX_SOURCE_BYTES
 from pii_redaction_backend.index.store import MAX_INDEX_BYTES
 from pii_redaction_backend.resources import memory_guard
 from pii_redaction_backend.sandbox import profiles
-from pii_redaction_backend.sandbox.profiles import GIB, MIB, PROFILES, profile_for
+from pii_redaction_backend.sandbox.profiles import GIB, MIB, PROFILES, SYSTEM_READ, Profile, profile_for
 
 SOCKET_ROOT = "/tmp"  # noqa: S108 - the path under test, nothing is written there
 FORBIDDEN_PREFIXES = ("/nc_app_pii_redaction_backend_data", "/certs", "/frpc.toml", "/proc")
@@ -25,8 +25,8 @@ def forbidden_paths(paths: tuple[str, ...]) -> list[str]:
     return found
 
 
-def test_there_are_exactly_seven_profiles() -> None:
-    assert set(PROFILES) == {"render", "precheck", "sanitize", "soffice", "ocr", "detect", "index"}
+def test_there_are_exactly_eight_profiles() -> None:
+    assert set(PROFILES) == {"render", "precheck", "sanitize", "soffice", "ocr", "detect", "index", "index_ocr"}
 
 
 def test_the_profiles_cannot_be_changed_at_run_time() -> None:
@@ -53,6 +53,7 @@ def test_the_wall_clocks_match_the_research_table() -> None:
         "ocr": 120,
         "detect": 3600,
         "index": 300,
+        "index_ocr": 120,
     }
 
 
@@ -174,6 +175,7 @@ def test_the_python_children_are_marked() -> None:
         "sanitize",
         "detect",
         "index",
+        "index_ocr",
     }
 
 
@@ -245,3 +247,60 @@ def test_the_index_start_values_are_marked_for_the_ladder() -> None:
         assert "03-17" in comment
         assert "Startwert" in comment
     assert memory_guard.NEED["index"] == 768 * MIB
+
+
+# The tessdata folder of the Debian packages, written out here and not taken
+# from workers/index_ocr.py (Gegenprobe-Regel).
+TESSDATA_PATH = "/usr/share/tesseract-ocr/5/tessdata"
+
+
+def test_the_index_ocr_profile_is_closed_capped_and_reads_tessdata() -> None:
+    ocr = PROFILES["index_ocr"]
+    assert ocr.deny_connect is True
+    assert ocr.address_space is not None
+    assert ocr.address_space == 2 * GIB
+    assert ocr.file_size == 64 * MIB
+    assert ocr.python_child is True
+    assert ocr.wall_s == 120
+    assert ocr.write_paths == ()
+    assert TESSDATA_PATH in ocr.read_paths
+    assert set(SYSTEM_READ) <= set(ocr.read_paths)
+
+
+def test_the_index_ocr_start_values_are_marked_for_the_ladder() -> None:
+    # Gate: the start values must not stay unnoticed; 03-17 turns this into "VmPeak".
+    profile_comment = _comment_above(Path(profiles.__file__), '"index_ocr": _profile(')
+    need_comment = _comment_above(Path(memory_guard.__file__), '"index_ocr":')
+    for comment in (profile_comment, need_comment):
+        assert "03-14" in comment
+        assert "03-17" in comment
+        assert "Startwert" in comment
+    assert "L-02-13" in profile_comment
+    assert memory_guard.NEED["index_ocr"] == 768 * MIB
+
+
+def test_the_tesseract_cli_profile_ocr_is_unchanged_by_plan_03_12() -> None:
+    # The values of "ocr" before plan 03-12 (commit 738f0d1), written out field by field.
+    assert PROFILES["ocr"] == Profile(
+        name="ocr",
+        wall_s=120.0,
+        cpu_s=125,
+        address_space=1024 * 1024 * 1024,
+        file_size=512 * 1024 * 1024,
+        open_files=256,
+        read_paths=(
+            "/usr",
+            "/lib",
+            "/lib64",
+            "/etc",
+            "/app/.venv",
+            "/app",
+            "/dev/null",
+            "/dev/urandom",
+        ),
+        write_paths=(),
+        python_child=False,
+        core=0,
+        socket_paths=(),
+        deny_connect=True,
+    )

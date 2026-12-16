@@ -96,7 +96,7 @@ _NOT_PRINTABLE: Final = re.compile(r"[^\x20-\x7e]")
 
 
 # The Python children of this package; anything else is refused.
-PYTHON_CHILDREN: Final = frozenset({"render", "placeholder", "precheck", "sanitize", "index"})
+PYTHON_CHILDREN: Final = frozenset({"render", "placeholder", "precheck", "sanitize", "index", "index_ocr"})
 
 # What asyncio reports for a child killed by SIGKILL (minus the signal number),
 # and what a child reports that only won the race against the group kill of the

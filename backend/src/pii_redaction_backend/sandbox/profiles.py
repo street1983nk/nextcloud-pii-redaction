@@ -24,6 +24,7 @@ from typing import Final
 
 from pii_redaction_backend.config import MAX_SOURCE_BYTES
 from pii_redaction_backend.index.store import MAX_INDEX_BYTES
+from pii_redaction_backend.workers.index_ocr import TESSDATA
 
 MIB: Final = 1024 * 1024
 GIB: Final = 1024 * MIB
@@ -182,6 +183,23 @@ PROFILES: Final[Mapping[str, Profile]] = types.MappingProxyType(
         # per DOCX/ODT character, plan 03-06, is roughly a million objects for
         # 300 pages), file size the index cap MAX_INDEX_BYTES of index/store.py.
         "index": _profile("index", wall_s=300, address_space=2 * GIB, file_size=MAX_INDEX_BYTES, deny_connect=True),
+        # The OCR child (plan 03-12): MuPDF's built-in Tesseract on one candidate
+        # page, one child per page, appends one ocr unit to <outdir>/index and
+        # writes ocr-<page>.json. Startwert, Leiter in 03-14, festgesetzt in 03-17;
+        # nicht das Profil ocr der Tesseract-CLI (L-02-13), which stays as it is.
+        # Start values, not a measurement: wall clock 120 s per page, 2 GiB address
+        # space (a 300 dpi page image under MAX_RENDER_PIXELS plus Tesseract),
+        # file size 64 MiB for the columns of one OCR unit and the new header.
+        # TESSDATA is named in read_paths on its own, although /usr covers it, so
+        # a narrower SYSTEM_READ can never cut the language data off silently.
+        "index_ocr": _profile(
+            "index_ocr",
+            wall_s=120,
+            address_space=2 * GIB,
+            file_size=64 * MIB,
+            read_paths=(*SYSTEM_READ, TESSDATA),
+            deny_connect=True,
+        ),
     }
 )
 

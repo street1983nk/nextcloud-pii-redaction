@@ -46,7 +46,7 @@ def test_one_malloc_arena_per_child() -> None:
 
 
 def test_the_python_children_are_a_closed_list() -> None:
-    assert {"render", "placeholder", "precheck", "sanitize", "index"} == child.PYTHON_CHILDREN
+    assert {"render", "placeholder", "precheck", "sanitize", "index", "index_ocr"} == child.PYTHON_CHILDREN
 
 
 class _Started(Exception):
