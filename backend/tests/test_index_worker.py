@@ -25,7 +25,7 @@ from pii_redaction_backend.index.model import HINTS_FILE, INDEX_DIR, MAX_HINTS, 
 from pii_redaction_backend.index.store import UnitKind, load
 from pii_redaction_backend.workers import index as worker
 from tests.conftest import ci_module
-from tests.index_markers import CANARY, CLASS_HINTS, fingerprint
+from tests.index_markers import CANARY, CLASS_HINTS, PIXEL_ONLY, fingerprint
 
 ANSWER_KEYS = {"verdict", "hints", "ocrPages", "chars", "units"}
 HINT_KEYS = {"type", "page", "rect", "count"}
@@ -35,6 +35,7 @@ PARAGRAPH_TAGS = (
     "{urn:oasis:names:tc:opendocument:xmlns:text:1.0}p",
 )
 MAIN_PARTS = ("word/document.xml", "content.xml")
+MIN_PARAGRAPH = 8
 
 
 def builder() -> ModuleType:
@@ -53,14 +54,14 @@ def _visible_text(path: Path) -> str:
         name = next(part for part in MAIN_PARTS if part in archive.namelist())
         root = ElementTree.fromstring(archive.read(name))  # noqa: S314 - our own fixture
     lines = ["".join(p.itertext()) for p in root.iter() if p.tag in PARAGRAPH_TAGS]
-    text = " ".join(line for line in lines if line.strip())[:70]
+    text = next(line for line in lines if len(line.strip()) >= MIN_PARAGRAPH)
     return text.encode("cp1252", "replace").decode("cp1252")
 
 
 def _preview(path: Path, target: Path) -> Path:
     """A small PDF with the visible text of the document, written by the raw PDF builder."""
     make = builder()
-    target.write_bytes(make._page_pdf(make._text(72, 700, _visible_text(path))))  # noqa: SLF001 - test builder
+    target.write_bytes(make._page_pdf(make._text(20, 700, _visible_text(path), size=5)))
     return target
 
 
@@ -118,7 +119,11 @@ def test_every_fixture_gives_an_index_and_a_closed_answer_without_any_marker(
             if case_name != name:
                 continue
             expected = CLASS_HINTS.get(case)
-            if expected is not None and expected not in found:
+            if case in PIXEL_ONLY:
+                # Text only in pixels: the OCR child (03-12) gives the word; the index child names the page.
+                if fmt == "pdf" and not answer["ocrPages"]:
+                    missing.append(f"{case}:ocrPages")
+            elif expected is not None and expected not in found:
                 missing.append(f"{case}:{expected}")
             if any(mark[i : i + 6] in raw for i in range(len(mark) - 5)):
                 leaking.append(fingerprint(mark))

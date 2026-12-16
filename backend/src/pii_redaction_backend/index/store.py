@@ -590,6 +590,10 @@ class IndexWriter:
             self._header[key].append(value)
         return table[value]
 
+    def part_code(self, name: str) -> int:
+        """The number of a part in the header list, the same number its anchors carry."""
+        return self._intern("parts", name)
+
     def anchor_codes(self, anchors: Sequence[Anchor]) -> array:
         """The anchor column of an XML unit; part, path and slot go into the header lists."""
         codes = array("i")
