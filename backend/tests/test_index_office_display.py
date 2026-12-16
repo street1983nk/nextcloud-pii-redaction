@@ -233,6 +233,36 @@ def test_table_style_vanish_hides_the_cell_text(tmp_path: Path) -> None:
     assert hidden, "table style vanish not seen"
 
 
+# A table without w:tblPr or without w:tblStyle (sh-1.docx/sh-2.docx of the real corpus, deferred
+# from 03-14): Word formats it with the default table style (ECMA-376 17.7.4.17 tblStyle); without
+# one only the document and paragraph levels apply. It never ends the index.
+@pytest.mark.parametrize("props", ["", "<w:tblPr/>", '<w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr>'])
+def test_a_table_without_a_table_style_resolves_and_shows_its_text(tmp_path: Path, props: str) -> None:
+    make = builder()
+    marker = MARKERS["docx_vanish_based_on"]
+    table = f"<w:tbl>{props}<w:tr><w:tc>{make._para(marker)}</w:tc></w:tr></w:tbl>"
+    result, display = _build(tmp_path, f"plain{len(props)}.docx", make._docx(table))
+    places = list(_positions(result, marker))
+    visible = bool(places) and not any(_bits_at(display, places))
+    assert visible, "cell text of a table without style missing or marked"
+    assert display.hints == []
+
+
+def test_a_table_without_a_table_style_takes_the_default_table_style(tmp_path: Path) -> None:
+    make = builder()
+    style = '<w:style w:type="table" w:default="1" w:styleId="NormaleTabelle"><w:rPr><w:vanish/></w:rPr></w:style>'
+    marker = MARKERS["docx_vanish_based_on"]
+    body = make._para(INTRO) + f"<w:tbl><w:tblPr/><w:tr><w:tc>{make._para(marker)}</w:tc></w:tr></w:tbl>"
+    result, display = _build(
+        tmp_path, "default.docx", make._docx(body, parts=(make._styles(style),), relations=(make.STYLES_RELATION,))
+    )
+    places = list(_positions(result, marker))
+    hidden = bool(places) and all(bits & Visibility.HIDDEN_STYLE for bits in _bits_at(display, places))
+    assert hidden, "default table style vanish not seen"
+    # The default table style formats tables only: the paragraph outside stays visible.
+    assert not any(_bits_at(display, list(_positions(result, INTRO))))
+
+
 # -- cycles and depth of the basedOn chain (T-03-15) ----------------------------------------------
 
 
