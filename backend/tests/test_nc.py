@@ -16,6 +16,7 @@ import httpx
 import pytest
 
 from pii_redaction_backend import nc
+from pii_redaction_backend.index.model import Hint, HintType
 from pii_redaction_backend.model import AckResult, Reason, Stage, Task
 from tests.conftest import SECRET
 
@@ -308,6 +309,7 @@ async def test_ack_review_sends_the_closed_fields() -> None:
         "pagesTotal": 3,
         "etagSeen": ETAG,
         "image": {"width": 992, "height": 1403},
+        "hints": [],
     }
 
 
@@ -542,3 +544,74 @@ async def test_an_existing_target_is_replaced_only_on_success(tmp_path: Path) ->
         await nc.fetch_source(client, _claim(), target, max_bytes=1 << 20)
 
     assert target.read_bytes() == b"old"
+
+
+# -- the hints of a review ack (plan 03-13) ---------------------------------------------
+
+
+async def test_ack_review_carries_the_hints_in_the_shape_of_to_answer() -> None:
+    php = Recorder(lambda _request: _ocs({"ok": True}))
+    hints = [
+        Hint(HintType.WHITE_TEXT, 2, (0, 10, 5000, 6000), 3),
+        Hint(HintType.DOCUMENT_PROPERTIES, None, None, 1),
+    ]
+
+    async with php.client() as client:
+        await nc.ack(client, _claim(), AckResult.REVIEW, pages_total=3, etag_seen=ETAG, image=(992, 1403), hints=hints)
+
+    assert php.body()["hints"] == [hint.to_answer() for hint in hints]
+    # Gegenprobe written out by hand, not through to_answer.
+    assert php.body()["hints"] == [
+        {"type": "white_text", "page": 2, "rect": [0, 10, 5000, 6000], "count": 3},
+        {"type": "document_properties", "page": None, "rect": None, "count": 1},
+    ]
+
+
+async def test_ack_review_without_hints_sends_an_empty_list() -> None:
+    php = Recorder(lambda _request: _ocs({"ok": True}))
+
+    async with php.client() as client:
+        await nc.ack(client, _claim(), AckResult.REVIEW, pages_total=3, etag_seen=ETAG, image=(992, 1403))
+
+    assert php.body()["hints"] == []
+
+
+@pytest.mark.parametrize("result", [AckResult.FAILED, AckResult.CONFIRM, AckResult.VERIFIED, AckResult.PURGED])
+async def test_hints_belong_to_review_only(result: AckResult) -> None:
+    php = Recorder(lambda _request: _ocs({"ok": True}))
+
+    async with php.client() as client:
+        with pytest.raises(ValueError, match="review"):
+            await nc.ack(client, _claim(), result, hints=[])
+        # Positive control: the same ack without hints carries no hints field.
+        await nc.ack(client, _claim(), result, reason=Reason.RENDER_FAILED if result is AckResult.FAILED else None)
+
+    assert len(php.requests) == 1
+    assert "hints" not in php.body()
+
+
+@pytest.mark.parametrize(
+    "hints",
+    [
+        pytest.param([{"type": "white_text", "page": 1, "rect": None, "count": 1}], id="dict-not-hint"),
+        pytest.param(["white_text"], id="word-not-hint"),
+        pytest.param([Hint(HintType.WHITE_TEXT, 1, None, 1)] * 201, id="more-than-max"),
+        pytest.param("white_text", id="string"),
+    ],
+)
+async def test_hints_outside_their_shape_raise_before_sending(hints: object) -> None:
+    php = Recorder(lambda _request: _ocs({"ok": True}))
+
+    async with php.client() as client:
+        with pytest.raises(ValueError, match="hints"):
+            await nc.ack(
+                client,
+                _claim(),
+                AckResult.REVIEW,
+                pages_total=3,
+                etag_seen=ETAG,
+                image=(992, 1403),
+                hints=hints,  # pyright: ignore[reportArgumentType]
+            )
+
+    assert php.requests == []

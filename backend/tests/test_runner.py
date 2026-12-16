@@ -23,12 +23,14 @@ import pymupdf
 import pytest
 
 from pii_redaction_backend import nc
+from pii_redaction_backend.index.model import MAX_HINT_COUNT, MAX_HINTS, Hint, HintType
 from pii_redaction_backend.intake import limits
 from pii_redaction_backend.model import AckResult, Reason, Stage, Task
 from pii_redaction_backend.runner import runner
 from pii_redaction_backend.sandbox import probe
 from pii_redaction_backend.store import repo
 from pii_redaction_backend.workers import child, soffice
+from tests.index_markers import CANARY, MARKERS, fingerprint
 
 TOKEN = "0123456789abcdef0123456789abcdef"  # noqa: S105 - a test value in the shape of a claim token
 ETAG = "6a1f3c0e9b2d4"
@@ -1323,3 +1325,320 @@ async def test_analyze_through_the_real_render_child(fake: Fake) -> None:
     assert ack[1] == "review", ack
     meta = json.loads((fake.work_dir(9) / "meta.json").read_text(encoding="utf-8"))
     assert meta["pages"] == 2
+
+
+# -- the answers of the index children (plan 03-13, T-03-32, T-03-34) ---------------------
+
+# The answer the index child writes (workers/index.py); every test changes one field.
+
+
+def _hint_answer(
+    word: str = "white_text", page: int | None = 1, rect: object = None, count: int = 1
+) -> dict[str, object]:
+    return {"type": word, "page": page, "rect": rect, "count": count}
+
+
+def _index_answer(**change: object) -> dict[str, object]:
+    answer: dict[str, object] = {
+        "verdict": "ok",
+        "hints": [_hint_answer(), _hint_answer("document_properties", None)],
+        "ocrPages": [2],
+        "chars": 120,
+        "units": 3,
+    }
+    return answer | change
+
+
+def _ocr_answer(page: int = 2, **change: object) -> dict[str, object]:
+    answer: dict[str, object] = {
+        "verdict": "ok",
+        "hints": [_hint_answer("image_text_ocr", page, [100, 200, 5000, 6000], 4)],
+        "words": 4,
+    }
+    return answer | change
+
+
+def _answer_file(tmp_path: Path, data: object, name: str = "hints.json") -> Path:
+    path = tmp_path / name
+    path.write_text(data if isinstance(data, str) else json.dumps(data), encoding="utf-8")
+    return path
+
+
+def test_read_hints_takes_a_valid_answer(tmp_path: Path) -> None:
+    answer = runner._read_hints(_answer_file(tmp_path, _index_answer()), 2)
+
+    assert [hint.to_answer() for hint in answer.hints] == [
+        _hint_answer(),
+        _hint_answer("document_properties", None),
+    ]
+    assert answer.ocr_pages == (2,)
+    assert (answer.chars, answer.units) == (120, 3)
+    # Gegenprobe with another pattern: the hints come back as Hint objects of the model.
+    assert all(isinstance(hint, Hint) for hint in answer.hints)
+    assert answer.hints[0].type is HintType.WHITE_TEXT
+
+
+def test_read_hints_takes_a_rect_and_the_last_page(tmp_path: Path) -> None:
+    hints = [_hint_answer("covered_text", 2, [0, 0, 10000, 10000], 9_999)]
+    answer = runner._read_hints(_answer_file(tmp_path, _index_answer(hints=hints, ocrPages=[1, 2])), 2)
+    assert answer.hints[0].rect == (0, 0, 10000, 10000)
+    assert answer.ocr_pages == (1, 2)
+
+
+def test_read_hints_takes_an_empty_answer(tmp_path: Path) -> None:
+    answer = runner._read_hints(_answer_file(tmp_path, _index_answer(hints=[], ocrPages=[], chars=0, units=0)), 1)
+    assert (answer.hints, answer.ocr_pages, answer.chars, answer.units) == ((), (), 0, 0)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        pytest.param({"verdict": "failed"}, id="verdict-failed"),
+        pytest.param({"verdict": "damaged"}, id="verdict-other-word"),
+        pytest.param({"hints": [_hint_answer("secret_text")]}, id="unknown-word"),
+        pytest.param({"hints": [_hint_answer(page=0)]}, id="page-0"),
+        pytest.param({"hints": [_hint_answer(page=3)]}, id="page-above-pages"),
+        pytest.param({"hints": [_hint_answer(page=True)]}, id="page-bool"),  # pyright: ignore[reportArgumentType]
+        pytest.param({"hints": [_hint_answer(page=None, rect=[0, 0, 1, 1])]}, id="rect-without-page"),
+        pytest.param({"hints": [_hint_answer(rect=[0, 0, 10001, 1])]}, id="rect-10001"),
+        pytest.param({"hints": [_hint_answer(rect=[5, 0, 1, 1])]}, id="rect-corners-swapped"),
+        pytest.param({"hints": [_hint_answer(rect=[0, 0, 1])]}, id="rect-three-numbers"),
+        pytest.param({"hints": [_hint_answer(rect={"x": 1})]}, id="rect-object"),
+        pytest.param({"hints": [_hint_answer(count=0)]}, id="count-0"),
+        pytest.param({"hints": [_hint_answer(count=10_000_001)]}, id="count-above-cap"),
+        pytest.param({"hints": [{"type": "white_text", "page": 1, "count": 1}]}, id="hint-key-missing"),
+        pytest.param({"hints": [_hint_answer() | {"text": "x"}]}, id="hint-key-extra"),
+        pytest.param({"hints": ["white_text"]}, id="hint-not-an-object"),
+        pytest.param({"hints": {"type": "white_text"}}, id="hints-not-a-list"),
+        pytest.param({"hints": [_hint_answer()] * 201}, id="more-than-max-hints"),
+        pytest.param({"ocrPages": [2, 1]}, id="ocr-pages-falling"),
+        pytest.param({"ocrPages": [1, 1]}, id="ocr-pages-twice"),
+        pytest.param({"ocrPages": [0]}, id="ocr-page-0"),
+        pytest.param({"ocrPages": [3]}, id="ocr-page-above-pages"),
+        pytest.param({"ocrPages": "1"}, id="ocr-pages-not-a-list"),
+        pytest.param({"chars": -1}, id="chars-negative"),
+        pytest.param({"chars": 1_000_000_001}, id="chars-above-cap"),
+        pytest.param({"units": True}, id="units-bool"),
+        pytest.param({"units": 1.5}, id="units-float"),
+    ],
+)
+def test_read_hints_refuses_an_answer_outside_its_shape(tmp_path: Path, change: dict[str, object]) -> None:
+    with pytest.raises(ValueError):  # noqa: PT011 - every rule has its own message
+        runner._read_hints(_answer_file(tmp_path, _index_answer(**change)), 2)
+
+
+@pytest.mark.parametrize("key", ["verdict", "hints", "ocrPages", "chars", "units"])
+def test_read_hints_refuses_a_missing_key(tmp_path: Path, key: str) -> None:
+    answer = _index_answer()
+    del answer[key]
+    with pytest.raises(ValueError, match="closed keys"):
+        runner._read_hints(_answer_file(tmp_path, answer), 2)
+
+
+def test_read_hints_refuses_an_extra_key(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="closed keys"):
+        runner._read_hints(_answer_file(tmp_path, _index_answer(text="x")), 2)
+
+
+def test_read_hints_refuses_a_file_above_256_kib_before_reading_it(tmp_path: Path) -> None:
+    body = json.dumps(_index_answer())
+    path = _answer_file(tmp_path, body + " " * (runner.HINTS_MAX_BYTES - len(body) + 1))
+    assert path.stat().st_size == runner.HINTS_MAX_BYTES + 1
+    with pytest.raises(ValueError, match="cap"):
+        runner._read_hints(path, 2)
+    # Positive control: the same answer exactly at the cap is taken.
+    path.write_text(body + " " * (runner.HINTS_MAX_BYTES - len(body)), encoding="utf-8")
+    assert runner._read_hints(path, 2).units == 3
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param(
+            '{"verdict": "ok", "verdict": "ok", "hints": [], "ocrPages": [], "chars": 0, "units": 0}', id="dup"
+        ),
+        pytest.param('{"verdict": "ok", "hints": [], "ocrPages": [], "chars": NaN, "units": 0}', id="nan"),
+        pytest.param('{"verdict": "ok", "hints": [], "ocrPages": [], "chars": Infinity, "units": 0}', id="inf"),
+        pytest.param("[1, 2]", id="not-an-object"),
+        pytest.param("{", id="broken"),
+    ],
+)
+def test_read_hints_refuses_broken_json(tmp_path: Path, text: str) -> None:
+    with pytest.raises(ValueError):  # noqa: PT011 - json and the shape have their own messages
+        runner._read_hints(_answer_file(tmp_path, text), 2)
+
+
+@pytest.mark.parametrize("field", ["chars", "units", "page", "count", "ocrPages"])
+def test_read_hints_refuses_a_canary_string_at_a_number_and_does_not_repeat_it(tmp_path: Path, field: str) -> None:
+    marker = MARKERS["pdf_base"]
+    if field in {"page", "count"}:
+        answer = _index_answer(hints=[_hint_answer() | {field: marker}])
+    elif field == "ocrPages":
+        answer = _index_answer(ocrPages=[marker])
+    else:
+        answer = _index_answer(**{field: marker})
+    with pytest.raises(ValueError) as caught:  # noqa: PT011 - the message is checked below
+        runner._read_hints(_answer_file(tmp_path, answer), 2)
+    repeated = CANARY in str(caught.value)
+    assert not repeated, fingerprint(marker)
+
+
+def test_read_hints_refuses_what_is_not_a_regular_file(tmp_path: Path) -> None:
+    (tmp_path / "hints.json").mkdir()
+    with pytest.raises((ValueError, OSError)):
+        runner._read_hints(tmp_path / "hints.json", 2)
+
+
+@pytest.mark.linux
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="symlinks and FIFOs of a taken over child")
+def test_read_hints_follows_no_symlink_and_never_waits_on_a_fifo(tmp_path: Path) -> None:
+    import os
+
+    target = _answer_file(tmp_path, _index_answer(), "elsewhere.json")
+    (tmp_path / "hints.json").symlink_to(target)
+    with pytest.raises(OSError):  # noqa: PT011 - O_NOFOLLOW gives ELOOP
+        runner._read_hints(tmp_path / "hints.json", 2)
+    fifo = tmp_path / "fifo.json"
+    os.mkfifo(fifo)
+    # Without O_NONBLOCK this open would wait for a writer forever.
+    with pytest.raises(ValueError, match="regular file"):
+        runner._read_hints(fifo, 2)
+    # Positive control: the target itself is a valid answer.
+    assert runner._read_hints(target, 2).units == 3
+
+
+@pytest.mark.parametrize("word", ["image_text_ocr", "image_text_unread", "ocr_low_resolution"])
+def test_read_ocr_takes_the_three_ocr_words(tmp_path: Path, word: str) -> None:
+    verdict = "failed" if word == "image_text_unread" else "ok"
+    hints = [_hint_answer(word, 2)]
+    path = _answer_file(tmp_path, _ocr_answer(verdict=verdict, hints=hints, words=0), "ocr-2.json")
+    answer = runner._read_ocr(path, 2)
+    assert [hint.to_answer() for hint in answer.hints] == hints
+    assert answer.failed is (verdict == "failed")
+
+
+def test_read_ocr_takes_a_full_answer(tmp_path: Path) -> None:
+    answer = runner._read_ocr(_answer_file(tmp_path, _ocr_answer(), "ocr-2.json"), 2)
+    assert answer.words == 4
+    assert answer.hints[0].rect == (100, 200, 5000, 6000)
+    assert not answer.failed
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        pytest.param({"hints": [_hint_answer("white_text", 2)]}, id="index-word"),
+        pytest.param({"hints": [_hint_answer("covered_text", 2)]}, id="other-index-word"),
+        pytest.param({"hints": [_hint_answer("secret_text", 2)]}, id="unknown-word"),
+        pytest.param({"hints": [_hint_answer("image_text_ocr", 3)]}, id="other-page"),
+        pytest.param({"hints": [_hint_answer("image_text_ocr", None)]}, id="no-page"),
+        pytest.param({"hints": [_hint_answer("image_text_ocr", 2, [0, 0, 10001, 1])]}, id="rect-10001"),
+        pytest.param({"hints": [_hint_answer("image_text_unread", 2)]}, id="ok-with-unread"),
+        pytest.param({"verdict": "failed", "hints": [], "words": 0}, id="failed-without-unread"),
+        pytest.param({"verdict": "damaged"}, id="verdict-other-word"),
+        pytest.param({"words": -1}, id="words-negative"),
+        pytest.param({"words": "4"}, id="words-string"),
+        pytest.param({"chars": 4}, id="extra-key"),
+        pytest.param({"hints": [_hint_answer("image_text_ocr", 2)] * 201}, id="more-than-max-hints"),
+    ],
+)
+def test_read_ocr_refuses_an_answer_outside_its_shape(tmp_path: Path, change: dict[str, object]) -> None:
+    with pytest.raises(ValueError):  # noqa: PT011 - every rule has its own message
+        runner._read_ocr(_answer_file(tmp_path, _ocr_answer(**change), "ocr-2.json"), 2)
+
+
+def test_read_ocr_refuses_a_file_above_64_kib(tmp_path: Path) -> None:
+    body = json.dumps(_ocr_answer())
+    path = _answer_file(tmp_path, body + " " * (runner.OCR_MAX_BYTES - len(body) + 1), "ocr-2.json")
+    with pytest.raises(ValueError, match="cap"):
+        runner._read_ocr(path, 2)
+    path.write_text(body + " " * (runner.OCR_MAX_BYTES - len(body)), encoding="utf-8")
+    assert runner._read_ocr(path, 2).words == 4
+
+
+def test_read_ocr_refuses_a_canary_string_and_does_not_repeat_it(tmp_path: Path) -> None:
+    marker = MARKERS["pdf_base"]
+    with pytest.raises(ValueError) as caught:  # noqa: PT011 - the message is checked below
+        runner._read_ocr(_answer_file(tmp_path, _ocr_answer(words=marker), "ocr-2.json"), 2)
+    repeated = CANARY in str(caught.value)
+    assert not repeated, fingerprint(marker)
+
+
+def test_the_ocr_answer_name_is_the_one_of_the_child() -> None:
+    from pii_redaction_backend.workers import index as index_worker
+    from pii_redaction_backend.workers import index_ocr
+
+    assert runner.ocr_answer_name(7) == index_ocr.answer_name(7) == "ocr-7.json"
+    assert runner.INDEX_NO_PREVIEW == index_worker.NO_PREVIEW
+
+
+# -- merging the hints (plan 03-13) -----------------------------------------------------
+
+
+def _counts(hints: list[Hint]) -> dict[HintType, int]:
+    totals: dict[HintType, int] = {}
+    for hint in hints:
+        totals[hint.type] = totals.get(hint.type, 0) + hint.count
+    return totals
+
+
+def test_merge_hints_below_the_cap_keeps_every_hint_in_type_then_page_order() -> None:
+    hints = [
+        Hint(HintType.IMAGE_TEXT_OCR, 2, (0, 0, 10, 10), 3),
+        Hint(HintType.WHITE_TEXT, 3, None, 1),
+        Hint(HintType.OFFPAGE_TEXT, None, None, 2),
+        Hint(HintType.WHITE_TEXT, 1, None, 1),
+    ]
+    merged = runner._merge_hints(hints)
+    assert merged == [hints[2], hints[3], hints[1], hints[0]]
+
+
+def test_merge_hints_of_500_keeps_the_sums_and_every_word_within_the_cap() -> None:
+    words = list(HintType)
+    hints = [
+        Hint(words[n % len(words)], 1 + n % 300, (n % 50, n % 40, 100 + n % 50, 200 + n % 40), 1 + n % 7)
+        for n in range(500)
+    ]
+    merged = runner._merge_hints(hints)
+
+    assert len(merged) <= MAX_HINTS
+    assert _counts(merged) == _counts(hints)
+    assert {hint.type for hint in merged} == set(words)
+    # Gegenprobe: the order follows HintType, then the page (None first).
+    order = [(words.index(hint.type), 0 if hint.page is None else hint.page) for hint in merged]
+    assert order == sorted(order)
+
+
+def test_merge_hints_first_joins_per_word_and_page_with_the_union_rectangle() -> None:
+    hints = [Hint(HintType.COVERED_TEXT, 1 + n % 2, (n, n, n + 10, n + 20), 2) for n in range(MAX_HINTS + 100)]
+    merged = runner._merge_hints(hints)
+
+    assert merged == [
+        Hint(HintType.COVERED_TEXT, 1, (0, 0, 298 + 10, 298 + 20), 2 * 150),
+        Hint(HintType.COVERED_TEXT, 2, (1, 1, 299 + 10, 299 + 20), 2 * 150),
+    ]
+
+
+def test_merge_hints_a_hint_without_rect_widens_the_page_to_no_rect() -> None:
+    hints = [Hint(HintType.TINY_TEXT, 1, (0, 0, 5, 5), 1)] * MAX_HINTS + [Hint(HintType.TINY_TEXT, 1, None, 1)]
+    assert runner._merge_hints(hints) == [Hint(HintType.TINY_TEXT, 1, None, MAX_HINTS + 1)]
+
+
+def test_merge_hints_then_joins_per_word_without_page_only_where_needed() -> None:
+    # 300 pages of white text cannot stay per page; the five covered pages can.
+    hints = [Hint(HintType.WHITE_TEXT, page, None, 1) for page in range(1, 301)]
+    hints += [Hint(HintType.COVERED_TEXT, page, None, 2) for page in range(1, 6)]
+    merged = runner._merge_hints(hints)
+
+    assert merged[0] == Hint(HintType.WHITE_TEXT, None, None, 300)
+    assert merged[1:] == [Hint(HintType.COVERED_TEXT, page, None, 2) for page in range(1, 6)]
+
+
+def test_merge_hints_keeps_the_count_within_its_cap() -> None:
+    hints = [Hint(HintType.ATTACHMENT, page, None, MAX_HINT_COUNT) for page in range(1, 302)]
+    merged = runner._merge_hints(hints)
+    assert merged == [Hint(HintType.ATTACHMENT, None, None, MAX_HINT_COUNT)]
+
+
+def test_merge_hints_of_nothing_is_nothing() -> None:
+    assert runner._merge_hints([]) == []
