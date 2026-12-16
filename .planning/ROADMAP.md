@@ -199,7 +199,7 @@ Plans:
   3. Unsichtbarer oder weißer Text, ausgeschaltete Ebenen, Text außerhalb des Seitenbereichs, verborgener Text, nicht angezeigte Kopf- und Fußzeilen und Metadaten erscheinen als Hinweise im Dokumentmodell.
   4. Personenbezogener Text in einem eingebetteten Bild einer Text-PDF wird per OCR in den Index aufgenommen und ist für die Erkennung sichtbar.
 
-**Plans**: 18 plans in 9 Wellen
+**Plans**: 18 plans in 10 Wellen
 
 Plans:
 - [ ] 03-01-PLAN.md: Testdateien je Fallklasse ohne PyMuPDF (PDF, DOCX, ODT, OCR-Bild)
