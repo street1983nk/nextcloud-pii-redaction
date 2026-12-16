@@ -392,6 +392,10 @@ FRENCH_PLAIN_HYPHENS: dict[str, str] = {
     # Lexical compound adverb, not verb plus pronoun: a break after its hyphen
     # ("peut-" / "être") reads as one word split at its joint.
     "peut-être": "compound adverb, a break after the hyphen reads normally",
+    # Compound noun (hint word unused_header_footer, 03-TEXTS.md Gruppe 3, released
+    # 2026-12-16): the hyphen is a word joint, not verb plus pronoun, so U+2011
+    # does not apply.
+    "En-tête": "compound noun, the hyphen is a word joint",
 }
 _PLAIN_HYPHEN_WORD = re.compile(r"[^\W\d_]+(?:-[^\W\d_]+)+")
 
@@ -491,7 +495,7 @@ def test_every_plain_french_hyphen_is_on_the_allow_list() -> None:
     for source, catalogue in _french_sources()[:2]:
         words = {word for text in _french_texts(catalogue) for word in plain_hyphen_words(text)}
         assert words == set(FRENCH_PLAIN_HYPHENS), source
-    assert set(FRENCH_PLAIN_HYPHENS) == {"peut-être"}
+    assert set(FRENCH_PLAIN_HYPHENS) == {"peut-être", "En-tête"}
 
 
 def test_the_french_catalogue_protects_sixteen_hyphens_in_sync() -> None:
