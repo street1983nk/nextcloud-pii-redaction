@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 03-11-PLAN.md
-last_updated: "2026-12-16T18:00:00.000Z"
-last_activity: "2026-12-16: 03-11 komplett, lokal committet, kein Push"
+stopped_at: Completed 03-12-PLAN.md
+last_updated: "2026-12-16T21:00:00.000Z"
+last_activity: "2026-12-16: 03-12 komplett, lokal committet, kein Push"
 progress:
   total_phases: 15
   completed_phases: 2
   total_plans: 80
-  completed_plans: 72
+  completed_plans: 74
   percent: 13
 ---
 
@@ -26,11 +26,11 @@ See: .planning/PROJECT.md (updated 2026-11-07)
 ## Current Position
 
 Phase: 3 of 15 (Positionsindex und Dokumentmodell)
-Plan: 12 of 18 in current phase (03-01 bis 03-11 abgeschlossen, 03-12 offen)
-Status: Ready to execute; 03-11 komplett: Index-Kind workers/index.py (PDF aus der Quelle, DOCX/ODT aus dem Original plus Vorschau-Einheiten und candidates.json), Antwort hints.json nur mit verdict, hints, ocrPages, chars, units; Profil index (300 s, 2 GiB, file_size MAX_INDEX_BYTES, deny_connect) und NEED index 768 MiB als Startwerte markiert, Leiter 03-14, Festsetzung 03-17; IndexWriter.part_code neu. Nächster Schritt: 03-12. 03-10 komplett: Prüfseite mit Sammelbereich "Nicht sichtbare Inhalte" (Art, Lage, Anzahl, Sprung mit Markierung nur bei Seite plus Fläche), Haken über POST /review/{jobId}/hints/seen, Sperre 409 hintsPending in placeholder() über hintsAcknowledged, Seitenbild n für 1 <= n <= pagesTotal, Stufen indexing (ohne Zähler) und reading_images, Karte index_failed, 45 Sätze plus Plural wortgleich in 8 Katalogen; phpunit erst in php.yml (03-17). Owner-Befund: 03-TEXTS.md Gruppe 5 schreibt den Bestandssatz "The review page shows why." auf DE falsch ab (Katalog: "Den Grund nennt die Prüfseite."), Katalog unverändert. Nächster Schritt: 03-11. 03-09 komplett: index/pdf.py (pdf_units, aggregate) und index/pdf_meta.py (pdf_hints); pdf_offpage_cropbox gelöst über Speicherkopie mit CropBox = MediaBox; Ebenen-Zweitlauf, ActualText-Doppellauf, Sichtbarkeit je Zeichen, OCR-Kandidaten, Pixel-Rundweg 0/90/180/270 und CropBox grün. Nächster Schritt: 03-10. 03-08 komplett: HintType.php im Gleichstand mit index/model.py, Stage indexing/reading_images und Reason index_failed beidseitig, Tabelle pii_job_hints (Migration Version000300), JobHintMapper (insertForJob ersetzt), ackReview prüft die Pflicht-Hinweisliste (400 ohne Zustandswechsel), JobService::recordHints und hintsAcknowledged. phpunit, php -l und Migration erst in php.yml (03-17). Bis 03-13 antwortet die PHP-App auf review-acks ohne hints mit 400: kein Push dazwischen. DOC-03 bleibt offen bis zum Phasenabschluss. 03-07 komplett: office_display.resolve_visibility (Stilkette DOCX bis docDefaults mit Zyklusschutz, ODT-Stile, Kopf/Fuß je Sektion bzw. Master-Page, weiß/winzig) und candidates.candidates/write_candidates (Material für Phase 7, nur Zahlen). Owner-Frage aus 03-07: Word-Minimum 1 pt löst mit F1 (unter 1 pt) keinen tiny_text aus. Nächster Schritt: 03-09.
-Last activity: 2026-12-16: 03-11 komplett, lokal committet, kein Push
+Plan: 13 of 18 in current phase (03-01 bis 03-12 abgeschlossen, 03-13 offen)
+Status: Ready to execute; 03-12 komplett: OCR-Kind workers/index_ocr.py (ein Kind je Seite, get_textpage_ocr mit full=False, deu+eng+fra und festem tessdata, nie Shell), GlyphLessFont-Zeichen als Einheit ocr mit Wortnummern über store.append_unit, Antwort ocr-<n>.json nur mit verdict, hints, words; ocr_low_resolution bei gesenkter dpi, jeder Fehlschlag image_text_unread mit Exit 0; OCR_HINT = True (F2); Profil index_ocr (120 s, 2 GiB, 64 MiB, deny_connect, TESSDATA in read_paths) und NEED 768 MiB als Startwerte markiert, Profil ocr unverändert. Echter OCR-Weg nur im Container (03-14), lokal kein Tesseract. Nächster Schritt: 03-13. 03-11 komplett: Index-Kind workers/index.py (PDF aus der Quelle, DOCX/ODT aus dem Original plus Vorschau-Einheiten und candidates.json), Antwort hints.json nur mit verdict, hints, ocrPages, chars, units; Profil index (300 s, 2 GiB, file_size MAX_INDEX_BYTES, deny_connect) und NEED index 768 MiB als Startwerte markiert, Leiter 03-14, Festsetzung 03-17; IndexWriter.part_code neu. 03-10 komplett: Prüfseite mit Sammelbereich "Nicht sichtbare Inhalte" (Art, Lage, Anzahl, Sprung mit Markierung nur bei Seite plus Fläche), Haken über POST /review/{jobId}/hints/seen, Sperre 409 hintsPending in placeholder() über hintsAcknowledged, Seitenbild n für 1 <= n <= pagesTotal, Stufen indexing (ohne Zähler) und reading_images, Karte index_failed, 45 Sätze plus Plural wortgleich in 8 Katalogen; phpunit erst in php.yml (03-17). Owner-Befund: 03-TEXTS.md Gruppe 5 schreibt den Bestandssatz "The review page shows why." auf DE falsch ab (Katalog: "Den Grund nennt die Prüfseite."), Katalog unverändert. Nächster Schritt: 03-11. 03-09 komplett: index/pdf.py (pdf_units, aggregate) und index/pdf_meta.py (pdf_hints); pdf_offpage_cropbox gelöst über Speicherkopie mit CropBox = MediaBox; Ebenen-Zweitlauf, ActualText-Doppellauf, Sichtbarkeit je Zeichen, OCR-Kandidaten, Pixel-Rundweg 0/90/180/270 und CropBox grün. Nächster Schritt: 03-10. 03-08 komplett: HintType.php im Gleichstand mit index/model.py, Stage indexing/reading_images und Reason index_failed beidseitig, Tabelle pii_job_hints (Migration Version000300), JobHintMapper (insertForJob ersetzt), ackReview prüft die Pflicht-Hinweisliste (400 ohne Zustandswechsel), JobService::recordHints und hintsAcknowledged. phpunit, php -l und Migration erst in php.yml (03-17). Bis 03-13 antwortet die PHP-App auf review-acks ohne hints mit 400: kein Push dazwischen. DOC-03 bleibt offen bis zum Phasenabschluss. 03-07 komplett: office_display.resolve_visibility (Stilkette DOCX bis docDefaults mit Zyklusschutz, ODT-Stile, Kopf/Fuß je Sektion bzw. Master-Page, weiß/winzig) und candidates.candidates/write_candidates (Material für Phase 7, nur Zahlen). Owner-Frage aus 03-07: Word-Minimum 1 pt löst mit F1 (unter 1 pt) keinen tiny_text aus. Nächster Schritt: 03-09.
+Last activity: 2026-12-16: 03-12 komplett, lokal committet, kein Push
 
-Progress: [████████░░] 85%
+Progress: [█████████░] 93%
 
 ## Performance Metrics
 
