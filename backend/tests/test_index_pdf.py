@@ -494,3 +494,92 @@ def test_the_source_clips_nothing_and_uses_no_engine_search() -> None:
 
 def test_this_file_names_markers_only_through_fingerprint() -> None:
     assert leaky_asserts(THIS_FILE.read_text(encoding="utf-8")) == []
+
+
+# -- object numbers without an xref entry (1800107.pdf of the real corpus, deferred from 03-14) -----------
+#
+# 1800107.pdf (Bundestag) has /Size 1630 but no xref entry for 1602 and 1606 to 1626. pymupdf counts
+# them in xref_length() and raises FzErrorFormat ("cannot find object in xref") on every read; this
+# ended the whole index. A wrong offset does not raise (MuPDF repairs and finds the object); only a
+# missing entry does, measured by hand on hand-built files. Such an object loads nowhere: no viewer
+# shows it and the rewrite drops it. Its hint lapses; every loadable object still reports.
+
+GAP_PERSON = "Henrike Vollmer"
+GAP_XMP = (
+    b'<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+    b'<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:creator>'
+    + GAP_PERSON.encode()
+    + b"</dc:creator></rdf:Description></rdf:RDF></x:xmpmeta>"
+)
+
+
+def with_gap(data: bytes, number: int) -> bytes:
+    """The file with the xref entry of one object removed; /Size and the object bytes stay."""
+    start = data.rindex(b"xref\n0 ")
+    head_end = data.index(b"\n", start + 5) + 1
+    size = int(data[start + 5 : head_end].split()[1])
+    entries = [data[head_end + 20 * i : head_end + 20 * (i + 1)] for i in range(size)]
+    table = b"xref\n0 " + str(number).encode() + b"\n" + b"".join(entries[:number])
+    table += str(number + 1).encode() + b" " + str(size - number - 1).encode() + b"\n" + b"".join(entries[number + 1 :])
+    # The table starts where it did, so startxref stays right.
+    return data[:start] + table + data[head_end + 20 * size :]
+
+
+def unloadable(data: bytes, number: int) -> bool:
+    with pymupdf.open("pdf", data) as document:
+        try:
+            document.xref_get_key(number, "Type")
+        except pymupdf.mupdf.FzErrorFormat:
+            return True
+    return False
+
+
+def rewrite_keeps_person(data: bytes) -> bool:
+    # The save of workers/placeholder.py: garbage=4, deflate.
+    with pymupdf.open("pdf", data) as document:
+        return GAP_PERSON.encode() in document.tobytes(garbage=4, deflate=True)
+
+
+def test_an_object_without_xref_entry_does_not_end_the_index_and_xmp_elsewhere_still_reports(
+    builder: ModuleType,
+) -> None:
+    data = with_gap(
+        builder._page_pdf(
+            builder.HEAD,
+            catalog=b"/Metadata 7 0 R ",
+            extra=(b"<< /Type /Font >>", builder._stream(GAP_XMP, b"/Type /Metadata /Subtype /XML")),
+        ),
+        6,
+    )
+    assert unloadable(data, 6)
+    result = from_bytes(data)
+    assert [hint.type for hint in result.hints] == [HintType.XMP_METADATA]
+    assert len(result.units) == 1
+
+
+def test_an_xmp_stream_without_xref_entry_lapses_because_nothing_loads_or_keeps_it(builder: ModuleType) -> None:
+    xmp = builder._stream(GAP_XMP, b"/Type /Metadata /Subtype /XML")
+    # Object 7 keeps the number 6 inside the table, as in the real file.
+    plain = builder._page_pdf(builder.HEAD, extra=(xmp, b"<< /Type /Font >>"))
+    data = with_gap(plain, 6)
+    # Counter check: with its entry the same stream reports.
+    assert words(from_bytes(plain)) == {HintType.XMP_METADATA}
+    # Without it MuPDF loads nothing under the number and the rewrite does not keep the bytes:
+    # the lapsed hint names nothing the reviewer or the output would see.
+    in_file = GAP_PERSON.encode() in data
+    kept = rewrite_keeps_person(data)
+    assert unloadable(data, 6)
+    assert in_file
+    assert not kept
+    assert from_bytes(data).hints == []
+
+
+def test_an_info_dictionary_without_xref_entry_lapses_and_does_not_end_the_index(builder: ModuleType) -> None:
+    info = b"<< /Author (" + GAP_PERSON.encode() + b") >>"
+    plain = builder._page_pdf(builder.HEAD, extra=(info, b"<< /Type /Font >>"), trailer=b"/Info 6 0 R ")
+    data = with_gap(plain, 6)
+    assert words(from_bytes(plain)) == {HintType.DOCUMENT_PROPERTIES}
+    kept = rewrite_keeps_person(data)
+    assert unloadable(data, 6)
+    assert not kept
+    assert from_bytes(data).hints == []
