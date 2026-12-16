@@ -34,8 +34,8 @@ THIS_FILE = Path(__file__)
 FORBIDDEN_MODULES = ("pymupdf", "fitz")
 # What the index normalisation drops and maps to a space (03-RESEARCH.md, Pattern 2), rebuilt here
 # from the research text instead of imported, so the check stays independent of the index code.
-DROPPED = frozenset("­​‌‍⁠﻿")
-SPACES = frozenset("   ")
+DROPPED = frozenset("\u00ad\u200b\u200c\u200d\u2060\ufeff")
+SPACES = frozenset("\u00a0\u202f\u2007")
 
 
 def builder() -> ModuleType:
@@ -136,14 +136,21 @@ def test_the_marker_tables_of_builder_and_tests_are_equal() -> None:
     built = literal_table(source, "MARKERS")
     forged = literal_table(source.replace('"pdf_base": "', '"pdf_base": "X', 1), "MARKERS")
 
-    assert table_mismatches(built, MARKERS) == []
+    # Results first, then the assert: pytest would print the arguments of a call on the assert line.
+    real = table_mismatches(built, MARKERS)
+    changed = table_mismatches(forged, MARKERS)
+    missing = table_mismatches({k: v for k, v in built.items() if k != "pdf_tiny"}, MARKERS)
+
+    assert real == []
     # Self test: a changed value and a missing class are both reported, by class name only.
-    assert table_mismatches(forged, MARKERS) == ["pdf_base"]
-    assert table_mismatches({k: v for k, v in built.items() if k != "pdf_tiny"}, MARKERS) == ["pdf_tiny"]
+    assert changed == ["pdf_base"]
+    assert missing == ["pdf_tiny"]
 
 
 def test_the_assert_gate_fires_on_a_plain_marker_and_passes_this_file() -> None:
-    forged = "def t(marker):\n    assert marker in data\n    assert ok, f'{marker}'\n    assert ok, fingerprint(marker)\n"
+    forged = (
+        "def t(marker):\n    assert marker in data\n    assert ok, f'{marker}'\n    assert ok, fingerprint(marker)\n"
+    )
 
     assert leaky_asserts(forged) == [2, 3]
     assert leaky_asserts(THIS_FILE.read_text(encoding="utf-8")) == []
@@ -157,13 +164,17 @@ def test_every_marker_is_the_canary_plus_a_distinct_suffix() -> None:
     shaped = all(value.startswith(CANARY) for value in MARKERS.values())
     plain = all(re.fullmatch(r"[A-Z0-9]+", suffix) for suffix in suffixes)
 
-    assert CANARY == "PIIKANARIE7Q4XZ9"
+    canary_kept = CANARY == "PIIKANARIE7Q4XZ9"
+    pairs = prefix_pairs(MARKERS)
+    forged = prefix_pairs({"a": CANARY + "AB", "b": CANARY + "ABC"})
+
+    assert canary_kept
     assert shaped
     assert plain
     assert len(set(suffixes)) == len(suffixes)
-    assert prefix_pairs(MARKERS) == []
+    assert pairs == []
     # Self test: a marker that starts another marker is reported.
-    assert prefix_pairs({"a": CANARY + "AB", "b": CANARY + "ABC"}) == [("a", "b")]
+    assert forged == [("a", "b")]
 
 
 def test_the_fingerprint_is_the_short_sha256() -> None:
@@ -183,7 +194,8 @@ def test_marker_returns_the_table_value_and_refuses_an_unknown_class() -> None:
 
 
 def test_every_hint_word_is_a_closed_list_word_of_a_known_class() -> None:
-    assert set(index_markers.CLASS_HINTS) <= set(MARKERS)
+    known = set(MARKERS.keys())
+    assert set(index_markers.CLASS_HINTS) <= known
     assert all(re.fullmatch(r"[a-z_]{1,32}", word) for word in index_markers.CLASS_HINTS.values())
     # The counterparts expect no hint at all; they must not sit in the table.
     assert not set(index_markers.CLASS_HINTS) & index_markers.COUNTERPARTS
@@ -204,7 +216,8 @@ def test_the_pdf_names_are_plain_ascii_without_the_canary(pdf_made: tuple[Path, 
     names = {name for name, _, _ in pdf_made[1]}
 
     assert all(re.fullmatch(r"[a-z0-9_]+\.pdf", name) for name in names)
-    assert all(CANARY.lower() not in name.lower() for name in names)
+    clean = all(CANARY.lower() not in name.lower() for name in names)
+    assert clean
 
 
 def test_every_pdf_has_a_header_and_ends_with_eof(pdf_made: tuple[Path, list[tuple[str, str, str]]]) -> None:
@@ -294,7 +307,7 @@ def test_the_block_font_has_every_capital_and_digit_and_no_two_alike() -> None:
 
     assert set(font) == set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
     assert all(len(rows) == 7 and all(re.fullmatch(r"[#.]{5}", row) for row in rows) for rows in font.values())
-    assert len({rows for rows in font.values()}) == len(font)
+    assert len(set(font.values())) == len(font)
 
 
 def _image_stream(raw: bytes) -> tuple[int, int, bytes]:
@@ -407,7 +420,7 @@ def test_the_painting_order_of_the_white_and_covered_cases(pdf_made: tuple[Path,
 
     def order(name: str) -> tuple[int, int]:
         raw = (outdir / f"{name}.pdf").read_bytes()
-        return raw.index(b" re f"), raw.index(b"Tj ET", raw.index(b"/F1 12 Tf 72 600"))
+        return raw.index(b" re f"), raw.index(b"Tj ET", raw.index(b"72 600 Td"))
 
     fill, text = order("pdf_covered")
     assert fill > text
