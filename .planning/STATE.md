@@ -3,9 +3,9 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 03-07-PLAN.md
+stopped_at: Completed 03-09-PLAN.md
 last_updated: "2026-12-16T15:00:00.000Z"
-last_activity: "2026-12-16: 03-07 komplett, lokal committet, kein Push"
+last_activity: "2026-12-16: 03-09 komplett, lokal committet, kein Push"
 progress:
   total_phases: 15
   completed_phases: 2
@@ -26,9 +26,9 @@ See: .planning/PROJECT.md (updated 2026-11-07)
 ## Current Position
 
 Phase: 3 of 15 (Positionsindex und Dokumentmodell)
-Plan: 9 of 18 in current phase (03-01 bis 03-08 abgeschlossen, 03-09 offen)
-Status: Ready to execute; 03-08 komplett: HintType.php im Gleichstand mit index/model.py, Stage indexing/reading_images und Reason index_failed beidseitig, Tabelle pii_job_hints (Migration Version000300), JobHintMapper (insertForJob ersetzt), ackReview prüft die Pflicht-Hinweisliste (400 ohne Zustandswechsel), JobService::recordHints und hintsAcknowledged. phpunit, php -l und Migration erst in php.yml (03-17). Bis 03-13 antwortet die PHP-App auf review-acks ohne hints mit 400: kein Push dazwischen. DOC-03 bleibt offen bis zum Phasenabschluss. 03-07 komplett: office_display.resolve_visibility (Stilkette DOCX bis docDefaults mit Zyklusschutz, ODT-Stile, Kopf/Fuß je Sektion bzw. Master-Page, weiß/winzig) und candidates.candidates/write_candidates (Material für Phase 7, nur Zahlen). Owner-Frage aus 03-07: Word-Minimum 1 pt löst mit F1 (unter 1 pt) keinen tiny_text aus. Nächster Schritt: 03-09.
-Last activity: 2026-12-16: 03-07 komplett, lokal committet, kein Push
+Plan: 10 of 18 in current phase (03-01 bis 03-09 abgeschlossen, 03-10 offen)
+Status: Ready to execute; 03-09 komplett: index/pdf.py (pdf_units, aggregate) und index/pdf_meta.py (pdf_hints); pdf_offpage_cropbox gelöst über Speicherkopie mit CropBox = MediaBox; Ebenen-Zweitlauf, ActualText-Doppellauf, Sichtbarkeit je Zeichen, OCR-Kandidaten, Pixel-Rundweg 0/90/180/270 und CropBox grün. Nächster Schritt: 03-10. 03-08 komplett: HintType.php im Gleichstand mit index/model.py, Stage indexing/reading_images und Reason index_failed beidseitig, Tabelle pii_job_hints (Migration Version000300), JobHintMapper (insertForJob ersetzt), ackReview prüft die Pflicht-Hinweisliste (400 ohne Zustandswechsel), JobService::recordHints und hintsAcknowledged. phpunit, php -l und Migration erst in php.yml (03-17). Bis 03-13 antwortet die PHP-App auf review-acks ohne hints mit 400: kein Push dazwischen. DOC-03 bleibt offen bis zum Phasenabschluss. 03-07 komplett: office_display.resolve_visibility (Stilkette DOCX bis docDefaults mit Zyklusschutz, ODT-Stile, Kopf/Fuß je Sektion bzw. Master-Page, weiß/winzig) und candidates.candidates/write_candidates (Material für Phase 7, nur Zahlen). Owner-Frage aus 03-07: Word-Minimum 1 pt löst mit F1 (unter 1 pt) keinen tiny_text aus. Nächster Schritt: 03-09.
+Last activity: 2026-12-16: 03-09 komplett, lokal committet, kein Push
 
 Progress: [████████░░] 85%
 
@@ -165,6 +165,9 @@ Recent decisions affecting current work:
 - [Phase 03-07]: DOCX-Stilkette Lauf, rStyle, pStyle, Tabellenstil, docDefaults; Toggles als Überschreibung statt XOR (meldet nur mehr); basedOn-Zyklus endet, zählt in style_cycles, Eigenschaften der Glieder zählen weiter
 - [Phase 03-07]: Kandidaten Güte 1.0 bis auf Leerraum, 0.9 mit verbundenem Zeilenend-Trennstrich; too_short unter 4 Zeichen, ambiguous über 1200 Treffer; Datei candidates.json nur Zahlen, Festlegung Phase 7
 - [Phase 03-07]: docx_tiny-Fixture auf 0,5 pt (F1 strikt unter 1 pt); offene Owner-Frage: Word-Minimum 1 pt bleibt ohne tiny_text
+- [Phase 03-09]: Text außerhalb einer versetzten CropBox aus einer Speicherkopie mit CropBox = MediaBox, Boxen um die CropBox-Differenz zurückverschoben; Render-Modus 7 (char_flags 80) gilt als invisible
+- [Phase 03-09]: Info meldet jeden Schlüssel außer Producer, Creator, Datumsfeldern und Trapped; XMP jeden Metadaten-Strom, jede Eigenschaft außer Programm, Datum, Format, Kennungen; pdf_info_neutral ohne /Title
+- [Phase 03-09]: Synthetisches Leerzeichen nach kombinierendem Akzent geht in die Akzent-Box (MuPDF-Artefakt an pdf_tounicode gemessen)
 
 ### Pending Todos
 
@@ -189,8 +192,8 @@ None yet.
 ## Session Continuity
 
 Last session: 2026-12-16T13:00:00.000Z
-Stopped at: Completed 03-08-PLAN.md
-Resume file: .planning/phases/03-positionsindex-und-dokumentmodell/03-08-SUMMARY.md
+Stopped at: Completed 03-09-PLAN.md
+Resume file: .planning/phases/03-positionsindex-und-dokumentmodell/03-09-SUMMARY.md
 
 ## Quick Tasks Completed
 
