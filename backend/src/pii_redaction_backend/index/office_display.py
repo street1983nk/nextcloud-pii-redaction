@@ -264,6 +264,7 @@ class _DocxStyles:
     def __init__(self, root: Any) -> None:
         self.styles: dict[str, Any] = {}
         self.default_paragraph: str | None = None
+        self.default_table: str | None = None
         self.defaults: Props = {}
         self.chain = _Chain(_style_own, _style_parent, _update)
         if root is None:
@@ -275,8 +276,11 @@ class _DocxStyles:
                 if style_id and style_id not in self.styles:
                     self.styles[style_id] = element
                     default = _attribute(element, "w:default") is not None and _on(element, "w:default")
-                    if default and _attribute(element, "w:type") == "paragraph" and self.default_paragraph is None:
+                    kind = _attribute(element, "w:type")
+                    if default and kind == "paragraph" and self.default_paragraph is None:
                         self.default_paragraph = style_id
+                    if default and kind == "table" and self.default_table is None:
+                        self.default_table = style_id
             elif name == "w:docDefaults":
                 rpr = _child(_child(element, "w:rPrDefault"), "w:rPr")
                 ppr = _child(_child(element, "w:pPrDefault"), "w:pPr")
@@ -364,7 +368,9 @@ class _DocxPart:
         merged = dict(styles.defaults)
         table = _nearest(above, "w:tbl")
         if table is not None:
-            merged.update(styles.props(_attribute(_child(_child(table, "w:tblPr"), "w:tblStyle"), "w:val") or None))
+            # Without w:tblStyle (or without w:tblPr) Word takes the default table style (17.7.4.17).
+            tstyle = _child(_child(table, "w:tblPr"), "w:tblStyle")
+            merged.update(styles.props(_attribute(tstyle, "w:val") if tstyle is not None else styles.default_table))
         ppr = _child(paragraph, "w:pPr")
         pstyle = _child(ppr, "w:pStyle")
         merged.update(styles.props(_attribute(pstyle, "w:val") if pstyle is not None else styles.default_paragraph))
