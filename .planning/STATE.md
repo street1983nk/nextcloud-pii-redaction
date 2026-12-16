@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 03-04-PLAN.md
-last_updated: "2026-12-16T08:15:43.671Z"
-last_activity: "2026-12-16: 03-04 komplett, lokal committet, kein Push"
+stopped_at: Completed 03-05-PLAN.md
+last_updated: "2026-12-16T09:45:00.000Z"
+last_activity: "2026-12-16: 03-05 komplett, lokal committet, kein Push"
 progress:
   total_phases: 15
   completed_phases: 2
   total_plans: 80
-  completed_plans: 66
+  completed_plans: 67
   percent: 13
 ---
 
@@ -26,9 +26,9 @@ See: .planning/PROJECT.md (updated 2026-11-07)
 ## Current Position
 
 Phase: 3 of 15 (Positionsindex und Dokumentmodell)
-Plan: 5 of 18 in current phase (03-01 bis 03-04 abgeschlossen)
-Status: Ready to execute; 03-04 komplett: Render-Kind schreibt alle Seiten bis MAX_PAGES (dpi je Seite unter MAX_RENDER_PIXELS, meta.json mit reduced), Route liefert Seite 1 bis 300 über page_name aus workers/pagefiles.py. DOC-03 bleibt offen bis zum Phasenabschluss. Nächster Schritt: 03-05.
-Last activity: 2026-12-16: 03-04 komplett, lokal committet, kein Push
+Plan: 6 of 18 in current phase (03-01 bis 03-05 abgeschlossen)
+Status: Ready to execute; 03-05 komplett: geometry.py (areas_for_span als einzige Flächenfunktion, to_display mit Drehung an einer Stelle, display_fraction) und store.py (Spaltenablage 0700/0600, UTF-32LE-.chr, MAX_INDEX_BYTES, load mit Ablehnungen, append_unit mit atomarem Kopf-Austausch). DOC-03 bleibt offen bis zum Phasenabschluss. Nächster Schritt: 03-06.
+Last activity: 2026-12-16: 03-05 komplett, lokal committet, kein Push
 
 Progress: [████████░░] 83%
 
@@ -86,6 +86,7 @@ Progress: [████████░░] 83%
 | Phase 03 P02 | ca. 35 min | 1 tasks | 5 files |
 | Phase 03 P03 | 30 min | 2 tasks | 1 files |
 | Phase 03 P04 | 15 min | 2 tasks | 7 files |
+| Phase 03 P05 | ca. 45 min | 1 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -149,6 +150,9 @@ Recent decisions affecting current work:
 - [Phase 03-04]: page_name liegt in workers/pagefiles.py (nur Standardbibliothek), weil der Runner kein Kindmodul importieren darf; render.py und runner.page_file nutzen diese eine Namensregel
 - [Phase 03-04]: meta.json des Render-Kinds ist geschlossen {pages, width, height, reduced}; reduced Pflicht (Seiten 1 bis pages, je einmal), Verstoß wird render_failed; die gesenkte dpi ist nur Anzeige, kein Hinweis
 - [Phase 03-04]: PNG im Fehlerpfad bleiben bis 03-13 liegen; 03-04 trifft darüber keine Aussage
+- [Phase 03-05]: PageInfo.width_pt/height_pt sind die ungedrehten CropBox-Maße (03-09 füllt aus page.cropbox, nicht page.rect); die Anzeige rechnet nur to_display mit PageInfo.matrix
+- [Phase 03-05]: Index-Kopf hat zusätzlich slots (Slot-Namen text, tail, @attr), der Slot-Code in .anc zeigt darauf; Zeilengrenze im Index ist ein Zeichen mit NaN-Box
+- [Phase 03-05]: Breite-0-Fläche weitet auf das nächste breite Zeichen derselben Zeile (links zuerst), sonst halbe Boxhöhe, mindestens 1 pt; OCR-Zeichen weiten auf die ganze Wortbox
 
 ### Pending Todos
 
@@ -172,9 +176,9 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-12-16T08:20:00.000Z
-Stopped at: Completed 03-04-PLAN.md
-Resume file: .planning/phases/03-positionsindex-und-dokumentmodell/03-04-SUMMARY.md
+Last session: 2026-12-16T09:45:00.000Z
+Stopped at: Completed 03-05-PLAN.md
+Resume file: .planning/phases/03-positionsindex-und-dokumentmodell/03-05-SUMMARY.md
 
 ## Quick Tasks Completed
 
