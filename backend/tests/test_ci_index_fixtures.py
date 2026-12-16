@@ -15,16 +15,21 @@ fingerprint(); _leaky_asserts() holds that rule as an AST gate over this file.
 
 import ast
 import hashlib
+import posixpath
 import re
+import subprocess
 import sys
 import unicodedata
+import zipfile
 import zlib
 from pathlib import Path
 from types import ModuleType
+from xml.etree import ElementTree
 
 import pytest
 
-from pii_redaction_backend.intake.limits import MAX_RENDER_PIXELS
+from pii_redaction_backend.intake.limits import MAX_RENDER_PIXELS, ZIP_MAX_ENTRIES
+from pii_redaction_backend.intake.zipcheck import check_zip
 from tests import index_markers
 from tests.conftest import REPO_ROOT, ci_module
 from tests.index_markers import CANARY, MARKERS, fingerprint
@@ -442,3 +447,205 @@ def test_the_older_revision_lives_only_in_the_first_body(pdf_made: tuple[Path, l
     assert b"/Prev " in raw[first_end:]
     old_only = marker in raw[:first_end] and marker not in raw[first_end:]
     assert old_only
+
+
+# -- the DOCX and ODT files ------------------------------------------------------------------
+
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+WORD = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
+
+
+def office_classes() -> set[str]:
+    return {name for name in MARKERS if name.startswith(("docx_", "odt_"))}
+
+
+@pytest.fixture(scope="module")
+def office_made(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, list[tuple[str, str, str]]]:
+    outdir = tmp_path_factory.mktemp("office")
+    return outdir, builder().write_office_cases(outdir)
+
+
+def _members(path: Path) -> dict[str, bytes]:
+    with zipfile.ZipFile(path) as archive:
+        return {info.filename: archive.read(info) for info in archive.infolist()}
+
+
+def test_every_office_class_has_a_file(office_made: tuple[Path, list[tuple[str, str, str]]]) -> None:
+    outdir, made = office_made
+    names = {name for name, _, _ in made}
+
+    assert {case for _, case, _ in made} == office_classes()
+    assert all(re.fullmatch(r"(docx|odt)_[a-z0-9_]+\.(docx|odt)", name) for name in names)
+    assert all(name.startswith(name.rsplit(".", 1)[1] + "_") for name in names)
+    assert len(list(outdir.iterdir())) == len(names)
+    assert set(builder().OFFICE_PARTS) == office_classes()
+
+
+def test_every_package_starts_like_its_format(office_made: tuple[Path, list[tuple[str, str, str]]]) -> None:
+    outdir, made = office_made
+    for name in sorted({name for name, _, _ in made}):
+        with zipfile.ZipFile(outdir / name) as archive:
+            first = archive.infolist()[0]
+            if name.endswith(".odt"):
+                assert first.filename == "mimetype", name
+                assert first.compress_type == zipfile.ZIP_STORED, name
+                assert archive.read(first) == b"application/vnd.oasis.opendocument.text", name
+            else:
+                assert first.filename == "[Content_Types].xml", name
+
+
+def test_every_office_marker_stands_in_its_named_part(office_made: tuple[Path, list[tuple[str, str, str]]]) -> None:
+    outdir, made = office_made
+    parts = builder().OFFICE_PARTS
+    for name, case, marker in made:
+        members = _members(outdir / name)
+        part = parts[case]
+        assert part in members, f"{case}: part {part} missing"
+        if case in index_markers.PIXEL_ONLY:
+            hidden = all(marker.encode() not in data and CANARY.encode() not in data for data in members.values())
+            assert hidden, f"{case}: marker {fingerprint(marker)} readable without OCR"
+            assert members[part].startswith(PNG_SIGNATURE), case
+            continue
+        found = marker.encode() in members[part]
+        assert found, f"{case}: marker {fingerprint(marker)} not in {part}"
+
+
+def test_every_xml_part_is_well_formed(office_made: tuple[Path, list[tuple[str, str, str]]]) -> None:
+    outdir, made = office_made
+    for name in sorted({name for name, _, _ in made}):
+        for part, data in _members(outdir / name).items():
+            if part.endswith((".xml", ".rels")):
+                try:
+                    ElementTree.fromstring(data)  # noqa: S314 - our own fixed XML
+                except ElementTree.ParseError as error:
+                    pytest.fail(f"{name} {part}: {error.code} at {error.position}")
+
+
+def test_the_pre_check_accepts_every_package(office_made: tuple[Path, list[tuple[str, str, str]]]) -> None:
+    outdir, made = office_made
+    for name in sorted({name for name, _, _ in made}):
+        report = check_zip(outdir / name)
+        assert report.entries <= ZIP_MAX_ENTRIES, name
+
+
+def test_every_docx_part_has_a_content_type_and_every_relation_a_target(
+    office_made: tuple[Path, list[tuple[str, str, str]]],
+) -> None:
+    outdir, made = office_made
+    for name in sorted({name for name, _, _ in made if name.endswith(".docx")}):
+        members = _members(outdir / name)
+        types = ElementTree.fromstring(members["[Content_Types].xml"])  # noqa: S314 - our own fixed XML
+        defaults = {node.get("Extension") for node in types if node.tag.endswith("Default")}
+        overrides = {node.get("PartName") for node in types if node.tag.endswith("Override")}
+        for part in members:
+            if part == "[Content_Types].xml":
+                continue
+            typed = f"/{part}" in overrides or part.rsplit(".", 1)[-1] in defaults
+            assert typed, f"{name}: {part} has no content type"
+        for rels in [part for part in members if part.endswith(".rels")]:
+            # word/_rels/document.xml.rels belongs to word/document.xml: targets resolve from word/.
+            base = posixpath.dirname(posixpath.dirname(rels))
+            for relation in ElementTree.fromstring(members[rels]):  # noqa: S314 - our own fixed XML
+                resolved = posixpath.normpath(posixpath.join(base, relation.get("Target", "")))
+                assert resolved in members, f"{name}: {rels} points to a missing {resolved}"
+
+
+def test_every_odt_part_is_in_the_manifest(office_made: tuple[Path, list[tuple[str, str, str]]]) -> None:
+    outdir, made = office_made
+    key = "{urn:oasis:names:tc:opendocument:xmlns:manifest:1.0}full-path"
+    for name in sorted({name for name, _, _ in made if name.endswith(".odt")}):
+        members = _members(outdir / name)
+        manifest = ElementTree.fromstring(members["META-INF/manifest.xml"])  # noqa: S314 - our own fixed XML
+        listed = {node.get(key) for node in manifest}
+        missing = sorted(set(members) - listed - {"mimetype", "META-INF/manifest.xml"})
+        assert missing == [], name
+
+
+def test_choice_and_fallback_carry_different_markers_each_in_its_branch(
+    office_made: tuple[Path, list[tuple[str, str, str]]],
+) -> None:
+    outdir, _ = office_made
+    document = ElementTree.fromstring(  # noqa: S314 - our own fixed XML
+        _members(outdir / "docx_textbox.docx")["word/document.xml"]
+    )
+
+    def branch_text(tag: str) -> str:
+        return "".join("".join(node.itertext()) for node in document.iter(f"{MC}{tag}"))
+
+    choice, fallback = MARKERS["docx_textbox_choice"], MARKERS["docx_textbox_fallback"]
+    different = choice != fallback
+    placed = choice in branch_text("Choice") and fallback in branch_text("Fallback")
+    crossed = choice in branch_text("Fallback") or fallback in branch_text("Choice")
+    assert different
+    assert placed, f"textbox: {fingerprint(choice)} / {fingerprint(fallback)} not in their branch"
+    assert not crossed
+
+
+def test_the_counterparts_show_their_marker(office_made: tuple[Path, list[tuple[str, str, str]]]) -> None:
+    outdir, _ = office_made
+    title = _members(outdir / "docx_header_title_page.docx")
+    shaded = _members(outdir / "docx_white_shaded.docx")["word/document.xml"]
+    first = _members(outdir / "docx_header_first.docx")["word/document.xml"]
+
+    assert b"<w:titlePg/>" in title["word/document.xml"]
+    assert b'w:type="first"' in title["word/document.xml"]
+    assert b"<w:titlePg" not in first
+    assert b'w:fill="1F1F1F"' in shaded
+    assert b'w:color w:val="FFFFFF"' in shaded
+    neutral = _members(outdir / "docx_props_neutral.docx")
+    assert b"Company" not in neutral["docProps/app.xml"]
+    assert b"dc:creator" not in neutral.get("docProps/core.xml", b"")
+    odt_neutral = _members(outdir / "odt_meta_neutral.odt")["meta.xml"]
+    assert b"meta:generator" in odt_neutral
+    assert b"creator" not in odt_neutral
+
+
+def test_the_style_cases_name_each_inheritance_level(office_made: tuple[Path, list[tuple[str, str, str]]]) -> None:
+    outdir, _ = office_made
+
+    def part(name: str, member: str) -> bytes:
+        return _members(outdir / f"{name}.docx").get(member, b"")
+
+    assert b"<w:vanish/>" in part("docx_vanish_run", "word/document.xml")
+    assert b"<w:vanish/>" not in part("docx_vanish_char_style", "word/document.xml")
+    assert b'w:rStyle w:val="Versteckt"' in part("docx_vanish_char_style", "word/document.xml")
+    assert b"<w:vanish/>" in part("docx_vanish_char_style", "word/styles.xml")
+    assert b'w:basedOn w:val="Intern"' in part("docx_vanish_based_on", "word/styles.xml")
+    assert b'w:pStyle w:val="Notiz"' in part("docx_vanish_based_on", "word/document.xml")
+    assert b"<w:docDefaults>" in part("docx_vanish_defaults", "word/styles.xml")
+    assert b"<w:vanish/>" not in part("docx_vanish_defaults", "word/document.xml")
+
+
+def test_the_synthetic_characters_sit_inside_the_name(office_made: tuple[Path, list[tuple[str, str, str]]]) -> None:
+    outdir, _ = office_made
+    content = _members(outdir / "odt_synthetic.odt")["content.xml"]
+    first, rest = index_markers.SYNTHETIC_TEXT.split("   ")
+    middle, last = rest.split("\t")
+
+    assert f'{first}<text:s text:c="3"/>{middle}<text:tab/>{last}'.encode() in content
+
+
+def test_the_ole_part_has_the_cfb_signature(office_made: tuple[Path, list[tuple[str, str, str]]]) -> None:
+    outdir, _ = office_made
+    members = _members(outdir / "docx_ole.docx")
+
+    assert members["word/embeddings/oleObject1.bin"].startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1")
+    assert b"oleObject1.bin" in members["word/_rels/document.xml.rels"]
+
+
+def test_the_script_writes_every_case_and_refuses_a_wrong_call(tmp_path: Path) -> None:
+    result = subprocess.run(  # noqa: S603 - a fixed script of this repository
+        [sys.executable, "-I", str(BUILDER), str(tmp_path)],
+        capture_output=True,
+        check=False,
+    )
+    written = sorted(path.name for path in tmp_path.iterdir())
+    expected = sorted({name for name, _, _ in builder().all_cases()})
+    clean = CANARY.encode() not in result.stdout + result.stderr
+
+    assert result.returncode == 0
+    assert written == expected
+    assert len(written) >= 34
+    assert clean
+    assert builder().main([]) == 2
