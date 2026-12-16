@@ -841,13 +841,18 @@ def test_self_rule21_fires_on_a_write_before_the_candidate_check() -> None:
 # pii_job_events. A later cleanup that deleted events on its own would make a
 # confirmed job look unconfirmed. Events may go only together with their job:
 # in JobEventMapper.php inside a method whose name ends with ForJob, nowhere
-# else in php/lib.
+# else in php/lib. The hints of phase 3 (pii_job_hints, plan 03-08) follow the
+# same rule: JobHintMapper.php may delete them only in a ForJob method (the
+# replacement in insertForJob), so an acknowledgment always refers to a list
+# that is still there.
 
 EVENT_MAPPER = "php/lib/Db/JobEventMapper.php"
+HINT_MAPPER = "php/lib/Db/JobHintMapper.php"
 _EVENT_TABLE_DELETE = re.compile(
-    r"delete\(\s*(?:'pii_job_events'|\"pii_job_events\"|JobEventMapper::TABLE_NAME|self::TABLE_NAME)"
-    r"|DELETE\s+FROM\s+\S*pii_job_events"
-    r"|events->delete\(",
+    r"delete\(\s*(?:'pii_job_(?:events|hints)'|\"pii_job_(?:events|hints)\""
+    r"|Job(?:Event|Hint)Mapper::TABLE_NAME|self::TABLE_NAME)"
+    r"|DELETE\s+FROM\s+\S*pii_job_(?:events|hints)"
+    r"|(?:events|hints)->delete\(",
     re.IGNORECASE,
 )
 
@@ -866,7 +871,7 @@ def event_deletion_paths(sources: dict[str, str]) -> list[str]:
     """Every way to delete job events that is not tied to deleting the job."""
     found = []
     for name, text in sources.items():
-        if name == EVENT_MAPPER:
+        if name in (EVENT_MAPPER, HINT_MAPPER):
             found += [
                 f"{name}: {method}"
                 for method, body in _methods(text)
@@ -909,3 +914,24 @@ def test_self_job_events_gate_fires_on_a_cleanup() -> None:
             "php/lib/BackgroundJob/Cleanup.php"
         ], elsewhere
     assert event_deletion_paths({"php/lib/Db/JobMapper.php": "<?php\n$qb->delete('pii_jobs');\n"}) == []
+
+
+def test_self_job_hints_gate_fires_on_a_cleanup() -> None:
+    mapper = (REPO_ROOT / HINT_MAPPER).read_text(encoding="utf-8")
+    assert event_deletion_paths({HINT_MAPPER: mapper}) == []
+    cleanup = mapper.rstrip().removesuffix("}") + (
+        "\n\tpublic function deleteOlderThan(int $at): void {\n"
+        "\t\t$qb = $this->db->getQueryBuilder();\n"
+        "\t\t$qb->delete(self::TABLE_NAME)->executeStatement();\n"
+        "\t}\n}\n"
+    )
+    assert event_deletion_paths({HINT_MAPPER: cleanup}) == [f"{HINT_MAPPER}: deleteOlderThan"]
+    for elsewhere in (
+        "$qb->delete('pii_job_hints')->executeStatement();",
+        "$qb->delete(JobHintMapper::TABLE_NAME);",
+        "$this->db->executeStatement('DELETE FROM *PREFIX*pii_job_hints');",
+        "$this->hints->delete($hint);",
+    ):
+        assert event_deletion_paths({"php/lib/Service/Cleanup.php": f"<?php\n{elsewhere}\n"}) == [
+            "php/lib/Service/Cleanup.php"
+        ], elsewhere

@@ -141,6 +141,8 @@ TABLES = {
     ],
     "pii_job_events": ["id", "job_id", "uid", "action", "at"],
     "pii_slot": ["id", "job_id", "claim_token", "lease_until"],
+    # Plan 03-08: HintType words and numbers only.
+    "pii_job_hints": ["id", "job_id", "hint_type", "page", "x0", "y0", "x1", "y1", "hits", "created_at"],
 }
 
 # Column a list is stored in: (table, column).
@@ -152,6 +154,7 @@ STORED_IN = {
     "Mode": [("pii_jobs", "mode")],
     "Subject": [("pii_job_events", "action")],
     "Lang": [("pii_jobs", "lang")],
+    "HintType": [("pii_job_hints", "hint_type")],
 }
 
 FORBIDDEN_PARTS = ("name", "path", "mime", "text", "value", "snippet", "title", "comment", "content")
@@ -315,6 +318,7 @@ def test_every_job_event_action_is_a_short_word() -> None:
         "ACTION_MACROS_REMOVED": "macros_removed",
         "ACTION_EXTERNAL_LINKS_REMOVED": "external_links_removed",
         "ACTION_OWNER_PROTECTION_DROPPED": "owner_protection_dropped",
+        "ACTION_HINTS_ACKNOWLEDGED": "hints_acknowledged",
     }
     assert action_problems(source) == []
     for name in actions:

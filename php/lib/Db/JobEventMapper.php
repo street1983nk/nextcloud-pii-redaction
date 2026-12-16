@@ -37,6 +37,12 @@ final class JobEventMapper extends QBMapper {
 	public const ACTION_EXTERNAL_LINKS_REMOVED = 'external_links_removed';
 	/** The owner password of a PDF was dropped for the copy (D-02-10). */
 	public const ACTION_OWNER_PROTECTION_DROPPED = 'owner_protection_dropped';
+	/**
+	 * The initiator acknowledged the hints of the review (phase 3, plan
+	 * 03-10). It counts only for hints stored before it
+	 * (JobService::hintsAcknowledged).
+	 */
+	public const ACTION_HINTS_ACKNOWLEDGED = 'hints_acknowledged';
 
 	/**
 	 * The actions that are neither a state nor a notification subject. Only
@@ -49,6 +55,7 @@ final class JobEventMapper extends QBMapper {
 		self::ACTION_MACROS_REMOVED,
 		self::ACTION_EXTERNAL_LINKS_REMOVED,
 		self::ACTION_OWNER_PROTECTION_DROPPED,
+		self::ACTION_HINTS_ACKNOWLEDGED,
 	];
 
 	public function __construct(
@@ -98,6 +105,25 @@ final class JobEventMapper extends QBMapper {
 		$hits = (int)$result->fetchOne();
 		$result->closeCursor();
 		return $hits > 0;
+	}
+
+	/**
+	 * When the job last got an event with this action, or null when it never
+	 * did. Both values go in as named parameters.
+	 */
+	public function lastActionAt(int $jobId, string $action): ?int {
+		if (!self::isAllowedAction($action)) {
+			throw new \InvalidArgumentException('job event action outside the closed lists');
+		}
+		$qb = $this->db->getQueryBuilder();
+		$qb->select($qb->func()->max('at'))
+			->from(self::TABLE_NAME)
+			->where($qb->expr()->eq('job_id', $qb->createNamedParameter($jobId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('action', $qb->createNamedParameter($action)));
+		$result = $qb->executeQuery();
+		$latest = $result->fetchOne();
+		$result->closeCursor();
+		return ($latest === null || $latest === false) ? null : (int)$latest;
 	}
 
 	/**
