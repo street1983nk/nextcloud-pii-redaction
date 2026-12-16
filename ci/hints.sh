@@ -42,13 +42,13 @@ set -euo pipefail
 # canary_utf32le <text>: a grep -P pattern of the text as UTF-32LE code units,
 # one \xNN\x00\x00\x00 per character (capitals and digits only).
 canary_utf32le() {
-	local text="$1" pattern="" index
-	if ! [[ "${text}" =~ ^[A-Z0-9]+$ ]]; then
+	local chars="$1" pattern="" index
+	if ! [[ "${chars}" =~ ^[A-Z0-9]+$ ]]; then
 		echo "FAIL: the canary is not made of capitals and digits" >&2
 		return 2
 	fi
-	for ((index = 0; index < ${#text}; index++)); do
-		pattern+=$(printf '\\x%02x\\x00\\x00\\x00' "'${text:index:1}")
+	for ((index = 0; index < ${#chars}; index++)); do
+		pattern+=$(printf '\\x%02x\\x00\\x00\\x00' "'${chars:index:1}")
 	done
 	printf '%s' "${pattern}"
 }

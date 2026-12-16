@@ -254,7 +254,8 @@ LEGS = frozenset(
 # Every check of the run, in the order the workflow has to call them: the
 # fixtures and the seed, the core path per format and language, the refusals
 # of plan 02-23, the check scripts of plan 17, Playwright of plan 16, the
-# measurement, the canary last.
+# hints end to end of plan 03-15 (before the canary, which asks for its marker),
+# the measurement, the canary last.
 CHECK_ORDER = (
     "ci/make_fixtures.py",
     "ci/seed.sh",
@@ -270,6 +271,7 @@ CHECK_ORDER = (
     "ci/queue.sh",
     "ci/routes.sh",
     "npx playwright test",
+    "ci/hints.sh",
     "ci/measure.sh",
     "ci/canary.sh",
 )
@@ -387,6 +389,19 @@ def test_self_the_order_rule_fires_when_the_canary_runs_before_the_measurement()
 
     assert "the checks are not called in the fixed order" in deploy_findings(mutated)
     assert "ci/canary.sh is not the last check script" in deploy_findings(mutated)
+
+
+def test_self_the_order_rule_fires_when_hints_runs_after_the_canary() -> None:
+    """ci/canary.sh asks for the marker of ci/hints.sh, so hints.sh has to run first (03-15)."""
+    mutated = (
+        deploy_source()
+        .replace("bash app-src/ci/hints.sh", "true")
+        .replace("bash app-src/ci/canary.sh", "bash app-src/ci/canary.sh\n          bash app-src/ci/hints.sh")
+    )
+
+    assert "the checks are not called in the fixed order" in deploy_findings(mutated)
+    assert "ci/canary.sh is not the last check script" in deploy_findings(mutated)
+    assert "ci/hints.sh is not called" in deploy_findings(deploy_source().replace("bash app-src/ci/hints.sh", "true"))
 
 
 def test_self_a_missing_check_is_named() -> None:

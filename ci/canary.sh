@@ -26,11 +26,22 @@
 #    info lines of the app and not only its warnings. Not debug: that level
 #    brings core lines with paths.
 #
+# 6. The volume of the container after the last purge (plan 03-15): the
+#    search of ci/hints.sh in UTF-8 and UTF-32LE over the whole volume finds
+#    the canary in no file outside work/<id>/ of a job that is still held
+#    (open status or purge pending). It needs ci/out/hints-ok, the marker of
+#    ci/hints.sh: without that run the search had no positive control in this
+#    run. oc_pii_job_hints is part of the oc_pii_* rows of 2. and 3.; a check
+#    by name keeps it there.
+#
 # Not scanned, by name: the page images (PNG, pixels and no text) and
 # work/<job>/src in the volume of the container (the downloaded original
-# itself, purged with the job). Two request lines are taken out of the name
-# search, never out of the canary search: in the PHP server log the access
-# line of a WebDAV request (its path is the one the test client chose), and
+# itself, purged with the job) and work/<job>/index (the position index,
+# code points as UTF-32LE, lives only until purge, D-03-03; ci/hints.sh
+# proves a hit before and none after), both only while the job is held. Two
+# request lines are taken out of the name search, never out of the canary
+# search: in the PHP server log the access line of a WebDAV request (its
+# path is the one the test client chose), and
 # in data/nextcloud.log the "url" field of an entry made during such a
 # request. Since loglevel 1 a 404 of such a request also leaves the core
 # exception Sabre NotFound "File with name P could not be located" in both
@@ -48,7 +59,8 @@ set -euo pipefail
 : "${BACKEND_CONTAINER:?BACKEND_CONTAINER is required}"
 : "${HARP_CONTAINER:?HARP_CONTAINER is required}"
 PHP_SERVER_LOG="${PHP_SERVER_LOG:-${RUNNER_TEMP:-/tmp}/php-server.log}"
-EXPECTED_COPIES="${EXPECTED_COPIES:-12}"
+# Six runs of ci/flow.sh with two copies each, three of ci/hints.sh (03-15).
+EXPECTED_COPIES="${EXPECTED_COPIES:-15}"
 [ "${CANARY}" = 'PIIKANARIE7Q4XZ9' ] || fail "ci/lib.sh carries another canary"
 CANARY_HEX=$(printf '%s' "${CANARY}" | od -An -tx1 | tr -d ' \n')
 NAMES=('Bescheid 2026-114' 'Bescheid%202026-114' 'Antrag' 'Vermerk')
@@ -98,6 +110,8 @@ if not tables:
     sys.exit("no oc_pii_* table found")
 with open(sys.argv[3], "w", encoding="utf-8") as pii:
     for table in tables:
+        # The table name stands in the dump even without rows (checked below).
+        pii.write("-- table " + table + "\n")
         for row in connection.execute(f'SELECT * FROM "{table}"'):
             pii.write(table + " " + repr(row) + "\n")
 PY
@@ -124,7 +138,7 @@ for copy in "${CI_OUT}"/copy-*.pdf; do
 	cat "${text}" >> "${COPIES_TEXT}"
 	copies=$((copies + 1))
 done
-[ "${copies}" -ge "${EXPECTED_COPIES}" ] || fail "${copies} copies found in ci/out, expected ${EXPECTED_COPIES} from ci/flow.sh"
+[ "${copies}" -ge "${EXPECTED_COPIES}" ] || fail "${copies} copies found in ci/out, expected ${EXPECTED_COPIES} from ci/flow.sh and ci/hints.sh"
 
 [ -s "${PHP_SERVER_LOG}" ] || fail "the PHP server log ${PHP_SERVER_LOG} is missing or empty"
 # A server that logged nothing has no nextcloud.log: an empty stand-in in ci/out.
@@ -217,4 +231,24 @@ for name in "${NAMES[@]}"; do
 done
 [ "${hits}" = "0" ] || fail "a test file name stands in ${hits} places"
 echo "ok: no test file name in the container log, the HaRP log, the PHP server log, nextcloud.log, the oc_pii_* rows or state.db"
+
+# -- 6. the volume after the last purge (plan 03-15) ------------------------------------------
+
+# The hint rows are in the scan of the oc_pii_* rows above, by name.
+grep -q 'oc_pii_job_hints' "${PII_DUMP}" || fail "oc_pii_job_hints is not in the dump of the oc_pii_* tables"
+[ -s "${CI_OUT}/hints-ok" ] \
+	|| fail "ci/out/hints-ok is missing: without ci/hints.sh the volume search has no positive control in this run"
+# The same search as ci/hints.sh, loaded from it and not copied: canary_outside
+# runs canary_hit_files with utf8 and with utf32le over the whole volume.
+HINTS_SOURCE_ONLY=1
+# shellcheck source=ci/hints.sh
+. "${CI_DIR}/hints.sh"
+unset HINTS_SOURCE_ONLY
+VOLUME=$(docker exec "${BACKEND_CONTAINER}" printenv APP_PERSISTENT_STORAGE)
+[ -n "${VOLUME}" ] || fail "the container names no APP_PERSISTENT_STORAGE"
+open_statuses="'queued','analyzing','confirm','review','approved','applying','verified'"
+held=$(db_query "SELECT id FROM oc_pii_jobs WHERE status IN (${open_statuses}) OR task = 'purge'" | tr '\n' ' ')
+outside=$(canary_outside "${VOLUME}" "${held}" docker exec "${BACKEND_CONTAINER}")
+[ "${outside}" = "0" ] || fail "the canary stands in ${outside} files of the volume outside a held job"
+echo "ok: the canary is in no file of the volume outside the $(wc -w <<< "${held}" | tr -d ' ') held jobs (UTF-8 and UTF-32LE)"
 echo "canary done"

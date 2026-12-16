@@ -446,6 +446,17 @@ jobs:
           npx playwright install --with-deps chromium
           npx playwright test --grep-invert "@drift|@patch|@missing|@disabled|@unreachable|@noappapi"
 
+      # Plan 03-15 (DOC-01, DOC-03, DOC-04, D-03-01, D-03-03): three jobs of
+      # alice with hints (mixed PDF, block letter PDF read only by OCR, mixed
+      # DOCX from ci/make_index_fixtures.py --no-images --mixed, the runner
+      # has no Pillow) to review, the hint rows in the database, the lock 409
+      # hintsPending until hints/seen, the positive control of the volume
+      # search in the index during review and no hit after purge. Writes
+      # ci/out/hints-ok, which ci/canary.sh asks for; its three copies count
+      # in EXPECTED_COPIES there.
+      - name: Hints end to end
+        run: bash app-src/ci/hints.sh
+
       - name: Measurements
         run: bash app-src/ci/measure.sh
 

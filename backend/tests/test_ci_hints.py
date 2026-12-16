@@ -292,3 +292,65 @@ def test_self_a_canary_grep_without_count_is_found() -> None:
     source = HINTS.read_text(encoding="utf-8") + '\ngrep -r -a -F -- "${CANARY}" "${x}"\n'
 
     assert "a canary grep prints lines instead of counts" in script_problems(source)
+
+
+# -- ci/canary.sh knows the index ---------------------------------------------------------------
+
+
+def canary_problems(source: str) -> list[str]:
+    code = "\n".join(code_lines(source))
+    problems = []
+    if "work/<job>/index" not in source:
+        problems.append("the index is not named as exception")
+    if 'HINTS_SOURCE_ONLY=1\n# shellcheck source=ci/hints.sh\n. "${CI_DIR}/hints.sh"' not in source:
+        problems.append("the search is not loaded from ci/hints.sh")
+    if "grep -r -c -a -P" in code or "canary_utf32le() {" in code:
+        problems.append("the search is copied instead of loaded")
+    if '[ -s "${CI_OUT}/hints-ok" ]' not in code:
+        problems.append("the marker of ci/hints.sh is not asked for")
+    if "grep -q 'oc_pii_job_hints' \"${PII_DUMP}\"" not in code:
+        problems.append("oc_pii_job_hints is not checked by name")
+    if "$(canary_outside " not in code:
+        problems.append("no volume search after the last purge")
+    if "utf32le" not in source:
+        problems.append("UTF-32LE is not named")
+    return problems
+
+
+def test_canary_sh_names_the_index_and_runs_the_volume_search_of_hints_sh() -> None:
+    assert canary_problems(CANARY_SH.read_text(encoding="utf-8")) == []
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "expected"),
+    [
+        ("work/<job>/index", "work/<job>/idx", "the index is not named as exception"),
+        ('ci/out/hints-ok is missing', "ci/out/x is missing", None),
+        ('"${CI_OUT}/hints-ok"', '"${CI_OUT}/other"', "the marker of ci/hints.sh is not asked for"),
+        ('. "${CI_DIR}/hints.sh"', '. "${CI_DIR}/search.sh"', "the search is not loaded from ci/hints.sh"),
+        ("grep -q 'oc_pii_job_hints'", "grep -q 'oc_pii_jobs'", "oc_pii_job_hints is not checked by name"),
+    ],
+)
+def test_self_the_canary_check_fires_on_a_falsified_copy(old: str, new: str, expected: str | None) -> None:
+    source = CANARY_SH.read_text(encoding="utf-8")
+    assert old in source
+    mutated = source.replace(old, new)
+
+    if expected is None:
+        # Only the message changed: the check still sees the marker.
+        assert "the marker of ci/hints.sh is not asked for" not in canary_problems(mutated)
+    else:
+        assert expected in canary_problems(mutated)
+
+
+def test_self_a_copied_search_in_canary_sh_is_found() -> None:
+    mutated = CANARY_SH.read_text(encoding="utf-8") + '\ncounts=$(grep -r -c -a -P -- "${p}" "${VOLUME}")\n'
+
+    assert "the search is copied instead of loaded" in canary_problems(mutated)
+
+
+def test_canary_sh_counts_the_copies_of_hints_sh() -> None:
+    match = re.search(r'^EXPECTED_COPIES="\$\{EXPECTED_COPIES:-(\d+)\}"$', CANARY_SH.read_text(encoding="utf-8"), re.M)
+
+    assert match is not None
+    assert int(match.group(1)) == 6 * 2 + 3
