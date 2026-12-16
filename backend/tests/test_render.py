@@ -36,6 +36,14 @@ def _meta(folder: Path) -> dict[str, object]:
     return json.loads((folder / "meta.json").read_text(encoding="utf-8"))
 
 
+def _png_size(path: Path) -> tuple[int, int]:
+    """Width and height out of the IHDR chunk, without any image library."""
+    head = path.read_bytes()[:24]
+    assert head[:8] == b"\x89PNG\r\n\x1a\n"
+    assert head[12:16] == b"IHDR"
+    return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
+
+
 def _pngs(folder: Path) -> list[str]:
     return sorted(path.name for path in folder.glob("page-*.png"))
 
@@ -69,13 +77,12 @@ def test_a_page_over_the_pixel_cap_is_rendered_with_a_lower_dpi(tmp_path: Path) 
     assert render.main([str(source), str(out), "120"]) == 0
 
     assert _meta(out)["reduced"] == [2]
-    with pymupdf.open(out / "page-2.png") as image:
-        pixmap = image[0].get_pixmap()
-    # Read back from the file itself, not from the formula of the child.
-    assert pixmap.width * pixmap.height <= limits.MAX_RENDER_PIXELS
+    width, height = _png_size(out / "page-2.png")
+    # Read back from the PNG header itself, not from the formula of the child.
+    assert width * height <= limits.MAX_RENDER_PIXELS
     # The lowered dpi is the largest under the cap: 113 dpi for 4500 pt, so
     # the side is well above what MIN_DPI would give (2250 px).
-    assert pixmap.width >= 7000
+    assert width >= 7000
 
 
 def test_a_document_over_the_page_cap_writes_only_meta(tmp_path: Path) -> None:
