@@ -56,6 +56,8 @@ export const STAGES = [
 	'checking',
 	'converting',
 	'rendering',
+	'indexing',
+	'reading_images',
 	'done',
 ] as const;
 export const REASONS = [
@@ -85,6 +87,7 @@ export const REASONS = [
 	'protection_missing',
 	'protection_broken',
 	'too_many_conversions',
+	'index_failed',
 ] as const;
 export type JobStatus = (typeof STATUSES)[number];
 export type JobStage = (typeof STAGES)[number];

@@ -5,23 +5,30 @@ decides locally what can be decided by reading the files:
 
 1. Every enum under ``php/lib/Model`` carries exactly the words of the closed
    lists in 01-SKELETON.md, in that order.
-2. The migration creates exactly the three tables with exactly the columns of
-   01-SKELETON.md, and no column name contains a part that could carry clear
-   text (``name``, ``path``, ``mime``, ``text``, ``value``, ``snippet``,
-   ``title``, ``comment``, ``content``): success criterion 5 of phase 1.
+2. The migrations under ``php/lib/Migration`` together create exactly the
+   tables with exactly the columns of 01-SKELETON.md and of plan 03-08, and no
+   column name contains a part that could carry clear text (``name``,
+   ``path``, ``mime``, ``text``, ``value``, ``snippet``, ``title``,
+   ``comment``, ``content``): success criterion 5 of phase 1, for every
+   migration, not only the first.
 3. Every enum value fits the length of the column it is stored in.
+4. HintType is one list on both sides: the PHP enum carries the words of
+   ``pii_redaction_backend.index.model.HintType`` in the same order (03-08).
 
 Each rule has a mutated sample that has to make it fire.
 """
 
 import re
+from pathlib import Path
 
 import pytest
 
+from pii_redaction_backend.index.model import HintType
 from tests.conftest import REPO_ROOT
 
 MODEL = REPO_ROOT / "php" / "lib" / "Model"
-MIGRATION = REPO_ROOT / "php" / "lib" / "Migration" / "Version000100Date20261107000000.php"
+MIGRATIONS = REPO_ROOT / "php" / "lib" / "Migration"
+MIGRATION = MIGRATIONS / "Version000100Date20261107000000.php"
 
 CLOSED_LISTS = {
     "Status": [
@@ -66,12 +73,42 @@ CLOSED_LISTS = {
         "protection_missing",
         "protection_broken",
         "too_many_conversions",
+        "index_failed",
     ],
-    "Stage": ["waiting", "fetching", "checking", "converting", "rendering", "done"],
+    "Stage": ["waiting", "fetching", "checking", "converting", "rendering", "indexing", "reading_images", "done"],
     "Task": ["analyze", "apply", "purge"],
     "Mode": ["redact", "pseudonymize"],
     "Subject": ["review_ready", "job_failed", "job_stale", "copy_created"],
     "Lang": ["de", "en", "fr"],
+    # Written out by hand from 03-02 (D-03-01), not read from either side.
+    "HintType": [
+        "offpage_text",
+        "invisible_text",
+        "transparent_text",
+        "white_text",
+        "covered_text",
+        "tiny_text",
+        "hidden_layer",
+        "actualtext_differs",
+        "annotation_text",
+        "form_field",
+        "attachment",
+        "older_revision",
+        "bookmarks",
+        "document_properties",
+        "xmp_metadata",
+        "hidden_text",
+        "unused_header_footer",
+        "comments",
+        "tracked_changes",
+        "embedded_object",
+        "alt_text",
+        "field_code",
+        "hidden_part",
+        "image_text_ocr",
+        "image_text_unread",
+        "ocr_low_resolution",
+    ],
 }
 
 TABLES = {
@@ -145,6 +182,13 @@ def schema(source: str) -> dict[str, dict[str, tuple[str, int | None]]]:
     return tables
 
 
+def migration_sources(root: Path = MIGRATIONS) -> str:
+    """Every migration under ``root``, in file name order, as one source."""
+    files = sorted(root.glob("Version*.php"))
+    assert files, f"no migration under {root}"
+    return "\n".join(path.read_text(encoding="utf-8") for path in files)
+
+
 def forbidden_columns(tables: dict[str, dict[str, tuple[str, int | None]]]) -> list[str]:
     return [
         f"{table}.{column}"
@@ -161,23 +205,23 @@ def test_every_enum_carries_the_closed_list(name: str) -> None:
     assert enum_values(source) == CLOSED_LISTS[name]
 
 
-def test_the_migration_creates_exactly_the_skeleton_tables() -> None:
-    tables = schema(MIGRATION.read_text(encoding="utf-8"))
+def test_the_migrations_create_exactly_the_skeleton_tables() -> None:
+    tables = schema(migration_sources())
     assert {table: list(columns) for table, columns in tables.items()} == TABLES
 
 
 def test_no_column_could_carry_clear_text() -> None:
-    assert forbidden_columns(schema(MIGRATION.read_text(encoding="utf-8"))) == []
+    assert forbidden_columns(schema(migration_sources())) == []
 
 
 def test_no_boolean_column() -> None:
-    tables = schema(MIGRATION.read_text(encoding="utf-8"))
+    tables = schema(migration_sources())
     assert all(kind != "BOOLEAN" for columns in tables.values() for kind, _ in columns.values())
 
 
 @pytest.mark.parametrize("name", sorted(STORED_IN))
 def test_every_value_fits_its_column(name: str) -> None:
-    tables = schema(MIGRATION.read_text(encoding="utf-8"))
+    tables = schema(migration_sources())
     values = enum_values((MODEL / f"{name}.php").read_text(encoding="utf-8"))
     for table, column in STORED_IN[name]:
         kind, length = tables[table][column]
@@ -203,6 +247,48 @@ def test_the_rules_fire_on_mutated_samples() -> None:
         .replace("case Purge = 'purge';", "case Purge = 'purge';\n\tcase Extra = 'extra';")
     )
     assert enum_values(extra) != CLOSED_LISTS["Task"]
+
+
+def test_the_migration_rule_reads_every_migration(tmp_path: Path) -> None:
+    """A clear text column in a second migration is found, not only in the first."""
+    (tmp_path / "Version000100Date20261107000000.php").write_text(
+        MIGRATION.read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    (tmp_path / "Version000900Date20270101000000.php").write_text(
+        "$table = $schema->createTable('pii_later');\n"
+        "$table->addColumn('snippet_hash', Types::STRING, ['notnull' => true, 'length' => 64]);\n",
+        encoding="utf-8",
+    )
+    tables = schema(migration_sources(tmp_path))
+    assert "pii_jobs" in tables
+    assert forbidden_columns(tables) == ["pii_later.snippet_hash"]
+
+
+# -- HintType in lockstep (plan 03-08) ----------------------------------------------------
+
+
+def hint_type_problems(php_source: str) -> list[str]:
+    """The PHP enum against the Python enum of the container, word by word."""
+    php = enum_values(php_source)
+    python = [member.value for member in HintType]
+    return [] if php == python else [f"php {php} differs from python {python}"]
+
+
+def test_hint_type_is_one_list_on_both_sides() -> None:
+    assert hint_type_problems((MODEL / "HintType.php").read_text(encoding="utf-8")) == []
+    assert [member.value for member in HintType] == CLOSED_LISTS["HintType"]
+
+
+def test_the_hint_type_rule_fires_on_a_mutated_php_source() -> None:
+    source = (MODEL / "HintType.php").read_text(encoding="utf-8")
+    dropped = source.replace("\tcase TinyText = 'tiny_text';\n", "")
+    assert dropped != source
+    assert hint_type_problems(dropped) != []
+    renamed = source.replace("'white_text'", "'white_texts'")
+    assert renamed != source
+    assert hint_type_problems(renamed) != []
+    swapped = source.replace("'comments'", "'@@'").replace("'bookmarks'", "'comments'").replace("'@@'", "'bookmarks'")
+    assert hint_type_problems(swapped) != []
 
 
 # -- job event actions (plan 02-05) ------------------------------------------------------

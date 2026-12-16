@@ -6,7 +6,16 @@ from pii_redaction_backend.model import AckResult, Reason, Stage, Task
 
 
 def test_stage_is_the_skeleton_list() -> None:
-    assert [item.value for item in Stage] == ["waiting", "fetching", "checking", "converting", "rendering", "done"]
+    assert [item.value for item in Stage] == [
+        "waiting",
+        "fetching",
+        "checking",
+        "converting",
+        "rendering",
+        "indexing",
+        "reading_images",
+        "done",
+    ]
 
 
 def test_task_is_the_skeleton_list() -> None:
@@ -45,6 +54,7 @@ def test_reason_is_the_skeleton_list() -> None:
         "protection_missing",
         "protection_broken",
         "too_many_conversions",
+        "index_failed",
     ]
 
 

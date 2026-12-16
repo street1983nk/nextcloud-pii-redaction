@@ -43,6 +43,8 @@ enum Reason: string {
 	// L-02-11: Grenze je Nutzer über offene Analyse-Aufträge plus beendete
 	// render_timeout-Aufträge im Fenster, abgelehnt vor dem Auftrag.
 	case TooManyConversions = 'too_many_conversions';
+	// Phase 3: the index child failed; an error of the run, it notifies.
+	case IndexFailed = 'index_failed';
 
 	/**
 	 * True for the words the pre-check of the container answers for a file

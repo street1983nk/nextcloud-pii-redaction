@@ -17,6 +17,10 @@ class Stage(StrEnum):
     CHECKING = "checking"
     CONVERTING = "converting"
     RENDERING = "rendering"
+    # Phase 3 (DOC-03): the position index is built in its own child, then the
+    # OCR of the pages with images runs; the order of the members is the run.
+    INDEXING = "indexing"
+    READING_IMAGES = "reading_images"
     DONE = "done"
 
 
@@ -55,6 +59,8 @@ class Reason(StrEnum):
     # L-02-11: Grenze je Nutzer über offene Analyse-Aufträge plus beendete
     # render_timeout-Aufträge im Fenster, abgelehnt vor dem Auftrag.
     TOO_MANY_CONVERSIONS = "too_many_conversions"
+    # Phase 3: the index child failed, the document could not be read completely.
+    INDEX_FAILED = "index_failed"
 
 
 class Task(StrEnum):

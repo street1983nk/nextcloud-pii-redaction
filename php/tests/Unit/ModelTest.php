@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OCA\PiiRedaction\Tests\Unit;
 
 use OCA\PiiRedaction\Db\JobEventMapper;
+use OCA\PiiRedaction\Model\HintType;
 use OCA\PiiRedaction\Model\Lang;
 use OCA\PiiRedaction\Model\Mode;
 use OCA\PiiRedaction\Model\Reason;
@@ -38,7 +39,7 @@ final class ModelTest extends TestCase {
 
 	public function testReasonIsTheClosedList(): void {
 		self::assertSame(
-			['encrypted_pdf', 'unsupported_format', 'too_many_pages', 'out_of_memory', 'repeatedly_stuck', 'leak_detected', 'check_error', 'original_changed', 'original_deleted', 'target_not_writable', 'backend_state_lost', 'download_blocked', 'not_readable', 'render_failed', 'backend_unavailable', 'e2e_encrypted', 'encrypted_document', 'wrong_type', 'damaged', 'too_large', 'unsafe_content', 'signature_declined', 'render_timeout', 'protection_missing', 'protection_broken', 'too_many_conversions'],
+			['encrypted_pdf', 'unsupported_format', 'too_many_pages', 'out_of_memory', 'repeatedly_stuck', 'leak_detected', 'check_error', 'original_changed', 'original_deleted', 'target_not_writable', 'backend_state_lost', 'download_blocked', 'not_readable', 'render_failed', 'backend_unavailable', 'e2e_encrypted', 'encrypted_document', 'wrong_type', 'damaged', 'too_large', 'unsafe_content', 'signature_declined', 'render_timeout', 'protection_missing', 'protection_broken', 'too_many_conversions', 'index_failed'],
 			self::values(Reason::cases()),
 		);
 	}
@@ -54,7 +55,9 @@ final class ModelTest extends TestCase {
 	 * is an error of the host, not a verdict on the file (plan 02-31).
 	 * too_many_conversions (L-02-11) sits in the second list too, but it
 	 * never reaches toFailed: the refusal falls in start() before a job
-	 * exists, so no notification can arise (plan 02-32).
+	 * exists, so no notification can arise (plan 02-32). index_failed (phase 3,
+	 * plan 03-08) sits in the second list: the index child of the container
+	 * failed, an error of the run that notifies.
 	 */
 	public function testEveryReasonIsARefusalOfThePrecheckOrNot(): void {
 		$refusals = array_values(array_filter(Reason::cases(), static fn (Reason $r): bool => $r->isPrecheckRefusal()));
@@ -65,17 +68,28 @@ final class ModelTest extends TestCase {
 			self::values($refusals),
 		);
 		self::assertSame(
-			['out_of_memory', 'repeatedly_stuck', 'leak_detected', 'check_error', 'original_changed', 'original_deleted', 'target_not_writable', 'backend_state_lost', 'download_blocked', 'not_readable', 'render_failed', 'backend_unavailable', 'e2e_encrypted', 'signature_declined', 'render_timeout', 'protection_missing', 'protection_broken', 'too_many_conversions'],
+			['out_of_memory', 'repeatedly_stuck', 'leak_detected', 'check_error', 'original_changed', 'original_deleted', 'target_not_writable', 'backend_state_lost', 'download_blocked', 'not_readable', 'render_failed', 'backend_unavailable', 'e2e_encrypted', 'signature_declined', 'render_timeout', 'protection_missing', 'protection_broken', 'too_many_conversions', 'index_failed'],
 			self::values($others),
 		);
 	}
 
 	public function testTheSmallListsAreClosed(): void {
-		self::assertSame(['waiting', 'fetching', 'checking', 'converting', 'rendering', 'done'], self::values(Stage::cases()));
+		self::assertSame(['waiting', 'fetching', 'checking', 'converting', 'rendering', 'indexing', 'reading_images', 'done'], self::values(Stage::cases()));
 		self::assertSame(['analyze', 'apply', 'purge'], self::values(Task::cases()));
 		self::assertSame(['redact', 'pseudonymize'], self::values(Mode::cases()));
 		self::assertSame(['review_ready', 'job_failed', 'job_stale', 'copy_created'], self::values(Subject::cases()));
 		self::assertSame(['de', 'en', 'fr'], self::values(Lang::cases()));
+	}
+
+	/**
+	 * The hint words of phase 3 (D-03-01), in the order of HintType in
+	 * backend/src/pii_redaction_backend/index/model.py.
+	 */
+	public function testHintTypeIsTheClosedList(): void {
+		self::assertSame(
+			['offpage_text', 'invisible_text', 'transparent_text', 'white_text', 'covered_text', 'tiny_text', 'hidden_layer', 'actualtext_differs', 'annotation_text', 'form_field', 'attachment', 'older_revision', 'bookmarks', 'document_properties', 'xmp_metadata', 'hidden_text', 'unused_header_footer', 'comments', 'tracked_changes', 'embedded_object', 'alt_text', 'field_code', 'hidden_part', 'image_text_ocr', 'image_text_unread', 'ocr_low_resolution'],
+			self::values(HintType::cases()),
+		);
 	}
 
 	public function testTheJobEventActionsAreClosed(): void {
@@ -95,6 +109,8 @@ final class ModelTest extends TestCase {
 		self::assertNull(Mode::tryFrom('unknown'));
 		self::assertNull(Subject::tryFrom('unknown'));
 		self::assertNull(Lang::tryFrom('unknown'));
+		self::assertNull(HintType::tryFrom('unknown'));
+		self::assertNull(HintType::tryFrom('White_Text'));
 	}
 
 	public function testTerminalAndOpenStates(): void {

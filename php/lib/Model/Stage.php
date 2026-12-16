@@ -15,5 +15,8 @@ enum Stage: string {
 	case Checking = 'checking';
 	case Converting = 'converting';
 	case Rendering = 'rendering';
+	// Phase 3 (DOC-03): the position index, then the OCR of the pages with images.
+	case Indexing = 'indexing';
+	case ReadingImages = 'reading_images';
 	case Done = 'done';
 }
