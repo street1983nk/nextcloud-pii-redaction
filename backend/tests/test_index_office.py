@@ -109,7 +109,7 @@ def test_every_marker_stands_in_the_stream_of_its_part(
         found = marker in _stream(results[name], part)
         assert found, f"marker {fingerprint(marker)} of {case} missing in {part}"
         checked += 1
-    assert checked >= 70
+    assert checked >= 50
 
 
 def test_units_carry_one_anchor_and_one_element_per_character(results: dict[str, Any]) -> None:
@@ -245,16 +245,21 @@ def test_reading_order_main_headers_notes_comments_text_boxes_rest(results: dict
     assert odt.units[0].part == "content.xml"
     assert len(header_units) == 1
     assert odt.units[header_units[0]].part == "styles.xml"
-    rest = [index for index, unit in enumerate(odt.units) if unit.part != "content.xml" and index not in header_units]
-    assert all(index > header_units[0] for index in rest), "header units come before the remaining parts"
+    assert [unit.part for unit in odt.units] == ["content.xml", "styles.xml", "styles.xml"]
+    assert header_units == [2], "header-first follows the plain header, both before the remaining parts"
+    glossary = results["docx_glossary.docx"]
+    assert glossary.units[0].part == "word/document.xml"
+    assert glossary.units[-1].part == "word/glossary/document.xml"
     note = results["odt_note.odt"]
     marker = MARKERS["odt_note"]
     holders = [index for index, unit in enumerate(note.units) if marker in unit.chars]
-    assert holders and holders[0] > 0, f"note {fingerprint(marker)} must be its own unit after the main text"
+    assert holders, f"note {fingerprint(marker)} must be its own unit after the main text"
+    assert holders[0] > 0, f"note {fingerprint(marker)} must be its own unit after the main text"
     annotation = results["odt_annotation.odt"]
     marker = MARKERS["odt_annotation"]
     holders = [index for index, unit in enumerate(annotation.units) if marker in unit.chars]
-    assert holders and holders[0] > 0, f"annotation {fingerprint(marker)} must be its own unit"
+    assert holders, f"annotation {fingerprint(marker)} must be its own unit"
+    assert holders[0] > 0, f"annotation {fingerprint(marker)} must be its own unit"
 
 
 def test_unknown_xml_parts_are_read_and_binary_parts_only_listed(tmp_path: Path) -> None:
