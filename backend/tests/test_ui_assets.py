@@ -200,7 +200,8 @@ def test_the_review_page_keeps_its_dom_contract() -> None:
     assert 'id="pii-placeholder"' in page
     assert "pii-review__page" in page
     assert "visibilityState" in page
-    assert "/page/1" in page
+    # Plan 03-10: the image route carries the shown page n.
+    assert "/page/{n}" in page
     assert "#pii-review [hidden]" in (STYLES / "review.css").read_text(encoding="utf-8")
 
 

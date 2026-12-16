@@ -122,6 +122,77 @@
 	border-radius: var(--border-radius-small);
 }
 
+/* Plan 03-10: the sheet hugs the image, so the marked area in percent of
+ * the page lands on the right spot at every width. */
+#pii-review .pii-review__sheet {
+	position: relative;
+	display: inline-block;
+	max-width: 100%;
+	vertical-align: top;
+}
+
+#pii-review .pii-review__mark {
+	position: absolute;
+	box-sizing: border-box;
+	min-width: 4px;
+	min-height: 4px;
+	border: 2px solid var(--color-error);
+	border-radius: var(--border-radius-small);
+	pointer-events: none;
+}
+
+#pii-review .pii-review__back {
+	margin-top: calc(var(--default-grid-baseline) * 2);
+}
+
+#pii-review .pii-hints {
+	margin-top: calc(var(--default-grid-baseline) * 4);
+	padding: calc(var(--default-grid-baseline) * 3);
+	border: 1px solid var(--color-border);
+	border-radius: var(--border-radius-large);
+}
+
+#pii-review .pii-hints__heading {
+	margin: 0 0 calc(var(--default-grid-baseline) * 2);
+	font-size: var(--default-font-size);
+	font-weight: bold;
+}
+
+#pii-review .pii-hints__intro,
+#pii-review .pii-hints__lock {
+	margin: 0 0 calc(var(--default-grid-baseline) * 2);
+	color: var(--color-text-maxcontrast);
+}
+
+#pii-review .pii-hints__lock {
+	margin-top: calc(var(--default-grid-baseline) * 4);
+}
+
+#pii-review .pii-hints__list {
+	margin: 0 0 calc(var(--default-grid-baseline) * 2);
+	padding: 0;
+	list-style: none;
+}
+
+#pii-review .pii-hints__item {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: calc(var(--default-grid-baseline) * 1) calc(var(--default-grid-baseline) * 3);
+	padding: calc(var(--default-grid-baseline) * 2) 0;
+	border-bottom: 1px solid var(--color-border);
+}
+
+#pii-review .pii-hints__kind {
+	flex: 1 1 calc(var(--default-grid-baseline) * 50);
+	font-weight: bold;
+}
+
+#pii-review .pii-hints__where,
+#pii-review .pii-hints__count {
+	color: var(--color-text-maxcontrast);
+}
+
 #pii-review .pii-review__image--loading {
 	position: absolute;
 	inset: 0;

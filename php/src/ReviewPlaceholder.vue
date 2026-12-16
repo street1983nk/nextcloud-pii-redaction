@@ -127,10 +127,49 @@
 				</p>
 			</NcNoteCard>
 
+			<!-- D-03-01: content the page image does not show, kind, position and
+			count only, never the content itself (T-03-05, T-03-24). -->
+			<section v-if="hints.length > 0" class="pii-hints" aria-labelledby="pii-hints-heading">
+				<h3 id="pii-hints-heading" class="pii-hints__heading">
+					{{ t('pii_redaction', 'Not visible content') }}
+				</h3>
+				<p class="pii-hints__intro">
+					{{ t('pii_redaction', 'The document contains content that the page image does not show. Only its kind and position are listed, never the content itself.') }}
+				</p>
+				<ul class="pii-hints__list">
+					<li v-for="(hint, index) in hints" :key="index" class="pii-hints__item">
+						<span class="pii-hints__kind">{{ hintLabel(hint.type) }}</span>
+						<span class="pii-hints__where">{{ hintPlace(hint) }}</span>
+						<span class="pii-hints__count">{{ n('pii_redaction', '%n occurrence', '%n occurrences', hint.count) }}</span>
+						<NcButton v-if="canJump(hint)"
+							:id="'pii-hint-jump-' + index"
+							variant="secondary"
+							@click="jumpTo(index)">
+							{{ t('pii_redaction', 'Show location') }}
+						</NcButton>
+					</li>
+				</ul>
+				<NcCheckboxRadioSwitch class="pii-hints__ack"
+					:model-value="hintsAcknowledged || acknowledging"
+					:disabled="hintsAcknowledged || acknowledging"
+					@update:model-value="acknowledge">
+					{{ t('pii_redaction', 'Not visible content reviewed') }}
+				</NcCheckboxRadioSwitch>
+				<NcNoteCard v-if="ackFailed" type="error" show-alert>
+					<p class="pii-note__text">
+						{{ t('pii_redaction', 'The confirmation could not be saved. Try again.') }}
+					</p>
+				</NcNoteCard>
+			</section>
+
+			<p v-if="copyLocked" id="pii-placeholder-lock" class="pii-hints__lock">
+				{{ t('pii_redaction', 'Review the content that is not visible first.') }}
+			</p>
 			<div class="pii-review__actions">
 				<NcButton id="pii-placeholder"
 					variant="primary"
-					:disabled="posting || !job.backendReady"
+					:disabled="posting || !job.backendReady || copyLocked"
+					:aria-describedby="copyLocked ? 'pii-placeholder-lock' : undefined"
 					@click="requestCopy">
 					<template v-if="posting" #icon>
 						<NcLoadingIcon :size="20" />
@@ -148,15 +187,29 @@
 				</p>
 			</NcNoteCard>
 
+			<NcNoteCard v-if="hintsRefused" type="error" show-alert>
+				<p class="pii-note__title">
+					{{ t('pii_redaction', 'Copy not created') }}
+				</p>
+				<p class="pii-note__text">
+					{{ t('pii_redaction', 'The content that is not visible has not been reviewed yet. Tick the box and create the copy again.') }}
+				</p>
+			</NcNoteCard>
+
 			<NcNoteCard v-if="imageFailed" type="warning">
 				<p class="pii-note__title">
-					{{ t('pii_redaction', 'Page 1 cannot be loaded') }}
+					{{ t('pii_redaction', 'Page %s cannot be loaded').replace('%s', String(shownPage)) }}
 				</p>
 				<p class="pii-note__text">
 					{{ t('pii_redaction', 'Load it again. If it persists, tell your administrators.') }}
 				</p>
 				<NcButton variant="secondary" @click="retryImage">
 					{{ t('pii_redaction', 'Load again') }}
+				</NcButton>
+				<NcButton v-if="shownPage !== 1"
+					variant="tertiary"
+					@click="backToFirst">
+					{{ t('pii_redaction', 'Back to page 1') }}
 				</NcButton>
 			</NcNoteCard>
 
@@ -167,20 +220,33 @@
 					<div v-if="imageLoading" class="pii-review__loading" :style="frameStyle">
 						<NcLoadingIcon :size="32" />
 					</div>
-					<img :key="imageSrc"
-						class="pii-review__image"
-						:class="{ 'pii-review__image--loading': imageLoading }"
-						:src="imageSrc"
-						:width="imageWidth"
-						:height="imageHeight"
-						:alt="pageLabel"
-						decoding="async"
-						@load="imageLoading = false"
-						@error="onImageError">
+					<div class="pii-review__sheet">
+						<img :key="imageSrc"
+							class="pii-review__image"
+							:class="{ 'pii-review__image--loading': imageLoading }"
+							:src="imageSrc"
+							:width="shownPage === 1 ? imageWidth : undefined"
+							:height="shownPage === 1 ? imageHeight : undefined"
+							:alt="pageLabel"
+							decoding="async"
+							@load="onImageLoad"
+							@error="onImageError">
+						<div v-if="markStyle !== null && !imageLoading"
+							class="pii-review__mark"
+							role="img"
+							:aria-label="t('pii_redaction', 'Marked location of the hint')"
+							:style="markStyle" />
+					</div>
 				</div>
-				<figcaption class="pii-review__caption">
+				<figcaption ref="captionRegion" class="pii-review__caption" tabindex="-1">
 					{{ pageLabel }}
 				</figcaption>
+				<NcButton v-if="shownPage !== 1 || mark !== null"
+					class="pii-review__back"
+					variant="tertiary"
+					@click="backToFirst">
+					{{ t('pii_redaction', 'Back to page 1') }}
+				</NcButton>
 			</figure>
 		</template>
 	</div>
@@ -191,10 +257,12 @@ import axios from '@nextcloud/axios'
 import { getCanonicalLocale, n, t } from '@nextcloud/l10n'
 import { generateUrl } from '@nextcloud/router'
 import NcButton from '@nextcloud/vue/components/NcButton'
+import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcProgressBar from '@nextcloud/vue/components/NcProgressBar'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { type Hint, hintLabel, parseHints, RECT_SCALE } from './hintWords'
 
 type Job = {
 	status: string
@@ -275,6 +343,19 @@ const imageFailed = ref(false)
 const imageLoading = ref(true)
 const imageRetry = ref(0)
 const stateRegion = ref<HTMLElement | null>(null)
+const captionRegion = ref<HTMLElement | null>(null)
+// Plan 03-10 (D-03-01): the hints, their acknowledgment and the shown page.
+const hints = ref<Hint[]>(parseHints(start.hints))
+const hintsAcknowledged = ref(start.hintsAcknowledged === true)
+const acknowledging = ref(false)
+const ackFailed = ref(false)
+const hintsRefused = ref(false)
+const shownPage = ref(1)
+const mark = ref<Hint['rect']>(null)
+const lastJump = ref<number | null>(null)
+// Width and height of pages beyond 1, read from the loaded image (the size
+// of page 1 comes from the server).
+const naturalSize = reactive<Record<number, { width: number, height: number }>>({})
 
 let timer: ReturnType<typeof setTimeout> | null = null
 let failures = 0
@@ -283,6 +364,7 @@ let stopped = false
 const isOpen = computed(() => !unavailable.value && !blocked.value && OPEN.includes(job.status))
 const isReady = computed(() => !unavailable.value && !blocked.value && job.status === 'review')
 const isConfirm = computed(() => isOpen.value && job.status === 'confirm')
+const copyLocked = computed(() => hints.value.length > 0 && !hintsAcknowledged.value)
 const nameVisible = computed(() => !unavailable.value && job.status !== 'cancelled' && startName !== null)
 const heading = computed(() => nameVisible.value ? startName as string : t('pii_redaction', 'Review'))
 const showMeta = computed(() => !unavailable.value && createdAt !== null)
@@ -326,6 +408,10 @@ const line = computed<{ title: string, text: string } | null>(() => {
 		return { title: t('pii_redaction', 'Converting to PDF'), text: t('pii_redaction', 'Large documents take a little longer.') }
 	case 'rendering':
 		return { title: t('pii_redaction', 'Creating the page image'), text: t('pii_redaction', 'Page 1 appears shortly.') }
+	case 'indexing':
+		return { title: t('pii_redaction', 'Reading the document'), text: t('pii_redaction', 'Text and positions are recorded, including content that is not visible.') }
+	case 'reading_images':
+		return { title: t('pii_redaction', 'Reading text in images'), text: t('pii_redaction', 'Pages with images take longer.') }
 	default:
 		return { title: t('pii_redaction', 'Analysis is starting'), text: t('pii_redaction', 'The job is being prepared.') }
 	}
@@ -335,6 +421,10 @@ function failure(reason: string | null): [string, string] {
 	switch (reason) {
 	case 'render_failed':
 		return [t('pii_redaction', 'The file could not be displayed'), t('pii_redaction', 'It may be damaged. Save it as PDF and analyse that.')]
+	// Plan 03-08: the index child failed after the start; the remedy is the
+	// sentence of the general failure (03-TEXTS.md Gruppe 5).
+	case 'index_failed':
+		return [t('pii_redaction', 'The document could not be read completely'), t('pii_redaction', 'Analyse the file again. If it persists, tell your administrators.')]
 	case 'render_timeout':
 		return [t('pii_redaction', 'The document is too complex to convert'), t('pii_redaction', 'Save it as PDF, upload it and check again.')]
 	// L-02-09: an offered protection layer could not be loaded in the child (exit 71),
@@ -423,26 +513,61 @@ const card = computed<Card | null>(() => {
 })
 
 const progress = computed(() => {
+	// indexing has no counter (03-TEXTS.md Gruppe 4).
+	if (job.stage === 'indexing') {
+		return null
+	}
 	const total = job.pagesTotal
 	if (total === null || total <= 0) {
 		return null
 	}
 	return Math.round(100 * Math.min(job.pagesDone ?? 0, total) / total)
 })
-const counterText = computed(() => t('pii_redaction', '%1$s of %2$s pages')
+const counterText = computed(() => (job.stage === 'reading_images'
+	// The backend counts pages with images here, not document pages (plan 03-13).
+	? t('pii_redaction', '%1$s of %2$s pages with images')
+	: t('pii_redaction', '%1$s of %2$s pages'))
 	.replace('%1$s', String(job.pagesDone ?? 0))
 	.replace('%2$s', String(job.pagesTotal ?? 0)))
 const pageLabel = computed(() => job.pagesTotal !== null && job.pagesTotal > 0
-	? t('pii_redaction', 'Page 1 of %s').replace('%s', String(job.pagesTotal))
-	: t('pii_redaction', 'Page 1'))
+	? t('pii_redaction', 'Page %1$s of %2$s').replace('%1$s', String(shownPage.value)).replace('%2$s', String(job.pagesTotal))
+	: t('pii_redaction', 'Page %s').replace('%s', String(shownPage.value)))
 
 const imageSrc = computed(() => {
-	const base = generateUrl('/apps/pii_redaction/review/{jobId}/page/1', { jobId })
+	const base = generateUrl('/apps/pii_redaction/review/{jobId}/page/{n}', { jobId, n: shownPage.value })
 	return imageRetry.value > 0 ? `${base}?r=${imageRetry.value}` : base
 })
-const frameStyle = computed(() => imageWidth !== undefined && imageHeight !== undefined && imageHeight > 0
-	? { aspectRatio: `${imageWidth} / ${imageHeight}` }
-	: {})
+const frameStyle = computed(() => {
+	const size = shownPage.value === 1 && imageWidth !== undefined && imageHeight !== undefined
+		? { width: imageWidth, height: imageHeight }
+		: naturalSize[shownPage.value]
+	return size !== undefined && size.height > 0 ? { aspectRatio: `${size.width} / ${size.height}` } : {}
+})
+/** The marked area over the image, in percent of the shown page. */
+const markStyle = computed(() => {
+	const rect = mark.value
+	if (rect === null) {
+		return null
+	}
+	const [x0, y0, x1, y1] = rect
+	const share = (value: number): string => `${(100 * value / RECT_SCALE).toFixed(2)}%`
+	return { left: share(x0), top: share(y0), width: share(x1 - x0), height: share(y1 - y0) }
+})
+
+function hintPlace(hint: Hint): string {
+	return hint.page === null
+		? t('pii_redaction', 'No page position')
+		: t('pii_redaction', 'Page %s').replace('%s', String(hint.page))
+}
+
+/**
+ * Only a hint with an area on a page of the document has a jump. Office
+ * hints without a page position have none (Owner F3, 03-TEXTS.md).
+ */
+function canJump(hint: Hint): boolean {
+	return hint.page !== null && hint.rect !== null
+		&& (job.pagesTotal === null || hint.page <= job.pagesTotal)
+}
 
 // -- polling ----------------------------------------------------------------
 
@@ -459,6 +584,8 @@ function apply(data: Record<string, unknown>): void {
 	job.macrosRemoved = data.macrosRemoved === true
 	job.signatureConfirmed = data.signatureConfirmed === true
 	job.ownerProtectionDropped = data.ownerProtectionDropped === true
+	hints.value = parseHints(data.hints)
+	hintsAcknowledged.value = data.hintsAcknowledged === true
 	// The status route reports a download block added after the page loaded.
 	if (data.recheck === 'download_blocked') {
 		blocked.value = true
@@ -528,6 +655,7 @@ async function requestCopy(): Promise<void> {
 	}
 	posting.value = true
 	postFailed.value = false
+	hintsRefused.value = false
 	try {
 		const response = await axios.post(generateUrl('/apps/pii_redaction/review/{jobId}/placeholder', { jobId }))
 		const status = text((response.data as Record<string, unknown> | null)?.status)
@@ -537,8 +665,16 @@ async function requestCopy(): Promise<void> {
 		stateRegion.value?.focus()
 		schedule(POLL_MS)
 	} catch (error) {
-		const reason = (error as { response?: { data?: { reason?: unknown } } }).response?.data?.reason
-		if (reason === 'download_blocked') {
+		const data = (error as { response?: { data?: { reason?: unknown, hintsPending?: unknown } } }).response?.data
+		const reason = data?.reason
+		if (data?.hintsPending === true) {
+			// The server holds the copy until the current hints are
+			// acknowledged; the state is loaded again (T-03-22).
+			hintsRefused.value = true
+			hintsAcknowledged.value = false
+			stopped = false
+			void poll()
+		} else if (reason === 'download_blocked') {
 			blocked.value = true
 		} else if (reason === 'original_changed') {
 			void poll()
@@ -592,6 +728,83 @@ async function decide(answer: 'confirm' | 'decline'): Promise<void> {
 		}
 	} finally {
 		deciding.value = null
+	}
+}
+
+/**
+ * The acknowledgment of the hints (D-03-01). Stored on the server first; the
+ * box stays ticked and locked only after a stored answer.
+ */
+async function acknowledge(value: unknown): Promise<void> {
+	if (value !== true || hintsAcknowledged.value || acknowledging.value) {
+		return
+	}
+	acknowledging.value = true
+	ackFailed.value = false
+	try {
+		await axios.post(generateUrl('/apps/pii_redaction/review/{jobId}/hints/seen', { jobId }))
+		hintsAcknowledged.value = true
+		hintsRefused.value = false
+	} catch (error) {
+		const response = (error as { response?: { status?: number, data?: { reason?: unknown } } }).response
+		if (response?.status === 404) {
+			unavailable.value = true
+			stopped = true
+		} else if (response?.status === 401) {
+			sessionExpired.value = true
+			stopped = true
+		} else if (response?.data?.reason === 'download_blocked') {
+			blocked.value = true
+		} else if (response?.status === 409) {
+			ackFailed.value = true
+			stopped = false
+			void poll()
+		} else {
+			ackFailed.value = true
+		}
+	} finally {
+		acknowledging.value = false
+	}
+}
+
+function showPage(page: number, rect: Hint['rect']): void {
+	if (page !== shownPage.value) {
+		imageLoading.value = true
+		imageFailed.value = false
+		imageRetry.value = 0
+	}
+	shownPage.value = page
+	mark.value = rect
+}
+
+/** The jump to the location of a hint; the focus goes to the caption. */
+async function jumpTo(index: number): Promise<void> {
+	const hint = hints.value[index]
+	if (hint === undefined || !canJump(hint)) {
+		return
+	}
+	lastJump.value = index
+	showPage(hint.page as number, hint.rect)
+	await nextTick()
+	captionRegion.value?.focus()
+}
+
+/** Back to page 1; the focus returns to the entry of the last jump. */
+async function backToFirst(): Promise<void> {
+	showPage(1, null)
+	const index = lastJump.value
+	lastJump.value = null
+	await nextTick()
+	if (index !== null) {
+		document.getElementById(`pii-hint-jump-${index}`)?.focus()
+	}
+}
+
+function onImageLoad(event: Event): void {
+	imageLoading.value = false
+	const target = event.target as HTMLImageElement | null
+	if (target !== null && target.naturalWidth > 0 && target.naturalHeight > 0) {
+		naturalSize[shownPage.value] = { width: target.naturalWidth, height: target.naturalHeight }
 	}
 }
 
