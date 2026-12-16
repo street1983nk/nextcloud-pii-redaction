@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 03-13-PLAN.md
-last_updated: "2026-12-16T11:08:00.000Z"
-last_activity: "2026-12-16: 03-13 komplett, lokal committet, kein Push"
+stopped_at: Completed 03-14-PLAN.md
+last_updated: "2026-12-16T14:40:00.000Z"
+last_activity: "2026-12-16: 03-14 komplett, lokal committet, kein Push"
 progress:
   total_phases: 15
   completed_phases: 2
   total_plans: 80
-  completed_plans: 75
+  completed_plans: 76
   percent: 13
 ---
 
@@ -26,11 +26,11 @@ See: .planning/PROJECT.md (updated 2026-11-07)
 ## Current Position
 
 Phase: 3 of 15 (Positionsindex und Dokumentmodell)
-Plan: 14 of 18 in current phase (03-01 bis 03-13 abgeschlossen, 03-14 offen)
-Status: Ready to execute; 03-13 komplett: Runner hängt Index-Kind (Stufe indexing, DOCX/ODT lesen Original und Vorschau) und je OCR-Kandidatenseite ein OCR-Kind (reading_images n von m) in jede Analyse; _read_hints/_read_ocr mit Deckel 256/64 KiB, ohne Link und FIFO, geschlossene Schlüssel, Hint-Neubau; _merge_hints höchstens 200; review-ack trägt immer hints (400-Lücke seit 03-08 zu); Index-Kind-Fehler jeder Art index_failed, OCR-Fehler image_text_unread, Exit 71 protection_broken; _remove_index in _fail löscht Index, Antworten, Seitenbilder, meta.json; Grenztor test_server_boundary.py (AST plus Laufzeitprobe, Positivkontrollen). Befund für Owner: index.store über sandbox/profiles.py (MAX_INDEX_BYTES) im Serverprozess geladen, erlaubt mit Begründung, Angebot Konstante nach index/model.py. pytest 3094 passed, 206 skipped. Nächster Schritt: 03-14. 03-12 komplett: OCR-Kind workers/index_ocr.py (ein Kind je Seite, get_textpage_ocr mit full=False, deu+eng+fra und festem tessdata, nie Shell), GlyphLessFont-Zeichen als Einheit ocr mit Wortnummern über store.append_unit, Antwort ocr-<n>.json nur mit verdict, hints, words; ocr_low_resolution bei gesenkter dpi, jeder Fehlschlag image_text_unread mit Exit 0; OCR_HINT = True (F2); Profil index_ocr (120 s, 2 GiB, 64 MiB, deny_connect, TESSDATA in read_paths) und NEED 768 MiB als Startwerte markiert, Profil ocr unverändert. Echter OCR-Weg nur im Container (03-14), lokal kein Tesseract. Nächster Schritt: 03-13. 03-11 komplett: Index-Kind workers/index.py (PDF aus der Quelle, DOCX/ODT aus dem Original plus Vorschau-Einheiten und candidates.json), Antwort hints.json nur mit verdict, hints, ocrPages, chars, units; Profil index (300 s, 2 GiB, file_size MAX_INDEX_BYTES, deny_connect) und NEED index 768 MiB als Startwerte markiert, Leiter 03-14, Festsetzung 03-17; IndexWriter.part_code neu. 03-10 komplett: Prüfseite mit Sammelbereich "Nicht sichtbare Inhalte" (Art, Lage, Anzahl, Sprung mit Markierung nur bei Seite plus Fläche), Haken über POST /review/{jobId}/hints/seen, Sperre 409 hintsPending in placeholder() über hintsAcknowledged, Seitenbild n für 1 <= n <= pagesTotal, Stufen indexing (ohne Zähler) und reading_images, Karte index_failed, 45 Sätze plus Plural wortgleich in 8 Katalogen; phpunit erst in php.yml (03-17). Owner-Befund: 03-TEXTS.md Gruppe 5 schreibt den Bestandssatz "The review page shows why." auf DE falsch ab (Katalog: "Den Grund nennt die Prüfseite."), Katalog unverändert. Nächster Schritt: 03-11. 03-09 komplett: index/pdf.py (pdf_units, aggregate) und index/pdf_meta.py (pdf_hints); pdf_offpage_cropbox gelöst über Speicherkopie mit CropBox = MediaBox; Ebenen-Zweitlauf, ActualText-Doppellauf, Sichtbarkeit je Zeichen, OCR-Kandidaten, Pixel-Rundweg 0/90/180/270 und CropBox grün. Nächster Schritt: 03-10. 03-08 komplett: HintType.php im Gleichstand mit index/model.py, Stage indexing/reading_images und Reason index_failed beidseitig, Tabelle pii_job_hints (Migration Version000300), JobHintMapper (insertForJob ersetzt), ackReview prüft die Pflicht-Hinweisliste (400 ohne Zustandswechsel), JobService::recordHints und hintsAcknowledged. phpunit, php -l und Migration erst in php.yml (03-17). Bis 03-13 antwortet die PHP-App auf review-acks ohne hints mit 400: kein Push dazwischen. DOC-03 bleibt offen bis zum Phasenabschluss. 03-07 komplett: office_display.resolve_visibility (Stilkette DOCX bis docDefaults mit Zyklusschutz, ODT-Stile, Kopf/Fuß je Sektion bzw. Master-Page, weiß/winzig) und candidates.candidates/write_candidates (Material für Phase 7, nur Zahlen). Owner-Frage aus 03-07: Word-Minimum 1 pt löst mit F1 (unter 1 pt) keinen tiny_text aus. Nächster Schritt: 03-09.
-Last activity: 2026-12-16: 03-13 komplett, lokal committet, kein Push
+Plan: 15 of 18 in current phase (03-01 bis 03-14 abgeschlossen, 03-15 offen)
+Status: Ready to execute; 03-14 komplett: Containertests tests/test_container_index.py (11, Marker container, Schlüssel l_03_*) und lokale Hilfstests; sandbox.yml baut die Index-Fixtures im Testabbild und hängt sie als /index-fixtures ein. Lokal im Testabbild gemessen (amd64, nicht CI): OCR über PDF-Bild, Inline-Bild und DOCX/ODT-Vorschau 0 Abweichungen mit Gegenprobe; Ligaturen (Carlito) und weiche Trennstriche an echter LibreOffice-Ausgabe grün; Blockschrift-Tor ROT (13 Abweichungen, Tor laut Plan). Leiter index 768/1024 MiB ok (VmPeak 460 MB, Vorschlag 768 MiB), index_ocr 1280/1536/1792 ok (VmPeak 893 MB, Vorschlag 1536 MiB), Positivkontrollen 256 MiB scheitern, MAX_INDEX_BYTES-Vorschlag 256 MiB, OCR-Start 907 ms. Befunde vor Push 03-17: DOCX mit Tabelle ohne Tabellenstil -> index_failed (sh-1/sh-2, AttributeError office.py:252, seit 03-07; macht test_container_corpus Kontrolle rot), 1800107.pdf -> index_failed (FzErrorFormat pdf_meta.py:123). Details deferred-items.md. pytest 3147 passed, 217 skipped. Nächster Schritt: 03-15. 03-13 komplett: Runner hängt Index-Kind (Stufe indexing, DOCX/ODT lesen Original und Vorschau) und je OCR-Kandidatenseite ein OCR-Kind (reading_images n von m) in jede Analyse; _read_hints/_read_ocr mit Deckel 256/64 KiB, ohne Link und FIFO, geschlossene Schlüssel, Hint-Neubau; _merge_hints höchstens 200; review-ack trägt immer hints (400-Lücke seit 03-08 zu); Index-Kind-Fehler jeder Art index_failed, OCR-Fehler image_text_unread, Exit 71 protection_broken; _remove_index in _fail löscht Index, Antworten, Seitenbilder, meta.json; Grenztor test_server_boundary.py (AST plus Laufzeitprobe, Positivkontrollen). Befund für Owner: index.store über sandbox/profiles.py (MAX_INDEX_BYTES) im Serverprozess geladen, erlaubt mit Begründung, Angebot Konstante nach index/model.py. pytest 3094 passed, 206 skipped. Nächster Schritt: 03-14. 03-12 komplett: OCR-Kind workers/index_ocr.py (ein Kind je Seite, get_textpage_ocr mit full=False, deu+eng+fra und festem tessdata, nie Shell), GlyphLessFont-Zeichen als Einheit ocr mit Wortnummern über store.append_unit, Antwort ocr-<n>.json nur mit verdict, hints, words; ocr_low_resolution bei gesenkter dpi, jeder Fehlschlag image_text_unread mit Exit 0; OCR_HINT = True (F2); Profil index_ocr (120 s, 2 GiB, 64 MiB, deny_connect, TESSDATA in read_paths) und NEED 768 MiB als Startwerte markiert, Profil ocr unverändert. Echter OCR-Weg nur im Container (03-14), lokal kein Tesseract. Nächster Schritt: 03-13. 03-11 komplett: Index-Kind workers/index.py (PDF aus der Quelle, DOCX/ODT aus dem Original plus Vorschau-Einheiten und candidates.json), Antwort hints.json nur mit verdict, hints, ocrPages, chars, units; Profil index (300 s, 2 GiB, file_size MAX_INDEX_BYTES, deny_connect) und NEED index 768 MiB als Startwerte markiert, Leiter 03-14, Festsetzung 03-17; IndexWriter.part_code neu. 03-10 komplett: Prüfseite mit Sammelbereich "Nicht sichtbare Inhalte" (Art, Lage, Anzahl, Sprung mit Markierung nur bei Seite plus Fläche), Haken über POST /review/{jobId}/hints/seen, Sperre 409 hintsPending in placeholder() über hintsAcknowledged, Seitenbild n für 1 <= n <= pagesTotal, Stufen indexing (ohne Zähler) und reading_images, Karte index_failed, 45 Sätze plus Plural wortgleich in 8 Katalogen; phpunit erst in php.yml (03-17). Owner-Befund: 03-TEXTS.md Gruppe 5 schreibt den Bestandssatz "The review page shows why." auf DE falsch ab (Katalog: "Den Grund nennt die Prüfseite."), Katalog unverändert. Nächster Schritt: 03-11. 03-09 komplett: index/pdf.py (pdf_units, aggregate) und index/pdf_meta.py (pdf_hints); pdf_offpage_cropbox gelöst über Speicherkopie mit CropBox = MediaBox; Ebenen-Zweitlauf, ActualText-Doppellauf, Sichtbarkeit je Zeichen, OCR-Kandidaten, Pixel-Rundweg 0/90/180/270 und CropBox grün. Nächster Schritt: 03-10. 03-08 komplett: HintType.php im Gleichstand mit index/model.py, Stage indexing/reading_images und Reason index_failed beidseitig, Tabelle pii_job_hints (Migration Version000300), JobHintMapper (insertForJob ersetzt), ackReview prüft die Pflicht-Hinweisliste (400 ohne Zustandswechsel), JobService::recordHints und hintsAcknowledged. phpunit, php -l und Migration erst in php.yml (03-17). Bis 03-13 antwortet die PHP-App auf review-acks ohne hints mit 400: kein Push dazwischen. DOC-03 bleibt offen bis zum Phasenabschluss. 03-07 komplett: office_display.resolve_visibility (Stilkette DOCX bis docDefaults mit Zyklusschutz, ODT-Stile, Kopf/Fuß je Sektion bzw. Master-Page, weiß/winzig) und candidates.candidates/write_candidates (Material für Phase 7, nur Zahlen). Owner-Frage aus 03-07: Word-Minimum 1 pt löst mit F1 (unter 1 pt) keinen tiny_text aus. Nächster Schritt: 03-09.
+Last activity: 2026-12-16: 03-14 komplett, lokal committet, kein Push
 
-Progress: [█████████░] 94%
+Progress: [█████████░] 95%
 
 ## Performance Metrics
 
@@ -91,6 +91,7 @@ Progress: [█████████░] 94%
 | Phase 03 P10 | ca. 50 min | 3 tasks | 21 files |
 | Phase 03 P08 | ca. 75 min | 3 tasks | 18 files |
 | Phase 03 P07 | ca. 55 min | 2 tasks | 5 files |
+| Phase 03 P14 | ca. 170 min | 2 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -169,6 +170,8 @@ Recent decisions affecting current work:
 - [Phase 03-09]: Text außerhalb einer versetzten CropBox aus einer Speicherkopie mit CropBox = MediaBox, Boxen um die CropBox-Differenz zurückverschoben; Render-Modus 7 (char_flags 80) gilt als invisible
 - [Phase 03-09]: Info meldet jeden Schlüssel außer Producer, Creator, Datumsfeldern und Trapped; XMP jeden Metadaten-Strom, jede Eigenschaft außer Programm, Datum, Format, Kennungen; pdf_info_neutral ohne /Title
 - [Phase 03-09]: Synthetisches Leerzeichen nach kombinierendem Akzent geht in die Akzent-Box (MuPDF-Artefakt an pdf_tounicode gemessen)
+- [Phase 03-14]: LibreOffice 26.8 setzt Ligaturglyphen mit Carlito und DejaVu Serif, nicht mit Liberation Serif und Caladea; U+00AD nur an einem echten Zeilenumbruch; MuPDF gibt Ligaturschwänze mit Breite 0 aus
+- [Phase 03-14]: Leiter- und Größenvorschläge (index 768 MiB, index_ocr 1536 MiB, MAX_INDEX_BYTES 256 MiB) nur berechnet, Festsetzung durch den Owner in 03-17 mit CI-Zahlen beider Architekturen
 
 ### Pending Todos
 
@@ -192,9 +195,9 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-12-16T13:00:00.000Z
-Stopped at: Completed 03-09-PLAN.md
-Resume file: .planning/phases/03-positionsindex-und-dokumentmodell/03-09-SUMMARY.md
+Last session: 2026-12-16T14:40:00.000Z
+Stopped at: Completed 03-14-PLAN.md
+Resume file: .planning/phases/03-positionsindex-und-dokumentmodell/03-14-SUMMARY.md
 
 ## Quick Tasks Completed
 
