@@ -230,7 +230,7 @@ class Fake:
         elif name == "sanitize":
             self._sanitize(args[4:])
         elif name == "render" and self.meta is not None:
-            _write_json(Path(args[5]).with_name("meta.json"), self.meta)
+            _write_json(Path(args[5]) / "meta.json", self.meta)
         elif name == "render":
             from pii_redaction_backend.workers import render
 
@@ -438,7 +438,12 @@ async def test_analyze_pdf_reports_its_stages_and_acks_review(fake: Fake) -> Non
     assert 985 <= width <= 1000
     assert height > width
     folder = fake.work_dir(7)
-    assert (folder / "page-1.png").read_bytes().startswith(b"\x89PNG")
+    # The render child gets the job folder as outdir and writes every page there.
+    (render_call,) = [event for event in fake.events if event[:2] == ("child", "render")]
+    assert render_call[3:] == (str(folder), str(runner.RENDER_DPI))
+    assert sorted(path.name for path in folder.glob("page-*.png")) == ["page-1.png", "page-2.png"]
+    for number in (1, 2):
+        assert (folder / runner.page_file(number)).read_bytes().startswith(b"\x89PNG")
     assert not list(folder.glob("src*")), "the source is deleted after rendering"
     db = repo.connect(fake.state_db())
     row = repo.get_job(db, 7)
@@ -756,7 +761,7 @@ async def test_more_than_the_page_cap_after_rendering_is_too_many_pages(fake: Fa
         fake.cleaned = _cleaned()
     else:
         fake.verdict = _verdict(pages=limits.MAX_PAGES)
-    fake.meta = {"pages": limits.MAX_PAGES + 1, "width": 992, "height": 1403}
+    fake.meta = {"pages": limits.MAX_PAGES + 1, "width": 992, "height": 1403, "reduced": []}
     fake.claims = [_claim(expected=expected)]
     await fake.runner().run_once()
 
@@ -771,7 +776,7 @@ async def test_exactly_the_page_cap_goes_to_review(fake: Fake, expected: str) ->
         fake.cleaned = _cleaned()
     else:
         fake.verdict = _verdict(pages=limits.MAX_PAGES)
-    fake.meta = {"pages": limits.MAX_PAGES, "width": 992, "height": 1403}
+    fake.meta = {"pages": limits.MAX_PAGES, "width": 992, "height": 1403, "reduced": []}
     fake.claims = [_claim(expected=expected)]
     await fake.runner().run_once()
 
@@ -1206,6 +1211,72 @@ async def test_purge_removes_folder_and_row(fake: Fake) -> None:
     assert repo.get_job(db, 7) is None
     db.close()
     assert fake.acks()[-1] == ("ack", "purged", {})
+
+
+async def test_purge_after_analysis_leaves_no_page_image(fake: Fake) -> None:
+    fake.claims = [_claim(), _claim(Task.PURGE)]
+    worker = fake.runner()
+    await worker.run_once()
+    folder = fake.work_dir(7)
+    assert len(list(folder.glob("page-*.png"))) == 2
+
+    await worker.run_once()
+
+    assert fake.acks()[-1] == ("ack", "purged", {})
+    assert not folder.exists()
+    assert not list(fake.work_dir(7).parent.glob("**/page-*.png"))
+
+
+# -- meta.json and the page names (plan 03-04) ---------------------------------------
+
+
+def test_read_meta_hands_back_the_reduced_pages(tmp_path: Path) -> None:
+    path = tmp_path / "meta.json"
+    _write_json(path, {"pages": 3, "width": 992, "height": 1403, "reduced": [2, 3]})
+
+    assert runner._read_meta(path) == (3, 992, 1403, (2, 3))
+
+
+@pytest.mark.parametrize(
+    "reduced",
+    [None, "2", [0], [4], [True], [1.0], [1, 1, 2, 3], {"2": 1}],
+    ids=["none", "text", "zero", "beyond", "bool", "float", "too_many", "object"],
+)
+def test_read_meta_refuses_a_broken_reduced_list(tmp_path: Path, reduced: object) -> None:
+    path = tmp_path / "meta.json"
+    _write_json(path, {"pages": 3, "width": 992, "height": 1403, "reduced": reduced})
+
+    with pytest.raises(ValueError, match="reduced"):
+        runner._read_meta(path)
+
+
+def test_read_meta_refuses_a_meta_without_reduced(tmp_path: Path) -> None:
+    path = tmp_path / "meta.json"
+    _write_json(path, {"pages": 3, "width": 992, "height": 1403})
+
+    with pytest.raises(ValueError, match="reduced"):
+        runner._read_meta(path)
+
+
+async def test_a_broken_reduced_list_from_the_child_is_render_failed(fake: Fake) -> None:
+    fake.meta = {"pages": 2, "width": 992, "height": 1403, "reduced": [3]}
+    fake.claims = [_claim()]
+    await fake.runner().run_once()
+
+    assert fake.acks() == [("ack", "failed", {"reason": Reason.RENDER_FAILED})]
+
+
+@pytest.mark.parametrize("number", [1, 2, limits.MAX_PAGES])
+def test_page_file_is_the_name_of_the_render_child(number: int) -> None:
+    from pii_redaction_backend.workers import render
+
+    assert runner.page_file(number) == render.page_name(number) == f"page-{number}.png"
+
+
+@pytest.mark.parametrize("number", [0, -1, True])
+def test_page_file_refuses_a_page_number_below_one(number: int) -> None:
+    with pytest.raises(ValueError, match="page"):
+        runner.page_file(number)
 
 
 # -- the real child ------------------------------------------------------------------

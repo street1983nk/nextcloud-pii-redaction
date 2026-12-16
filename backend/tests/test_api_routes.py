@@ -4,7 +4,7 @@ appinfo/info.xml declares no route (test_store_metadata.py), so HaRP lets no
 browser through; this file holds the application side: the list of routes is
 exactly the three of 01-SKELETON.md plus the AppAPI lifecycle, every own route
 answers 401 without a valid signature, and the file routes hand out nothing
-but page 1 and a verified output.
+but a rendered page from 1 to limits.MAX_PAGES and a verified output.
 """
 
 from pathlib import Path
@@ -13,6 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pii_redaction_backend import config
+from pii_redaction_backend.intake import limits
 from pii_redaction_backend.store import repo
 from tests.conftest import signed_headers
 
@@ -45,10 +46,12 @@ def _paths(test_client: TestClient) -> list[str]:
     return _flatten(list(test_client.app.routes))  # pyright: ignore[reportAttributeAccessIssue]
 
 
-def _page(job_id: int) -> None:
+def _page(job_id: int, numbers: tuple[int, ...] = (1,)) -> None:
     folder = config.work_dir(job_id)
-    folder.mkdir(parents=True)
-    (folder / "page-1.png").write_bytes(PNG)
+    folder.mkdir(parents=True, exist_ok=True)
+    for number in numbers:
+        # Written by hand, not through page_file(), so the route is checked against the plain name.
+        (folder / f"page-{number}.png").write_bytes(PNG + bytes([number % 256]))
 
 
 def _output(job_id: int, *, verified: bool) -> None:
@@ -79,13 +82,37 @@ def test_page_one_comes_back_as_png_with_no_store(client: TestClient) -> None:
     response = client.get("/jobs/7/pages/1.png", headers=signed_headers())
 
     assert response.status_code == 200
-    assert response.content == PNG
+    assert response.content == PNG + b"\x01"
     assert response.headers["content-type"] == "image/png"
     assert response.headers["cache-control"] == "private, no-store"
     assert response.headers["x-content-type-options"] == "nosniff"
 
 
-def test_any_other_page_is_404(client: TestClient) -> None:
+def test_page_two_comes_back_with_no_store(client: TestClient) -> None:
+    _page(7, (1, 2))
+    response = client.get("/jobs/7/pages/2.png", headers=signed_headers())
+
+    assert response.status_code == 200
+    assert response.content == PNG + b"\x02"
+    assert response.headers["content-type"] == "image/png"
+    assert response.headers["cache-control"] == "private, no-store"
+
+
+def test_the_last_page_within_the_cap_comes_back(client: TestClient) -> None:
+    _page(7, (limits.MAX_PAGES,))
+    response = client.get(f"/jobs/7/pages/{limits.MAX_PAGES}.png", headers=signed_headers())
+
+    assert response.status_code == 200
+
+
+def test_a_page_outside_the_range_is_404_even_with_a_file(client: TestClient) -> None:
+    # page-0.png and page-301.png lie in the folder: the range check alone refuses them.
+    _page(7, (0, limits.MAX_PAGES + 1))
+    for number in (0, limits.MAX_PAGES + 1, -1):
+        assert client.get(f"/jobs/7/pages/{number}.png", headers=signed_headers()).status_code == 404, number
+
+
+def test_a_page_without_its_image_is_404(client: TestClient) -> None:
     _page(7)
     assert client.get("/jobs/7/pages/2.png", headers=signed_headers()).status_code == 404
     assert client.get("/jobs/0/pages/1.png", headers=signed_headers()).status_code == 404
