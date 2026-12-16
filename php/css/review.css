@@ -11,6 +11,14 @@
 	/* The page ground (UI-SPEC Color, dominant): without it the heading and
 	 * the muted lines stand on the theme picture of the body. */
 	background-color: var(--color-main-background);
+	/* Plan 03-16: from Nextcloud 33 on, #content is fixed to the window and
+	 * clips what overflows (overflow: clip), so the page itself never
+	 * scrolls. Without a scroll area of its own, everything below the first
+	 * screen (the page image, the marked area of a jump, "Back to page 1")
+	 * could not be reached. */
+	box-sizing: border-box;
+	height: 100%;
+	overflow-y: auto;
 }
 
 @media (min-width: 768px) {
@@ -136,7 +144,15 @@
 	box-sizing: border-box;
 	min-width: 4px;
 	min-height: 4px;
-	border: 2px solid var(--color-error);
+	/* Plan 03-16: --color-error is the light error background from Nextcloud
+	 * 33 on (1.0:1 on a grey page); the border colour of the error
+	 * state stands out. The page image is never inverted, so in the dark
+	 * theme the light red border stays under 3:1 on a white sheet:
+	 * an outline in the page ground colour around it (flat, no shadow)
+	 * makes the mark two-toned, one of the two tones reaches 3:1 on a light
+	 * page in every theme (WCAG 1.4.11, measured in review.spec.ts). */
+	border: 2px solid var(--color-border-error, var(--color-element-error));
+	outline: 2px solid var(--color-main-background);
 	border-radius: var(--border-radius-small);
 	pointer-events: none;
 }
