@@ -20,12 +20,13 @@ import pytest
 from pii_redaction_backend.index import pdf
 from pii_redaction_backend.index.model import MAX_HINT_COUNT, Hint, HintType, Origin, Visibility
 from pii_redaction_backend.index.normalize import search
-from pii_redaction_backend.index.store import ORIGINS, Index
+from pii_redaction_backend.index.store import ORIGINS, Index, UnitKind, new_unit
 from tests.conftest import ci_module
 from tests.index_markers import CLASS_HINTS, COUNTERPARTS, NORMALIZED_NAME, PIXEL_ONLY, fingerprint, marker
 from tests.test_ci_index_fixtures import leaky_asserts
 
 THIS_FILE = Path(__file__)
+BOX = (0.0, 0.0, 1.0, 1.0)
 PDF_SOURCE = Path(pdf.__file__)
 
 # Classes whose marker stands only outside the page content (metadata, attachment, old body).
@@ -427,21 +428,23 @@ def test_a_page_with_only_a_filled_rectangle_is_an_ocr_candidate(builder: Module
     assert from_bytes(builder._page_pdf(b"0 g 100 100 50 50 re f\n")).ocr_pages == [1]
 
 
-def test_a_replacement_character_makes_a_page_an_ocr_candidate(builder: ModuleType) -> None:
-    # A code without a Unicode mapping: the /ToUnicode CMap maps 0x41 to U+FFFD.
-    cmap = builder._stream(
-        b"/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /X def\n"
-        b"1 begincodespacerange <00> <FF> endcodespacerange\n1 beginbfchar <41> <FFFD> endbfchar\n"
-        b"endcmap CMapName currentdict /CMap defineresource pop end end\n"
+def test_a_replacement_character_makes_a_page_an_ocr_candidate() -> None:
+    # MuPDF 2.1 falls back to the font encoding for every raw construction tried here (a /ToUnicode
+    # entry to U+FFFD, a Type3 glyph with an unknown name), so the rule is checked on its inputs:
+    # a page without image and without drawing, once with and once without U+FFFD in its text.
+    class Page:
+        def get_image_info(self, *, xrefs: bool) -> list[Any]:
+            return []
+
+    log = pdf._Log(texts=[], paints=[], drawn=False)
+    with_mark = new_unit(
+        0, UnitKind.PAGE, 1, None, "A\ufffd\n", boxes=[BOX, BOX, None], origins=[Origin.PAGE] * 3, vis=[0] * 3
     )
-    data = builder._page_pdf(
-        b"BT /F2 12 Tf 72 600 Td (A) Tj ET\n",
-        fonts=b"/F1 4 0 R /F2 6 0 R",
-        extra=(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 7 0 R >>", cmap),
+    without = new_unit(
+        0, UnitKind.PAGE, 1, None, "AB\n", boxes=[BOX, BOX, None], origins=[Origin.PAGE] * 3, vis=[0] * 3
     )
-    result = from_bytes(data)
-    assert "�" in result.units[0].text()
-    assert result.ocr_pages == [1]
+    assert pdf._ocr_candidate(Page(), log, with_mark)
+    assert not pdf._ocr_candidate(Page(), log, without)
 
 
 # -- aggregation -------------------------------------------------------------------------------------------

@@ -519,7 +519,7 @@ def make_pdf_info() -> bytes:
 
 def make_pdf_info_neutral() -> bytes:
     """Counterpart: an Info dictionary with only the producer; the marker stands visible on the page."""
-    info = b"<< /Title (Vermerk) /Producer (make_index_fixtures) >>"
+    info = b"<< /Producer (make_index_fixtures) >>"
     return _page_pdf(HEAD + _text(72, 600, _line("pdf_info_neutral")), extra=(info,), trailer=b"/Info 6 0 R ")
 
 

@@ -63,6 +63,7 @@ import pymupdf
 
 from pii_redaction_backend.index.geometry import areas_for_span, display_fraction
 from pii_redaction_backend.index.model import MAX_HINT_COUNT, TINY_PT, Hint, HintType, Origin, PageInfo, Visibility
+from pii_redaction_backend.index.pdf_meta import pdf_hints
 from pii_redaction_backend.index.store import Index, Unit, UnitKind, new_unit
 
 FLAGS: Final = pymupdf.TEXTFLAGS_RAWDICT
@@ -84,6 +85,9 @@ COVER_PT: Final = 1.0
 MAX_RECTS: Final = 20
 TEXT_ARTS: Final = frozenset({"fill-text", "stroke-text", "ignore-text", "clip-text", "clip-stroke-text"})
 PAINT_ARTS: Final = frozenset({"fill-path", "fill-image", "fill-imgmask", "fill-shade"})
+# Painting that can hold text only as pixels or outlines: the page is an OCR candidate (Pattern 6, D-03-02).
+OCR_ARTS: Final = frozenset({"fill-path", "fill-image", "fill-imgmask"})
+REPLACEMENT: Final = "\ufffd"
 MARKUP_ANNOTS: Final = frozenset({"Highlight", "Underline", "StrikeOut", "Squiggly"})
 # Annotation types whose rectangle does not mark text of their own (links, popups, markup over page text).
 NO_TEXT_ANNOTS: Final = MARKUP_ANNOTS | {"Link", "Popup"}
@@ -262,12 +266,15 @@ def _holds_box(rect: Box, box: Box, pad: float = COVER_PT) -> bool:
 class _Log:
     texts: list[tuple[int, Box]]
     paints: list[tuple[int, Box]]
+    drawn: bool
 
 
 def _painting_log(page: Any, markup: list[Box]) -> _Log:
     texts: list[tuple[int, Box]] = []
     paints: list[tuple[int, Box]] = []
+    drawn = False
     for position, (art, rect) in enumerate(page.get_bboxlog()):
+        drawn = drawn or art in OCR_ARTS
         box = _finite(rect)
         if box is None:
             continue
@@ -275,7 +282,7 @@ def _painting_log(page: Any, markup: list[Box]) -> _Log:
             texts.append((position, box))
         elif art in PAINT_ARTS and not any(_holds_box(mark, box) for mark in markup):
             paints.append((position, box))
-    return _Log(texts, paints)
+    return _Log(texts, paints, drawn)
 
 
 def _line_box(line: list[_Char]) -> Box:
@@ -512,6 +519,7 @@ def pdf_units(document: Any) -> PdfResult:
         pages: list[PageInfo] = []
         units: list[Unit] = []
         hints: list[Hint] = []
+        ocr_pages: list[int] = []
         for number, page in enumerate(document):
             info = page_info(number + 1, page)
             owners, markup = _annotation_rects(page)
@@ -525,10 +533,18 @@ def pdf_units(document: Any) -> PdfResult:
             pages.append(info)
             units.append(unit)
             hints.extend(_page_hints(unit, info, spans))
+            if _ocr_candidate(page, log, unit):
+                ocr_pages.append(info.n)
+        hints.extend(pdf_hints(document, pages))
     finally:
         for copy, _bits, _every in copies:
             copy.close()
-    return PdfResult(pages=pages, units=units, hints=aggregate(hints), ocr_pages=[])
+    return PdfResult(pages=pages, units=units, hints=aggregate(hints), ocr_pages=ocr_pages)
+
+
+def _ocr_candidate(page: Any, log: _Log, unit: Unit) -> bool:
+    """Pattern 6: an image (XObject or inline), a filled path or glyphs without Unicode (U+FFFD)."""
+    return bool(page.get_image_info(xrefs=True)) or log.drawn or REPLACEMENT in unit.text()
 
 
 def _union(a: Box, b: Box) -> Box:
