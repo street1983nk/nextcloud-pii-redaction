@@ -17,7 +17,7 @@ Messquelle, wenn nicht anders genannt: `02-MEASUREMENTS.json` aus dem Lauf "Sand
 | AR-02-07 | Besitzerschutz entfällt in der Ausgabe | T-02-27 | entschieden 11.12. |
 | AR-02-08 | /frpc.toml für nicht eingesperrte Prozesse derselben uid lesbar | T-02-02 | entschieden 11.12. |
 | AR-02-09 | Jail-Schicht verfügbar, aber nicht ladbar (Exit 71) | T-02-26, T-02-07 | entschieden 11.12. |
-| AR-02-10 | Nicht-Raster-Bildträger nur durch RLIMIT_AS begrenzt | T-02-05 | entschieden 11.12. |
+| AR-02-10 | Nicht-Raster-Bildträger nur durch RLIMIT_AS begrenzt | T-02-05 | entschieden 11.12., Bomben belegt und Restwirkungen angenommen 16.12. (02-34) |
 | AR-02-11 | DOCX, die LibreOffice nicht in 125 CPU-Sekunden wandelt | T-02-05 | entschieden 11.12. |
 | AR-02-12 | Erkennungskind ohne RLIMIT_AS, Wanduhr 1800 s | T-02-05 | entschieden 11.12., Deckel und Wanduhr 14.12., oom_score_adj geschlossen 15.12. (02-41) |
 | AR-02-13 | OCR-Profil ohne echten Tesseract-Lauf | T-02-04, T-02-05 | entschieden 11.12. |
@@ -196,6 +196,7 @@ Messquelle, wenn nicht anders genannt: `02-MEASUREMENTS.json` aus dem Lauf "Sand
 - **Restwirkung:** Nutzer sieht `render_failed` ohne Hinweis "zu groß"; der Arbeitsprozess ist bis zum Abbruch belegt (höchstens 120 s); Speicher je Prozess bis 2304 MiB. Kein Datenabfluss.
 - **Bedingung für Neubewertung:** Messung einer SVG- oder EMF-Bombe im Container; LibreOffice-Version mit anderem Importverhalten; Wunsch nach klarem `too_large` für diese Träger.
 - **Owner-Entscheid 11.12.2026: nachbessern, Bombe messen.** Wortlaut des Owners: "Nachbessern: Bombe messen". Lückenpunkt L-02-10: Containertest mit je einer SVG- und einer EMF-Bombe (dazu office:binary-data, falls ohne Mehraufwand möglich) gegen RLIMIT_AS 2304 MiB, mit Positivkontrolle, Messwert in 02-MEASUREMENTS.json; die Vorprüfung bleibt nach dem Entscheid vom 29.11. schmal.
+- **Nachtrag 16.12.2026 (Plan 02-34): Bomben gemessen, Restwirkungen ANGENOMMEN.** Lauf 49637224913 auf 93ace5b (Attempt 1 Messwerte, Attempt 2 beide Architekturen success), Schlüssel `gap_l_02_10`, Protokoll raw/02-34-bombs.log. Der Deckel wirkt: die SVG-Bombe (2^24 Formen) läuft bis exakt an 2304 MiB und endet nach rund 12 s als `render_failed`, ohne Reste und Zombies; die Empfindlichkeitskontrolle (Gegenstücke unter 256 MiB enden failed) hält. Owner-Entscheid 16.12.2026: **angenommen** (Wortlaut "Annehmen"), mit diesen Restwirkungen: (1) ein 50.000²-EMF-Bild verwirft LibreOffice still, es fehlt im Ergebnis-PDF ohne Hinweis; (2) ein 28.000²-EMF unter dem Deckel belegt rund 1,1 GB zusätzlich und rund 25 s und endet als normales `review`; (3) `render_failed` ohne "zu groß"-Hinweis bleibt wie am 11.12. akzeptiert. Neue Bedingung für Neubewertung: die Prüfseiten-Phase plant Nutzerhinweise (stilles Verwerfen dann als eigener Punkt) oder ein Nutzer meldet ein fehlendes Bild.
 
 ---
 
@@ -285,6 +286,7 @@ Messquelle, wenn nicht anders genannt: `02-MEASUREMENTS.json` aus dem Lauf "Sand
   - Größe driftfrei: im selben Lauf `IMAGE-SIZE stage=test` mit 3985242999 Byte (amd64, 3800 MiB) und 3687106424 Byte (arm64, 3516 MiB) als Zustand, dazu je 29 `IMAGE-LAYER`-Zeilen; als Zuwachs gilt nur die Tesseract-Schicht mit 30216058 Byte (amd64) und 30803818 Byte (arm64), also rund 29 MiB. Ein Vergleich mit Lauf 46253756805 oder 46288391893 wird nicht als Zuwachs genannt, weil LibreOffice dazwischen ungepinnt von u8 auf u12 gewandert ist.
   - **Was offen bleibt:** das Produkttor. `ci/soffice_gate.py` prüft am gepushten Digest jetzt zusätzlich einen Tesseract-Lauf im ocr-Jail (Zeile `OCR-GATE text= marker= ms= version= reason=`) und liefert 0 nur, wenn beide Torhälften bestehen; ein Lauf von docker.yml, der das zeigt, fehlt weiter und gehört zu AR-02-14 und L-02-14 (Plan 02-36). Ebenso offen, aber bewusst: der Kommentar am ocr-Profil in `sandbox/profiles.py` ("its first real run (phase 12) has to work under the refusal") ist seit diesem Lauf überholt und gehört in den Phasenabschluss; 02-35 fasst die Datei nicht an, damit parallele Lückenpläne sie nicht gleichzeitig ändern.
   - Umfang unverändert: gemessen ist allein das Profil. Scan-Erkennung, Textebene und Leck-OCR bleiben Phase 12 (Owner 11.12.2026); kein Produktweg dieser Phase startet Tesseract.
+- **Nachtrag 16.12.2026 zu AR-02-13:** Das in diesem Eintrag noch als offen genannte Produkttor ist belegt: OCR-GATE grün im docker.yml-Torlauf 49567409866 am gepushten Digest (Plan 02-36), auf amd64 und arm64.
 
 ---
 
