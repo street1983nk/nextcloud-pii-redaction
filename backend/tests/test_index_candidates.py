@@ -17,6 +17,8 @@ from pii_redaction_backend.index import candidates as cand
 from pii_redaction_backend.index.normalize import join_units
 
 PARAGRAPH = "Die Verwaltungsangelegenheit von Frau Henrike Vollmer wurde am Montag geprüft."
+# The preview wraps lines at a space, never inside a word (a split inside a word is the hyphen case).
+WRAP = PARAGRAPH.index(" Henrike")
 HEADER = "Stadt Musterhausen, Amt für Zentrale Dienste"
 
 
@@ -41,7 +43,7 @@ def _only(result: Any, unit: int = 0) -> Any:
 
 
 def test_a_paragraph_found_once_gives_one_exact_candidate() -> None:
-    pages = [f"Vorwort\n{PARAGRAPH[:40]}\n{PARAGRAPH[40:]}\nSeite 1"]
+    pages = [f"Vorwort\n{PARAGRAPH[:WRAP]}\n{PARAGRAPH[WRAP + 1 :]}\nSeite 1"]
     result = cand.candidates([f"{PARAGRAPH}\n"], join_units(pages))
     paragraph = _only(result)
     assert (paragraph.start, paragraph.end) == (0, len(PARAGRAPH))
@@ -105,7 +107,7 @@ def test_empty_and_blank_lines_are_no_paragraphs() -> None:
 
 
 def test_a_paragraph_over_a_page_border_spans_two_preview_units() -> None:
-    pages = [f"Seite eins {PARAGRAPH[:30]}", f"{PARAGRAPH[30:]} Seite zwei"]
+    pages = [f"Seite eins {PARAGRAPH[:WRAP]}", f"{PARAGRAPH[WRAP + 1 :]} Seite zwei"]
     paragraph = _only(cand.candidates([PARAGRAPH], join_units(pages)))
     assert len(paragraph.candidates) == 1
     candidate = paragraph.candidates[0]
@@ -114,7 +116,7 @@ def test_a_paragraph_over_a_page_border_spans_two_preview_units() -> None:
 
 
 def test_case_and_normalisation_do_not_hide_a_candidate() -> None:
-    preview = "DIE VERWALTUNGSANGELEGENHEIT VON FRAU HENRIKE VOLLMER WURDE AM MONTAG GEPRÜFT."
+    preview = "DIE VERWALTUNGSANGELEGENHEIT VON FRAU HENRIKE\u00a0VOLLMER WURDE AM MONTAG GEPRÜFT."
     paragraph = _only(cand.candidates([PARAGRAPH], join_units([preview])))
     assert [c.quality for c in paragraph.candidates] == [1.0]
 
