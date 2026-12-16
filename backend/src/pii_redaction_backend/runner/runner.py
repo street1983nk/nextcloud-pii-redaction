@@ -58,6 +58,7 @@ from pii_redaction_backend.sandbox import probe
 from pii_redaction_backend.sandbox.profiles import profile_for
 from pii_redaction_backend.store import repo
 from pii_redaction_backend.workers import child, soffice
+from pii_redaction_backend.workers.pagefiles import page_name
 
 LOGGER = logging.getLogger(__name__)
 
@@ -69,7 +70,6 @@ HEARTBEAT_SECONDS: Final = 30.0
 RENDER_DPI: Final = 120
 ACK_ATTEMPTS: Final = 3
 ACK_RETRY_SECONDS: Final = 2.0
-PAGE_FILE: Final = "page-1.png"
 META_FILE: Final = "meta.json"
 VERDICT_FILE: Final = "verdict.json"
 SANITIZE_FILE: Final = "sanitize.json"
@@ -501,10 +501,10 @@ class Runner:
                 pdf = await self._soffice(job, clean, folder)
 
             await self._report(job, stage, Stage.RENDERING, 0, None)
-            args = child.python_child("render", str(pdf), str(folder / PAGE_FILE), str(RENDER_DPI))
+            args = child.python_child("render", str(pdf), str(folder), str(RENDER_DPI))
             run = self._run_child(args, profile="render", cwd=folder, read=(str(pdf),), write=(str(folder),))
             await self._timed("render", run)
-            pages, width, height = await asyncio.to_thread(_read_meta, folder / META_FILE)
+            pages, width, height, _reduced = await asyncio.to_thread(_read_meta, folder / META_FILE)
             if pages > limits.MAX_PAGES:
                 # The one page cap (D-02-08); for DOCX and ODT the count exists
                 # only now, in the PDF of LibreOffice.
@@ -535,7 +535,7 @@ class Runner:
             await self._fail(job, Reason.PROTECTION_BROKEN if _layer_failed(exc) else Reason.RENDER_FAILED)
             return
 
-        # Only the page image stays; the source and the converted PDF go now.
+        # Only the page images stay; the source and the converted PDF go now.
         await asyncio.to_thread(_remove_sources, folder)
         await self._db(lambda db: repo.upsert_job(db, job.job_id, task=job.task, stage=Stage.DONE, now=self._now()))
         await self._close(
@@ -719,8 +719,18 @@ def _remove(folder: Path) -> None:
     shutil.rmtree(folder, ignore_errors=True)
 
 
+def page_file(n: int) -> str:
+    """The file name of the image of page n in the job folder (ValueError below 1).
+
+    The render child writes the images under exactly this name: both go through
+    workers.pagefiles.page_name, a module of the standard library only (the
+    runner imports no child module).
+    """
+    return page_name(n)
+
+
 def _remove_sources(folder: Path) -> None:
-    """Delete the source in every form; the page image and meta.json stay."""
+    """Delete the source in every form; the page images and meta.json stay."""
     for path in folder.glob(f"{SOURCE_STEM}*"):
         path.unlink(missing_ok=True)
     shutil.rmtree(folder / "pdf", ignore_errors=True)
@@ -803,8 +813,13 @@ def _read_sanitize(path: Path, clean: Path) -> Cleaned:
     return Cleaned(verdict=word, macros_removed=macros, external_links_removed=links)
 
 
-def _read_meta(path: Path) -> tuple[int, int, int]:
-    """pages, width and height out of the render child's meta.json, each checked."""
+def _read_meta(path: Path) -> tuple[int, int, int, tuple[int, ...]]:
+    """pages, width, height and the reduced pages out of the render child's meta.json, each checked.
+
+    reduced names the pages rendered below RENDER_DPI to stay within the pixel
+    cap: whole numbers from 1 to pages, at most pages of them, each once. The
+    lowered dpi is a matter of the image only, not a notice for the user.
+    """
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
         msg = "meta.json is not an object"
@@ -816,7 +831,17 @@ def _read_meta(path: Path) -> tuple[int, int, int]:
             msg = "meta.json value out of range"
             raise ValueError(msg)
         values.append(value)
-    return values[0], values[1], values[2]
+    pages = values[0]
+    reduced = data.get("reduced")
+    if (
+        not isinstance(reduced, list)
+        or len(reduced) > pages
+        or len(set(reduced)) != len(reduced)
+        or not all(type(number) is int and 1 <= number <= pages for number in reduced)
+    ):
+        msg = "meta.json reduced is not a list of page numbers"
+        raise ValueError(msg)
+    return pages, values[1], values[2], tuple(reduced)
 
 
 def _hash_file(path: Path) -> tuple[str, int]:

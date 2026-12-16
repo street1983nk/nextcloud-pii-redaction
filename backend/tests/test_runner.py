@@ -1268,9 +1268,11 @@ async def test_a_broken_reduced_list_from_the_child_is_render_failed(fake: Fake)
 
 @pytest.mark.parametrize("number", [1, 2, limits.MAX_PAGES])
 def test_page_file_is_the_name_of_the_render_child(number: int) -> None:
-    from pii_redaction_backend.workers import render
+    from pii_redaction_backend.workers import pagefiles, render
 
-    assert runner.page_file(number) == render.page_name(number) == f"page-{number}.png"
+    # The render child and the server use the one name rule.
+    assert render.page_name is pagefiles.page_name
+    assert runner.page_file(number) == pagefiles.page_name(number) == f"page-{number}.png"
 
 
 @pytest.mark.parametrize("number", [0, -1, True])

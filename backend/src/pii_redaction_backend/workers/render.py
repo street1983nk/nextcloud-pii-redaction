@@ -13,7 +13,8 @@ image would have been larger than limits.MAX_RENDER_PIXELS. A document with
 more than limits.MAX_PAGES pages gets meta.json only and no image; the parent
 turns the count into too_many_pages.
 
-pymupdf is imported inside main, so the server can import page_name without it.
+The page file names come from workers.pagefiles.page_name, the same rule the
+server reads them by; pymupdf is imported inside the functions only.
 """
 
 import json
@@ -23,18 +24,11 @@ from pathlib import Path
 from typing import Any, Final
 
 from pii_redaction_backend.intake.limits import MAX_PAGES, MAX_RENDER_PIXELS
+from pii_redaction_backend.workers.pagefiles import page_name
 
 MIN_DPI: Final = 36
 MAX_DPI: Final = 300
 META_NAME: Final = "meta.json"
-
-
-def page_name(n: int) -> str:
-    """The file name of the image of page n; the one place that builds it."""
-    if isinstance(n, bool) or not isinstance(n, int) or n < 1:
-        msg = "page number must be a whole number from 1 on"
-        raise ValueError(msg)
-    return f"page-{n}.png"
 
 
 def _pixels(page: Any, dpi: int) -> tuple[int, int]:
