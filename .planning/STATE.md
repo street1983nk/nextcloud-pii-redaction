@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 03-01-PLAN.md
-last_updated: "2026-12-16T07:35:00.000Z"
-last_activity: 2026-12-16 -- 03-01 komplett (Index-Testdateien ohne PyMuPDF), lokal committet, kein Push
+stopped_at: Completed 03-02-PLAN.md
+last_updated: "2026-12-16T09:10:00.000Z"
+last_activity: 2026-12-16: 03-02 komplett (Index-Verträge und Normalisierung), lokal committet, kein Push
 progress:
   total_phases: 15
   completed_phases: 2
   total_plans: 80
-  completed_plans: 63
+  completed_plans: 64
   percent: 13
 ---
 
@@ -26,11 +26,11 @@ See: .planning/PROJECT.md (updated 2026-11-07)
 ## Current Position
 
 Phase: 3 of 15 (Positionsindex und Dokumentmodell)
-Plan: 1 of 18 in current phase (03-01 abgeschlossen)
-Status: Executing; 03-01 komplett: ci/make_index_fixtures.py baut 79 Testdateien (86 Fallklassen) ohne PyMuPDF, Markierungstabelle backend/tests/index_markers.py, 34 Tests, volle Suite 2486 passed, Exit 0. Nächster Schritt: übrige Pläne der Welle 1 (03-02, 03-03, 03-04).
-Last activity: 2026-12-16 -- 03-01 komplett, lokal committet, kein Push
+Plan: 2 of 18 in current phase (03-01 und 03-02 abgeschlossen)
+Status: Executing; 03-02 komplett: Paket backend/src/pii_redaction_backend/index mit model.py (26 Hinweiswörter, Origin, Visibility, Hint, PageInfo, Anchor) und normalize.py (NFKC je Zeichengruppe, Rückabbildung inklusive entfallener Zeichen, search als einziger Suchweg), 58 Tests, volle Suite 2550 passed, 192 skipped, Exit 0. Nächster Schritt: übrige Pläne der Welle 1 (03-03, 03-04).
+Last activity: 2026-12-16: 03-02 komplett, lokal committet, kein Push
 
-Progress: [█░░░░░░░░░] 6% der Phase 3
+Progress: [█░░░░░░░░░] 11% der Phase 3
 
 ## Performance Metrics
 
@@ -83,6 +83,7 @@ Progress: [█░░░░░░░░░] 6% der Phase 3
 | Phase 02 P22 | 75 min | 2 tasks | 8 files |
 | Phase 02 P23 | 15 min | 2 tasks | 6 files |
 | Phase 03 P01 | ca. 30 min | 2 tasks | 3 files |
+| Phase 03 P02 | ca. 35 min | 1 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -141,6 +142,7 @@ Recent decisions affecting current work:
 
 - [Phase 03-01]: Text innerhalb der MediaBox, aber außerhalb einer versetzten CropBox fehlt in PyMuPDF-rawdict trotz clip=INFINITE_RECT() (gemessen: 0 von 33 Zeichen); Fixture pdf_offpage_cropbox, Lösung in 03-09
 - [Phase 03-01]: Markierungen = Kanarienwert plus Suffix (P/D/O je Format), MARKERS in Bauer und Tests im Gleichstand per ast; Asserts tragen nur Wahrheitswerte, Markierungen nur als fingerprint (AST-Tor)
+- [Phase 03-02]: Hint.page ist 1-basiert; Stream.unit_starts hält den Roh-Startindex je Einheit; DROP-Zeichen bilden immer eine eigene Gruppe, damit nie ein U+00AD den normalisierten Strom erreicht (Abweichung vom Recherche-Entwurf)
 
 ### Pending Todos
 
@@ -164,9 +166,9 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-12-16T07:35:00.000Z
-Stopped at: Completed 03-01-PLAN.md
-Resume file: .planning/phases/03-positionsindex-und-dokumentmodell/03-01-SUMMARY.md
+Last session: 2026-12-16T09:10:00.000Z
+Stopped at: Completed 03-02-PLAN.md
+Resume file: .planning/phases/03-positionsindex-und-dokumentmodell/03-02-SUMMARY.md
 
 ## Quick Tasks Completed
 
