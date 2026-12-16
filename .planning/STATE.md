@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 03-02-PLAN.md
-last_updated: "2026-12-16T08:04:49.169Z"
-last_activity: "2026-12-16: 03-03 komplett, lokal committet, kein Push"
+stopped_at: Completed 03-04-PLAN.md
+last_updated: "2026-12-16T08:15:43.671Z"
+last_activity: "2026-12-16: 03-04 komplett, lokal committet, kein Push"
 progress:
   total_phases: 15
   completed_phases: 2
   total_plans: 80
-  completed_plans: 65
+  completed_plans: 66
   percent: 13
 ---
 
@@ -26,11 +26,11 @@ See: .planning/PROJECT.md (updated 2026-11-07)
 ## Current Position
 
 Phase: 3 of 15 (Positionsindex und Dokumentmodell)
-Plan: 4 of 18 in current phase (03-01, 03-02 und 03-03 abgeschlossen)
-Status: Ready to execute; 03-03 komplett: 03-TEXTS.md am 2026-12-16 vom Owner freigegeben ("Ich gebe sie frei"), F1 1 pt (TINY_PT bleibt 1.0), F2 ja (image_text_ocr ist Hinweis mit Kenntnisnahme-Pflicht), F3 bestätigt (Office-Hinweise ohne Sprungknopf, "Ohne Seitenlage"). Nächster Schritt: 03-04.
-Last activity: 2026-12-16: 03-03 komplett, lokal committet, kein Push
+Plan: 5 of 18 in current phase (03-01 bis 03-04 abgeschlossen)
+Status: Ready to execute; 03-04 komplett: Render-Kind schreibt alle Seiten bis MAX_PAGES (dpi je Seite unter MAX_RENDER_PIXELS, meta.json mit reduced), Route liefert Seite 1 bis 300 über page_name aus workers/pagefiles.py. DOC-03 bleibt offen bis zum Phasenabschluss. Nächster Schritt: 03-05.
+Last activity: 2026-12-16: 03-04 komplett, lokal committet, kein Push
 
-Progress: [████████░░] 81%
+Progress: [████████░░] 83%
 
 ## Performance Metrics
 
@@ -85,6 +85,7 @@ Progress: [████████░░] 81%
 | Phase 03 P01 | ca. 30 min | 2 tasks | 3 files |
 | Phase 03 P02 | ca. 35 min | 1 tasks | 5 files |
 | Phase 03 P03 | 30 min | 2 tasks | 1 files |
+| Phase 03 P04 | 15 min | 2 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -145,6 +146,9 @@ Recent decisions affecting current work:
 - [Phase 03-01]: Markierungen = Kanarienwert plus Suffix (P/D/O je Format), MARKERS in Bauer und Tests im Gleichstand per ast; Asserts tragen nur Wahrheitswerte, Markierungen nur als fingerprint (AST-Tor)
 - [Phase 03-02]: Hint.page ist 1-basiert; Stream.unit_starts hält den Roh-Startindex je Einheit; DROP-Zeichen bilden immer eine eigene Gruppe, damit nie ein U+00AD den normalisierten Strom erreicht (Abweichung vom Recherche-Entwurf)
 - [Phase 03]: 03-03: Texte der Phase 3 freigegeben (Owner 16.12.2026); F1 tiny_text unter 1 pt; F2 image_text_ocr ist Hinweis mit Kenntnisnahme-Pflicht; F3 Office-Hinweise ohne Seitenlage haben keinen Sprungknopf, D-03-01 damit erfüllt
+- [Phase 03-04]: page_name liegt in workers/pagefiles.py (nur Standardbibliothek), weil der Runner kein Kindmodul importieren darf; render.py und runner.page_file nutzen diese eine Namensregel
+- [Phase 03-04]: meta.json des Render-Kinds ist geschlossen {pages, width, height, reduced}; reduced Pflicht (Seiten 1 bis pages, je einmal), Verstoß wird render_failed; die gesenkte dpi ist nur Anzeige, kein Hinweis
+- [Phase 03-04]: PNG im Fehlerpfad bleiben bis 03-13 liegen; 03-04 trifft darüber keine Aussage
 
 ### Pending Todos
 
@@ -168,9 +172,9 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-12-16T09:10:00.000Z
-Stopped at: Completed 03-02-PLAN.md
-Resume file: .planning/phases/03-positionsindex-und-dokumentmodell/03-02-SUMMARY.md
+Last session: 2026-12-16T08:20:00.000Z
+Stopped at: Completed 03-04-PLAN.md
+Resume file: .planning/phases/03-positionsindex-und-dokumentmodell/03-04-SUMMARY.md
 
 ## Quick Tasks Completed
 

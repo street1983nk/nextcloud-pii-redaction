@@ -205,7 +205,7 @@ Plans:
 - [x] 03-01-PLAN.md: Testdateien je Fallklasse ohne PyMuPDF (PDF, DOCX, ODT, OCR-Bild)
 - [x] 03-02-PLAN.md: Index-Verträge und Normalisierung mit Rückabbildung (TDD)
 - [x] 03-03-PLAN.md: Texte DE/EN/FR und Owner-Fragen, Freigabe (Checkpoint)
-- [ ] 03-04-PLAN.md: Alle Seiten rendern, Seitenroute n
+- [x] 03-04-PLAN.md: Alle Seiten rendern, Seitenroute n
 - [ ] 03-05-PLAN.md: Geometrie und Index-Ablage (TDD)
 - [ ] 03-06-PLAN.md: DOCX/ODT-Textstrom mit Anker auf das Original, Metadaten-Hinweise
 - [ ] 03-07-PLAN.md: DOCX/ODT-Anzeigeregeln und vorbereitete Vorschau-Kandidaten
@@ -422,7 +422,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 →
 |-------|----------------|--------|-----------|
 | 1. Zwei-App-Gerüst und Integrationsbeweis | 21/21 | Complete | 2026-11-15 |
 | 2. Sicherer Dateieingang und Kindprozess-Sandbox | 41/41 | In Progress|  |
-| 3. Positionsindex und Dokumentmodell | 3/18 | In Progress|  |
+| 3. Positionsindex und Dokumentmodell | 4/18 | In Progress|  |
 | 4. Testsatz, Leck-Zoo und Eval-Harness | 0/TBD | Not started | - |
 | 5. Unabhängiger Leck-Prüfer | 0/TBD | Not started | - |
 | 6. Echte Schwärzung Text-PDF | 0/TBD | Not started | - |
