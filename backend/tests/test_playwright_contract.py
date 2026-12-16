@@ -22,6 +22,11 @@ Read as text, no browser:
 - The toast of the limit per user asserts its own sentence and the absence of
   the general one, and the global timeout of the run stays under the job
   ceiling of deploy-harp.yml.
+- Plan 03-16 (D-03-01): the word list HINT_TYPES of helpers.ts is exactly
+  HintType of the backend, a forged hint is checked against it, the labels of
+  review.spec.ts are the ones of hintWords.ts and stand in every catalogue,
+  the state hinweise-alle-woerter asserts every word through translated(),
+  and the two index stages assert their lines.
 
 Each check is a function that returns its problems; the self tests feed it a
 broken copy and expect it to complain.
@@ -31,12 +36,14 @@ import json
 import re
 from pathlib import Path
 
+from pii_redaction_backend.index.model import HintType
 from tests.conftest import REPO_ROOT
 
 SUITE = REPO_ROOT / "ci" / "playwright"
 MODEL = REPO_ROOT / "php" / "lib" / "Model"
 VUE_REVIEW = REPO_ROOT / "php" / "src" / "ReviewPlaceholder.vue"
 START_TOAST = REPO_ROOT / "php" / "src" / "startToast.ts"
+HINT_WORDS_TS = REPO_ROOT / "php" / "src" / "hintWords.ts"
 L10N = REPO_ROOT / "php" / "l10n"
 DEPLOY = REPO_ROOT / ".github" / "workflows" / "deploy-harp.yml"
 PLAYWRIGHT_VERSION = "1.65.0"
@@ -109,6 +116,15 @@ GRID: dict[str, tuple[str, tuple[str, ...]]] = {
             # Plan 02-39 (L-02-18): the two hints of the ready state, forged.
             "bereit-makros-entfernt",
             "bereit-besitzerschutz-entfaellt",
+            # Plan 03-16 (D-03-01): the two stages of the index, forged.
+            "lauf-indexing",
+            "lauf-reading_images",
+            # Plan 03-16: content the page image does not show, forged.
+            "hinweise-liste",
+            "hinweise-sprung",
+            "hinweise-kenntnisnahme",
+            "hinweise-gesperrt-409",
+            "hinweise-alle-woerter",
         ),
     ),
     "benachrichtigung": ("notification.spec.ts", ("popover",)),
@@ -135,6 +151,8 @@ EXPANDED: dict[str, tuple[str, ...]] = {
         "target_not_writable",
         "render_timeout",
         "protection_broken",
+        # Plan 03-16: the failure of the index child (03-TEXTS.md Gruppe 5).
+        "index_failed",
         # Plan 02-39: the forged refusals of the pre-check (REFUSAL_REASONS).
         "`abgelehnt-${reason}`",
         "encrypted_pdf",
@@ -324,7 +342,7 @@ REFUSAL_WANTED = (
     "unsupported_format",
     "protection_missing",
 )
-OWN_CARD_FAILURES = ("protection_broken",)
+OWN_CARD_FAILURES = ("protection_broken", "index_failed")
 CATALOGUE_FILES = ("de_DE.json", "fr.json", "de.json")
 TITLE_ASSERTION = "await expect(page.locator(`${STATE} .pii-note__title`)).toHaveText(translated(testInfo, title));"
 REMEDY_ASSERTION = (
@@ -417,6 +435,93 @@ def translated_problems(texts: dict[str, str]) -> list[str]:
         imported = re.search(r"^import \{([^}]*)\} from './helpers';", text, re.MULTILINE)
         if imported is None or not re.search(r"^\ttranslated,$", imported.group(1), re.MULTILINE):
             problems.append(f"{name} uses translated() without importing it from helpers")
+    return problems
+
+
+# -- plan 03-16: hint words, their labels and the index stages ----------------
+
+HINT_STATES_03 = (
+    "hinweise-liste",
+    "hinweise-sprung",
+    "hinweise-kenntnisnahme",
+    "hinweise-gesperrt-409",
+    "hinweise-alle-woerter",
+)
+ALL_WORDS_START = "await forgeState(page, jobId, hintsForged(ALL_WORDS));"
+ALL_WORDS_SHOT = "await hintShot(page, testInfo, 'hinweise-alle-woerter');"
+ALL_WORDS_NEEDLES = (
+    "await expect(kinds).toHaveCount(HINT_TYPES.length);",
+    "for (const [index, word] of HINT_TYPES.entries()) {",
+    "await expect(kinds.nth(index)).toHaveText(translated(testInfo, HINT_LABELS[word]));",
+    "await expectHintRows(page, testInfo, ALL_WORDS);",
+)
+ALL_WORDS_LIST = "const ALL_WORDS: ForgedHint[] = HINT_TYPES.map("
+FORGED_HINT_FIELDS = ("hints: forged.hints ?? [],", "hintsAcknowledged: forged.hintsAcknowledged ?? false,")
+
+
+def backend_hint_words() -> list[str]:
+    return [word.value for word in HintType]
+
+
+def spec_hint_labels(spec: str) -> list[tuple[str, str]] | None:
+    """The pairs of HINT_LABELS in review.spec.ts, in order, or None without the table."""
+    match = re.search(r"const HINT_LABELS\b[^=]*=\s*\{(.*?)^\};", spec, re.DOTALL | re.MULTILINE)
+    if match is None:
+        return None
+    return re.findall(rf"^\t(\w+): {QUOTED},$", match.group(1), re.MULTILINE)
+
+
+def vue_hint_labels(hint_words: str) -> dict[str, str]:
+    return dict(re.findall(rf"^\t\t(\w+): t\('pii_redaction', {QUOTED}\),$", hint_words, re.MULTILINE))
+
+
+def hint_word_problems(helpers: str, spec: str, hint_words: str, catalogues: dict[str, dict[str, str]]) -> list[str]:
+    problems = []
+    words = backend_hint_words()
+    if ts_list(helpers, "HINT_TYPES") != words:
+        problems.append("HINT_TYPES in helpers.ts differs from HintType of index/model.py")
+    if not re.search(r"inList\(HINT_TYPES, hint\.type, 'hint word'\);", helpers):
+        problems.append("a forged hint is not checked against HINT_TYPES")
+    if "checkHints(forged.hints, forged.status);" not in helpers:
+        problems.append("checkForged does not check the hints")
+    problems += [f"forgeState does not carry {field}" for field in FORGED_HINT_FIELDS if field not in helpers]
+    pairs = spec_hint_labels(spec)
+    if pairs is None:
+        return [*problems, "review.spec.ts has no HINT_LABELS"]
+    if [word for word, _ in pairs] != words:
+        problems.append("HINT_LABELS does not name every word of HintType once, in its order")
+    shown = vue_hint_labels(hint_words)
+    for word, label in pairs:
+        if shown.get(word) != label:
+            problems.append(f"HINT_LABELS[{word}] differs from hintLabel() in hintWords.ts")
+        problems += [
+            f"{name} has no translation of {label!r}" for name, table in catalogues.items() if not table.get(label)
+        ]
+    if ALL_WORDS_LIST not in spec:
+        problems.append("ALL_WORDS is not built from HINT_TYPES")
+    start = spec.find(ALL_WORDS_START)
+    end = spec.find(ALL_WORDS_SHOT)
+    block = spec[start:end] if -1 < start < end else ""
+    if not block:
+        problems.append("the state hinweise-alle-woerter is not forged from ALL_WORDS before its picture")
+    problems += [f"hinweise-alle-woerter lacks {needle}" for needle in ALL_WORDS_NEEDLES if needle not in block]
+    return problems
+
+
+def stage_text_problems(spec: str, vue: str) -> list[str]:
+    """STAGE_TEXTS of the spec holds the line of each index stage as line() in the Vue shows it."""
+    problems = []
+    for stage in ("indexing", "reading_images"):
+        listed = re.search(rf"^\t{stage}: \[{QUOTED}, {QUOTED}\],$", spec, re.MULTILINE)
+        shown = re.search(
+            rf"case '{stage}':\s*return \{{ title: t\('pii_redaction', {QUOTED}\), "
+            rf"text: t\('pii_redaction', {QUOTED}\) \}}",
+            vue,
+        )
+        if listed is None or shown is None or listed.groups() != shown.groups():
+            problems.append(f"STAGE_TEXTS[{stage}] differs from line() in ReviewPlaceholder.vue")
+        if f"await expectStageLine(page, testInfo, STAGE_TEXTS.{stage});" not in spec:
+            problems.append(f"the state lauf-{stage} does not check its line")
     return problems
 
 
@@ -529,6 +634,19 @@ def test_every_forged_refusal_asserts_its_sentences() -> None:
 
 def test_translated_is_defined_once_and_imported() -> None:
     assert translated_problems({**specs(), "helpers.ts": read("helpers.ts")}) == []
+
+
+def test_the_hint_words_labels_and_index_stages_hold() -> None:
+    helpers = read("helpers.ts")
+    spec = read("review.spec.ts")
+    assert hint_word_problems(helpers, spec, HINT_WORDS_TS.read_text(encoding="utf-8"), catalogues()) == []
+    assert stage_text_problems(spec, VUE_REVIEW.read_text(encoding="utf-8")) == []
+    # Positive control, counted: 26 words in all four places, 5 hint states.
+    assert len(backend_hint_words()) == 26
+    assert len(ts_list(helpers, "HINT_TYPES")) == 26
+    assert len(spec_hint_labels(spec) or []) == 26
+    assert len(vue_hint_labels(HINT_WORDS_TS.read_text(encoding="utf-8"))) == 26
+    assert all(f"'{state}'" in spec for state in HINT_STATES_03)
 
 
 def test_the_limit_toast_asserts_its_sentence_and_not_the_general_one() -> None:
@@ -701,6 +819,77 @@ def test_self_refusal_text_check_finds_a_cut_table() -> None:
     ]
     no_absent = spec.replace("translated(testInfo, absent)", "absent")
     assert refusal_text_problems(no_absent, vue, table) == ["expectOneHint lacks translated(testInfo, absent)"]
+
+
+def test_self_grid_check_finds_a_missing_hint_state_and_index_failed() -> None:
+    texts = specs()
+    spec = texts["review.spec.ts"]
+    texts["review.spec.ts"] = spec.replace("'hinweise-sprung'", "'x'").replace("\t'index_failed',\n", "")
+    assert texts["review.spec.ts"] != spec
+    problems = grid_problems(texts)
+    assert "state pruefseite/hinweise-sprung is missing in review.spec.ts" in problems
+    assert "state pruefseite/lauf-indexing is missing in review.spec.ts" not in problems
+    # index_failed still stands in REFUSAL_TEXTS, so only the list entry went.
+    assert "index_failed is missing in review.spec.ts" not in problems
+    no_reason = {**texts, "review.spec.ts": texts["review.spec.ts"].replace("index_failed", "x")}
+    assert "index_failed is missing in review.spec.ts" in grid_problems(no_reason)
+
+
+def test_self_hint_word_check_finds_a_cut_list_and_a_missing_word() -> None:
+    helpers = read("helpers.ts")
+    spec = read("review.spec.ts")
+    hint_words = HINT_WORDS_TS.read_text(encoding="utf-8")
+    table = catalogues()
+    short = helpers.replace("\t'ocr_low_resolution',\n] as const;", "] as const;")
+    assert short != helpers
+    assert hint_word_problems(short, spec, hint_words, table) == [
+        "HINT_TYPES in helpers.ts differs from HintType of index/model.py"
+    ]
+    unchecked = helpers.replace("inList(HINT_TYPES, hint.type, 'hint word');", "")
+    assert hint_word_problems(unchecked, spec, hint_words, table) == ["a forged hint is not checked against HINT_TYPES"]
+    dropped = helpers.replace("hintsAcknowledged: forged.hintsAcknowledged ?? false,", "")
+    assert hint_word_problems(dropped, spec, hint_words, table) == [
+        "forgeState does not carry hintsAcknowledged: forged.hintsAcknowledged ?? false,"
+    ]
+    cut = re.sub(r"^\tfield_code: '[^']*',\n", "", spec, flags=re.MULTILINE)
+    assert cut != spec
+    assert hint_word_problems(helpers, cut, hint_words, table) == [
+        "HINT_LABELS does not name every word of HintType once, in its order"
+    ]
+    reworded = spec.replace("\tbookmarks: 'Bookmarks',", "\tbookmarks: 'Bookmark list',")
+    assert reworded != spec
+    assert hint_word_problems(helpers, reworded, hint_words, table) == [
+        "HINT_LABELS[bookmarks] differs from hintLabel() in hintWords.ts",
+        "de_DE.json has no translation of 'Bookmark list'",
+        "fr.json has no translation of 'Bookmark list'",
+        "de.json has no translation of 'Bookmark list'",
+    ]
+    no_loop = spec.replace(ALL_WORDS_NEEDLES[2], "")
+    assert hint_word_problems(helpers, no_loop, hint_words, table) == [
+        f"hinweise-alle-woerter lacks {ALL_WORDS_NEEDLES[2]}"
+    ]
+    no_state = spec.replace(ALL_WORDS_SHOT, "")
+    assert "the state hinweise-alle-woerter is not forged from ALL_WORDS before its picture" in hint_word_problems(
+        helpers, no_state, hint_words, table
+    )
+    missing_key = {name: {k: v for k, v in entries.items() if k != "Field codes"} for name, entries in table.items()}
+    assert hint_word_problems(helpers, spec, hint_words, missing_key) == [
+        "de_DE.json has no translation of 'Field codes'",
+        "fr.json has no translation of 'Field codes'",
+        "de.json has no translation of 'Field codes'",
+    ]
+
+
+def test_self_stage_text_check_finds_a_reworded_line_and_a_missing_check() -> None:
+    spec = read("review.spec.ts")
+    vue = VUE_REVIEW.read_text(encoding="utf-8")
+    reworded = spec.replace("'Pages with images take longer.'", "'Pages with images take a while.'")
+    assert reworded != spec
+    assert stage_text_problems(reworded, vue) == [
+        "STAGE_TEXTS[reading_images] differs from line() in ReviewPlaceholder.vue"
+    ]
+    unchecked = spec.replace("await expectStageLine(page, testInfo, STAGE_TEXTS.indexing);", "")
+    assert stage_text_problems(unchecked, vue) == ["the state lauf-indexing does not check its line"]
 
 
 def test_self_translated_check_finds_a_second_definition_and_a_missing_import() -> None:
