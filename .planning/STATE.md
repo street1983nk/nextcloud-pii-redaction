@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 03-06-PLAN.md
-last_updated: "2026-12-16T11:30:00.000Z"
-last_activity: "2026-12-16: 03-06 komplett, lokal committet, kein Push"
+stopped_at: Completed 03-08-PLAN.md
+last_updated: "2026-12-16T13:00:00.000Z"
+last_activity: "2026-12-16: 03-08 komplett, lokal committet, kein Push"
 progress:
   total_phases: 15
   completed_phases: 2
   total_plans: 80
-  completed_plans: 68
+  completed_plans: 69
   percent: 13
 ---
 
@@ -26,9 +26,9 @@ See: .planning/PROJECT.md (updated 2026-11-07)
 ## Current Position
 
 Phase: 3 of 15 (Positionsindex und Dokumentmodell)
-Plan: 7 of 18 in current phase (03-01 bis 03-06 abgeschlossen)
-Status: Ready to execute; 03-06 komplett: office.py (office_units mit Anker auf das Original über alle Teile, Rundweg belegt; office_hints für comments, tracked_changes, document_properties, embedded_object, alt_text, field_code, hidden_part ohne Text und Lage). DOC-03 bleibt offen bis zum Phasenabschluss. Nächster Schritt: 03-07.
-Last activity: 2026-12-16: 03-06 komplett, lokal committet, kein Push
+Plan: 7 of 18 in current phase (03-01 bis 03-06 und 03-08 abgeschlossen, 03-07 offen)
+Status: Ready to execute; 03-08 komplett: HintType.php im Gleichstand mit index/model.py, Stage indexing/reading_images und Reason index_failed beidseitig, Tabelle pii_job_hints (Migration Version000300), JobHintMapper (insertForJob ersetzt), ackReview prüft die Pflicht-Hinweisliste (400 ohne Zustandswechsel), JobService::recordHints und hintsAcknowledged. phpunit, php -l und Migration erst in php.yml (03-17). Bis 03-13 antwortet die PHP-App auf review-acks ohne hints mit 400: kein Push dazwischen. DOC-03 bleibt offen bis zum Phasenabschluss. Nächster Schritt: 03-07.
+Last activity: 2026-12-16: 03-08 komplett, lokal committet, kein Push
 
 Progress: [████████░░] 85%
 
@@ -88,6 +88,7 @@ Progress: [████████░░] 85%
 | Phase 03 P04 | 15 min | 2 tasks | 7 files |
 | Phase 03 P05 | ca. 45 min | 1 tasks | 4 files |
 | Phase 03 P06 | ca. 60 min | 2 tasks | 2 files |
+| Phase 03 P08 | ca. 75 min | 3 tasks | 18 files |
 
 ## Accumulated Context
 
@@ -157,6 +158,9 @@ Recent decisions affecting current work:
 - [Phase 03-06]: DOCX/ODT-Anker auf das Original; XmlUnit.elements = Position in element_table(root) (list(root.iter())), für tail-Zeichen das Elternelement; synthetische Zeichen und Zeilengrenzen mit offset None
 - [Phase 03-06]: Unbekannte XML-Teile (auch per Markup-Erkennung) werden gelesen, ein nicht parsbarer beendet den Lauf; in fremden Namensräumen geht jeder Attributwert in den Strom
 - [Phase 03-06]: CLASS_HINTS bestätigt (sdt alias/tag und ODF-Feldwerte als field_code, bedingter Text nur falscher Zweig als hidden_text in 03-07); document_properties zählt auch Freitextfelder, hidden_part zählt Vorschaubilder und Teile ohne Beziehung
+- [Phase 03-08]: hintsAcknowledged prüft wie im Plan 'nicht vor' (Haken-Zeit >= created_at der aktuellen Liste); true ohne Hinweise; insertForJob ersetzt immer, auch durch eine leere Liste
+- [Phase 03-08]: Hinweise reisen im ack(review) als Pflichtfeld; Prüfung als Ganzes vor jedem Zustandswechsel; Löschen von pii_job_hints nur in ForJob-Methoden (Tor in test_php_gates.py)
+- [Phase 03-08]: Kein Versionssprung in info.xml in diesem Plan; der Release muss die Version anheben, sonst läuft Version000300 auf Installationen aus Phase 1/2 nicht
 
 ### Pending Todos
 
@@ -180,9 +184,9 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-12-16T11:30:00.000Z
-Stopped at: Completed 03-06-PLAN.md
-Resume file: .planning/phases/03-positionsindex-und-dokumentmodell/03-06-SUMMARY.md
+Last session: 2026-12-16T13:00:00.000Z
+Stopped at: Completed 03-08-PLAN.md
+Resume file: .planning/phases/03-positionsindex-und-dokumentmodell/03-08-SUMMARY.md
 
 ## Quick Tasks Completed
 
