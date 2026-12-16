@@ -93,6 +93,49 @@ export type JobStatus = (typeof STATUSES)[number];
 export type JobStage = (typeof STAGES)[number];
 export type JobReason = (typeof REASONS)[number];
 
+// The closed list of hint words (plan 03-16, D-03-01): HintType of
+// backend/src/pii_redaction_backend/index/model.py, in its order. A forged
+// hint carries one of these words only; the contract test compares the list
+// with the backend enum value by value.
+export const HINT_TYPES = [
+	'offpage_text',
+	'invisible_text',
+	'transparent_text',
+	'white_text',
+	'covered_text',
+	'tiny_text',
+	'hidden_layer',
+	'actualtext_differs',
+	'annotation_text',
+	'form_field',
+	'attachment',
+	'older_revision',
+	'bookmarks',
+	'document_properties',
+	'xmp_metadata',
+	'hidden_text',
+	'unused_header_footer',
+	'comments',
+	'tracked_changes',
+	'embedded_object',
+	'alt_text',
+	'field_code',
+	'hidden_part',
+	'image_text_ocr',
+	'image_text_unread',
+	'ocr_low_resolution',
+] as const;
+export type HintWord = (typeof HINT_TYPES)[number];
+
+/** The denominator of a hint rectangle (RECT_SCALE of index/model.py and hintWords.ts). */
+export const RECT_SCALE = 10000;
+
+/**
+ * One hint in the form of the status answer and the start state (type, page,
+ * rect, count): kind and position only, never content (T-03-05).
+ */
+export type ForgedHint = { type: HintWord; page: number | null; rect: [number, number, number, number] | null; count: number };
+
 // -- users --------------------------------------------------------------------
 
 export type User = { name: string; password: string };
@@ -139,22 +182,58 @@ export const CATALOGUES = { de: 'de_DE', fr: 'fr', 'de-du': 'de' } as const;
  * ships. No sentence is written down here a second time, and a missing or
  * untranslated entry fails instead of passing as English. The one definition
  * of the suite (L-02-18): every spec imports it from here.
+ *
+ * sameAsSource admits an entry that equals its source, for the few released
+ * sentences that read the same in a language ("Page %s" in French, 03-TEXTS.md
+ * Gruppe 1); the entry still has to be in the catalogue.
  */
-export function translated(testInfo: TestInfo, source: string): string {
+export function translated(testInfo: TestInfo, source: string, options: { sameAsSource?: boolean } = {}): string {
 	const lang = language(testInfo);
 	if (lang === 'en') {
 		return source;
 	}
+	const text = catalogue(lang).translations?.[source];
+	if (typeof text !== 'string' || text === '' || (text === source && options.sameAsSource !== true)) {
+		throw new Error(`the catalogue ${CATALOGUES[lang]} has no translation of: ${source}`);
+	}
+	return text;
+}
+
+type Catalogue = { translations?: Record<string, unknown>; pluralForm?: unknown };
+
+/** The catalogue the server of this run ships for one language. */
+function catalogue(lang: keyof typeof CATALOGUES): Catalogue {
 	const root = process.env.NC_ROOT;
 	if (root === undefined || root === '') {
 		throw new Error('NC_ROOT is not set; the catalogues are read from the installed app');
 	}
-	const catalogue = JSON.parse(readFileSync(`${root}/apps/pii_redaction/l10n/${CATALOGUES[lang]}.json`, 'utf8')) as { translations?: Record<string, unknown> };
-	const text = catalogue.translations?.[source];
-	if (typeof text !== 'string' || text === '' || text === source) {
-		throw new Error(`the catalogue ${CATALOGUES[lang]} has no translation of: ${source}`);
+	return JSON.parse(readFileSync(`${root}/apps/pii_redaction/l10n/${CATALOGUES[lang]}.json`, 'utf8')) as Catalogue;
+}
+
+// The two plural rules of the shipped catalogues; any other rule fails
+// instead of picking a form by guess.
+const PLURAL_RULES: Record<string, (count: number) => number> = {
+	'nplurals=2; plural=(n != 1);': (count) => (count !== 1 ? 1 : 0),
+	'nplurals=2; plural=(n > 1);': (count) => (count > 1 ? 1 : 0),
+};
+
+/**
+ * A sentence of n() as the user of the project reads it for one count: the
+ * English source pair, or the form the catalogue holds under its key
+ * _singular_::_plural_, with %n replaced by the count.
+ */
+export function translatedPlural(testInfo: TestInfo, singular: string, plural: string, count: number): string {
+	const lang = language(testInfo);
+	if (lang === 'en') {
+		return (count === 1 ? singular : plural).replace('%n', String(count));
 	}
-	return text;
+	const shipped = catalogue(lang);
+	const forms = shipped.translations?.[`_${singular}_::_${plural}_`];
+	const rule = PLURAL_RULES[String(shipped.pluralForm)];
+	if (!Array.isArray(forms) || forms.length !== 2 || forms.some((form) => typeof form !== 'string' || form === '') || rule === undefined) {
+		throw new Error(`the catalogue ${CATALOGUES[lang]} has no plural of: ${singular}`);
+	}
+	return (forms[rule(count)] as string).replace('%n', String(count));
 }
 
 /** Checks that need no picture per project run once, in en-w1280-light. */
@@ -596,12 +675,58 @@ export type Forged = {
 	// Hints of the ready state (L-02-18): plain booleans, so no closed list.
 	macrosRemoved?: boolean;
 	ownerProtectionDropped?: boolean;
+	// Plan 03-16 (D-03-01): the hints of the ready state and their
+	// acknowledgment; empty and false unless a state sets them.
+	hints?: ForgedHint[];
+	hintsAcknowledged?: boolean;
 };
+
+function wholeIn(value: unknown, min: number, max: number): boolean {
+	return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+}
+
+/**
+ * Every forged hint is one the page shows: a word of HINT_TYPES, a page of at
+ * least 1 or null, a rectangle of four whole numbers in 0..RECT_SCALE with
+ * x0 <= x1 and y0 <= y1 on a page or null, a count of at least 1. parseHints
+ * in hintWords.ts drops anything else without a word, so a forged hint
+ * outside this form would leave a row out of the picture unnoticed.
+ */
+function checkHints(hints: unknown, status: unknown): void {
+	if (hints === undefined) {
+		return;
+	}
+	if (!Array.isArray(hints)) {
+		throw new Error('forged hints are not a list');
+	}
+	if (hints.length > 0 && status !== 'review') {
+		throw new Error(`hints in status ${String(status)}: the server sends them in review only`);
+	}
+	for (const hint of hints as ForgedHint[]) {
+		inList(HINT_TYPES, hint.type, 'hint word');
+		if (hint.type === undefined || hint.type === null) {
+			throw new Error('a forged hint has no word');
+		}
+		if (!wholeIn(hint.count, 1, Number.MAX_SAFE_INTEGER)) {
+			throw new Error(`hint ${hint.type} has the count ${String(hint.count)}`);
+		}
+		if (hint.page !== null && !wholeIn(hint.page, 1, Number.MAX_SAFE_INTEGER)) {
+			throw new Error(`hint ${hint.type} has the page ${String(hint.page)}`);
+		}
+		if (hint.rect !== null) {
+			const [x0, y0, x1, y1] = hint.rect;
+			if (hint.page === null || hint.rect.length !== 4 || !hint.rect.every((value) => wholeIn(value, 0, RECT_SCALE)) || x0 > x1 || y0 > y1) {
+				throw new Error(`hint ${hint.type} has a rectangle the page drops`);
+			}
+		}
+	}
+}
 
 function checkForged(forged: Forged): void {
 	inList(STATUSES, forged.status, 'status');
 	inList(STAGES, forged.stage, 'stage');
 	inList(REASONS, forged.reason, 'reason');
+	checkHints(forged.hints, forged.status);
 }
 
 function decodeBase64Utf8(value: string): string {
@@ -645,6 +770,8 @@ export async function forgeState(page: Page, jobId: number, forged: Forged): Pro
 		backendReady: forged.backendReady ?? true,
 		macrosRemoved: forged.macrosRemoved ?? false,
 		ownerProtectionDropped: forged.ownerProtectionDropped ?? false,
+		hints: forged.hints ?? [],
+		hintsAcknowledged: forged.hintsAcknowledged ?? false,
 	};
 	await page.route(new RegExp(`/apps/pii_redaction/review/${jobId}(\\?.*)?$`), async (route) => {
 		const response = await route.fetch();
@@ -668,6 +795,7 @@ export async function forgeStatus(page: Page, jobId: number, fields: Record<stri
 		inList(STATUSES, fields.status as string, 'status');
 		inList(STAGES, fields.stage as string | null, 'stage');
 		inList(REASONS, fields.reason as string | null, 'reason');
+		checkHints(fields.hints, fields.status);
 	}
 	await page.route(new RegExp(`/apps/pii_redaction/api/v1/jobs/${jobId}$`), async (route) => {
 		if (typeof fields === 'number') {
@@ -901,18 +1029,91 @@ export async function ready(page: Page): Promise<void> {
 }
 
 /**
+ * A neutral page image without any content (T-03-42): one flat light grey
+ * area of the given size, drawn by the browser of the test, as PNG bytes.
+ */
+export async function neutralPng(page: Page, width: number, height: number): Promise<Uint8Array> {
+	const encoded = await page.evaluate(
+		([w, h]) => {
+			const canvas = document.createElement('canvas');
+			canvas.width = w;
+			canvas.height = h;
+			const context = canvas.getContext('2d');
+			if (context === null) {
+				throw new Error('no 2d context for the neutral page image');
+			}
+			context.fillStyle = '#eeeeee';
+			context.fillRect(0, 0, w, h);
+			return canvas.toDataURL('image/png').split(',')[1];
+		},
+		[width, height] as const,
+	);
+	const bytes = Uint8Array.from(atob(encoded), (char) => char.charCodeAt(0));
+	expect(Array.from(bytes.subarray(0, PNG_MAGIC.length))).toEqual(PNG_MAGIC);
+	return bytes;
+}
+
+/** Answers one page image of a job with fixed PNG bytes, private and no-store like the server. */
+export async function forgePageImage(page: Page, jobId: number, pageNumber: number, png: Uint8Array): Promise<void> {
+	await page.route(new RegExp(`/apps/pii_redaction/review/${jobId}/page/${pageNumber}(\\?.*)?$`), (route) =>
+		route.fulfill({
+			status: 200,
+			contentType: 'image/png',
+			headers: { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' },
+			body: rawBody(png) as never,
+		}),
+	);
+}
+
+/** How far the review area scrolls past its own height (0 when all of it shows). */
+async function reviewOverflow(page: Page): Promise<number> {
+	return page.evaluate(() => {
+		const area = document.getElementById('pii-review');
+		return area === null ? 0 : area.scrollHeight - area.clientHeight;
+	});
+}
+
+/**
  * One picture per project, surface and state:
  * screenshots/<project>__<surface>__<state>.png.
+ *
+ * From Nextcloud 33 on, #content is fixed to the window and the review page
+ * scrolls inside #pii-review, so a full page picture holds the first screen
+ * only (owner lesson: section picture with a fitted viewport, never full
+ * page alone). The viewport grows by what the review area scrolls, until all
+ * of it shows, and returns to its size after the picture. Every element in
+ * inPicture must then lie inside the picture, or the test fails by name.
  */
-export async function screenshot(page: Page, surface: string, state: string, testInfo: TestInfo): Promise<void> {
+export async function screenshot(page: Page, surface: string, state: string, testInfo: TestInfo, inPicture: Locator[] = []): Promise<void> {
 	await ready(page);
-	await page.screenshot({
-		path: `screenshots/${testInfo.project.name}__${surface}__${state}.png`,
-		fullPage: true,
-		animations: 'disabled',
-		caret: 'hide',
-		mask: [spinners(page)],
-	});
+	const viewport = page.viewportSize();
+	const extra = await reviewOverflow(page);
+	if (viewport !== null && extra > 0) {
+		await page.setViewportSize({ width: viewport.width, height: viewport.height + extra });
+		await expect.poll(() => reviewOverflow(page), { message: 'the review area fits the grown viewport' }).toBeLessThanOrEqual(0);
+	}
+	try {
+		const height = page.viewportSize()?.height ?? 0;
+		for (const target of inPicture) {
+			await expect(target).toBeVisible();
+			const box = await target.boundingBox();
+			expect(box, 'element of the picture has a box').not.toBeNull();
+			const shown = box as { y: number; height: number };
+			expect(shown.y, 'top edge of the element inside the picture').toBeGreaterThanOrEqual(0);
+			expect(shown.y + shown.height, 'bottom edge of the element inside the picture').toBeLessThanOrEqual(height);
+		}
+		await page.screenshot({
+			path: `screenshots/${testInfo.project.name}__${surface}__${state}.png`,
+			fullPage: true,
+			animations: 'disabled',
+			caret: 'hide',
+			mask: [spinners(page)],
+		});
+	} finally {
+		if (viewport !== null && extra > 0) {
+			await page.setViewportSize(viewport);
+		}
+	}
 }
 
 // -- toasts -----------------------------------------------------------------------

@@ -36,8 +36,10 @@ import {
 	CANARY,
 	DOCX,
 	FILE_STEMS,
+	HINT_TYPES,
 	ODT,
 	PDF,
+	RECT_SCALE,
 	RESPONSE_TIMEOUT,
 	baseJob,
 	color,
@@ -48,6 +50,7 @@ import {
 	davPut,
 	fileId,
 	fixture,
+	forgePageImage,
 	forgeState,
 	forgeStatus,
 	gap,
@@ -58,6 +61,7 @@ import {
 	jobStatus,
 	language,
 	login,
+	neutralPng,
 	occ,
 	projectUser,
 	renderFirstPage,
@@ -71,12 +75,15 @@ import {
 	startJob,
 	textContrast,
 	translated,
+	translatedPlural,
 	unshare,
 	upload,
 	users,
 	waitFor,
 	workFolder,
 	type Forged,
+	type ForgedHint,
+	type HintWord,
 	type User,
 } from './helpers';
 
@@ -160,6 +167,9 @@ const FAILURE_REASONS = [
 	// L-02-09: a failure, not a refusal, but with a card of its own, so its
 	// sentences stand in REFUSAL_TEXTS too.
 	'protection_broken',
+	// Plan 03-08/03-16: the index child failed after the start, a card of its
+	// own (03-TEXTS.md Gruppe 5), so its sentences stand in REFUSAL_TEXTS too.
+	'index_failed',
 ] as const;
 
 // The refusals of the pre-check that are forged (L-02-18). wrong_type is not
@@ -177,8 +187,8 @@ const REFUSAL_REASONS = [
 
 // Title and remedy of each card as released in 02-TEXTS.md. The English source
 // is the key of the catalogue, so translated() finds the sentence the user of
-// the project reads; the eight refusals plus protection_broken, no more and no
-// fewer (test_playwright_contract.py).
+// the project reads; the eight refusals plus protection_broken and
+// index_failed, no more and no fewer (test_playwright_contract.py).
 const REFUSAL_TEXTS: Record<string, [string, string]> = {
 	encrypted_pdf: ['The PDF is password-protected', 'Remove the password and analyse the file again.'],
 	encrypted_document: ['The document is password-protected', 'Save it without a password and analyse the file again.'],
@@ -195,6 +205,7 @@ const REFUSAL_TEXTS: Record<string, [string, string]> = {
 		'The analysis is not possible right now',
 		'A protection for the analysis could not be started. Tell your administrators and analyse the file again afterwards.',
 	],
+	index_failed: ['The document could not be read completely', 'Analyse the file again. If it persists, tell your administrators.'],
 };
 
 /**
@@ -236,6 +247,19 @@ function expectOneHint(shown: string, absent: string): (page: Page, testInfo: Te
 	};
 }
 
+// Title and text of the stage lines of the index (03-TEXTS.md Gruppe 4).
+const STAGE_TEXTS = {
+	indexing: ['Reading the document', 'Text and positions are recorded, including content that is not visible.'],
+	reading_images: ['Reading text in images', 'Pages with images take longer.'],
+} as const;
+
+/** The status line shows the title and text of its stage, never the fallback line. */
+async function expectStageLine(page: Page, testInfo: TestInfo, [title, text]: readonly [string, string]): Promise<void> {
+	await expect(page.locator(`${STATE} .pii-line__title`)).toHaveText(translated(testInfo, title));
+	await expect(page.locator(`${STATE} .pii-line__text`)).toHaveText(translated(testInfo, text));
+	await expect(page.locator(`${STATE} .pii-line__title`)).not.toHaveText(translated(testInfo, 'Analysis is starting'));
+}
+
 // render_timeout only arises in the soffice step (DOCX/ODT), and its card asks
 // for a PDF, so its state runs on the DOCX fixture (owner 29.11.2026); every
 // other reason stays on the PDF base job.
@@ -262,6 +286,28 @@ const FORGED: ForgedShot[] = [
 		forged: { status: 'analyzing', stage: 'rendering', pagesDone: 1, pagesTotal: 2 },
 		check: async (page) => {
 			await expect(page.locator('#pii-review [role="progressbar"], #pii-review progress').first()).toBeVisible();
+		},
+	},
+	// Plan 03-16 (03-TEXTS.md Gruppe 4): the two stages of the index. indexing
+	// has no counter (plan 03-13), reading_images counts pages with images.
+	{
+		state: 'lauf-indexing',
+		forged: { status: 'analyzing', stage: 'indexing' },
+		check: async (page, testInfo) => {
+			await expectStageLine(page, testInfo, STAGE_TEXTS.indexing);
+			await expect(page.locator('#pii-review .pii-review__progress')).toHaveCount(0);
+		},
+	},
+	{
+		state: 'lauf-reading_images',
+		forged: { status: 'analyzing', stage: 'reading_images', pagesDone: 3, pagesTotal: 7 },
+		check: async (page, testInfo) => {
+			await expectStageLine(page, testInfo, STAGE_TEXTS.reading_images);
+			await expect(page.locator('#pii-review [role="progressbar"], #pii-review progress').first()).toBeVisible();
+			const counter = page.locator('#pii-review .pii-review__counter');
+			await expect(counter).toHaveText(translated(testInfo, '%1$s of %2$s pages with images').replace('%1$s', '3').replace('%2$s', '7'));
+			// Not the counter of the page images: here m is not the page count.
+			await expect(counter).not.toHaveText(translated(testInfo, '%1$s of %2$s pages').replace('%1$s', '3').replace('%2$s', '7'));
 		},
 	},
 	...FAILURE_REASONS.map((reason) => ({
@@ -337,6 +383,279 @@ test('Prüfseite: Warteschlange, Lauf, Fehlgründe, Ablehnungen, Hinweise und Ab
 		await expectNoCanary(page);
 		await screenshot(page, 'pruefseite', shot.state, testInfo);
 	}
+});
+
+// -- content the page image does not show (plan 03-16, D-03-01) ----------------
+//
+// Forged on the PDF base job like the states above; the real path of hints,
+// acknowledgment and refusal is ci/hints.sh (plan 03-15, UI-SPEC readiness
+// rule 5). Each state asserts its sentences against the shipped catalogue,
+// every word of the closed list included, so a missing key or a dropped row
+// fails here instead of passing as a picture.
+
+// The label of each word as released in 03-TEXTS.md Gruppe 3, English source
+// = catalogue key; the contract test compares it with hintLabel() in
+// php/src/hintWords.ts and with HINT_TYPES of helpers.ts.
+const HINT_LABELS: Record<HintWord, string> = {
+	offpage_text: 'Text outside the page area',
+	invisible_text: 'Invisible text',
+	transparent_text: 'Transparent text',
+	white_text: 'White text on a white background',
+	covered_text: 'Text covered by other content',
+	tiny_text: 'Text in tiny print',
+	hidden_layer: 'Text on a hidden layer',
+	actualtext_differs: 'Stored text differs from the displayed text',
+	annotation_text: 'Text in annotations',
+	form_field: 'Content of form fields',
+	attachment: 'Attached files',
+	older_revision: 'Earlier version of the document',
+	bookmarks: 'Bookmarks',
+	document_properties: 'Document properties such as author or company',
+	xmp_metadata: 'Embedded metadata',
+	hidden_text: 'Text formatted as hidden',
+	unused_header_footer: 'Unused header or footer',
+	comments: 'Comments',
+	tracked_changes: 'Tracked changes',
+	embedded_object: 'Embedded objects',
+	alt_text: 'Alternative text of images',
+	field_code: 'Field codes',
+	hidden_part: 'Document part that is not displayed',
+	image_text_ocr: 'Text read from images',
+	image_text_unread: 'Images whose text could not be read',
+	ocr_low_resolution: 'Images with too low a resolution for reliable reading',
+};
+
+// Six hints: with page and area (a jump each), with a page but no area, without
+// a page position, over three pages. The second one is the jump target.
+const HINTS: ForgedHint[] = [
+	{ type: 'white_text', page: 1, rect: [1200, 2000, 6000, 2600], count: 2 },
+	{ type: 'covered_text', page: 2, rect: [1500, 4000, 7000, 4800], count: 1 },
+	{ type: 'tiny_text', page: 3, rect: [500, 9000, 3000, 9400], count: 4 },
+	{ type: 'annotation_text', page: 3, rect: null, count: 2 },
+	{ type: 'document_properties', page: null, rect: null, count: 1 },
+	{ type: 'image_text_ocr', page: 2, rect: [6000, 1000, 9000, 3000], count: 1 },
+];
+const JUMP_INDEX = 1;
+const HINT_PAGES = 3;
+// Every word once, in the order of the closed list, with counts 1 to 3 so both
+// plural forms show; no page, so no jump (one picture with the whole list).
+const ALL_WORDS: ForgedHint[] = HINT_TYPES.map((type, index) => ({ type, page: null, rect: null, count: (index % 3) + 1 }));
+
+const HINTS_SECTION = '#pii-review .pii-hints';
+const ACK_LABEL = 'Not visible content reviewed';
+const LOCK_SENTENCE = 'Review the content that is not visible first.';
+const REFUSED_REMEDY = 'The content that is not visible has not been reviewed yet. Tick the box and create the copy again.';
+
+function hintsForged(hints: ForgedHint[], hintsAcknowledged = false): Forged {
+	return { status: 'review', pagesDone: HINT_PAGES, pagesTotal: HINT_PAGES, hints, hintsAcknowledged };
+}
+
+/** The page label of the review page for page n (03-TEXTS.md Gruppe 6). */
+function pageLabel(testInfo: TestInfo, shown: number, total: number): string {
+	return translated(testInfo, 'Page %1$s of %2$s').replace('%1$s', String(shown)).replace('%2$s', String(total));
+}
+
+/**
+ * The section shows heading, intro and one row per hint in order: the label
+ * of the word, the position (page or none) and the count, each against the
+ * catalogue, and a jump exactly on the rows with an area on a page.
+ */
+async function expectHintRows(page: Page, testInfo: TestInfo, hints: ForgedHint[]): Promise<void> {
+	const section = page.locator(HINTS_SECTION);
+	await expect(section).toHaveCount(1);
+	await expect(section.locator('h3')).toHaveText(translated(testInfo, 'Not visible content'));
+	await expect(section.locator('.pii-hints__intro')).toHaveText(
+		translated(testInfo, 'The document contains content that the page image does not show. Only its kind and position are listed, never the content itself.'),
+	);
+	const rows = section.locator('.pii-hints__item');
+	await expect(rows).toHaveCount(hints.length);
+	for (const [index, hint] of hints.entries()) {
+		const row = rows.nth(index);
+		await expect(row.locator('.pii-hints__kind')).toHaveText(translated(testInfo, HINT_LABELS[hint.type]));
+		await expect(row.locator('.pii-hints__where')).toHaveText(
+			hint.page === null ? translated(testInfo, 'No page position') : translated(testInfo, 'Page %s', { sameAsSource: true }).replace('%s', String(hint.page)),
+		);
+		await expect(row.locator('.pii-hints__count')).toHaveText(translatedPlural(testInfo, '%n occurrence', '%n occurrences', hint.count));
+		const jump = row.locator(`#pii-hint-jump-${index}`);
+		if (hint.page !== null && hint.rect !== null) {
+			await expect(jump).toHaveText(translated(testInfo, 'Show location'));
+		} else {
+			await expect(jump).toHaveCount(0);
+			await expect(row.getByRole('button')).toHaveCount(0);
+		}
+	}
+	await expect(section.getByRole('checkbox', { name: translated(testInfo, ACK_LABEL) })).toHaveCount(1);
+}
+
+/** The copy is locked with its sentence while the hints are not acknowledged. */
+async function expectCopyLocked(page: Page, testInfo: TestInfo): Promise<void> {
+	await expect(page.locator('#pii-placeholder')).toBeDisabled();
+	await expect(page.locator('#pii-placeholder-lock')).toHaveText(translated(testInfo, LOCK_SENTENCE));
+	await expect(page.locator('#pii-placeholder')).toHaveAttribute('aria-describedby', 'pii-placeholder-lock');
+}
+
+/** The picture of one hint state: the section and the copy button in the picture, no canary. */
+async function hintShot(page: Page, testInfo: TestInfo, state: string): Promise<void> {
+	await expectNoCanary(page);
+	await screenshot(page, 'pruefseite', state, testInfo, [page.locator(HINTS_SECTION), page.locator('#pii-placeholder')]);
+}
+
+test('Prüfseite: nicht sichtbare Inhalte, Sprung zur Fundstelle, Kenntnisnahme und Ablehnung', async ({ page }, testInfo) => {
+	const who = projectUser(testInfo);
+	const jobId = await baseJob(who, testInfo);
+	await login(page, who);
+
+	// Counter-check first: without hints there is no section, no lock sentence,
+	// and the copy is free without a tick.
+	await forgeState(page, jobId, hintsForged([]));
+	expect(await openReview(page, jobId)).toBe(200);
+	await expect(page.locator('#pii-placeholder')).toBeVisible();
+	await expect(page.locator(HINTS_SECTION)).toHaveCount(0);
+	await expect(page.locator('#pii-placeholder-lock')).toHaveCount(0);
+	await expect(page.locator('#pii-placeholder')).toBeEnabled();
+
+	// hinweise-liste: six hints, box open, copy locked.
+	await page.unrouteAll({ behavior: 'wait' });
+	await forgeState(page, jobId, hintsForged(HINTS));
+	// Page 2 is a neutral image without content, in a size of its own.
+	const pageTwo = await neutralPng(page, 800, 1000);
+	await forgePageImage(page, jobId, 2, pageTwo);
+	expect(await openReview(page, jobId)).toBe(200);
+	await expect(page.locator(STATE)).toBeEmpty();
+	await expectHintRows(page, testInfo, HINTS);
+	const box = page.locator(HINTS_SECTION).getByRole('checkbox', { name: translated(testInfo, ACK_LABEL) });
+	await expect(box).not.toBeChecked();
+	await expect(box).toBeEnabled();
+	await expectCopyLocked(page, testInfo);
+	await expect(page.locator('#pii-review .pii-review__mark')).toHaveCount(0);
+	await hintShot(page, testInfo, 'hinweise-liste');
+
+	// hinweise-sprung: the jump of the hint on page 2 shows page 2 with the mark.
+	const target = HINTS[JUMP_INDEX];
+	const image = page.locator('#pii-review img.pii-review__image');
+	const loaded = page.waitForResponse((response) => new URL(response.url()).pathname.endsWith(`/review/${jobId}/page/2`), { timeout: 30_000 });
+	await page.locator(`#pii-hint-jump-${JUMP_INDEX}`).click();
+	expect((await loaded).status()).toBe(200);
+	await expect(image).toHaveAttribute('src', new RegExp(`/review/${jobId}/page/2$`));
+	await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.complete && element.naturalWidth === 800)).toBe(true);
+	await expect(image).toHaveAttribute('alt', pageLabel(testInfo, 2, HINT_PAGES));
+	const caption = page.locator('#pii-review .pii-review__caption');
+	await expect(caption).toHaveText(pageLabel(testInfo, 2, HINT_PAGES));
+	await expect(caption).toBeFocused();
+	const mark = page.locator('#pii-review .pii-review__mark');
+	await expect(mark).toHaveCount(1);
+	await expect(mark).toBeVisible();
+	await expect(mark).toHaveAttribute('aria-label', translated(testInfo, 'Marked location of the hint'));
+	await expect(page.locator('#pii-review .pii-review__back')).toHaveText(translated(testInfo, 'Back to page 1'));
+	// The mark has to stand out from a page (WCAG 1.4.11, 3:1 for a graphic):
+	// against the neutral image of this test and against a white sheet. The
+	// page image is never inverted, so this holds in the dark themes too; the
+	// mark is two-toned (border plus a ring of the page ground) and one of the
+	// two tones has to reach 3:1.
+	const tones = await mark.evaluate((element) => {
+		const style = getComputedStyle(element);
+		return { border: style.borderTopColor, borderWidth: style.borderTopWidth, ring: style.outlineColor, ringWidth: style.outlineWidth, ringStyle: style.outlineStyle };
+	});
+	expect(Number.parseFloat(tones.borderWidth)).toBeGreaterThanOrEqual(2);
+	expect(tones.ringStyle).toBe('solid');
+	expect(Number.parseFloat(tones.ringWidth)).toBeGreaterThanOrEqual(2);
+	for (const sheet of ['#eeeeee', '#ffffff']) {
+		const best = Math.max(contrastRatio(tones.border, sheet), contrastRatio(tones.ring, sheet));
+		expect(best, `mark ${tones.border} with ring ${tones.ring} on ${sheet}`).toBeGreaterThanOrEqual(3);
+	}
+	// The mark sits where the rectangle says: its box in proportion to the
+	// image is rect / RECT_SCALE, within 1 percent (plan 03-16).
+	const imageBox = await image.boundingBox();
+	const markBox = await mark.boundingBox();
+	expect(imageBox).not.toBeNull();
+	expect(markBox).not.toBeNull();
+	const [x0, y0, x1, y1] = target.rect as [number, number, number, number];
+	const shown = imageBox as { x: number; y: number; width: number; height: number };
+	const marked = markBox as { x: number; y: number; width: number; height: number };
+	const measured = [
+		(marked.x - shown.x) / shown.width,
+		(marked.y - shown.y) / shown.height,
+		(marked.x + marked.width - shown.x) / shown.width,
+		(marked.y + marked.height - shown.y) / shown.height,
+	];
+	const wanted = [x0, y0, x1, y1].map((value) => value / RECT_SCALE);
+	for (const [index, value] of measured.entries()) {
+		expect(Math.abs(value - wanted[index]), `edge ${index} of the mark`).toBeLessThanOrEqual(0.01);
+	}
+	await expectNoCanary(page);
+	await screenshot(page, 'pruefseite', 'hinweise-sprung', testInfo, [image, mark, page.locator('#pii-review .pii-review__back')]);
+
+	// Counter-check of the jump: back to page 1 drops the mark, and the focus
+	// returns to the jump of the row.
+	await page.locator('#pii-review .pii-review__back').click();
+	await expect(mark).toHaveCount(0);
+	await expect(image).toHaveAttribute('src', new RegExp(`/review/${jobId}/page/1$`));
+	await expect(page.locator(`#pii-hint-jump-${JUMP_INDEX}`)).toBeFocused();
+
+	// hinweise-kenntnisnahme: the tick is stored (forged 200 on hints/seen),
+	// the box stays ticked and locked, the copy is free.
+	let seen = 0;
+	await page.route(new RegExp(`/apps/pii_redaction/review/${jobId}/hints/seen$`), async (route) => {
+		expect(route.request().method()).toBe('POST');
+		seen += 1;
+		await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Cache-Control': 'private, no-store' }, body: JSON.stringify({ hintsAcknowledged: true }) });
+	});
+	const stored = page.waitForResponse((response) => new URL(response.url()).pathname.endsWith(`/review/${jobId}/hints/seen`), { timeout: RESPONSE_TIMEOUT });
+	await page.locator(HINTS_SECTION).getByText(translated(testInfo, ACK_LABEL), { exact: true }).click();
+	expect((await stored).status()).toBe(200);
+	expect(seen).toBe(1);
+	await expect(box).toBeChecked();
+	await expect(box).toBeDisabled();
+	await expect(page.locator('#pii-placeholder')).toBeEnabled();
+	await expect(page.locator('#pii-placeholder-lock')).toHaveCount(0);
+	await expect(page.locator('#pii-placeholder')).not.toHaveAttribute('aria-describedby', /./);
+	await hintShot(page, testInfo, 'hinweise-kenntnisnahme');
+
+	// hinweise-gesperrt-409: the box was ticked on an earlier list, the server
+	// holds the copy (forged 409 hintsPending) and reports the list as not
+	// acknowledged; the card of Gruppe 2 shows, the box opens again.
+	await page.unrouteAll({ behavior: 'wait' });
+	await forgeState(page, jobId, hintsForged(HINTS, true));
+	await forgeStatus(page, jobId, { status: 'review', backendReady: true, pagesDone: HINT_PAGES, pagesTotal: HINT_PAGES, hints: HINTS, hintsAcknowledged: false });
+	let requested = 0;
+	await page.route(new RegExp(`/apps/pii_redaction/review/${jobId}/placeholder$`), async (route) => {
+		expect(route.request().method()).toBe('POST');
+		requested += 1;
+		await route.fulfill({ status: 409, contentType: 'application/json', headers: { 'Cache-Control': 'private, no-store' }, body: JSON.stringify({ status: 'review', hintsPending: true }) });
+	});
+	expect(await openReview(page, jobId)).toBe(200);
+	await expect(box).toBeChecked();
+	await expect(page.locator('#pii-placeholder')).toBeEnabled();
+	const refused = page.waitForResponse((response) => new URL(response.url()).pathname.endsWith(`/review/${jobId}/placeholder`), { timeout: RESPONSE_TIMEOUT });
+	await page.locator('#pii-placeholder').click();
+	expect((await refused).status()).toBe(409);
+	expect(requested).toBe(1);
+	const card = page.locator('#pii-review .pii-note__title', { hasText: translated(testInfo, 'Copy not created') });
+	await expect(card).toHaveCount(1);
+	await expect(card).toHaveText(translated(testInfo, 'Copy not created'));
+	await expect(page.locator('#pii-review .pii-note__text', { hasText: translated(testInfo, REFUSED_REMEDY) })).toHaveText(translated(testInfo, REFUSED_REMEDY));
+	// Not the general failure of the request: that card would say "try again".
+	await expect(page.locator('#pii-review .pii-note__text', { hasText: translated(testInfo, 'The copy could not be requested. Try again.') })).toHaveCount(0);
+	await expect(box).not.toBeChecked();
+	await expect(box).toBeEnabled();
+	await expectCopyLocked(page, testInfo);
+	await expectCardText(page);
+	await hintShot(page, testInfo, 'hinweise-gesperrt-409');
+
+	// hinweise-alle-woerter: all 26 words in one list, each row against the
+	// catalogue; a word the page drops or a missing key fails here.
+	await page.unrouteAll({ behavior: 'wait' });
+	await forgeState(page, jobId, hintsForged(ALL_WORDS));
+	expect(await openReview(page, jobId)).toBe(200);
+	expect(ALL_WORDS).toHaveLength(HINT_TYPES.length);
+	await expectHintRows(page, testInfo, ALL_WORDS);
+	const kinds = page.locator(`${HINTS_SECTION} .pii-hints__kind`);
+	await expect(kinds).toHaveCount(HINT_TYPES.length);
+	for (const [index, word] of HINT_TYPES.entries()) {
+		await expect(kinds.nth(index)).toHaveText(translated(testInfo, HINT_LABELS[word]));
+	}
+	await expectCopyLocked(page, testInfo);
+	await hintShot(page, testInfo, 'hinweise-alle-woerter');
 });
 
 test('Prüfseite: Stand nicht aktualisiert (503) und Sitzung abgelaufen (401)', async ({ page }, testInfo) => {
