@@ -18,7 +18,7 @@ import pymupdf
 import pytest
 
 from pii_redaction_backend.index import pdf
-from pii_redaction_backend.index.model import Hint, HintType, Origin, Visibility
+from pii_redaction_backend.index.model import MAX_HINT_COUNT, Hint, HintType, Origin, Visibility
 from pii_redaction_backend.index.normalize import search
 from pii_redaction_backend.index.store import ORIGINS, Index
 from tests.conftest import ci_module
@@ -308,6 +308,159 @@ def test_every_result_has_one_unit_per_page(results: dict[str, pdf.PdfResult]) -
     for result in results.values():
         assert [unit.page for unit in result.units] == [info.n for info in result.pages]
         assert [unit.uid for unit in result.units] == list(range(len(result.units)))
+
+
+# -- metadata, annotations, revisions (Task 2) -----------------------------------------------------------
+
+META_CASES = {
+    "pdf_info": HintType.DOCUMENT_PROPERTIES,
+    "pdf_xmp": HintType.XMP_METADATA,
+    "pdf_attachment": HintType.ATTACHMENT,
+    "pdf_outlines": HintType.BOOKMARKS,
+    "pdf_older_revision": HintType.OLDER_REVISION,
+    "pdf_freetext": HintType.ANNOTATION_TEXT,
+    "pdf_form_field": HintType.FORM_FIELD,
+}
+
+
+def from_bytes(data: bytes) -> pdf.PdfResult:
+    with pymupdf.open("pdf", data) as document:
+        return pdf.pdf_units(document)
+
+
+@pytest.mark.parametrize(("case", "word"), META_CASES.items())
+def test_every_metadata_case_gives_its_hint(results: dict[str, pdf.PdfResult], case: str, word: HintType) -> None:
+    assert word in words(results[case])
+
+
+@pytest.mark.parametrize("case", ["pdf_info_neutral", "pdf_xmp_neutral"])
+def test_the_metadata_counterparts_give_no_hint(results: dict[str, pdf.PdfResult], case: str) -> None:
+    # Only the producing program (Producer, CreatorTool): no person, no hint.
+    assert results[case].hints == []
+
+
+def test_every_pdf_class_hint_appears_and_no_counterpart_has_one(results: dict[str, pdf.PdfResult]) -> None:
+    # The OCR words come from the OCR run of plan 03-12, not from this path.
+    wanted = {case: word for case, word in CLASS_HINTS.items() if case.startswith("pdf_") and case not in PIXEL_ONLY}
+    missing = sorted(case for case, word in wanted.items() if HintType(word) not in words(results[case]))
+    noisy = sorted(case for case in COUNTERPARTS if case.startswith("pdf_") and results[case].hints)
+    assert len(wanted) == 19
+    assert missing == []
+    assert noisy == []
+
+
+def test_the_page_hints_carry_page_and_rect(results: dict[str, pdf.PdfResult]) -> None:
+    for case, word in (("pdf_freetext", HintType.ANNOTATION_TEXT), ("pdf_form_field", HintType.FORM_FIELD)):
+        found = [hint for hint in results[case].hints if hint.type is word]
+        assert found, case
+        assert all(hint.page == 1 and hint.rect is not None for hint in found)
+
+
+def test_the_document_hints_have_no_place(results: dict[str, pdf.PdfResult]) -> None:
+    for case in ("pdf_info", "pdf_xmp", "pdf_attachment", "pdf_outlines", "pdf_older_revision"):
+        word = META_CASES[case]
+        found = [hint for hint in results[case].hints if hint.type is word]
+        assert found, case
+        assert all(hint.page is None and hint.rect is None for hint in found)
+
+
+def test_a_note_without_appearance_gives_annotation_text_with_page(builder: ModuleType) -> None:
+    note = b"<< /Type /Annot /Subtype /Text /Rect [100 100 120 120] /Contents (Notiz) /T (Bearbeiterin) >>"
+    result = from_bytes(builder._page_pdf(builder.HEAD, page=b"/Annots [6 0 R] ", extra=(note,)))
+    found = [hint for hint in result.hints if hint.type is HintType.ANNOTATION_TEXT]
+    assert [hint.page for hint in found] == [1]
+    assert found[0].rect is not None
+
+
+def test_a_custom_info_key_gives_document_properties(builder: ModuleType) -> None:
+    # An Info key outside the program and date keys can carry a person; it is reported.
+    info = b"<< /Producer (make_index_fixtures) /Sachbearbeitung (Henrike Vollmer) >>"
+    result = from_bytes(builder._page_pdf(builder.HEAD, extra=(info,), trailer=b"/Info 6 0 R "))
+    assert words(result) == {HintType.DOCUMENT_PROPERTIES}
+
+
+def test_an_empty_author_gives_no_hint(builder: ModuleType) -> None:
+    info = b"<< /Author () /Producer (make_index_fixtures) /CreationDate (D:20261216) >>"
+    result = from_bytes(builder._page_pdf(builder.HEAD, extra=(info,), trailer=b"/Info 6 0 R "))
+    assert result.hints == []
+
+
+def test_xmp_in_attribute_form_gives_a_hint_and_damaged_xmp_too(builder: ModuleType) -> None:
+    attribute = (
+        b'<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+        b'<rdf:Description rdf:about="" xmlns:pdf="http://ns.adobe.com/pdf/1.3/" pdf:Author="Henrike Vollmer"/>'
+        b"</rdf:RDF></x:xmpmeta>"
+    )
+    for xmp in (attribute, b"<x:xmpmeta><unclosed>"):
+        data = builder._page_pdf(
+            builder.HEAD,
+            catalog=b"/Metadata 6 0 R ",
+            extra=(builder._stream(xmp, b"/Type /Metadata /Subtype /XML"),),
+        )
+        assert words(from_bytes(data)) == {HintType.XMP_METADATA}
+
+
+def test_annotation_and_widget_characters_carry_their_origin(results: dict[str, pdf.PdfResult]) -> None:
+    for case, origin in (("pdf_freetext", Origin.ANNOTATION), ("pdf_form_field", Origin.WIDGET)):
+        result = results[case]
+        found = hits(result, marker(case))
+        origins = {o for raw in found for _, _, o, _ in chars_of(result, raw)}
+        assert origins == {ORIGINS.index(origin)}, case
+        head = hits(result, "Stadt Musterhausen")
+        assert {o for raw in head for _, _, o, _ in chars_of(result, raw)} == {ORIGINS.index(Origin.PAGE)}
+
+
+# -- OCR candidates ----------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("case", sorted(PIXEL_ONLY - {"docx_image", "odt_image"}))
+def test_the_image_pages_are_ocr_candidates(results: dict[str, pdf.PdfResult], case: str) -> None:
+    assert results[case].ocr_pages == [1]
+
+
+def test_a_plain_text_page_is_no_ocr_candidate(results: dict[str, pdf.PdfResult]) -> None:
+    assert results["pdf_base"].ocr_pages == []
+
+
+def test_a_page_with_only_a_filled_rectangle_is_an_ocr_candidate(builder: ModuleType) -> None:
+    # D-03-02: vector text is possible behind any filled path, so no threshold.
+    assert from_bytes(builder._page_pdf(b"0 g 100 100 50 50 re f\n")).ocr_pages == [1]
+
+
+def test_a_replacement_character_makes_a_page_an_ocr_candidate(builder: ModuleType) -> None:
+    # A code without a Unicode mapping: the /ToUnicode CMap maps 0x41 to U+FFFD.
+    cmap = builder._stream(
+        b"/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /X def\n"
+        b"1 begincodespacerange <00> <FF> endcodespacerange\n1 beginbfchar <41> <FFFD> endbfchar\n"
+        b"endcmap CMapName currentdict /CMap defineresource pop end end\n"
+    )
+    data = builder._page_pdf(
+        b"BT /F2 12 Tf 72 600 Td (A) Tj ET\n",
+        fonts=b"/F1 4 0 R /F2 6 0 R",
+        extra=(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 7 0 R >>", cmap),
+    )
+    result = from_bytes(data)
+    assert "�" in result.units[0].text()
+    assert result.ocr_pages == [1]
+
+
+# -- aggregation -------------------------------------------------------------------------------------------
+
+
+def test_aggregate_keeps_twenty_rectangles_and_merges_more() -> None:
+    twenty = [Hint(HintType.WHITE_TEXT, 1, (i, i, i + 10, i + 10), 2) for i in range(20)]
+    assert pdf.aggregate(twenty) == twenty
+    many = [Hint(HintType.WHITE_TEXT, 1, (i, 2 * i, i + 10, 2 * i + 5), 3) for i in range(25)]
+    other = [Hint(HintType.WHITE_TEXT, 2, (0, 0, 1, 1), 1), Hint(HintType.TINY_TEXT, 1, (0, 0, 1, 1), 1)]
+    merged = pdf.aggregate(many + other)
+    assert merged == [Hint(HintType.WHITE_TEXT, 1, (0, 0, 34, 53), 75), *other]
+
+
+def test_aggregate_sums_hints_without_place_and_caps_the_count() -> None:
+    bare = [Hint(HintType.BOOKMARKS, None, None, 3), Hint(HintType.BOOKMARKS, None, None, 4)]
+    assert pdf.aggregate(bare) == [Hint(HintType.BOOKMARKS, None, None, 7)]
+    huge = [Hint(HintType.TINY_TEXT, 1, (0, 0, 1, 1), MAX_HINT_COUNT) for _ in range(21)]
+    assert pdf.aggregate(huge)[0].count == MAX_HINT_COUNT
 
 
 # -- hints carry words and numbers only -----------------------------------------------------------------
