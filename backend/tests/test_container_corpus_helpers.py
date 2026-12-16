@@ -21,6 +21,7 @@ from pii_redaction_backend.model import AckResult, Reason, Task
 from pii_redaction_backend.runner import runner
 from pii_redaction_backend.sandbox import probe
 from pii_redaction_backend.workers import child, soffice
+from pii_redaction_backend.workers.index_ocr import TESSDATA
 from tests import product_path
 from tests.test_container_corpus import (
     CAP_PROBE,
@@ -217,11 +218,16 @@ async def in_process_child(
     name = args[3].rsplit(".", 1)[-1]
     assert profile == name
     assert write == (str(cwd),)
-    assert all(Path(path).is_relative_to(cwd) for path in read)
+    # The OCR child reads the language data besides the job folder (profile index_ocr, plan 03-13).
+    assert all(Path(path).is_relative_to(cwd) or (name, path) == ("index_ocr", TESSDATA) for path in read)
     if name == "precheck":
         from pii_redaction_backend.workers import precheck as worker
     elif name == "sanitize":
         from pii_redaction_backend.workers import sanitize as worker
+    elif name == "index":
+        from pii_redaction_backend.workers import index as worker
+    elif name == "index_ocr":
+        from pii_redaction_backend.workers import index_ocr as worker
     else:
         from pii_redaction_backend.workers import render as worker
     if worker.main(args[4:]) != 0:
@@ -264,6 +270,8 @@ async def test_harness_a_docx_reaches_review_through_cleaner_and_soffice(
 
     assert (run.result, run.reason, run.pages) == (AckResult.REVIEW.value, None, 4)
     assert "converting" in run.stages
+    # The real index child (in process) indexed the original and the preview (plan 03-13).
+    assert "indexing" in run.stages
     # LibreOffice only ever saw the cleaned copy, never the source.
     assert fake.sources[0].stem == runner.CLEAN_STEM
     assert (watched.end, watched.pages) == ("pdf", 4)
