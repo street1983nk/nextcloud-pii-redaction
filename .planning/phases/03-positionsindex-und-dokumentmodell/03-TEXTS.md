@@ -164,4 +164,12 @@ Weitere Punkte im Entwurf, die ohne Einwand so gebaut werden:
 
 ## Freigabe
 
-(leer, Vermerk folgt nach der Owner-Antwort)
+Freigabe: erteilt am 2026-12-16
+
+Vorlage: Task 2 von Plan 03-03. Der Owner hat alle sechs Gruppen vollständig gesehen und am 16.12.2026 geantwortet, im Wortlaut: "Ich gebe sie frei". Alle Texte gelten wie entworfen, in allen drei Sprachen, ohne Nachtextung. Antworten auf die drei Fragen:
+
+1. **F1: 1 pt.** Der Vorschlag ist bestätigt; Zeichen unter 1 pt gelten als `tiny_text`. `TINY_PT` in `index/model.py` bleibt 1.0, Plan 03-09 ändert den Wert nicht.
+2. **F2: ja.** `image_text_ocr` erscheint als Hinweis und löst die Kenntnisnahme-Pflicht aus; Plan 03-12 erzeugt den Hinweis.
+3. **F3: bestätigt.** Überschrift "Nicht sichtbare Inhalte"; Bildtext und Metadaten stehen mit darunter. Office-Hinweise ohne Seitenlage zeigen "Ohne Seitenlage" und keinen Knopf "Zur Fundstelle"; D-03-01 gilt mit dieser Einschränkung als erfüllt, die Zuordnung zum Vorschau-PDF bleibt Phase 7.
+
+Ebenfalls ohne Einwand mitfreigegeben sind die drei Festlegungen des Entwurfs: der Zähler der Bildlesung zählt Seiten mit Bildern (Gruppe 4), der Knopf zurück heißt "Zurück zu Seite 1" (Gruppe 1), `index_failed` hat nur einen neuen Titel und nutzt bestehende Abhilfe und Benachrichtigung (Gruppe 5).
