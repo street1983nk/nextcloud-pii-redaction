@@ -33,7 +33,7 @@ image and on a page above the render cap, and the block letter image.
 
 DOCX cases (raw XML): w:vanish in the run, through w:rStyle, through a
 paragraph style with w:basedOn and through w:docDefaults, one file each so a
-failure names the level; white and 1 pt runs and, as counterpart, white text
+failure names the level; white and 0.5 pt runs and, as counterpart, white text
 on dark shading; a first page header without w:titlePg, an even page header
 without w:evenAndOddHeaders, a header part without reference and, as
 counterpart, a first page header with w:titlePg; comments, a tracked deletion,
@@ -960,8 +960,8 @@ def make_docx_white_shaded() -> bytes:
 
 
 def make_docx_tiny() -> bytes:
-    """A 1 pt run (w:sz counts half points)."""
-    return _docx(_para(_line("docx_tiny"), '<w:sz w:val="2"/><w:szCs w:val="2"/>'))
+    """A 0.5 pt run (w:sz counts half points); the owner threshold F1 counts sizes under 1 pt."""
+    return _docx(_para(_line("docx_tiny"), '<w:sz w:val="1"/><w:szCs w:val="1"/>'))
 
 
 def _header_docx(case: str, references: str, *, settings: bool = False) -> bytes:
