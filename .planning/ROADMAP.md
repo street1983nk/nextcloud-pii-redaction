@@ -199,7 +199,27 @@ Plans:
   3. Unsichtbarer oder weißer Text, ausgeschaltete Ebenen, Text außerhalb des Seitenbereichs, verborgener Text, nicht angezeigte Kopf- und Fußzeilen und Metadaten erscheinen als Hinweise im Dokumentmodell.
   4. Personenbezogener Text in einem eingebetteten Bild einer Text-PDF wird per OCR in den Index aufgenommen und ist für die Erkennung sichtbar.
 
-**Plans**: TBD
+**Plans**: 18 plans in 9 Wellen
+
+Plans:
+- [ ] 03-01-PLAN.md: Testdateien je Fallklasse ohne PyMuPDF (PDF, DOCX, ODT, OCR-Bild)
+- [ ] 03-02-PLAN.md: Index-Verträge und Normalisierung mit Rückabbildung (TDD)
+- [ ] 03-03-PLAN.md: Texte DE/EN/FR und Owner-Fragen, Freigabe (Checkpoint)
+- [ ] 03-04-PLAN.md: Alle Seiten rendern, Seitenroute n
+- [ ] 03-05-PLAN.md: Geometrie und Index-Ablage (TDD)
+- [ ] 03-06-PLAN.md: DOCX/ODT-Textstrom mit Anker auf das Original, Metadaten-Hinweise
+- [ ] 03-07-PLAN.md: DOCX/ODT-Anzeigeregeln und vorbereitete Vorschau-Kandidaten
+- [ ] 03-08-PLAN.md: Hinweise in der PHP-App: Listen, Tabelle, ack-Prüfung
+- [ ] 03-09-PLAN.md: PDF-Weg mit allen gemessenen Fallgruben, Rundweg auf Pixelebene
+- [ ] 03-10-PLAN.md: Sammelbereich, Sprung, serverseitige Kenntnisnahme, Kataloge
+- [ ] 03-11-PLAN.md: Index-Kind mit Profil index
+- [ ] 03-12-PLAN.md: OCR-Kind je Seite mit Profil index_ocr
+- [ ] 03-13-PLAN.md: Runner-Einbindung, Antwortprüfung, Index-Lebensdauer, Server-Grenztor
+- [ ] 03-14-PLAN.md: Containerbelege und Profilmessung (Leiter)
+- [ ] 03-15-PLAN.md: Ende-zu-Ende-Lauf der Hinweise, Kanarienregel für den Index
+- [ ] 03-16-PLAN.md: Playwright-Raster und Vertragstor
+- [ ] 03-17-PLAN.md: Push, Messauswertung, Owner-Entscheide, RESIDUAL (Checkpoint)
+- [ ] 03-18-PLAN.md: Gemeinsame UI-Abnahme (Checkpoint)
 **Research flag**: Abbildung DOCX/ODT-Fund auf Vorschau-Kästchen (Tabellen, Silbentrennung, Felder), Verfahren über Nachher-Rendering vorbereiten (Festlegung in Phase 7), Umgang mit unsichtbaren Inhalten.
 
 ### Phase 4: Testsatz, Leck-Zoo und Eval-Harness
