@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 03-08-PLAN.md
-last_updated: "2026-12-16T13:00:00.000Z"
-last_activity: "2026-12-16: 03-08 komplett, lokal committet, kein Push"
+stopped_at: Completed 03-07-PLAN.md
+last_updated: "2026-12-16T15:00:00.000Z"
+last_activity: "2026-12-16: 03-07 komplett, lokal committet, kein Push"
 progress:
   total_phases: 15
   completed_phases: 2
   total_plans: 80
-  completed_plans: 69
+  completed_plans: 70
   percent: 13
 ---
 
@@ -26,9 +26,9 @@ See: .planning/PROJECT.md (updated 2026-11-07)
 ## Current Position
 
 Phase: 3 of 15 (Positionsindex und Dokumentmodell)
-Plan: 7 of 18 in current phase (03-01 bis 03-06 und 03-08 abgeschlossen, 03-07 offen)
-Status: Ready to execute; 03-08 komplett: HintType.php im Gleichstand mit index/model.py, Stage indexing/reading_images und Reason index_failed beidseitig, Tabelle pii_job_hints (Migration Version000300), JobHintMapper (insertForJob ersetzt), ackReview prüft die Pflicht-Hinweisliste (400 ohne Zustandswechsel), JobService::recordHints und hintsAcknowledged. phpunit, php -l und Migration erst in php.yml (03-17). Bis 03-13 antwortet die PHP-App auf review-acks ohne hints mit 400: kein Push dazwischen. DOC-03 bleibt offen bis zum Phasenabschluss. Nächster Schritt: 03-07.
-Last activity: 2026-12-16: 03-08 komplett, lokal committet, kein Push
+Plan: 9 of 18 in current phase (03-01 bis 03-08 abgeschlossen, 03-09 offen)
+Status: Ready to execute; 03-08 komplett: HintType.php im Gleichstand mit index/model.py, Stage indexing/reading_images und Reason index_failed beidseitig, Tabelle pii_job_hints (Migration Version000300), JobHintMapper (insertForJob ersetzt), ackReview prüft die Pflicht-Hinweisliste (400 ohne Zustandswechsel), JobService::recordHints und hintsAcknowledged. phpunit, php -l und Migration erst in php.yml (03-17). Bis 03-13 antwortet die PHP-App auf review-acks ohne hints mit 400: kein Push dazwischen. DOC-03 bleibt offen bis zum Phasenabschluss. 03-07 komplett: office_display.resolve_visibility (Stilkette DOCX bis docDefaults mit Zyklusschutz, ODT-Stile, Kopf/Fuß je Sektion bzw. Master-Page, weiß/winzig) und candidates.candidates/write_candidates (Material für Phase 7, nur Zahlen). Owner-Frage aus 03-07: Word-Minimum 1 pt löst mit F1 (unter 1 pt) keinen tiny_text aus. Nächster Schritt: 03-09.
+Last activity: 2026-12-16: 03-07 komplett, lokal committet, kein Push
 
 Progress: [████████░░] 85%
 
@@ -89,6 +89,7 @@ Progress: [████████░░] 85%
 | Phase 03 P05 | ca. 45 min | 1 tasks | 4 files |
 | Phase 03 P06 | ca. 60 min | 2 tasks | 2 files |
 | Phase 03 P08 | ca. 75 min | 3 tasks | 18 files |
+| Phase 03 P07 | ca. 55 min | 2 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -161,6 +162,9 @@ Recent decisions affecting current work:
 - [Phase 03-08]: hintsAcknowledged prüft wie im Plan 'nicht vor' (Haken-Zeit >= created_at der aktuellen Liste); true ohne Hinweise; insertForJob ersetzt immer, auch durch eine leere Liste
 - [Phase 03-08]: Hinweise reisen im ack(review) als Pflichtfeld; Prüfung als Ganzes vor jedem Zustandswechsel; Löschen von pii_job_hints nur in ForJob-Methoden (Tor in test_php_gates.py)
 - [Phase 03-08]: Kein Versionssprung in info.xml in diesem Plan; der Release muss die Version anheben, sonst läuft Version000300 auf Installationen aus Phase 1/2 nicht
+- [Phase 03-07]: DOCX-Stilkette Lauf, rStyle, pStyle, Tabellenstil, docDefaults; Toggles als Überschreibung statt XOR (meldet nur mehr); basedOn-Zyklus endet, zählt in style_cycles, Eigenschaften der Glieder zählen weiter
+- [Phase 03-07]: Kandidaten Güte 1.0 bis auf Leerraum, 0.9 mit verbundenem Zeilenend-Trennstrich; too_short unter 4 Zeichen, ambiguous über 1200 Treffer; Datei candidates.json nur Zahlen, Festlegung Phase 7
+- [Phase 03-07]: docx_tiny-Fixture auf 0,5 pt (F1 strikt unter 1 pt); offene Owner-Frage: Word-Minimum 1 pt bleibt ohne tiny_text
 
 ### Pending Todos
 

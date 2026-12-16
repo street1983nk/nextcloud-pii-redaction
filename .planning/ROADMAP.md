@@ -208,7 +208,7 @@ Plans:
 - [x] 03-04-PLAN.md: Alle Seiten rendern, Seitenroute n
 - [x] 03-05-PLAN.md: Geometrie und Index-Ablage (TDD)
 - [x] 03-06-PLAN.md: DOCX/ODT-Textstrom mit Anker auf das Original, Metadaten-Hinweise
-- [ ] 03-07-PLAN.md: DOCX/ODT-Anzeigeregeln und vorbereitete Vorschau-Kandidaten
+- [x] 03-07-PLAN.md: DOCX/ODT-Anzeigeregeln und vorbereitete Vorschau-Kandidaten
 - [x] 03-08-PLAN.md: Hinweise in der PHP-App: Listen, Tabelle, ack-Prüfung
 - [ ] 03-09-PLAN.md: PDF-Weg mit allen gemessenen Fallgruben, Rundweg auf Pixelebene
 - [ ] 03-10-PLAN.md: Sammelbereich, Sprung, serverseitige Kenntnisnahme, Kataloge
