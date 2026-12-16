@@ -122,10 +122,10 @@ def _profile(
 # and product_ok=ja with no audit event on amd64 and arm64; owner 17.11.).
 # detect after the sandbox run 46123496042 of 4fd4b05 (PROFILE-DENY-CONNECT
 # detect/detect: ok with presidio, spaCy and GLiNER2 loaded, amd64 and arm64;
-# owner 28.11.). ocr is closed as well, owner 28.11.: the image has no
-# tesseract yet, so its first real run (phase 12) has to work under the
-# refusal, the product gate of test_container_soffice.py. No profile keeps
-# connect() any more.
+# owner 28.11.). ocr is closed as well (owner 28.11.); since plan 02-35 the
+# image ships tesseract and the profile is measured with real OCR work under
+# the refusal (L-02-13, and OCR-GATE on the pushed digest in run 49567409866).
+# No profile keeps connect() any more.
 
 PROFILES: Final[Mapping[str, Profile]] = types.MappingProxyType(
     {

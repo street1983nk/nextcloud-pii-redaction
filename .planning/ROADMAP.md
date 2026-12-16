@@ -16,7 +16,7 @@ Projektmodus: standard, Owner-Entscheid "Schichten mit Sicherheit zuerst". 15 Ph
 Decimal phases appear between their surrounding integers in numeric order.
 
 - [x] **Phase 1: Zwei-App-Gerüst und Integrationsbeweis** - PHP-App und ExApp im Lockstep, Dateiaktion bis Dummy-Kopie, Auftrag an Datei-ID und Etag, kein Klartext in Nextcloud, Warteschlange
-- [ ] **Phase 2: Sicherer Dateieingang und Kindprozess-Sandbox** - Parser nur in Kindprozessen ohne Geheimnis, Vorprüfung, Bomben-/XXE-Korpus, Ablehnung mit Grund, versteckte Netzaufrufe abgestellt
+- [x] **Phase 2: Sicherer Dateieingang und Kindprozess-Sandbox** - Parser nur in Kindprozessen ohne Geheimnis, Vorprüfung, Bomben-/XXE-Korpus, Ablehnung mit Grund, versteckte Netzaufrufe abgestellt (komplett 16.12.2026: 41/41 Pläne, SECURITY 103/103, VERIFICATION passed)
 - [ ] **Phase 3: Positionsindex und Dokumentmodell** - Ein Index für Anzeige, Suche, Erkennung und Schwärzung, Normalisierung mit Rückabbildung, unsichtbare Inhalte, OCR für Bilder in Text-PDFs
 - [ ] **Phase 4: Testsatz, Leck-Zoo und Eval-Harness** - Leckklassen-Korpus mit Kanarienwerten aus fremden Werkzeugen, Leckrate als Hauptkennzahl, Holdout von anderer Hand
 - [ ] **Phase 5: Unabhängiger Leck-Prüfer** - Eigenes Paket ohne PyMuPDF und ohne gemeinsamen Code, fünf Prüfwege, fail-closed

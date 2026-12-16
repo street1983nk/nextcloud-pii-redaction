@@ -1,9 +1,9 @@
 ---
 phase: 02
 slug: sicherer-dateieingang-und-kindprozess-sandbox
-status: open
+status: verified
 threats_total: 103
-threats_closed: 102
+threats_closed: 103
 threats_open: 0
 asvs_level: 1
 register_authored_at_plan_time: true
@@ -247,6 +247,6 @@ Die Owner-Entscheide stehen vollständig in `02-ACCEPTED-RISKS.md` (17 ARs, AR-0
 - [x] All threats have a disposition (mitigate / accept / transfer)
 - [x] Accepted risks documented in Accepted Risks Log (Verweis auf `02-ACCEPTED-RISKS.md`)
 - [x] `threats_open: 0` confirmed (16.12.2026, nach Owner-Entscheid AR-02-10)
-- [ ] `status: verified` set in frontmatter
+- [x] `status: verified` set in frontmatter (16.12.2026)
 
 **Approval:** erteilt 16.12.2026. Audit 15.12.2026 (gsd-security-auditor, 103 Threats, 102 CLOSED); letzter offener Punkt T-02-26/AR-02-10 am 16.12.2026 per Owner-Entscheid "Annehmen" geschlossen, ci-sudo-read als akzeptiert verbucht. threats_total 103, threats_closed 103, threats_open 0.

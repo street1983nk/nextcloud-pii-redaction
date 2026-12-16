@@ -21,15 +21,15 @@ Quellen: PROJECT.md, research/SUMMARY.md (mit Konfliktauflösung), Spike 06.11.2
 - [ ] **JOB-02**: Die Analyse läuft als Hintergrundauftrag; Nutzer sieht ehrlichen Fortschritt und bekommt eine Benachrichtigung ohne Fundinhalt, wenn die Prüfung bereit ist
 - [ ] **JOB-03**: Nur Nutzer mit Leserecht auf die Originaldatei können starten und prüfen (auch Gruppenordner-ACL und Freigaben); eine Freigabe mit Download-Sperre blockiert den Start
 - [ ] **JOB-04**: Der Auftrag ist an Datei-ID und Etag gebunden; ändert sich das Original, wird der Auftrag ungültig und das gemeldet
-- [ ] **JOB-05**: Verschlüsselte, Ende-zu-Ende-verschlüsselte, defekte oder zu große Dateien (über 300 Seiten) werden mit konkretem Grund abgelehnt; signierte PDFs werden vorher gemeldet (Signatur fällt weg, steht im Protokoll)
+- [x] **JOB-05**: Verschlüsselte, Ende-zu-Ende-verschlüsselte, defekte oder zu große Dateien (über 300 Seiten) werden mit konkretem Grund abgelehnt; signierte PDFs werden vorher gemeldet (Signatur fällt weg, steht im Protokoll)
 - [ ] **JOB-06**: Ein Auftrag zur Zeit je Container, Zulassung über RAM-Wächter; Warteschlange mit sichtbarer Position
 
 ### Sicherer Eingang (SAFE)
 
-- [ ] **SAFE-01**: Alle Parser (PDF, ZIP, XML, LibreOffice, OCR) laufen in Kindprozessen ohne AppAPI-Geheimnis in der Umgebung, mit Zeit- und Speichergrenzen und Kill der ganzen Prozessgruppe
-- [ ] **SAFE-02**: Vorprüfung vor dem Parsen: Dateityp über Magic-Bytes, Grenzen für Seiten, Objekte, Pixel, ZIP-Größe, Kompressionsrate, Einträge, Pfade und doppelte Namen; XML ohne DOCTYPE und Entitäten
-- [ ] **SAFE-03**: Makros und externe Beziehungen werden vor LibreOffice entfernt; ein Test-DOCX mit externem Bild löst keinen Netzaufruf aus
-- [ ] **SAFE-04**: Bomben-, XXE-, Doppelnamen- und External-Rels-Korpus läuft in CI und wird abgewiesen, ohne den Container zu gefährden
+- [x] **SAFE-01**: Alle Parser (PDF, ZIP, XML, LibreOffice, OCR) laufen in Kindprozessen ohne AppAPI-Geheimnis in der Umgebung, mit Zeit- und Speichergrenzen und Kill der ganzen Prozessgruppe
+- [x] **SAFE-02**: Vorprüfung vor dem Parsen: Dateityp über Magic-Bytes, Grenzen für Seiten, Objekte, Pixel, ZIP-Größe, Kompressionsrate, Einträge, Pfade und doppelte Namen; XML ohne DOCTYPE und Entitäten
+- [x] **SAFE-03**: Makros und externe Beziehungen werden vor LibreOffice entfernt; ein Test-DOCX mit externem Bild löst keinen Netzaufruf aus
+- [x] **SAFE-04**: Bomben-, XXE-, Doppelnamen- und External-Rels-Korpus läuft in CI und wird abgewiesen, ohne den Container zu gefährden
 
 ### Dokumentmodell (DOC)
 
@@ -114,7 +114,7 @@ Quellen: PROJECT.md, research/SUMMARY.md (mit Konfliktauflösung), Spike 06.11.2
 ### Modelle und Ressourcen (RES)
 
 - [ ] **RES-01**: Modelle liegen nicht im Image, sondern im persistenten Speicher mit festem sha256; DE-Stapel wird beim Einrichten geladen, EN/FR (französisches Modell zur Laufzeit wegen LGPL-LR) bei Bedarf
-- [ ] **RES-02**: Versteckte Netzaufrufe der Bibliotheken sind abgestellt (Modell-Nachladen, Public Suffix List, Remote-Config)
+- [x] **RES-02**: Versteckte Netzaufrufe der Bibliotheken sind abgestellt (Modell-Nachladen, Public Suffix List, Remote-Config)
 - [ ] **RES-03**: RAM-Wächter lässt Erkenner (ca. 4 GB) und LibreOffice nie gleichzeitig laufen; Erkenner bleibt warm, solange Arbeit ansteht, und endet im Leerlauf
 
 ### Admin und Zustände (ADM)
@@ -180,12 +180,12 @@ Quellen: PROJECT.md, research/SUMMARY.md (mit Konfliktauflösung), Spike 06.11.2
 | JOB-02 | Phase 1 | Pending |
 | JOB-03 | Phase 1 | Pending |
 | JOB-04 | Phase 1 | Pending |
-| JOB-05 | Phase 2 | Pending |
+| JOB-05 | Phase 2 | Complete (16.12.2026, 02-VERIFICATION.md) |
 | JOB-06 | Phase 1 | Pending |
-| SAFE-01 | Phase 2 | Pending |
-| SAFE-02 | Phase 2 | Pending |
-| SAFE-03 | Phase 2 | Pending |
-| SAFE-04 | Phase 2 | Pending |
+| SAFE-01 | Phase 2 | Complete (16.12.2026, 02-VERIFICATION.md) |
+| SAFE-02 | Phase 2 | Complete (16.12.2026, 02-VERIFICATION.md) |
+| SAFE-03 | Phase 2 | Complete (16.12.2026, 02-VERIFICATION.md) |
+| SAFE-04 | Phase 2 | Complete (16.12.2026, 02-VERIFICATION.md) |
 | DOC-01 | Phase 3 | Pending |
 | DOC-02 | Phase 3 | Pending |
 | DOC-03 | Phase 3 | Pending |
@@ -240,7 +240,7 @@ Quellen: PROJECT.md, research/SUMMARY.md (mit Konfliktauflösung), Spike 06.11.2
 | PSEU-04 | Phase 13 | Pending |
 | PSEU-05 | Phase 13 | Pending |
 | RES-01 | Phase 8 | Pending |
-| RES-02 | Phase 2 | Pending |
+| RES-02 | Phase 2 | Complete (16.12.2026, 02-VERIFICATION.md) |
 | RES-03 | Phase 8 | Pending |
 | ADM-01 | Phase 15 | Pending |
 | ADM-02 | Phase 10 | Pending |
