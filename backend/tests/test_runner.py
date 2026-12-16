@@ -1349,7 +1349,7 @@ def _index_answer(**change: object) -> dict[str, object]:
     return answer | change
 
 
-def _ocr_answer(page: int = 2, **change: object) -> dict[str, object]:
+def _ocr_answer(page: int = 2, /, **change: object) -> dict[str, object]:
     answer: dict[str, object] = {
         "verdict": "ok",
         "hints": [_hint_answer("image_text_ocr", page, [100, 200, 5000, 6000], 4)],
@@ -1499,7 +1499,7 @@ def test_read_hints_follows_no_symlink_and_never_waits_on_a_fifo(tmp_path: Path)
     with pytest.raises(OSError):  # noqa: PT011 - O_NOFOLLOW gives ELOOP
         runner._read_hints(tmp_path / "hints.json", 2)
     fifo = tmp_path / "fifo.json"
-    os.mkfifo(fifo)
+    os.mkfifo(fifo)  # pyright: ignore[reportAttributeAccessIssue] - Linux only, the test is skipped elsewhere
     # Without O_NONBLOCK this open would wait for a writer forever.
     with pytest.raises(ValueError, match="regular file"):
         runner._read_hints(fifo, 2)
@@ -1564,12 +1564,10 @@ def test_read_ocr_refuses_a_canary_string_and_does_not_repeat_it(tmp_path: Path)
     assert not repeated, fingerprint(marker)
 
 
-def test_the_ocr_answer_name_is_the_one_of_the_child() -> None:
+def test_the_preview_word_is_the_one_of_the_index_child() -> None:
     from pii_redaction_backend.workers import index as index_worker
-    from pii_redaction_backend.workers import index_ocr
 
-    assert runner.ocr_answer_name(7) == index_ocr.answer_name(7) == "ocr-7.json"
-    assert runner.INDEX_NO_PREVIEW == index_worker.NO_PREVIEW
+    assert runner.INDEX_NO_PREVIEW == index_worker.NO_PREVIEW == "-"
 
 
 # -- merging the hints (plan 03-13) -----------------------------------------------------
@@ -1642,3 +1640,44 @@ def test_merge_hints_keeps_the_count_within_its_cap() -> None:
 
 def test_merge_hints_of_nothing_is_nothing() -> None:
     assert runner._merge_hints([]) == []
+
+
+# Gegenprobe with another pattern: not hand-made answers but the ones the real
+# children write, read back once with json and once through the runner.
+
+
+def _image_pdf(path: Path) -> None:
+    """Page 1 with a text layer, page 2 only an image: the index child names page 2 for OCR."""
+    document = pymupdf.open()
+    document.new_page(width=595, height=842).insert_text((72, 100), "Testseite eins")
+    pixmap = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 60, 40), False)
+    pixmap.clear_with(200)
+    document.new_page(width=595, height=842).insert_image(pymupdf.Rect(72, 72, 472, 372), pixmap=pixmap)
+    document.save(path)
+    document.close()
+
+
+def test_read_hints_and_read_ocr_take_what_the_real_children_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pii_redaction_backend.workers import index as index_worker
+    from pii_redaction_backend.workers import index_ocr
+
+    source = tmp_path / "src.pdf"
+    _image_pdf(source)
+    assert index_worker.main([str(source), "pdf", "-", str(tmp_path)]) == 0
+    raw = json.loads((tmp_path / "hints.json").read_text(encoding="utf-8"))
+    answer = runner._read_hints(tmp_path / "hints.json", 2)
+    assert [hint.to_answer() for hint in answer.hints] == raw["hints"]
+    assert list(answer.ocr_pages) == raw["ocrPages"] == [2]
+    assert (answer.chars, answer.units) == (raw["chars"], raw["units"])
+
+    # Without Tesseract (here: a missing tessdata folder) the OCR child writes failed.
+    monkeypatch.setattr(index_ocr, "TESSDATA", str(tmp_path / "no-tessdata"))
+    assert index_ocr.main([str(source), "2", str(tmp_path)]) == 0
+    ocr = runner._read_ocr(tmp_path / "ocr-2.json", 2)
+    assert ocr.failed
+    assert [hint.type for hint in ocr.hints] == [HintType.IMAGE_TEXT_UNREAD]
+    # The same answer is not taken for another page.
+    with pytest.raises(ValueError, match="page"):
+        runner._read_ocr(tmp_path / "ocr-2.json", 1)

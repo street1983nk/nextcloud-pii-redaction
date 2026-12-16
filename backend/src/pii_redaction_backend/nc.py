@@ -44,7 +44,7 @@ import logging
 import os
 import re
 from base64 import b64encode
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from enum import StrEnum
@@ -56,6 +56,7 @@ import httpx
 from nc_py_api import AsyncNextcloudApp, NextcloudException
 from nc_py_api.ex_app import AppAPIAuthMiddleware, run_app, set_handlers
 
+from pii_redaction_backend.index.model import MAX_HINTS, Hint
 from pii_redaction_backend.model import AckResult, Reason, Stage, Task
 
 __all__ = [
@@ -455,10 +456,17 @@ def _ack_body(
     image: tuple[int, int] | None,
     output: tuple[str, int] | None,
     flags: "ReviewFlags | None" = None,
+    hints: Sequence[Hint] | None = None,
 ) -> dict[str, object]:
     body: dict[str, object] = {"token": claim.token, "result": AckResult(result).value}
     if flags is not None:
         body |= _flag_fields(AckResult(result), flags)
+    if AckResult(result) is AckResult.REVIEW:
+        # The PHP app requires the field in every review ack, an empty list included (plan 03-08).
+        body["hints"] = _hint_fields(() if hints is None else hints)
+    elif hints is not None:
+        msg = "hints belong to a review ack only"
+        raise ValueError(msg)
     if reason is not None:
         body["reason"] = Reason(reason).value
     if pages_total is not None:
@@ -490,6 +498,19 @@ class ReviewFlags:
     macros_removed: bool | None = None
     external_links_removed: int | None = None
     owner_protection_dropped: bool | None = None
+
+
+def _hint_fields(hints: Sequence[Hint]) -> list[dict[str, Any]]:
+    """The hints of a review ack in the shape of Hint.to_answer; anything but Hint objects is a programming error.
+
+    A Hint checked its word, page, rectangle and count when it was made
+    (index/model.py); the runner made it from the checked answer of a child
+    (plan 03-13). The PHP app checks the list a third time (plan 03-08).
+    """
+    if isinstance(hints, str | bytes) or len(hints) > MAX_HINTS or not all(isinstance(h, Hint) for h in hints):
+        msg = f"hints must be at most {MAX_HINTS} Hint objects"
+        raise ValueError(msg)
+    return [hint.to_answer() for hint in hints]
 
 
 def _flag_fields(result: AckResult, flags: ReviewFlags) -> dict[str, object]:
@@ -530,6 +551,7 @@ async def ack(
     macros_removed: bool | None = None,
     external_links_removed: int | None = None,
     owner_protection_dropped: bool | None = None,
+    hints: Sequence[Hint] | None = None,
 ) -> bool:
     """Close a claimed task. False on 409 or any other refusal; a value outside its shape raises before sending."""
     outcome = await ack_outcome(
@@ -544,6 +566,7 @@ async def ack(
         macros_removed=macros_removed,
         external_links_removed=external_links_removed,
         owner_protection_dropped=owner_protection_dropped,
+        hints=hints,
     )
     return outcome is Outcome.OK
 
@@ -561,11 +584,14 @@ async def ack_outcome(
     macros_removed: bool | None = None,
     external_links_removed: int | None = None,
     owner_protection_dropped: bool | None = None,
+    hints: Sequence[Hint] | None = None,
 ) -> Outcome:
     """Close a claimed task and say how the report ended (:class:`Outcome`).
 
     ``confirm`` carries no field but the token; the three cleaning flags go
-    only with ``review`` and only with their types (plan 02-15).
+    only with ``review`` and only with their types (plan 02-15). ``review``
+    always carries ``hints``, at most MAX_HINTS of them, an empty list when
+    none are given; hints with any other result raise (plan 03-13).
     """
     flags = ReviewFlags(
         macros_removed=macros_removed,
@@ -581,6 +607,7 @@ async def ack_outcome(
         image=image,
         output=output,
         flags=flags,
+        hints=hints,
     )
     return await _report(client, ACK_PATH, claim, body)
 

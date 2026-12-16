@@ -40,16 +40,20 @@ the cancellation) and deletes its folder. Logs carry ids, words and numbers.
 import asyncio
 import contextlib
 import hashlib
+import itertools
 import json
 import logging
+import os
 import shutil
+import stat
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, Literal
 
 from pii_redaction_backend import companion, config, nc
+from pii_redaction_backend.index.model import MAX_HINT_COUNT, MAX_HINTS, Hint, HintType
 from pii_redaction_backend.intake import limits
 from pii_redaction_backend.intake.verdict import OK, VERDICTS
 from pii_redaction_backend.model import AckResult, Reason, Stage, Task
@@ -103,6 +107,28 @@ _CPU_SLACK_S: Final = 1.0
 _CHECK_CHILDREN: Final = frozenset({"precheck", "sanitize"})
 _VERDICT_KEYS: Final = frozenset({"verdict", "format", "pages", "signed", "ownerProtected"})
 _SANITIZE_KEYS: Final = frozenset({"verdict", "macrosRemoved", "externalLinksRemoved"})
+# The answers of the index children (plan 03-13, T-03-32, T-03-34): read only up to
+# these sizes, with exactly these keys, every hint made again as a Hint.
+HINTS_MAX_BYTES: Final = 256 * 1024
+OCR_MAX_BYTES: Final = 64 * 1024
+MAX_ANSWER_NUMBER: Final = 10**9
+# workers/index.py takes "-" for the preview of a PDF (NO_PREVIEW there; the runner
+# does not import that module, which reads documents; a test holds both equal).
+INDEX_NO_PREVIEW: Final = "-"
+_INDEX_KEYS: Final = frozenset({"verdict", "hints", "ocrPages", "chars", "units"})
+_OCR_KEYS: Final = frozenset({"verdict", "hints", "words"})
+_HINT_KEYS: Final = frozenset({"type", "page", "rect", "count"})
+_HINT_WORDS: Final = frozenset(word.value for word in HintType)
+_OCR_WORDS: Final = frozenset({HintType.IMAGE_TEXT_OCR, HintType.IMAGE_TEXT_UNREAD, HintType.OCR_LOW_RESOLUTION})
+_OCR_FAILED: Final = "failed"
+# The position of a word in HintType: the order of the merged hints.
+_HINT_ORDER: Final = {word: position for position, word in enumerate(HintType)}
+# A file that is not a link and never blocks: a FIFO a taken over child put in
+# place of its answer would otherwise hold the open forever. 0 where the
+# platform lacks the flag (Windows); the regular-file check below still holds.
+_ANSWER_OPEN_FLAGS: Final = (
+    os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,6 +185,25 @@ class Verdict:
     pages: int | None
     signed: bool
     owner_protected: bool
+
+
+@dataclass(frozen=True, slots=True)
+class IndexAnswer:
+    """The checked answer of the index child (workers/index.py, hints.json)."""
+
+    hints: tuple[Hint, ...]
+    ocr_pages: tuple[int, ...]
+    chars: int
+    units: int
+
+
+@dataclass(frozen=True, slots=True)
+class OcrAnswer:
+    """The checked answer of one OCR child (workers/index_ocr.py, ocr-<page>.json)."""
+
+    failed: bool
+    hints: tuple[Hint, ...]
+    words: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -842,6 +887,186 @@ def _read_meta(path: Path) -> tuple[int, int, int, tuple[int, ...]]:
         msg = "meta.json reduced is not a list of page numbers"
         raise ValueError(msg)
     return pages, values[1], values[2], tuple(reduced)
+
+
+def _no_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    keys = [key for key, _value in pairs]
+    if len(set(keys)) != len(keys):
+        msg = "answer repeats a key"
+        raise ValueError(msg)
+    return dict(pairs)
+
+
+def _no_constant(_name: str) -> object:
+    msg = "answer holds NaN or Infinity"
+    raise ValueError(msg)
+
+
+def _capped_object(path: Path, keys: frozenset[str], cap: int) -> dict[str, Any]:
+    """A child's answer of at most cap bytes as an object with exactly these keys, or ValueError.
+
+    The size is checked on the open file before a byte is read, the read
+    itself stops at cap + 1 bytes, the path may not be a link and must be a
+    regular file. Duplicate keys, NaN and Infinity are refused. No message
+    repeats a byte of the file (T-03-34).
+    """
+    fd = os.open(path, _ANSWER_OPEN_FLAGS)
+    with os.fdopen(fd, "rb") as handle:
+        info = os.fstat(handle.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            msg = "answer is not a regular file"
+            raise ValueError(msg)
+        if info.st_size > cap:
+            msg = "answer is larger than its cap"
+            raise ValueError(msg)
+        raw = handle.read(cap + 1)
+    if len(raw) > cap:
+        msg = "answer is larger than its cap"
+        raise ValueError(msg)
+    try:
+        data = json.loads(raw, object_pairs_hook=_no_duplicate_keys, parse_constant=_no_constant)
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        msg = "answer is not JSON"
+        raise ValueError(msg) from None
+    if not isinstance(data, dict) or set(data) != keys:
+        msg = "answer is not an object with the closed keys"
+        raise ValueError(msg)
+    return data
+
+
+def _whole(value: object, low: int, high: int, what: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+        msg = f"answer {what} out of range"
+        raise ValueError(msg)
+    return value
+
+
+def _hint(value: object, pages: int) -> Hint:
+    """One hint of a child's answer, made again as a Hint (which checks rect and count)."""
+    if not isinstance(value, dict) or set(value) != _HINT_KEYS:
+        msg = "hint is not an object with the closed keys"
+        raise ValueError(msg)
+    word = value["type"]
+    if not isinstance(word, str) or word not in _HINT_WORDS:
+        msg = "answer word outside the closed list"
+        raise ValueError(msg)
+    page = value["page"]
+    if page is not None:
+        page = _whole(page, 1, pages, "hint page")
+    rect = value["rect"]
+    if rect is not None:
+        if not isinstance(rect, list):
+            msg = "hint rect is not a list"
+            raise ValueError(msg)
+        rect = tuple(rect)
+    return Hint(HintType(word), page, rect, value["count"])  # pyright: ignore[reportArgumentType]
+
+
+def _hints(value: object, pages: int) -> tuple[Hint, ...]:
+    if not isinstance(value, list) or len(value) > MAX_HINTS:
+        msg = f"answer hints is not a list of at most {MAX_HINTS}"
+        raise ValueError(msg)
+    return tuple(_hint(item, pages) for item in value)
+
+
+def _read_hints(path: Path, pages: int) -> IndexAnswer:
+    """hints.json of the index child, every field against its list and range (T-03-34).
+
+    Exactly verdict, hints, ocrPages, chars and units; verdict ok (the child
+    writes no other word, it ends with exit 2 instead); at most MAX_HINTS
+    hints, each a Hint with a page of 1 to pages; ocrPages strictly rising
+    within 1 to pages; chars and units whole numbers 0 to MAX_ANSWER_NUMBER.
+    Anything else is a ValueError, which the runner turns into index_failed.
+    """
+    data = _capped_object(path, _INDEX_KEYS, HINTS_MAX_BYTES)
+    if data["verdict"] != OK:
+        msg = "index answer is not ok"
+        raise ValueError(msg)
+    hints = _hints(data["hints"], pages)
+    ocr = data["ocrPages"]
+    if not isinstance(ocr, list):
+        msg = "answer ocrPages is not a list"
+        raise ValueError(msg)
+    ocr_pages = tuple(_whole(number, 1, pages, "ocr page") for number in ocr)
+    if any(left >= right for left, right in itertools.pairwise(ocr_pages)):
+        msg = "answer ocrPages is not strictly rising"
+        raise ValueError(msg)
+    chars = _whole(data["chars"], 0, MAX_ANSWER_NUMBER, "chars")
+    units = _whole(data["units"], 0, MAX_ANSWER_NUMBER, "units")
+    return IndexAnswer(hints=hints, ocr_pages=ocr_pages, chars=chars, units=units)
+
+
+def _read_ocr(path: Path, page: int) -> OcrAnswer:
+    """ocr-<page>.json of one OCR child, checked (T-03-34, T-03-35).
+
+    Exactly verdict, hints and words; verdict ok or failed; only the three OCR
+    words, each with the page of this run; failed carries image_text_unread
+    and ok does not (workers/index_ocr.py writes it so); words a whole number
+    0 to MAX_ANSWER_NUMBER. Anything else is a ValueError, which the runner
+    turns into image_text_unread for the page.
+    """
+    data = _capped_object(path, _OCR_KEYS, OCR_MAX_BYTES)
+    verdict = data["verdict"]
+    if verdict not in {OK, _OCR_FAILED}:
+        msg = "answer word outside the closed list"
+        raise ValueError(msg)
+    hints = _hints(data["hints"], page)
+    if any(hint.type not in _OCR_WORDS or hint.page != page for hint in hints):
+        msg = "ocr answer holds a hint of another kind or page"
+        raise ValueError(msg)
+    failed = verdict == _OCR_FAILED
+    if failed != any(hint.type is HintType.IMAGE_TEXT_UNREAD for hint in hints):
+        msg = "ocr answer verdict and image_text_unread disagree"
+        raise ValueError(msg)
+    words = _whole(data["words"], 0, MAX_ANSWER_NUMBER, "words")
+    return OcrAnswer(failed=failed, hints=hints, words=words)
+
+
+def _hint_key(hint: Hint) -> tuple[int, int, tuple[int, ...]]:
+    """Order of the merged hints: HintType, then page (no page first), then the rectangle."""
+    return (_HINT_ORDER[hint.type], 0 if hint.page is None else hint.page, () if hint.rect is None else hint.rect)
+
+
+def _joined(word: HintType, page: int | None, group: list[Hint]) -> Hint:
+    """One hint for a group: the union rectangle (none when one lacks it) and the sum of the counts."""
+    rects = [hint.rect for hint in group]
+    union: tuple[int, int, int, int] | None = None
+    if page is not None and rects and all(rect is not None for rect in rects):
+        boxes = [rect for rect in rects if rect is not None]
+        union = (
+            min(box[0] for box in boxes),
+            min(box[1] for box in boxes),
+            max(box[2] for box in boxes),
+            max(box[3] for box in boxes),
+        )
+    return Hint(word, page, union, min(sum(hint.count for hint in group), MAX_HINT_COUNT))
+
+
+def _merge_hints(hints: Iterable[Hint]) -> list[Hint]:
+    """The hints of all answers of a job, at most MAX_HINTS, in the order HintType, then page.
+
+    Within the cap every hint stays as it is. Above it, first every word and
+    page becomes one hint with the union rectangle and the summed count; when
+    that is still too many, the word with the most hints left loses its pages,
+    one word at a time, until the list fits. So every word that occurs stays
+    with at least one hint, and the sum per word stays (capped at
+    MAX_HINT_COUNT). There are fewer words than MAX_HINTS, so it always ends.
+    """
+    merged = sorted(hints, key=_hint_key)
+    if len(merged) <= MAX_HINTS:
+        return merged
+    by_page: dict[tuple[HintType, int | None], list[Hint]] = {}
+    for hint in merged:
+        by_page.setdefault((hint.type, hint.page), []).append(hint)
+    merged = sorted((_joined(word, page, group) for (word, page), group in by_page.items()), key=_hint_key)
+    while len(merged) > MAX_HINTS:
+        per_word: dict[HintType, list[Hint]] = {}
+        for hint in merged:
+            per_word.setdefault(hint.type, []).append(hint)
+        word = max(per_word, key=lambda key: (len(per_word[key]), -_HINT_ORDER[key]))
+        rest = [hint for hint in merged if hint.type is not word]
+        merged = sorted([*rest, _joined(word, None, per_word[word])], key=_hint_key)
+    return merged
 
 
 def _hash_file(path: Path) -> tuple[str, int]:
