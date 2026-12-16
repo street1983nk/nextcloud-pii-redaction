@@ -34,14 +34,15 @@ units), then every other part alphabetically.
 """
 
 import posixpath
+import re
 import zipfile
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import IntEnum
 from pathlib import Path
 from typing import Any, Final, Literal
 
-from pii_redaction_backend.index.model import Anchor, Hint
+from pii_redaction_backend.index.model import Anchor, Hint, HintType
 from pii_redaction_backend.intake.limits import XML_MAX_PART_BYTES, ZIP_MAX_TOTAL_BYTES
 from pii_redaction_backend.intake.verdict import Rejected
 from pii_redaction_backend.intake.xmlcheck import READ_BLOCK, XML_SUFFIXES, parse_part
@@ -554,4 +555,228 @@ def office_units(path: Path, fmt: Literal["docx", "odt"]) -> OfficeResult:
     if fmt not in ("docx", "odt"):
         raise _error("format unknown")
     parts, trees = _read_package(path)
-    return OfficeResult(fmt=fmt, units=_units(fmt, trees), parts=parts, hints=[], trees=trees)
+    result = OfficeResult(fmt=fmt, units=_units(fmt, trees), parts=parts, hints=[], trees=trees)
+    return replace(result, hints=office_hints(result))
+
+
+# -- hints (D-03-04 broad): words and counts, never text, never a place -------------------------
+
+TRACKED_DOCX: Final = frozenset(
+    {
+        "w:ins",
+        "w:del",
+        "w:moveFrom",
+        "w:moveTo",
+        "w:rPrChange",
+        "w:pPrChange",
+        "w:sectPrChange",
+        "w:tblPrChange",
+        "w:tblPrExChange",
+        "w:trPrChange",
+        "w:tcPrChange",
+        "w:tblGridChange",
+        "w:numberingChange",
+        "w:cellIns",
+        "w:cellDel",
+        "w:cellMerge",
+    }
+)
+# Fields of the document properties that can name a person or carry free text. The producing
+# program (app.xml Application, meta:generator), dates, counts and the template name are not
+# listed: a file with only those is the counterpart and must give no hint. Beyond the plan's
+# list (creator, last modified by, company, manager, initial creator) the free text fields title,
+# subject, description, keywords and category are listed too: they are typed by a person and
+# often hold a name or a file number (Leckrate 0 before fewer hints).
+PERSONAL_PROPERTIES: Final[dict[str, frozenset[str]]] = {
+    "cp:coreProperties": frozenset(
+        {"dc:creator", "cp:lastModifiedBy", "dc:title", "dc:subject", "dc:description", "cp:keywords", "cp:category"}
+    ),
+    "ep:Properties": frozenset({"ep:Company", "ep:Manager", "ep:HyperlinkBase"}),
+    "office:document-meta": frozenset(
+        {
+            "meta:initial-creator",
+            "dc:creator",
+            "meta:printed-by",
+            "dc:title",
+            "dc:subject",
+            "dc:description",
+            "meta:keyword",
+            "meta:user-defined",
+        }
+    ),
+}
+# Every entry counts in these parts: custom properties and the people of the tracked changes.
+EVERY_ENTRY: Final[dict[str, str]] = {"cust:Properties": "cust:property", "w15:people": "w15:person"}
+DRAWING_KEYS: Final = frozenset({"wp", "pic", "a", "wps", "wpg", "v", "dgm", "c"})
+ALT_ATTRIBUTES: Final = frozenset({"descr", "title", "alt", "o:title"})
+ODF_ALT: Final = frozenset({"svg:title", "svg:desc"})
+ODF_FIELD_VALUES: Final = frozenset(
+    {"office:string-value", "office:value", "office:date-value", "office:time-value", "office:boolean-value"}
+)
+DOCX_HIDDEN_PARTS: Final = (
+    re.compile(r"word/glossary/[^/]+\.xml"),
+    re.compile(r"customxml/item\d+\.xml"),
+    re.compile(r"word/charts/[^/]+\.xml"),
+    re.compile(r"word/diagrams/drawing\d*\.xml"),
+    re.compile(r"docprops/thumbnail\.[a-z]+"),
+)
+ODT_HIDDEN_PARTS: Final = (re.compile(r"thumbnails/.+"),)
+CHART_CACHES: Final = frozenset({"c:strCache", "c:numCache", "c:multiLvlStrCache"})
+HEADER_FOOTER_PART: Final = re.compile(r"(.*/)?(header|footer)\d*\.xml")
+DOCX_EMBEDDED: Final = re.compile(r".*/(embeddings|activex)/.+")
+ODT_OBJECT: Final = re.compile(r"object \d+")
+ODT_PACKAGE_FILES: Final = ("mimetype", "meta-inf/")
+HINT_ORDER: Final = (
+    HintType.COMMENTS,
+    HintType.TRACKED_CHANGES,
+    HintType.DOCUMENT_PROPERTIES,
+    HintType.EMBEDDED_OBJECT,
+    HintType.ALT_TEXT,
+    HintType.FIELD_CODE,
+    HintType.HIDDEN_PART,
+)
+
+
+def _filled(element: Any) -> bool:
+    return bool("".join(element.itertext()).strip())
+
+
+def _elements(trees: dict[str, Any]) -> list[tuple[str, Any]]:
+    return [(_tag(element), element) for root in trees.values() for element in root.iter()]
+
+
+def _count_comments(fmt: str, elements: list[tuple[str, Any]]) -> int:
+    wanted = "w:comment" if fmt == "docx" else "office:annotation"
+    return sum(1 for name, _ in elements if name == wanted)
+
+
+def _count_tracked(fmt: str, elements: list[tuple[str, Any]]) -> int:
+    if fmt == "docx":
+        return sum(1 for name, _ in elements if name in TRACKED_DOCX)
+    return sum(1 for name, _ in elements if name == "text:changed-region")
+
+
+def _count_properties(trees: dict[str, Any]) -> int:
+    count = 0
+    for root in trees.values():
+        kind = _tag(root)
+        if kind in EVERY_ENTRY:
+            count += sum(1 for element in root.iter() if _tag(element) == EVERY_ENTRY[kind])
+        elif kind in PERSONAL_PROPERTIES:
+            fields = PERSONAL_PROPERTIES[kind]
+            count += sum(1 for element in root.iter() if _tag(element) in fields and _filled(element))
+    return count
+
+
+def _count_embedded(fmt: str, parts: list[str]) -> int:
+    names = [normalized_name(part) for part in parts]
+    if fmt == "docx":
+        return sum(1 for name in names if DOCX_EMBEDDED.fullmatch(name))
+    return len(
+        {name.partition("/")[0] for name in names if "/" in name and ODT_OBJECT.fullmatch(name.partition("/")[0])}
+    )
+
+
+def _count_alt(fmt: str, elements: list[tuple[str, Any]]) -> int:
+    if fmt == "odt":
+        return sum(1 for name, element in elements if name in ODF_ALT and _filled(element))
+    count = 0
+    for name, element in elements:
+        if name.partition(":")[0] not in DRAWING_KEYS:
+            continue
+        if any(value.strip() and short_name(key) in ALT_ATTRIBUTES for key, value in element.attrib.items()):
+            count += 1
+    return count
+
+
+def _count_fields(fmt: str, elements: list[tuple[str, Any]]) -> int:
+    if fmt == "odt":
+        return sum(
+            1
+            for name, element in elements
+            if name.startswith("text:") and any(short_name(key) in ODF_FIELD_VALUES for key in element.attrib)
+        )
+    return sum(1 for name, element in elements if _docx_field(name, element))
+
+
+def _docx_field(name: str, element: Any) -> bool:
+    """A simple field, the begin of a complex field, or a content control with alias or tag."""
+    if name == "w:fldSimple":
+        return True
+    if name == "w:fldChar":
+        return _attribute(element, "w:fldCharType") == "begin"
+    if name == "w:sdtPr":
+        return any(
+            _tag(child) in ("w:alias", "w:tag") and bool((_attribute(child, "w:val") or "").strip())
+            for child in element
+        )
+    return False
+
+
+def _docx_referenced(trees: dict[str, Any]) -> set[str]:
+    referenced: set[str] = set()
+    for rels in trees:
+        folder, base = posixpath.split(rels)
+        if posixpath.basename(folder) != "_rels" or not base.endswith(".rels"):
+            continue
+        source = posixpath.join(posixpath.dirname(folder), base.removesuffix(".rels"))
+        referenced.update(normalized_name(target) for _, _, target in _relations(trees, source))
+    return referenced
+
+
+def _hidden_docx(trees: dict[str, Any], parts: list[str], elements: list[tuple[str, Any]]) -> int:
+    hidden: set[str] = set()
+    for part in parts:
+        name = normalized_name(part)
+        if any(rule.fullmatch(name) for rule in DOCX_HIDDEN_PARTS):
+            is_chart = name.startswith("word/charts/")
+            root = trees.get(part)
+            if not is_chart or (root is not None and any(_tag(el) in CHART_CACHES for el in root.iter())):
+                hidden.add(name)
+    referenced = _docx_referenced(trees)
+    for part in parts:
+        name = normalized_name(part)
+        if name == "[content_types].xml" or name.endswith(".rels") or HEADER_FOOTER_PART.fullmatch(name):
+            continue
+        if name not in referenced:
+            hidden.add(name)
+    settings = sum(1 for tag, _ in elements if tag in ("w:docVar", "w:attachedTemplate"))
+    return len(hidden) + settings
+
+
+def _hidden_odt(trees: dict[str, Any], parts: list[str]) -> int:
+    hidden = {normalized_name(p) for p in parts if any(r.fullmatch(normalized_name(p)) for r in ODT_HIDDEN_PARTS)}
+    manifest = next((root for part, root in trees.items() if normalized_name(part) == "meta-inf/manifest.xml"), None)
+    listed: list[str] = []
+    if manifest is not None:
+        for element in manifest.iter():
+            path = next((value for key, value in element.attrib.items() if key.endswith("}full-path")), None)
+            if path and path != "/":
+                listed.append(normalized_name(path) + ("/" if path.endswith("/") else ""))
+    for part in parts:
+        name = normalized_name(part)
+        if name.startswith(ODT_PACKAGE_FILES):
+            continue
+        if not any(name == entry or (entry.endswith("/") and name.startswith(entry)) for entry in listed):
+            hidden.add(name)
+    return len(hidden)
+
+
+def office_hints(result: OfficeResult) -> list[Hint]:
+    """One hint per word of this plan with the number of places; only type and count, no page, no rect."""
+    elements = _elements(result.trees)
+    fmt = result.fmt
+    counts = {
+        HintType.COMMENTS: _count_comments(fmt, elements),
+        HintType.TRACKED_CHANGES: _count_tracked(fmt, elements),
+        HintType.DOCUMENT_PROPERTIES: _count_properties(result.trees),
+        HintType.EMBEDDED_OBJECT: _count_embedded(fmt, result.parts),
+        HintType.ALT_TEXT: _count_alt(fmt, elements),
+        HintType.FIELD_CODE: _count_fields(fmt, elements),
+        HintType.HIDDEN_PART: (
+            _hidden_docx(result.trees, result.parts, elements)
+            if fmt == "docx"
+            else _hidden_odt(result.trees, result.parts)
+        ),
+    }
+    return [Hint(word, None, None, counts[word]) for word in HINT_ORDER if counts[word] > 0]
