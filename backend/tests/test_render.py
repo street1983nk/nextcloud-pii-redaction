@@ -1,4 +1,4 @@
-"""Page 1 as PNG plus meta.json, and the LibreOffice command line.
+"""Every page as PNG plus meta.json, and the LibreOffice command line.
 
 The render child is called in process here (main(argv)); in the container it
 runs as python -I -m pii_redaction_backend.workers.render. LibreOffice is not
@@ -12,45 +12,124 @@ from pathlib import Path
 import pymupdf
 import pytest
 
+from pii_redaction_backend.intake import limits
 from pii_redaction_backend.workers import child, render, soffice
 
+A4: tuple[float, float] = (595, 842)
+# 4500 pt square: about 56 megapixels at 120 dpi, over MAX_RENDER_PIXELS (50 MP).
+LARGE: tuple[float, float] = (4500, 4500)
+# 14 400 pt square: still over 50 MP at MIN_DPI (7200 x 7200 px), so not renderable.
+HUGE: tuple[float, float] = (14_400, 14_400)
 
-def _two_page_pdf(path: Path) -> Path:
+
+def _pdf(path: Path, sizes: list[tuple[float, float]]) -> Path:
     document = pymupdf.open()
-    for number in (1, 2):
-        page = document.new_page(width=595, height=842)
+    for number, (width, height) in enumerate(sizes, start=1):
+        page = document.new_page(width=width, height=height)
         page.insert_text((72, 100), f"Testseite {number}")
     document.save(path)
     document.close()
     return path
 
 
-def test_page_one_becomes_a_png_with_its_meta(tmp_path: Path) -> None:
-    source = _two_page_pdf(tmp_path / "in.pdf")
-    out = tmp_path / "page-1.png"
+def _meta(folder: Path) -> dict[str, object]:
+    return json.loads((folder / "meta.json").read_text(encoding="utf-8"))
+
+
+def _pngs(folder: Path) -> list[str]:
+    return sorted(path.name for path in folder.glob("page-*.png"))
+
+
+def test_every_page_becomes_a_png_with_the_meta_of_page_one(tmp_path: Path) -> None:
+    source = _pdf(tmp_path / "in.pdf", [A4, A4, A4])
+    out = tmp_path / "out"
+    out.mkdir()
 
     assert render.main([str(source), str(out), "120"]) == 0
 
-    assert out.read_bytes().startswith(b"\x89PNG")
-    meta = json.loads((tmp_path / "meta.json").read_text(encoding="utf-8"))
-    assert meta["pages"] == 2
-    assert 985 <= meta["width"] <= 1000, "A4 at 120 dpi is about 992 px wide"
-    assert meta["height"] > meta["width"]
+    assert _pngs(out) == ["page-1.png", "page-2.png", "page-3.png"]
+    for number in (1, 2, 3):
+        assert (out / f"page-{number}.png").read_bytes().startswith(b"\x89PNG")
+    meta = _meta(out)
+    assert set(meta) == {"pages", "width", "height", "reduced"}
+    assert meta["pages"] == 3
+    width, height = meta["width"], meta["height"]
+    assert isinstance(width, int)
+    assert isinstance(height, int)
+    assert 985 <= width <= 1000, "A4 at 120 dpi is about 992 px wide"
+    assert height > width
+    assert meta["reduced"] == []
+
+
+def test_a_page_over_the_pixel_cap_is_rendered_with_a_lower_dpi(tmp_path: Path) -> None:
+    source = _pdf(tmp_path / "in.pdf", [A4, LARGE])
+    out = tmp_path / "out"
+    out.mkdir()
+
+    assert render.main([str(source), str(out), "120"]) == 0
+
+    assert _meta(out)["reduced"] == [2]
+    with pymupdf.open(out / "page-2.png") as image:
+        pixmap = image[0].get_pixmap()
+    # Read back from the file itself, not from the formula of the child.
+    assert pixmap.width * pixmap.height <= limits.MAX_RENDER_PIXELS
+    # The lowered dpi is the largest under the cap: 113 dpi for 4500 pt, so
+    # the side is well above what MIN_DPI would give (2250 px).
+    assert pixmap.width >= 7000
+
+
+def test_a_document_over_the_page_cap_writes_only_meta(tmp_path: Path) -> None:
+    source = _pdf(tmp_path / "in.pdf", [A4] * (limits.MAX_PAGES + 1))
+    out = tmp_path / "out"
+    out.mkdir()
+
+    assert render.main([str(source), str(out), "120"]) == 0
+
+    assert _pngs(out) == []
+    meta = _meta(out)
+    assert meta["pages"] == limits.MAX_PAGES + 1
+    width = meta["width"]
+    assert isinstance(width, int)
+    assert 985 <= width <= 1000
+    assert meta["reduced"] == []
+
+
+def test_a_failure_on_page_k_removes_the_pages_already_written(tmp_path: Path) -> None:
+    source = _pdf(tmp_path / "in.pdf", [A4, A4, HUGE])
+    out = tmp_path / "out"
+    out.mkdir()
+
+    assert render.main([str(source), str(out), "120"]) == 2
+
+    assert _pngs(out) == []
+    assert not (out / "meta.json").exists()
 
 
 def test_a_broken_file_ends_with_exit_two_and_no_output(tmp_path: Path) -> None:
     source = tmp_path / "broken.pdf"
     source.write_bytes(b"%PDF-1.7 this is not a pdf")
-    out = tmp_path / "page-1.png"
+    out = tmp_path / "out"
+    out.mkdir()
 
     assert render.main([str(source), str(out), "120"]) == 2
-    assert not out.exists()
-    assert not (tmp_path / "meta.json").exists()
+    assert list(out.iterdir()) == []
 
 
 def test_wrong_arguments_end_with_exit_two(tmp_path: Path) -> None:
     assert render.main([]) == 2
-    assert render.main([str(tmp_path / "a.pdf"), str(tmp_path / "b.png"), "zero"]) == 2
+    assert render.main([str(tmp_path / "a.pdf"), str(tmp_path), "zero"]) == 2
+    assert render.main([str(tmp_path / "a.pdf"), str(tmp_path), "20"]) == 2
+
+
+@pytest.mark.parametrize("number", [1, 2, 300])
+def test_page_name_is_built_from_the_whole_number(number: int) -> None:
+    assert render.page_name(number) == f"page-{number}.png"
+
+
+@pytest.mark.parametrize("number", [0, -1, True, "1", 1.0])
+def test_page_name_refuses_anything_but_a_positive_int(number: object) -> None:
+    with pytest.raises(ValueError, match="page"):
+        render.page_name(number)  # type: ignore[arg-type]
 
 
 def test_the_soffice_command_is_exactly_the_documented_one(tmp_path: Path) -> None:
