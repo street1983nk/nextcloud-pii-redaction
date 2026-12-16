@@ -70,7 +70,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Final, TextIO
 
-CHILD_MODULES: Final = frozenset({"render", "placeholder"})
+CHILD_MODULES: Final = frozenset({"render", "placeholder", "index"})
 # The audit events of a network step: what offline.NETWORK_EVENTS forbids, plus every other socket event.
 NETWORK_PREFIXES: Final = ("socket.", "urllib.")
 DETECT_TEXT: Final = "Erika Mustermann wohnt in der Hafenstraße 12 in Hamburg und schreibt an Jonas Weber."

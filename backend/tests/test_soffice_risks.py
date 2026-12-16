@@ -510,6 +510,7 @@ def test_the_work_list_names_every_profile_but_soffice(tmp_path: Path) -> None:
         ("render", "placeholder"),
         ("precheck", "precheck"),
         ("sanitize", "sanitize"),
+        ("index", "index"),
     }
     absent = [work for work in works if isinstance(work, str)]
     assert any("profile=detect" in line and "result=no-models" in line for line in absent)

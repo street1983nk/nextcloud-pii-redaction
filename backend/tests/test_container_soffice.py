@@ -975,7 +975,7 @@ def deny_connect_argv(
 # The profiles whose product jail refuses connect(): a gate in the container.
 # soffice, render, precheck and sanitize since 17.11.; detect and ocr since
 # 28.11. (owner, after sandbox run 46123496042), so now every profile.
-CONNECT_REFUSED = ("soffice", "render", "precheck", "sanitize", "detect", "ocr")
+CONNECT_REFUSED = ("soffice", "render", "precheck", "sanitize", "detect", "ocr", "index")
 
 
 async def test_soffice_reaches_no_socket(capsys: pytest.CaptureFixture[str]) -> None:
@@ -1516,6 +1516,8 @@ def profile_works(pdf: Path, docx: Path, png: Path, models: Path, tesseract: str
         Work("render", "placeholder", ("module", "placeholder", f"{OUT}/ph.pdf", "990002"), ()),
         Work("precheck", "precheck", ("precheck", str(pdf), str(docx)), (str(pdf), str(docx))),
         Work("sanitize", "sanitize", ("sanitize", str(docx), f"{OUT}/clean.docx"), (str(docx),)),
+        # Plan 03-11: the index child on the PDF; its ladder comes in plan 03-14.
+        Work("index", "index", ("module", "index", str(pdf), "pdf", "-", OUT), (str(pdf),)),
     ]
     if (models / "gliner2").is_dir():
         works.append(

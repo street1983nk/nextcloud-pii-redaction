@@ -1106,6 +1106,11 @@ _CHILD_MODULES = frozenset(
         "pii_redaction_backend.workers.precheck",
         "pii_redaction_backend.workers.sanitize",
         "pii_redaction_backend.workers.render",
+        "pii_redaction_backend.workers.index",
+        "pii_redaction_backend.index.pdf",
+        "pii_redaction_backend.index.pdf_meta",
+        "pii_redaction_backend.index.office",
+        "pii_redaction_backend.index.office_display",
     }
 )
 
