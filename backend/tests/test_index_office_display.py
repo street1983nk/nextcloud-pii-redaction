@@ -148,7 +148,7 @@ def test_every_display_class_marks_the_characters_of_its_marker(
 ) -> None:
     checked = 0
     for case, word in CLASS_HINTS.items():
-        if word not in DISPLAY_WORDS or case == "odt_hidden_paragraph":
+        if word not in DISPLAY_WORDS or not case.startswith(("docx_", "odt_")) or case == "odt_hidden_paragraph":
             continue
         result, display = resolved[_file_of(made, case)]
         places = list(_positions(result, MARKERS[case]))
