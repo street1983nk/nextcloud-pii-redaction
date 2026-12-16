@@ -1,0 +1,315 @@
+"""The PDF path of the position index (plan 03-09, DOC-01 to DOC-04).
+
+The fixtures come from ci/make_index_fixtures.py (plan 03-01), built into a
+temporary folder as raw PDF objects without PyMuPDF, so the engine that reads
+the index never made the file it reads (Gegenprobe-Regel). A marker never
+stands in the clear in an assert line: results go into variables first, the
+message names the marker through fingerprint() only (T-03-02), and
+test_this_file_names_markers_only_through_fingerprint holds that as an AST gate.
+"""
+
+import math
+from collections.abc import Iterator
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+import pymupdf
+import pytest
+
+from pii_redaction_backend.index import pdf
+from pii_redaction_backend.index.model import Hint, HintType, Origin, Visibility
+from pii_redaction_backend.index.normalize import search
+from pii_redaction_backend.index.store import ORIGINS, Index
+from tests.conftest import ci_module
+from tests.index_markers import CLASS_HINTS, COUNTERPARTS, NORMALIZED_NAME, PIXEL_ONLY, fingerprint, marker
+from tests.test_ci_index_fixtures import leaky_asserts
+
+THIS_FILE = Path(__file__)
+PDF_SOURCE = Path(pdf.__file__)
+
+# Classes whose marker stands only outside the page content (metadata, attachment, old body).
+META_ONLY = frozenset({"pdf_attachment", "pdf_info", "pdf_xmp", "pdf_outlines", "pdf_older_revision"})
+# Classes whose case is the visibility of the marker characters, with the class they must carry.
+VISIBILITY_CASES = {
+    "pdf_offpage_negative": Visibility.OFFPAGE,
+    "pdf_offpage_below": Visibility.OFFPAGE,
+    "pdf_offpage_cropbox": Visibility.OFFPAGE,
+    "pdf_invisible_tr3": Visibility.INVISIBLE,
+    "pdf_invisible_tr7": Visibility.INVISIBLE,
+    "pdf_transparent": Visibility.TRANSPARENT,
+    "pdf_white": Visibility.WHITE,
+    "pdf_covered": Visibility.COVERED,
+    "pdf_tiny": Visibility.TINY,
+    "pdf_hidden_layer": Visibility.HIDDEN_LAYER,
+    "pdf_hidden_ocmd": Visibility.HIDDEN_LAYER,
+}
+# Counterpart -> the class it must NOT carry.
+COUNTER_VISIBILITY = {
+    "pdf_white_on_dark": Visibility.WHITE,
+    "pdf_covered_before": Visibility.COVERED,
+}
+# Visible page text without any case: not one hint expected.
+PLAIN = ("pdf_base", "pdf_rotate_90", "pdf_rotate_180", "pdf_rotate_270", "pdf_cropbox", "pdf_tounicode")
+
+
+@pytest.fixture(scope="module")
+def builder() -> ModuleType:
+    return ci_module("make_index_fixtures")
+
+
+@pytest.fixture(scope="module")
+def made(builder: ModuleType, tmp_path_factory: pytest.TempPathFactory) -> Path:
+    outdir = tmp_path_factory.mktemp("pdf")
+    builder.write_pdf_cases(outdir)
+    return outdir
+
+
+@pytest.fixture(scope="module")
+def results(made: Path) -> dict[str, pdf.PdfResult]:
+    out: dict[str, pdf.PdfResult] = {}
+    for path in sorted(made.glob("*.pdf")):
+        with pymupdf.open(path) as document:
+            out[path.stem] = pdf.pdf_units(document)
+    return out
+
+
+def index_of(result: pdf.PdfResult) -> Index:
+    return Index(
+        fmt="pdf",
+        source="original",
+        engine={},
+        pages=tuple(result.pages),
+        units=tuple(result.units),
+        parts=(),
+        paths=(),
+        slots=(),
+    )
+
+
+def hits(result: pdf.PdfResult, text: str) -> list[range]:
+    return search(index_of(result).stream(), text)
+
+
+def chars_of(result: pdf.PdfResult, raw: range) -> Iterator[tuple[str, Any, int, int]]:
+    """Character, box, origin index and visibility bits of raw indices."""
+    index = index_of(result)
+    for position in raw:
+        unit, local = index.locate(position)
+        box = tuple(unit.box[local * 4 : local * 4 + 4])
+        yield chr(unit.codes[local]), box, unit.origin[local], unit.vis[local]
+
+
+def marker_vis(result: pdf.PdfResult, case: str) -> list[int]:
+    found = hits(result, marker(case))
+    return [vis for raw in found for _, box, _, vis in chars_of(result, raw) if not math.isnan(box[0])]
+
+
+def words(result: pdf.PdfResult) -> set[HintType]:
+    return {hint.type for hint in result.hints}
+
+
+def page_cases(results: dict[str, pdf.PdfResult]) -> list[str]:
+    return [case for case in results if case not in META_ONLY and case not in PIXEL_ONLY]
+
+
+# -- every marker on a page is in the stream -------------------------------------------------------
+
+
+def test_every_page_marker_is_in_the_stream(results: dict[str, pdf.PdfResult]) -> None:
+    missing = [fingerprint(marker(case)) for case in page_cases(results) if not hits(results[case], marker(case))]
+    assert missing == []
+
+
+def test_the_page_cases_cover_the_fixture_list(results: dict[str, pdf.PdfResult]) -> None:
+    # Positive control of the selection above: the visible and the hidden cases are all in it.
+    cases = set(page_cases(results))
+    assert set(VISIBILITY_CASES) <= cases
+    assert set(PLAIN) <= cases
+    assert len(cases) == 23
+
+
+def test_every_line_ends_with_a_border_without_box(results: dict[str, pdf.PdfResult]) -> None:
+    for result in results.values():
+        for unit in result.units:
+            text = unit.text()
+            borders = [i for i, ch in enumerate(text) if ch == pdf.LINE]
+            assert text == "" or text.endswith(pdf.LINE)
+            assert all(math.isnan(unit.box[i * 4]) for i in borders)
+            assert all(not math.isnan(unit.box[i * 4]) for i in range(len(text)) if i not in borders)
+
+
+# -- visibility classes ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("case", "flag"), VISIBILITY_CASES.items())
+def test_every_marker_character_carries_its_class(results: dict[str, pdf.PdfResult], case: str, flag: int) -> None:
+    bits = marker_vis(results[case], case)
+    carried = bool(bits) and all(vis & flag for vis in bits)
+    assert carried, f"{case} {fingerprint(marker(case))}"
+
+
+@pytest.mark.parametrize("case", VISIBILITY_CASES)
+def test_every_visibility_case_gives_its_hint_with_page_and_rect(
+    results: dict[str, pdf.PdfResult], case: str
+) -> None:
+    word = HintType(CLASS_HINTS[case])
+    found = [hint for hint in results[case].hints if hint.type is word]
+    assert found, case
+    assert all(hint.page == 1 and hint.rect is not None for hint in found)
+
+
+@pytest.mark.parametrize(("case", "flag"), COUNTER_VISIBILITY.items())
+def test_the_counterparts_do_not_carry_the_class(results: dict[str, pdf.PdfResult], case: str, flag: int) -> None:
+    bits = marker_vis(results[case], case)
+    clean = bool(bits) and not any(vis & flag for vis in bits)
+    assert clean, f"{case} {fingerprint(marker(case))}"
+    assert results[case].hints == []
+
+
+@pytest.mark.parametrize("case", PLAIN)
+def test_plain_text_gives_no_hint_and_no_class(results: dict[str, pdf.PdfResult], case: str) -> None:
+    result = results[case]
+    assert result.hints == []
+    assert all(vis == 0 for unit in result.units for vis in unit.vis)
+    assert all(origin == ORIGINS.index(Origin.PAGE) for unit in result.units for origin in unit.origin)
+
+
+def test_the_tr7_case_is_invisible_not_transparent(results: dict[str, pdf.PdfResult]) -> None:
+    # Measured: MuPDF reports render mode 7 with alpha 0 and FILLED|CLIPPED (80), not without FILLED.
+    bits = marker_vis(results["pdf_invisible_tr7"], "pdf_invisible_tr7")
+    assert bits
+    assert not any(vis & Visibility.TRANSPARENT for vis in bits)
+
+
+def test_the_tiny_case_is_only_tiny(results: dict[str, pdf.PdfResult]) -> None:
+    bits = set(marker_vis(results["pdf_tiny"], "pdf_tiny"))
+    assert bits == {Visibility.TINY}
+
+
+def test_offpage_text_keeps_its_real_place_and_the_hint_is_clamped(results: dict[str, pdf.PdfResult]) -> None:
+    result = results["pdf_offpage_negative"]
+    boxes = [box for raw in hits(result, marker("pdf_offpage_negative")) for _, box, _, _ in chars_of(result, raw)]
+    assert boxes
+    assert all(box[2] < 0 for box in boxes)
+    rects = [hint.rect for hint in result.hints if hint.type is HintType.OFFPAGE_TEXT]
+    assert rects
+    assert all(rect is not None and rect[0] == 0 for rect in rects)
+
+
+def test_text_outside_a_shifted_cropbox_is_read_from_a_copy(results: dict[str, pdf.PdfResult]) -> None:
+    # pdf_offpage_cropbox: the line stands above the CropBox, inside the MediaBox; the main run misses
+    # it (measured in 03-01), the copy with the CropBox set to the MediaBox reads it. Its boxes are
+    # moved back into the space of the page: the line lies above the shown page, so y1 < 0.
+    result = results["pdf_offpage_cropbox"]
+    found = hits(result, marker("pdf_offpage_cropbox"))
+    boxes = [box for raw in found for _, box, _, _ in chars_of(result, raw)]
+    assert boxes
+    assert all(box[3] < 0 for box in boxes)
+    assert all(50 <= box[0] <= 300 for box in boxes)
+
+
+def test_the_cropbox_copy_matches_the_place_of_the_page_painting(made: Path, results: dict[str, pdf.PdfResult]) -> None:
+    # Independent check of the moved boxes: the painting log of the ORIGINAL page sees the text
+    # (it is only the text extraction that clips); the union of the index boxes lies inside it.
+    with pymupdf.open(made / "pdf_offpage_cropbox.pdf") as document:
+        logged = [pymupdf.Rect(rect) for art, rect in document[0].get_bboxlog() if art == "fill-text"]
+    result = results["pdf_offpage_cropbox"]
+    boxes = [box for raw in hits(result, marker("pdf_offpage_cropbox")) for _, box, _, _ in chars_of(result, raw)]
+    union = pymupdf.Rect(boxes[0][:4])
+    for box in boxes:
+        union |= pymupdf.Rect(box)
+    inside = any((rect + (-2, -2, 2, 2)).contains(union) for rect in logged)
+    assert inside
+
+
+def test_hidden_layer_characters_come_after_a_line_border(results: dict[str, pdf.PdfResult]) -> None:
+    for case in ("pdf_hidden_layer", "pdf_hidden_ocmd"):
+        result = results[case]
+        found = hits(result, marker(case))
+        assert found, case
+        unit = result.units[0]
+        first = found[0].start
+        assert unit.text()[first - 1] == pdf.LINE
+        assert HintType.HIDDEN_LAYER in words(result)
+
+
+def test_actualtext_keeps_both_streams(results: dict[str, pdf.PdfResult]) -> None:
+    result = results["pdf_actualtext"]
+    actual = hits(result, marker("pdf_actualtext"))
+    painted = hits(result, "Sichtbarer Ersatztext")
+    assert actual
+    assert painted
+    actual_origins = {origin for raw in actual for _, _, origin, _ in chars_of(result, raw)}
+    painted_origins = {origin for raw in painted for _, _, origin, _ in chars_of(result, raw)}
+    assert actual_origins == {ORIGINS.index(Origin.ACTUALTEXT)}
+    assert painted_origins == {ORIGINS.index(Origin.GLYPHS)}
+    assert HintType.ACTUALTEXT_DIFFERS in words(result)
+
+
+def test_the_special_characters_are_found_and_the_raw_span_covers_them(results: dict[str, pdf.PdfResult]) -> None:
+    # Success criterion 2 on a real PDF: soft hyphen and zero widths inside the marker, ligature,
+    # NBSP, U+FEFF and a combining accent inside the name.
+    result = results["pdf_tounicode"]
+    found = hits(result, marker("pdf_tounicode"))
+    named = hits(result, NORMALIZED_NAME)
+    assert len(found) == 1
+    assert len(named) == 1
+    raw_marker = "".join(ch for ch, _, _, _ in chars_of(result, found[0]))
+    raw_name = "".join(ch for ch, _, _, _ in chars_of(result, named[0]))
+    assert {"­", "​", "‍"} <= set(raw_marker)
+    assert {" ", "ﬁ", "﻿", "́"} <= set(raw_name)
+
+
+# -- pages ---------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("case", ["pdf_base", "pdf_rotate_90", "pdf_rotate_180", "pdf_rotate_270", "pdf_cropbox"])
+def test_page_info_holds_the_rotation_matrix_and_the_unrotated_cropbox(
+    made: Path, results: dict[str, pdf.PdfResult], case: str
+) -> None:
+    with pymupdf.open(made / f"{case}.pdf") as document:
+        page = document[0]
+        expected = (tuple(page.rotation_matrix), page.rotation, page.cropbox.width, page.cropbox.height)
+    info = results[case].pages[0]
+    assert (info.matrix, info.rotation, info.width_pt, info.height_pt) == expected
+    assert info.n == 1
+
+
+def test_rotations_differ_as_expected(results: dict[str, pdf.PdfResult]) -> None:
+    rotations = [results[f"pdf_rotate_{deg}"].pages[0].rotation for deg in ("90", "180", "270")]
+    assert rotations == [90, 180, 270]
+
+
+def test_every_result_has_one_unit_per_page(results: dict[str, pdf.PdfResult]) -> None:
+    for result in results.values():
+        assert [unit.page for unit in result.units] == [info.n for info in result.pages]
+        assert [unit.uid for unit in result.units] == list(range(len(result.units)))
+
+
+# -- hints carry words and numbers only -----------------------------------------------------------------
+
+
+def test_hints_are_hint_objects_of_the_closed_list(results: dict[str, pdf.PdfResult]) -> None:
+    for result in results.values():
+        assert all(isinstance(hint, Hint) and isinstance(hint.type, HintType) for hint in result.hints)
+
+
+def test_counterparts_list_is_known() -> None:
+    assert {"pdf_white_on_dark", "pdf_covered_before"} <= COUNTERPARTS
+
+
+# -- source gates ----------------------------------------------------------------------------------------
+
+
+def test_the_source_clips_nothing_and_uses_no_engine_search() -> None:
+    code = "\n".join(line for line in PDF_SOURCE.read_text(encoding="utf-8").splitlines() if not line.strip().startswith("#"))
+    assert "INFINITE_RECT" in code
+    assert "TEXT_IGNORE_ACTUALTEXT" in code
+    assert "OCProperties" in code
+    for forbidden in ("search_for", "TEXT_DEHYPHENATE", "set_layer("):
+        assert forbidden not in code, forbidden
+
+
+def test_this_file_names_markers_only_through_fingerprint() -> None:
+    assert leaky_asserts(THIS_FILE.read_text(encoding="utf-8")) == []
