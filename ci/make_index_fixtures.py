@@ -31,12 +31,34 @@ neutral counterparts without a person), bookmarks, an incremental update whose
 old body carries the marker; images with rendered text as XObject, as inline
 image and on a page above the render cap, and the block letter image.
 
+DOCX cases (raw XML): w:vanish in the run, through w:rStyle, through a
+paragraph style with w:basedOn and through w:docDefaults, one file each so a
+failure names the level; white and 1 pt runs and, as counterpart, white text
+on dark shading; a first page header without w:titlePg, an even page header
+without w:evenAndOddHeaders, a header part without reference and, as
+counterpart, a first page header with w:titlePg; comments, a tracked deletion,
+field codes in w:fldSimple/@w:instr and w:instrText, alternative text in
+wp:docPr, w:alias and w:tag of a content control, one text box with different
+markers in mc:Choice and mc:Fallback, the glossary, customXml, w:docVars,
+people.xml, core/app/custom properties and, as counterpart, properties
+without a person; an OLE part with relation; a picture with rendered text.
+
+ODT cases (raw XML): text:hidden-text, text:hidden-paragraph, both values of
+text:conditional-text, paragraph and character styles and a section with
+text:display none, a header with style:display false, style:header-first and
+style:footer-left, and as counterpart a plain header; annotation, tracked
+deletion, footnote, text box, svg:title and svg:desc, a string variable,
+meta.xml with an author and, as counterpart, only the generator; text:s with
+c=3 and text:tab inside a name; a picture with rendered text.
+
 Every person, place and address is invented; domains end in .example; the
 canary never stands in a file name.
 """
 
 import io
+import struct
 import sys
+import zipfile
 import zlib
 from collections.abc import Callable
 from pathlib import Path
@@ -750,6 +772,809 @@ PDF_CASES: Final[tuple[Case, ...]] = (
 )
 
 
+# -- DOCX and ODT primitives -----------------------------------------------------------------
+
+
+def _xml_text(text: str) -> str:
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+
+
+def _zip(parts: list[tuple[str, str | bytes]]) -> bytes:
+    """A ZIP with fixed timestamps; an ODT mimetype entry stays stored and first."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name, data in parts:
+            info = zipfile.ZipInfo(name, date_time=(2026, 12, 16, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_STORED if name == "mimetype" else zipfile.ZIP_DEFLATED
+            archive.writestr(info, data.encode("utf-8") if isinstance(data, str) else data)
+    return buffer.getvalue()
+
+
+def _png(width: int, height: int, grey: bytes) -> bytes:
+    """A greyscale PNG from raw rows, standard library only."""
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    rows = b"".join(b"\x00" + grey[row * width : (row + 1) * width] for row in range(height))
+    header = struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b"")
+
+
+W_NS: Final = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+REL_NS: Final = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+DOCX_NAMESPACES: Final = (
+    f'xmlns:w="{W_NS}" xmlns:r="{REL_NS}" '
+    'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" '
+    'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+    'xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" '
+    'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" '
+    'xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" '
+    'xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"'
+)
+XML_HEAD: Final = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+WML: Final = "application/vnd.openxmlformats-officedocument.wordprocessingml"
+CT_MAIN: Final = f"{WML}.document.main+xml"
+CT_STYLES: Final = f"{WML}.styles+xml"
+CT_SETTINGS: Final = f"{WML}.settings+xml"
+CT_HEADER: Final = f"{WML}.header+xml"
+CT_COMMENTS: Final = f"{WML}.comments+xml"
+CT_GLOSSARY: Final = f"{WML}.document.glossary+xml"
+CT_PEOPLE: Final = f"{WML}.people+xml"
+CT_CORE: Final = "application/vnd.openxmlformats-package.core-properties+xml"
+CT_APP: Final = "application/vnd.openxmlformats-officedocument.extended-properties+xml"
+CT_CUSTOM: Final = "application/vnd.openxmlformats-officedocument.custom-properties+xml"
+CT_OLE: Final = "application/vnd.openxmlformats-officedocument.oleObject"
+R_STYLES: Final = f"{REL_NS}/styles"
+R_SETTINGS: Final = f"{REL_NS}/settings"
+R_HEADER: Final = f"{REL_NS}/header"
+R_COMMENTS: Final = f"{REL_NS}/comments"
+R_GLOSSARY: Final = f"{REL_NS}/glossaryDocument"
+R_CUSTOM_XML: Final = f"{REL_NS}/customXml"
+R_PEOPLE: Final = "http://schemas.microsoft.com/office/2011/relationships/people"
+R_OLE: Final = f"{REL_NS}/oleObject"
+R_IMAGE: Final = f"{REL_NS}/image"
+R_OFFICE: Final = f"{REL_NS}/officeDocument"
+R_CORE: Final = "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties"
+R_APP: Final = f"{REL_NS}/extended-properties"
+R_CUSTOM: Final = f"{REL_NS}/custom-properties"
+# A plain A4 section without header references.
+PLAIN_SECTION: Final = '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>'
+
+
+def _rels(relations: list[tuple[str, str, str]]) -> str:
+    body = "".join(f'<Relationship Id="{rid}" Type="{kind}" Target="{target}"/>' for rid, kind, target in relations)
+    return f'{XML_HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{body}</Relationships>'
+
+
+def _run(text: str, props: str = "") -> str:
+    rpr = f"<w:rPr>{props}</w:rPr>" if props else ""
+    return f'<w:r>{rpr}<w:t xml:space="preserve">{_xml_text(text)}</w:t></w:r>'
+
+
+def _para(text: str, props: str = "", ppr: str = "") -> str:
+    return f"<w:p>{ppr}{_run(text, props)}</w:p>"
+
+
+def _wpart(root: str, body: str) -> str:
+    return f'{XML_HEAD}<w:{root} xmlns:w="{W_NS}">{body}</w:{root}>'
+
+
+# The first paragraph of every DOCX, without a marker.
+DOCX_INTRO: Final = _para("Stadt Musterhausen, Amt für Zentrale Dienste, Vermerk zur Akte 30-1-207/2026")
+
+
+def _docx(
+    body: str,
+    *,
+    section: str = PLAIN_SECTION,
+    parts: tuple[tuple[str, str | bytes, str], ...] = (),
+    relations: tuple[tuple[str, str, str], ...] = (),
+    package_parts: tuple[tuple[str, str, str, str], ...] = (),
+    defaults: tuple[tuple[str, str], ...] = (),
+) -> bytes:
+    """A DOCX: parts are (name, data, content type) related from document.xml by relations (id, type,
+    target); package_parts are (name, data, content type, relation type) related from the package root."""
+    document = f"{XML_HEAD}<w:document {DOCX_NAMESPACES}><w:body>{DOCX_INTRO}{body}{section}</w:body></w:document>"
+    overrides = [("word/document.xml", CT_MAIN)]
+    overrides += [(name, kind) for name, _, kind in parts if kind]
+    overrides += [(name, kind) for name, _, kind, _ in package_parts]
+    types = (
+        f'{XML_HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        '<Default Extension="xml" ContentType="application/xml"/>'
+        + "".join(f'<Default Extension="{ext}" ContentType="{kind}"/>' for ext, kind in defaults)
+        + "".join(f'<Override PartName="/{name}" ContentType="{kind}"/>' for name, kind in overrides)
+        + "</Types>"
+    )
+    root = [("rId1", R_OFFICE, "word/document.xml")]
+    root += [(f"rId{index}", rel, name) for index, (name, _, _, rel) in enumerate(package_parts, start=2)]
+    members: list[tuple[str, str | bytes]] = [
+        ("[Content_Types].xml", types),
+        ("_rels/.rels", _rels(root)),
+        ("word/document.xml", document),
+        ("word/_rels/document.xml.rels", _rels(list(relations))),
+    ]
+    members += [(name, data) for name, data, _ in parts]
+    members += [(name, data) for name, data, _, _ in package_parts]
+    return _zip(members)
+
+
+def _styles(body: str) -> tuple[str, str, str]:
+    return ("word/styles.xml", _wpart("styles", body), CT_STYLES)
+
+
+STYLES_RELATION: Final = ("rIdStyles", R_STYLES, "styles.xml")
+
+
+# -- DOCX cases ------------------------------------------------------------------------------
+
+
+def make_docx_vanish_run() -> bytes:
+    """w:vanish directly in the run properties."""
+    return _docx(_para(_line("docx_vanish_run"), "<w:vanish/>"))
+
+
+def make_docx_vanish_char_style() -> bytes:
+    """w:vanish only in a character style the run names with w:rStyle (Pitfall 9)."""
+    style = (
+        '<w:style w:type="character" w:styleId="Versteckt"><w:name w:val="Versteckt"/>'
+        "<w:rPr><w:vanish/></w:rPr></w:style>"
+    )
+    return _docx(
+        _para(_line("docx_vanish_char_style"), '<w:rStyle w:val="Versteckt"/>'),
+        parts=(_styles(style),),
+        relations=(STYLES_RELATION,),
+    )
+
+
+def make_docx_vanish_based_on() -> bytes:
+    """w:vanish in the paragraph style Intern, which the style Notiz of the paragraph is based on."""
+    styles = (
+        '<w:style w:type="paragraph" w:styleId="Intern"><w:name w:val="Intern"/><w:rPr><w:vanish/></w:rPr></w:style>'
+        '<w:style w:type="paragraph" w:styleId="Notiz"><w:name w:val="Notiz"/><w:basedOn w:val="Intern"/></w:style>'
+    )
+    return _docx(
+        _para(_line("docx_vanish_based_on"), ppr='<w:pPr><w:pStyle w:val="Notiz"/></w:pPr>'),
+        parts=(_styles(styles),),
+        relations=(STYLES_RELATION,),
+    )
+
+
+def make_docx_vanish_defaults() -> bytes:
+    """w:vanish in w:docDefaults; one other paragraph switches it off again and stays visible."""
+    defaults = "<w:docDefaults><w:rPrDefault><w:rPr><w:vanish/></w:rPr></w:rPrDefault></w:docDefaults>"
+    body = _para("Sichtbarer Absatz", '<w:vanish w:val="0"/>') + _para(_line("docx_vanish_defaults"))
+    return _docx(body, parts=(_styles(defaults),), relations=(STYLES_RELATION,))
+
+
+def make_docx_white() -> bytes:
+    """White text without shading on the white page."""
+    return _docx(_para(_line("docx_white"), '<w:color w:val="FFFFFF"/>'))
+
+
+def make_docx_white_shaded() -> bytes:
+    """Counterpart: white text on a dark run shading; readable, no hint expected."""
+    props = '<w:color w:val="FFFFFF"/><w:shd w:val="clear" w:color="auto" w:fill="1F1F1F"/>'
+    return _docx(_para(_line("docx_white_shaded"), props))
+
+
+def make_docx_tiny() -> bytes:
+    """A 1 pt run (w:sz counts half points)."""
+    return _docx(_para(_line("docx_tiny"), '<w:sz w:val="2"/><w:szCs w:val="2"/>'))
+
+
+def _header_docx(case: str, references: str, *, settings: bool = False) -> bytes:
+    header = ("word/header1.xml", _wpart("hdr", _para(_line(case))), CT_HEADER)
+    parts: list[tuple[str, str | bytes, str]] = [header]
+    relations = [("rIdHeader1", R_HEADER, "header1.xml")]
+    if settings:
+        parts.append(("word/settings.xml", _wpart("settings", '<w:defaultTabStop w:val="708"/>'), CT_SETTINGS))
+        relations.append(("rIdSettings", R_SETTINGS, "settings.xml"))
+    section = f'<w:sectPr>{references}<w:pgSz w:w="11906" w:h="16838"/></w:sectPr>'
+    return _docx(_para("Text der ersten Seite"), section=section, parts=tuple(parts), relations=tuple(relations))
+
+
+def make_docx_header_first() -> bytes:
+    """A first page header without w:titlePg: Word does not show it."""
+    return _header_docx("docx_header_first", '<w:headerReference w:type="first" r:id="rIdHeader1"/>')
+
+
+def make_docx_header_even() -> bytes:
+    """An even page header while settings.xml lacks w:evenAndOddHeaders."""
+    return _header_docx("docx_header_even", '<w:headerReference w:type="even" r:id="rIdHeader1"/>', settings=True)
+
+
+def make_docx_header_orphan() -> bytes:
+    """A header part with a relation but without any w:headerReference."""
+    return _header_docx("docx_header_orphan", "")
+
+
+def make_docx_header_title_page() -> bytes:
+    """Counterpart: the first page header with w:titlePg, shown on page 1; no hint expected."""
+    reference = '<w:headerReference w:type="first" r:id="rIdHeader1"/><w:titlePg/>'
+    return _header_docx("docx_header_title_page", reference)
+
+
+def make_docx_comment() -> bytes:
+    """A comment of an invented author whose text carries the marker."""
+    body = (
+        '<w:p><w:commentRangeStart w:id="0"/>'
+        + _run("Bezugstext des Kommentars")
+        + '<w:commentRangeEnd w:id="0"/><w:r><w:commentReference w:id="0"/></w:r></w:p>'
+    )
+    comment = (
+        '<w:comment w:id="0" w:author="Jasper Quandtmeyer" w:date="2026-11-03T09:00:00Z" w:initials="JQ">'
+        + _para(_line("docx_comment"))
+        + "</w:comment>"
+    )
+    return _docx(
+        body,
+        parts=(("word/comments.xml", _wpart("comments", comment), CT_COMMENTS),),
+        relations=(("rIdComments", R_COMMENTS, "comments.xml"),),
+    )
+
+
+def make_docx_tracked_delete() -> bytes:
+    """A tracked insertion and a tracked deletion whose w:delText carries the marker."""
+    marker = MARKERS["docx_tracked_delete"]
+    body = (
+        '<w:p><w:ins w:id="1" w:author="Jasper Quandtmeyer" w:date="2026-11-03T09:00:00Z">'
+        + _run("Neue Fassung des Satzes. ")
+        + '</w:ins><w:del w:id="2" w:author="Jasper Quandtmeyer" w:date="2026-11-03T09:00:00Z">'
+        + f'<w:r><w:delText xml:space="preserve">Alte Fassung, Merkzeichen {marker}</w:delText></w:r>'
+        + "</w:del></w:p>"
+    )
+    return _docx(body)
+
+
+def make_docx_field_simple() -> bytes:
+    """The marker in the field code w:fldSimple/@w:instr; the shown result differs."""
+    marker = MARKERS["docx_field_simple"]
+    return _docx(f'<w:p><w:fldSimple w:instr=" MERGEFIELD {marker} ">{_run("Feldergebnis")}</w:fldSimple></w:p>')
+
+
+def make_docx_field_instr() -> bytes:
+    """The marker in a complex field code w:instrText; the shown result differs."""
+    marker = MARKERS["docx_field_instr"]
+    body = (
+        '<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r>'
+        f'<w:r><w:instrText xml:space="preserve"> AUTHOR "{marker}" </w:instrText></w:r>'
+        '<w:r><w:fldChar w:fldCharType="separate"/></w:r>'
+        + _run("Feldergebnis")
+        + '<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>'
+    )
+    return _docx(body)
+
+
+def _drawing(relation: str, extra: str = "", name: str = "Bild 1") -> str:
+    return (
+        '<w:p><w:r><w:drawing><wp:inline><wp:extent cx="3600000" cy="720000"/>'
+        f'<wp:docPr id="1" name="{name}"{extra}/>'
+        '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic>'
+        '<pic:nvPicPr><pic:cNvPr id="0" name="image1.png"/><pic:cNvPicPr/></pic:nvPicPr>'
+        f'<pic:blipFill><a:blip r:embed="{relation}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>'
+        '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="3600000" cy="720000"/></a:xfrm>'
+        '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>'
+        "</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"
+    )
+
+
+def make_docx_alt_text() -> bytes:
+    """A small white picture whose wp:docPr carries the markers in @descr and @title."""
+    extra = f' descr="{MARKERS["docx_alt_descr"]}" title="{MARKERS["docx_alt_title"]}"'
+    return _docx(
+        _drawing("rIdImage1", extra),
+        parts=(("word/media/image1.png", _png(4, 4, b"\xff" * 16), ""),),
+        relations=(("rIdImage1", R_IMAGE, "media/image1.png"),),
+        defaults=(("png", "image/png"),),
+    )
+
+
+def make_docx_sdt() -> bytes:
+    """A content control whose w:alias and w:tag carry markers; its content does not."""
+    alias, tag = MARKERS["docx_sdt_alias"], MARKERS["docx_sdt_tag"]
+    return _docx(
+        f'<w:sdt><w:sdtPr><w:alias w:val="{alias}"/><w:tag w:val="{tag}"/></w:sdtPr>'
+        f"<w:sdtContent>{_para('Inhalt des Steuerelements')}</w:sdtContent></w:sdt>"
+    )
+
+
+def make_docx_textbox() -> bytes:
+    """One text box twice: wps:txbx in mc:Choice and v:textbox in mc:Fallback, different markers."""
+    choice, fallback = _line("docx_textbox_choice"), _line("docx_textbox_fallback")
+    body = (
+        "<w:p><w:r><mc:AlternateContent>"
+        '<mc:Choice Requires="wps"><w:drawing><wp:inline><wp:extent cx="3600000" cy="720000"/>'
+        '<wp:docPr id="2" name="Textfeld 1"/><a:graphic>'
+        '<a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp>'
+        f"<wps:txbx><w:txbxContent>{_para(choice)}</w:txbxContent></wps:txbx><wps:bodyPr/>"
+        "</wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></mc:Choice>"
+        '<mc:Fallback><w:pict><v:shape id="Textfeld1" style="width:283pt;height:57pt">'
+        f"<v:textbox><w:txbxContent>{_para(fallback)}</w:txbxContent></v:textbox>"
+        "</v:shape></w:pict></mc:Fallback>"
+        "</mc:AlternateContent></w:r></w:p>"
+    )
+    return _docx(body)
+
+
+def make_docx_glossary() -> bytes:
+    """A building block in word/glossary/document.xml, never shown in the document."""
+    block = (
+        '<w:docParts><w:docPart><w:docPartPr><w:name w:val="Baustein Bearbeitung"/></w:docPartPr>'
+        f"<w:docPartBody>{_para(_line('docx_glossary'))}</w:docPartBody></w:docPart></w:docParts>"
+    )
+    return _docx(
+        _para("Vermerk ohne Personenbezug"),
+        parts=(("word/glossary/document.xml", _wpart("glossaryDocument", block), CT_GLOSSARY),),
+        relations=(("rIdGlossary", R_GLOSSARY, "glossary/document.xml"),),
+    )
+
+
+def make_docx_custom_xml() -> bytes:
+    """A data binding part customXml/item1.xml with the marker."""
+    item = f'{XML_HEAD}<Kontakt xmlns="urn:example:kontakt"><Name>{MARKERS["docx_custom_xml"]}</Name></Kontakt>'
+    return _docx(
+        _para("Vermerk ohne Personenbezug"),
+        parts=(("customXml/item1.xml", item, ""),),
+        relations=(("rIdCustomXml", R_CUSTOM_XML, "../customXml/item1.xml"),),
+    )
+
+
+def make_docx_doc_var() -> bytes:
+    """A document variable in settings.xml."""
+    variables = f'<w:docVars><w:docVar w:name="Bearbeitung" w:val="{MARKERS["docx_doc_var"]}"/></w:docVars>'
+    return _docx(
+        _para("Vermerk ohne Personenbezug"),
+        parts=(("word/settings.xml", _wpart("settings", variables), CT_SETTINGS),),
+        relations=(("rIdSettings", R_SETTINGS, "settings.xml"),),
+    )
+
+
+def make_docx_people() -> bytes:
+    """word/people.xml with the marker as author of the tracked changes."""
+    marker = MARKERS["docx_people"]
+    people = (
+        f'{XML_HEAD}<w15:people xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml">'
+        f'<w15:person w15:author="{marker}"><w15:presenceInfo w15:providerId="None" w15:userId="{marker}"/>'
+        "</w15:person></w15:people>"
+    )
+    return _docx(
+        _para("Vermerk ohne Personenbezug"),
+        parts=(("word/people.xml", people, CT_PEOPLE),),
+        relations=(("rIdPeople", R_PEOPLE, "people.xml"),),
+    )
+
+
+def _core(fields: str) -> str:
+    return (
+        f"{XML_HEAD}<cp:coreProperties "
+        'xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" '
+        'xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/">'
+        f"{fields}</cp:coreProperties>"
+    )
+
+
+def _app(fields: str) -> str:
+    return (
+        f'{XML_HEAD}<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties">'
+        f"<Application>make_index_fixtures</Application>{fields}</Properties>"
+    )
+
+
+def make_docx_properties() -> bytes:
+    """Author in core.xml, company in app.xml, one entry in custom.xml, each with its own marker."""
+    custom = (
+        f'{XML_HEAD}<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties" '
+        'xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">'
+        '<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="2" name="Sachbearbeitung">'
+        f"<vt:lpwstr>{MARKERS['docx_custom_property']}</vt:lpwstr></property></Properties>"
+    )
+    return _docx(
+        _para("Vermerk ohne Personenbezug"),
+        package_parts=(
+            ("docProps/core.xml", _core(f"<dc:creator>{MARKERS['docx_core_creator']}</dc:creator>"), CT_CORE, R_CORE),
+            ("docProps/app.xml", _app(f"<Company>{MARKERS['docx_app_company']}</Company>"), CT_APP, R_APP),
+            ("docProps/custom.xml", custom, CT_CUSTOM, R_CUSTOM),
+        ),
+    )
+
+
+def make_docx_props_neutral() -> bytes:
+    """Counterpart: only the producing program in app.xml; the marker stands visible in the body."""
+    return _docx(
+        _para(_line("docx_props_neutral")),
+        package_parts=(("docProps/app.xml", _app(""), CT_APP, R_APP),),
+    )
+
+
+# The compound file signature; behind it the marker in plain text (only in the original, the
+# sanitizer of the intake removes the part).
+CFB_SIGNATURE: Final = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+
+
+def make_docx_ole() -> bytes:
+    """An embedded OLE object with a relation, its blob carrying the marker."""
+    blob = CFB_SIGNATURE + b"\x00" * 504 + f"Ole10Native {MARKERS['docx_ole']}\n".encode()
+    body = (
+        '<w:p><w:r><w:object><o:OLEObject Type="Embed" ProgID="Package" ShapeID="_x0000_i1025" '
+        'DrawAspect="Icon" ObjectID="_1700000001" r:id="rIdOle1"/></w:object></w:r></w:p>'
+    )
+    return _docx(
+        body,
+        parts=(("word/embeddings/oleObject1.bin", blob, ""),),
+        relations=(("rIdOle1", R_OLE, "embeddings/oleObject1.bin"),),
+        defaults=(("bin", CT_OLE),),
+    )
+
+
+def make_docx_image() -> bytes:
+    """A picture with the marker as rendered text, for the OCR path over the preview PDF (D-03-05)."""
+    _, _, _, png = _rendered(f"Merkzeichen {MARKERS['docx_image']}", "RGB")
+    return _docx(
+        _drawing("rIdImage1"),
+        parts=(("word/media/image1.png", png, ""),),
+        relations=(("rIdImage1", R_IMAGE, "media/image1.png"),),
+        defaults=(("png", "image/png"),),
+    )
+
+
+# -- ODT cases -------------------------------------------------------------------------------
+
+ODT_MIME: Final = "application/vnd.oasis.opendocument.text"
+ODT_NAMESPACES: Final = (
+    'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+    'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" '
+    'xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" '
+    'xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" '
+    'xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" '
+    'xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" '
+    'xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:dc="http://purl.org/dc/elements/1.1/" '
+    'xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0" office:version="1.3"'
+)
+ODT_XML_HEAD: Final = '<?xml version="1.0" encoding="UTF-8"?>\n'
+ODT_INTRO: Final = "<text:p>Stadt Musterhausen, Amt für Zentrale Dienste, Vermerk zur Akte 30-1-207/2026</text:p>"
+# A condition that is always true; its false branch is never shown.
+ALWAYS: Final = "ooow:1 == 1"
+
+
+def _odt_styles(master: str = "") -> str:
+    return (
+        f"{ODT_XML_HEAD}<office:document-styles {ODT_NAMESPACES}><office:styles/>"
+        '<office:automatic-styles><style:page-layout style:name="pm1"/></office:automatic-styles>'
+        '<office:master-styles><style:master-page style:name="Standard" style:page-layout-name="pm1">'
+        f"{master}</style:master-page></office:master-styles></office:document-styles>"
+    )
+
+
+def _odt_meta(fields: str) -> str:
+    return (
+        f"{ODT_XML_HEAD}<office:document-meta {ODT_NAMESPACES}><office:meta>"
+        f"<meta:generator>make_index_fixtures</meta:generator>{fields}</office:meta></office:document-meta>"
+    )
+
+
+def _odt(
+    body: str,
+    *,
+    automatic: str = "",
+    master: str = "",
+    meta: str | None = None,
+    pictures: tuple[tuple[str, bytes], ...] = (),
+) -> bytes:
+    content = (
+        f"{ODT_XML_HEAD}<office:document-content {ODT_NAMESPACES}>"
+        f"<office:automatic-styles>{automatic}</office:automatic-styles>"
+        f"<office:body><office:text>{ODT_INTRO}{body}</office:text></office:body></office:document-content>"
+    )
+    entries = [("content.xml", "text/xml"), ("styles.xml", "text/xml")]
+    members: list[tuple[str, str | bytes]] = [("content.xml", content), ("styles.xml", _odt_styles(master))]
+    if meta is not None:
+        entries.append(("meta.xml", "text/xml"))
+        members.append(("meta.xml", meta))
+    for name, data in pictures:
+        entries.append((name, "image/png"))
+        members.append((name, data))
+    manifest = (
+        f'{ODT_XML_HEAD}<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" '
+        f'manifest:version="1.3"><manifest:file-entry manifest:full-path="/" manifest:media-type="{ODT_MIME}"/>'
+        + "".join(
+            f'<manifest:file-entry manifest:full-path="{name}" manifest:media-type="{kind}"/>' for name, kind in entries
+        )
+        + "</manifest:manifest>"
+    )
+    return _zip([("mimetype", ODT_MIME), ("META-INF/manifest.xml", manifest), *members])
+
+
+def _tp(text: str, style: str = "") -> str:
+    attribute = f' text:style-name="{style}"' if style else ""
+    return f"<text:p{attribute}>{_xml_text(text)}</text:p>"
+
+
+def make_odt_hidden_text() -> bytes:
+    """text:hidden-text with an always true condition; the marker in @text:string-value."""
+    marker = MARKERS["odt_hidden_text"]
+    return _odt(
+        "<text:p>Vor dem Feld "
+        f'<text:hidden-text text:condition="{ALWAYS}" text:string-value="{marker}" text:is-hidden="true">'
+        f"{marker}</text:hidden-text></text:p>"
+    )
+
+
+def make_odt_hidden_paragraph() -> bytes:
+    """A paragraph hidden by text:hidden-paragraph with an always true condition."""
+    return _odt(
+        f'<text:p><text:hidden-paragraph text:condition="{ALWAYS}" text:is-hidden="true"/>'
+        f"{_xml_text(_line('odt_hidden_paragraph'))}</text:p>"
+    )
+
+
+def make_odt_conditional() -> bytes:
+    """text:conditional-text with both attribute values; the false branch is never shown."""
+    shown, hidden = MARKERS["odt_conditional_true"], MARKERS["odt_conditional_false"]
+    return _odt(
+        f'<text:p><text:conditional-text text:condition="{ALWAYS}" text:string-value-if-true="{shown}" '
+        f'text:string-value-if-false="{hidden}" text:current-value="true">{shown}</text:conditional-text></text:p>'
+    )
+
+
+def make_odt_paragraph_style_none() -> bytes:
+    """A paragraph whose automatic style sets text:display none."""
+    style = (
+        '<style:style style:name="P1" style:family="paragraph">'
+        '<style:text-properties text:display="none"/></style:style>'
+    )
+    return _odt(_tp(_line("odt_paragraph_style_none"), "P1"), automatic=style)
+
+
+def make_odt_char_style_none() -> bytes:
+    """A span whose automatic text style sets text:display none."""
+    style = (
+        '<style:style style:name="T1" style:family="text"><style:text-properties text:display="none"/></style:style>'
+    )
+    return _odt(
+        '<text:p>Sichtbarer Anfang <text:span text:style-name="T1">'
+        f"{_xml_text(_line('odt_char_style_none'))}</text:span></text:p>",
+        automatic=style,
+    )
+
+
+def make_odt_section_none() -> bytes:
+    """A section with text:display none."""
+    return _odt(
+        f'<text:section text:name="Bereich1" text:display="none">{_tp(_line("odt_section_none"))}</text:section>'
+    )
+
+
+def make_odt_header_hidden() -> bytes:
+    """A header switched off with style:display false."""
+    return _odt(
+        _tp("Text der Seite"),
+        master=f'<style:header style:display="false">{_tp(_line("odt_header_hidden"))}</style:header>',
+    )
+
+
+def make_odt_header_first() -> bytes:
+    """A first page header beside the normal one (coverage of style:header-first)."""
+    master = (
+        f"<style:header>{_tp('Kopfzeile')}</style:header>"
+        f"<style:header-first>{_tp(_line('odt_header_first'))}</style:header-first>"
+    )
+    return _odt(_tp("Text der Seite"), master=master)
+
+
+def make_odt_footer_left() -> bytes:
+    """A left page footer beside the normal one (coverage of style:footer-left)."""
+    master = (
+        f"<style:footer>{_tp('Fußzeile')}</style:footer>"
+        f"<style:footer-left>{_tp(_line('odt_footer_left'))}</style:footer-left>"
+    )
+    return _odt(_tp("Text der Seite"), master=master)
+
+
+def make_odt_header_shown() -> bytes:
+    """Counterpart: a plain header without style:display; shown, no hint expected."""
+    return _odt(_tp("Text der Seite"), master=f"<style:header>{_tp(_line('odt_header_shown'))}</style:header>")
+
+
+def make_odt_annotation() -> bytes:
+    """An annotation of an invented author whose paragraph carries the marker."""
+    return _odt(
+        "<text:p>Bezugstext<office:annotation><dc:creator>Jasper Quandtmeyer</dc:creator>"
+        f"<dc:date>2026-11-03T09:00:00</dc:date>{_tp(_line('odt_annotation'))}</office:annotation></text:p>"
+    )
+
+
+def make_odt_tracked_delete() -> bytes:
+    """A tracked deletion whose removed paragraph carries the marker."""
+    return _odt(
+        '<text:tracked-changes><text:changed-region xml:id="ct1" text:id="ct1"><text:deletion>'
+        "<office:change-info><dc:creator>Jasper Quandtmeyer</dc:creator><dc:date>2026-11-03T09:00:00</dc:date>"
+        f"</office:change-info>{_tp(_line('odt_tracked_delete'))}</text:deletion></text:changed-region>"
+        '</text:tracked-changes><text:p>Neue Fassung <text:change text:change-id="ct1"/>des Satzes</text:p>'
+    )
+
+
+def make_odt_note() -> bytes:
+    """A footnote with the marker in its body."""
+    return _odt(
+        '<text:p>Text mit Fußnote<text:note text:id="ftn1" text:note-class="footnote">'
+        f"<text:note-citation>1</text:note-citation><text:note-body>{_tp(_line('odt_note'))}</text:note-body>"
+        "</text:note></text:p>"
+    )
+
+
+def _frame(inner: str) -> str:
+    return (
+        '<text:p><draw:frame draw:name="Rahmen1" text:anchor-type="paragraph" svg:width="12cm" svg:height="2cm">'
+        f"{inner}</draw:frame></text:p>"
+    )
+
+
+def make_odt_text_box() -> bytes:
+    """A text box in a frame."""
+    return _odt(_frame(f"<draw:text-box>{_tp(_line('odt_text_box'))}</draw:text-box>"))
+
+
+def make_odt_svg() -> bytes:
+    """A frame whose svg:title and svg:desc carry markers."""
+    title, desc = MARKERS["odt_svg_title"], MARKERS["odt_svg_desc"]
+    return _odt(
+        _frame(
+            f"<draw:text-box>{_tp('Rahmentext')}</draw:text-box><svg:title>{title}</svg:title><svg:desc>{desc}</svg:desc>"
+        )
+    )
+
+
+def make_odt_variable() -> bytes:
+    """A string variable whose office:string-value carries the marker; the shown text differs."""
+    return _odt(
+        '<text:variable-decls><text:variable-decl office:value-type="string" text:name="Bearbeitung"/>'
+        "</text:variable-decls><text:p>Bearbeitung: "
+        f'<text:variable-set text:name="Bearbeitung" office:value-type="string" '
+        f'office:string-value="{MARKERS["odt_variable"]}">Feldinhalt</text:variable-set></text:p>'
+    )
+
+
+def make_odt_meta_creator() -> bytes:
+    """meta.xml with the marker as initial creator."""
+    fields = f"<meta:initial-creator>{MARKERS['odt_meta_creator']}</meta:initial-creator>"
+    return _odt(_tp("Vermerk ohne Personenbezug"), meta=_odt_meta(fields))
+
+
+def make_odt_meta_neutral() -> bytes:
+    """Counterpart: meta.xml with only the producing program; the marker stands visible in the body."""
+    return _odt(_tp(_line("odt_meta_neutral")), meta=_odt_meta(""))
+
+
+def make_odt_synthetic() -> bytes:
+    """text:s with c=3 and text:tab inside an invented name: characters without own source text."""
+    return _odt(
+        f"<text:p>Merkzeichen {MARKERS['odt_synthetic']}, Ansprechperson "
+        'Henrike<text:s text:c="3"/>Vollmer<text:tab/>Brandt</text:p>'
+    )
+
+
+def make_odt_image() -> bytes:
+    """A picture with the marker as rendered text, for the OCR path over the preview PDF (D-03-05)."""
+    _, _, _, png = _rendered(f"Merkzeichen {MARKERS['odt_image']}", "RGB")
+    image = (
+        '<draw:image xlink:href="Pictures/image1.png" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>'
+    )
+    return _odt(_frame(image), pictures=(("Pictures/image1.png", png),))
+
+
+# Case class -> the package part its marker stands in (for the pixel cases: the picture).
+OFFICE_PARTS: Final[dict[str, str]] = {
+    "docx_vanish_run": "word/document.xml",
+    "docx_vanish_char_style": "word/document.xml",
+    "docx_vanish_based_on": "word/document.xml",
+    "docx_vanish_defaults": "word/document.xml",
+    "docx_white": "word/document.xml",
+    "docx_white_shaded": "word/document.xml",
+    "docx_tiny": "word/document.xml",
+    "docx_header_first": "word/header1.xml",
+    "docx_header_even": "word/header1.xml",
+    "docx_header_orphan": "word/header1.xml",
+    "docx_header_title_page": "word/header1.xml",
+    "docx_comment": "word/comments.xml",
+    "docx_tracked_delete": "word/document.xml",
+    "docx_field_simple": "word/document.xml",
+    "docx_field_instr": "word/document.xml",
+    "docx_alt_descr": "word/document.xml",
+    "docx_alt_title": "word/document.xml",
+    "docx_sdt_alias": "word/document.xml",
+    "docx_sdt_tag": "word/document.xml",
+    "docx_textbox_choice": "word/document.xml",
+    "docx_textbox_fallback": "word/document.xml",
+    "docx_glossary": "word/glossary/document.xml",
+    "docx_custom_xml": "customXml/item1.xml",
+    "docx_doc_var": "word/settings.xml",
+    "docx_people": "word/people.xml",
+    "docx_core_creator": "docProps/core.xml",
+    "docx_app_company": "docProps/app.xml",
+    "docx_custom_property": "docProps/custom.xml",
+    "docx_props_neutral": "word/document.xml",
+    "docx_ole": "word/embeddings/oleObject1.bin",
+    "docx_image": "word/media/image1.png",
+    "odt_hidden_text": "content.xml",
+    "odt_hidden_paragraph": "content.xml",
+    "odt_conditional_true": "content.xml",
+    "odt_conditional_false": "content.xml",
+    "odt_paragraph_style_none": "content.xml",
+    "odt_char_style_none": "content.xml",
+    "odt_section_none": "content.xml",
+    "odt_header_hidden": "styles.xml",
+    "odt_header_first": "styles.xml",
+    "odt_footer_left": "styles.xml",
+    "odt_header_shown": "styles.xml",
+    "odt_annotation": "content.xml",
+    "odt_tracked_delete": "content.xml",
+    "odt_note": "content.xml",
+    "odt_text_box": "content.xml",
+    "odt_svg_title": "content.xml",
+    "odt_svg_desc": "content.xml",
+    "odt_variable": "content.xml",
+    "odt_meta_creator": "meta.xml",
+    "odt_meta_neutral": "content.xml",
+    "odt_synthetic": "content.xml",
+    "odt_image": "Pictures/image1.png",
+}
+
+OFFICE_CASES: Final[tuple[Case, ...]] = (
+    ("docx_vanish_run.docx", make_docx_vanish_run, ("docx_vanish_run",)),
+    ("docx_vanish_char_style.docx", make_docx_vanish_char_style, ("docx_vanish_char_style",)),
+    ("docx_vanish_based_on.docx", make_docx_vanish_based_on, ("docx_vanish_based_on",)),
+    ("docx_vanish_defaults.docx", make_docx_vanish_defaults, ("docx_vanish_defaults",)),
+    ("docx_white.docx", make_docx_white, ("docx_white",)),
+    ("docx_white_shaded.docx", make_docx_white_shaded, ("docx_white_shaded",)),
+    ("docx_tiny.docx", make_docx_tiny, ("docx_tiny",)),
+    ("docx_header_first.docx", make_docx_header_first, ("docx_header_first",)),
+    ("docx_header_even.docx", make_docx_header_even, ("docx_header_even",)),
+    ("docx_header_orphan.docx", make_docx_header_orphan, ("docx_header_orphan",)),
+    ("docx_header_title_page.docx", make_docx_header_title_page, ("docx_header_title_page",)),
+    ("docx_comment.docx", make_docx_comment, ("docx_comment",)),
+    ("docx_tracked_delete.docx", make_docx_tracked_delete, ("docx_tracked_delete",)),
+    ("docx_field_simple.docx", make_docx_field_simple, ("docx_field_simple",)),
+    ("docx_field_instr.docx", make_docx_field_instr, ("docx_field_instr",)),
+    ("docx_alt_text.docx", make_docx_alt_text, ("docx_alt_descr", "docx_alt_title")),
+    ("docx_sdt.docx", make_docx_sdt, ("docx_sdt_alias", "docx_sdt_tag")),
+    ("docx_textbox.docx", make_docx_textbox, ("docx_textbox_choice", "docx_textbox_fallback")),
+    ("docx_glossary.docx", make_docx_glossary, ("docx_glossary",)),
+    ("docx_custom_xml.docx", make_docx_custom_xml, ("docx_custom_xml",)),
+    ("docx_doc_var.docx", make_docx_doc_var, ("docx_doc_var",)),
+    ("docx_people.docx", make_docx_people, ("docx_people",)),
+    (
+        "docx_properties.docx",
+        make_docx_properties,
+        ("docx_core_creator", "docx_app_company", "docx_custom_property"),
+    ),
+    ("docx_props_neutral.docx", make_docx_props_neutral, ("docx_props_neutral",)),
+    ("docx_ole.docx", make_docx_ole, ("docx_ole",)),
+    ("docx_image.docx", make_docx_image, ("docx_image",)),
+    ("odt_hidden_text.odt", make_odt_hidden_text, ("odt_hidden_text",)),
+    ("odt_hidden_paragraph.odt", make_odt_hidden_paragraph, ("odt_hidden_paragraph",)),
+    ("odt_conditional.odt", make_odt_conditional, ("odt_conditional_true", "odt_conditional_false")),
+    ("odt_paragraph_style_none.odt", make_odt_paragraph_style_none, ("odt_paragraph_style_none",)),
+    ("odt_char_style_none.odt", make_odt_char_style_none, ("odt_char_style_none",)),
+    ("odt_section_none.odt", make_odt_section_none, ("odt_section_none",)),
+    ("odt_header_hidden.odt", make_odt_header_hidden, ("odt_header_hidden",)),
+    ("odt_header_first.odt", make_odt_header_first, ("odt_header_first",)),
+    ("odt_footer_left.odt", make_odt_footer_left, ("odt_footer_left",)),
+    ("odt_header_shown.odt", make_odt_header_shown, ("odt_header_shown",)),
+    ("odt_annotation.odt", make_odt_annotation, ("odt_annotation",)),
+    ("odt_tracked_delete.odt", make_odt_tracked_delete, ("odt_tracked_delete",)),
+    ("odt_note.odt", make_odt_note, ("odt_note",)),
+    ("odt_text_box.odt", make_odt_text_box, ("odt_text_box",)),
+    ("odt_svg.odt", make_odt_svg, ("odt_svg_title", "odt_svg_desc")),
+    ("odt_variable.odt", make_odt_variable, ("odt_variable",)),
+    ("odt_meta_creator.odt", make_odt_meta_creator, ("odt_meta_creator",)),
+    ("odt_meta_neutral.odt", make_odt_meta_neutral, ("odt_meta_neutral",)),
+    ("odt_synthetic.odt", make_odt_synthetic, ("odt_synthetic",)),
+    ("odt_image.odt", make_odt_image, ("odt_image",)),
+)
+
+
 def _write_cases(outdir: Path, cases: tuple[Case, ...]) -> list[tuple[str, str, str]]:
     """Write each case; a case that needs Pillow without Pillow is named on stderr and skipped."""
     outdir.mkdir(parents=True, exist_ok=True)
@@ -770,12 +1595,17 @@ def write_pdf_cases(outdir: Path) -> list[tuple[str, str, str]]:
     return _write_cases(outdir, PDF_CASES)
 
 
+def write_office_cases(outdir: Path) -> list[tuple[str, str, str]]:
+    """Every DOCX and ODT case: (file name, case class, marker) per class."""
+    return _write_cases(outdir, OFFICE_CASES)
+
+
 def all_cases() -> tuple[Case, ...]:
-    return PDF_CASES
+    return PDF_CASES + OFFICE_CASES
 
 
 def write_all(outdir: Path) -> list[tuple[str, str, str]]:
-    return write_pdf_cases(outdir)
+    return write_pdf_cases(outdir) + write_office_cases(outdir)
 
 
 def main(argv: list[str]) -> int:
