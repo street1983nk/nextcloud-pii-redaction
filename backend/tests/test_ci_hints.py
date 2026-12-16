@@ -65,7 +65,7 @@ def run_search(function: str, *args: str, canary: str | None = None) -> subproce
     """Load the functions of ci/hints.sh only and call one of them."""
     env = {**os.environ, "HINTS_SOURCE_ONLY": "1", "CANARY": canary if canary is not None else lib_canary()}
     script = 'set -euo pipefail; . "$1"; shift; "$@"'
-    return subprocess.run(
+    return subprocess.run(  # noqa: S603 - fixed bash and a script of this repository
         [bash(), "-c", script, "search", HINTS.as_posix(), function, *args],
         capture_output=True,
         text=True,
@@ -325,7 +325,7 @@ def test_canary_sh_names_the_index_and_runs_the_volume_search_of_hints_sh() -> N
     ("old", "new", "expected"),
     [
         ("work/<job>/index", "work/<job>/idx", "the index is not named as exception"),
-        ('ci/out/hints-ok is missing', "ci/out/x is missing", None),
+        ("ci/out/hints-ok is missing", "ci/out/x is missing", None),
         ('"${CI_OUT}/hints-ok"', '"${CI_OUT}/other"', "the marker of ci/hints.sh is not asked for"),
         ('. "${CI_DIR}/hints.sh"', '. "${CI_DIR}/search.sh"', "the search is not loaded from ci/hints.sh"),
         ("grep -q 'oc_pii_job_hints'", "grep -q 'oc_pii_jobs'", "oc_pii_job_hints is not checked by name"),
