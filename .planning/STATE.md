@@ -3,9 +3,9 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 03-02-PLAN.md
-last_updated: "2026-12-16T09:10:00.000Z"
-last_activity: 2026-12-16: 03-02 komplett (Index-Verträge und Normalisierung), lokal committet, kein Push
+stopped_at: "03-03 Task 2 checkpoint:decision (Textfreigabe + F1-F3)"
+last_updated: "2026-12-16T10:00:00.000Z"
+last_activity: "2026-12-16: 03-03 Task 1 (Textentwurf 03-TEXTS.md) committet, wartet auf Owner-Freigabe und F1-F3, kein Push"
 progress:
   total_phases: 15
   completed_phases: 2
@@ -26,9 +26,9 @@ See: .planning/PROJECT.md (updated 2026-11-07)
 ## Current Position
 
 Phase: 3 of 15 (Positionsindex und Dokumentmodell)
-Plan: 2 of 18 in current phase (03-01 und 03-02 abgeschlossen)
-Status: Executing; 03-02 komplett: Paket backend/src/pii_redaction_backend/index mit model.py (26 Hinweiswörter, Origin, Visibility, Hint, PageInfo, Anchor) und normalize.py (NFKC je Zeichengruppe, Rückabbildung inklusive entfallener Zeichen, search als einziger Suchweg), 58 Tests, volle Suite 2550 passed, 192 skipped, Exit 0. Nächster Schritt: übrige Pläne der Welle 1 (03-03, 03-04).
-Last activity: 2026-12-16: 03-02 komplett, lokal committet, kein Push
+Plan: 3 of 18 in current phase (03-01 und 03-02 abgeschlossen, 03-03 am Checkpoint)
+Status: Checkpoint 03-03 Task 2: Entwurf 03-TEXTS.md (6 Gruppen, 26 Hinweistypen, DE/de_DE/EN/FR) committet (6590f0c), wartet auf Owner-Freigabe und Antworten F1 (Schwelle tiny_text, Vorschlag 1 pt), F2 (Bildtext als Hinweis, Vorschlag ja), F3 (Überschrift "Nicht sichtbare Inhalte", Office-Hinweise ohne Sprungknopf). Vorlage in 03-03-SUMMARY.md. 03-10 baut erst nach Freigabe. 03-02 komplett (index/model.py, normalize.py). Nächster Schritt: Owner-Antwort einarbeiten, sonst 03-04.
+Last activity: 2026-12-16: 03-03 Textentwurf committet, Checkpoint Textfreigabe, kein Push
 
 Progress: [█░░░░░░░░░] 11% der Phase 3
 
