@@ -871,7 +871,37 @@ export async function submitLogin(page: Page, who: User): Promise<void> {
 	await expect(page).not.toHaveURL(LOGIN_URL);
 }
 
+/**
+ * Takes the first run wizard out of the DOM, in this document and in every
+ * one the page loads afterwards.
+ *
+ * The app firstrunwizard stays enabled, so the instance keeps matching a real
+ * Nextcloud (owner rule for the acceptance pictures): only its modal is
+ * removed. It opens over the page at the first login of a user, covers the
+ * review page with an opaque mask and swallows every click behind it (seen on
+ * 17.12.2026 on the jump buttons of the hints section).
+ */
+export async function hideFirstRunWizard(page: Page): Promise<void> {
+	await page.addInitScript(() => {
+		const drop = (): void => {
+			for (const element of document.querySelectorAll('#firstrunwizard')) {
+				element.remove();
+			}
+		};
+		const start = (): void => {
+			drop();
+			new MutationObserver(drop).observe(document.body, { childList: true });
+		};
+		if (document.body === null) {
+			document.addEventListener('DOMContentLoaded', start);
+		} else {
+			start();
+		}
+	});
+}
+
 export async function login(page: Page, who: User): Promise<void> {
+	await hideFirstRunWizard(page);
 	await page.goto('/index.php/login');
 	await submitLogin(page, who);
 }

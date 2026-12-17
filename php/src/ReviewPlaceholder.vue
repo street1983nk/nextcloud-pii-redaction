@@ -545,6 +545,26 @@ const frameStyle = computed(() => {
 		: naturalSize[shownPage.value]
 	return size !== undefined && size.height > 0 ? { aspectRatio: `${size.width} / ${size.height}` } : {}
 })
+/**
+ * The smallest width of a hint rectangle that the mark can still draw to
+ * scale, in units of RECT_SCALE (Owner 17.12.2026, "ganze Zeile markieren").
+ *
+ * The mark has a min-width of 4 px (php/css/review.css). The narrowest page
+ * image of the acceptance grid is the 375 px project: measured on 17.12.2026
+ * at the local instance, the image is 343 px wide there, so 4 px are 1,17
+ * Prozent of the page. A rectangle narrower than that is never drawn to its
+ * own width at any width of the grid, it is always the bare minimum bar at
+ * the left edge of the sheet.
+ *
+ * The threshold is set just above that limit, at 1,50 Prozent. Measured on
+ * job 5 (pdf_hints_mixed.pdf) and job 2 of the same instance, the hint
+ * rectangles are: offpage_text 0 (x0 = x1 = 0, degenerate), hidden_layer
+ * 7264, invisible_text 7555, image_text_ocr 8181. The threshold therefore
+ * lies 48 times below the narrowest real rectangle and above every
+ * degenerate one, so no rectangle with a width of its own changes.
+ */
+const MIN_MARK_WIDTH = 150
+
 /** The marked area over the image, in percent of the shown page. */
 const markStyle = computed(() => {
 	const rect = mark.value
@@ -553,6 +573,12 @@ const markStyle = computed(() => {
 	}
 	const [x0, y0, x1, y1] = rect
 	const share = (value: number): string => `${(100 * value / RECT_SCALE).toFixed(2)}%`
+	// A rectangle without a width of its own marks the whole line at its
+	// height. The height stays as it is: the mark says where the hint sits,
+	// it never claims an area the rectangle does not carry.
+	if (x1 - x0 < MIN_MARK_WIDTH) {
+		return { left: '0%', top: share(y0), width: '100%', height: share(y1 - y0) }
+	}
 	return { left: share(x0), top: share(y0), width: share(x1 - x0), height: share(y1 - y0) }
 })
 

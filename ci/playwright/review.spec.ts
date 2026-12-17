@@ -64,6 +64,7 @@ import {
 	neutralPng,
 	occ,
 	projectUser,
+	ready,
 	renderFirstPage,
 	resolvedColor,
 	reviewPath,
@@ -724,6 +725,139 @@ test('Prüfseite: der Sprung holt die Markierung ins Sichtfenster', async ({ pag
 	expect(measured.bottom, 'from the mark to the bottom edge of the view, in px').toBeGreaterThanOrEqual(0);
 	// The caption keeps the focus: the jump stays usable by keyboard.
 	await expect(page.locator('#pii-review .pii-review__caption')).toBeFocused();
+});
+
+// The rectangles of job 5 of the local instance (pdf_hints_mixed.pdf), read
+// from oc_pii_job_hints on 17.12.2026: offpage_text carries x0 = x1 = 0 and
+// so has no width at all, invisible_text has 7555 of RECT_SCALE (75,55
+// Prozent). Both lie on the same page here, so one page image carries both.
+const LINE_HINTS: ForgedHint[] = [
+	{ type: 'offpage_text', page: 2, rect: [0, 2720, 0, 2917], count: 65 },
+	{ type: 'invisible_text', page: 2, rect: [1210, 3195, 8765, 3392], count: 72 },
+];
+
+/**
+ * The jump of a row, up to the page image of the hint being shown and
+ * decoded. No wait for the response: the second jump of a test shows a page
+ * the browser already holds, and then there is no request at all.
+ */
+async function jumpToHint(page: Page, jobId: number, index: number, naturalWidth: number): Promise<void> {
+	const image = page.locator('#pii-review img.pii-review__image');
+	await page.locator(`#pii-hint-jump-${index}`).click();
+	await expect(image).toHaveAttribute('src', new RegExp(`/review/${jobId}/page/2$`));
+	await expect.poll(() => image.evaluate((element: HTMLImageElement, wanted: number) => element.complete && element.naturalWidth === wanted, naturalWidth)).toBe(true);
+	await expect(page.locator('#pii-review .pii-review__mark')).toBeVisible();
+}
+
+/** The mark against the page image: both boxes in device pixels. */
+async function markAndImage(page: Page): Promise<{ markLeft: number; markWidth: number; markHeight: number; imageLeft: number; imageWidth: number; imageHeight: number }> {
+	const image = page.locator('#pii-review img.pii-review__image');
+	const mark = page.locator('#pii-review .pii-review__mark');
+	const imageBox = await image.boundingBox();
+	const markBox = await mark.boundingBox();
+	expect(imageBox, 'the page image has a box').not.toBeNull();
+	expect(markBox, 'the mark has a box').not.toBeNull();
+	const shown = imageBox as { x: number; width: number; height: number };
+	const marked = markBox as { x: number; width: number; height: number };
+	return { markLeft: marked.x, markWidth: marked.width, markHeight: marked.height, imageLeft: shown.x, imageWidth: shown.width, imageHeight: shown.height };
+}
+
+/**
+ * Owner decision of 17.12.2026 ("ganze Zeile markieren"): a hint rectangle
+ * without a width of its own marks the whole line at its height instead of
+ * standing as the 4 px minimum bar at the left edge of the sheet, where it
+ * tells the reader nothing. Measured before the change at the local instance,
+ * job 5: the mark of offpage_text was 4 px wide at 375, 768 and 1280 px,
+ * while the page image was 343, 720 and 960 px wide.
+ *
+ * The height stays what the rectangle says, and a rectangle with a width of
+ * its own keeps it: the second jump of this test is that counter-check, so a
+ * rule that marks every line would fail here.
+ */
+test('Prüfseite: ein Hinweisrechteck ohne Breite markiert die ganze Zeile', async ({ page }, testInfo) => {
+	const who = projectUser(testInfo);
+	const jobId = await baseJob(who, testInfo);
+	await login(page, who);
+
+	await forgeState(page, jobId, { status: 'review', pagesDone: 2, pagesTotal: 2, hints: LINE_HINTS, hintsAcknowledged: false });
+	const sheet = await neutralPng(page, 800, 1200);
+	await forgePageImage(page, jobId, 2, sheet);
+	expect(await openReview(page, jobId)).toBe(200);
+
+	// The degenerate rectangle: the mark spans the page image from edge to
+	// edge, within one pixel.
+	await jumpToHint(page, jobId, 0, 800);
+	const wide = await markAndImage(page);
+	expect(Math.abs(wide.markLeft - wide.imageLeft), 'left edge of the mark against the page image, in px').toBeLessThanOrEqual(1);
+	expect(Math.abs(wide.markWidth - wide.imageWidth), `width of the mark (${wide.markWidth} px) against the page image (${wide.imageWidth} px)`).toBeLessThanOrEqual(1);
+	// The height is the one of the rectangle, unchanged: 2917 - 2720 of
+	// RECT_SCALE, within one percent of the page.
+	const [, y0, , y1] = LINE_HINTS[0].rect as [number, number, number, number];
+	expect(Math.abs(wide.markHeight / wide.imageHeight - (y1 - y0) / RECT_SCALE), 'height of the mark').toBeLessThanOrEqual(0.01);
+
+	// Counter-check: a rectangle with a width of its own is untouched.
+	await page.locator('#pii-review .pii-review__back').click();
+	await expect(page.locator('#pii-review .pii-review__mark')).toHaveCount(0);
+	await jumpToHint(page, jobId, 1, 800);
+	const narrow = await markAndImage(page);
+	const [x0, , x1] = LINE_HINTS[1].rect as [number, number, number, number];
+	expect(Math.abs(narrow.markWidth / narrow.imageWidth - (x1 - x0) / RECT_SCALE), `width of the mark (${narrow.markWidth} px) against the rectangle`).toBeLessThanOrEqual(0.01);
+	expect(Math.abs(narrow.markLeft - narrow.imageLeft - (x0 / RECT_SCALE) * narrow.imageWidth), 'left edge of the mark against the rectangle, in px').toBeLessThanOrEqual(2);
+	// It stays clearly narrower than the page, so the two cases never mix.
+	expect(narrow.markWidth, 'the narrow mark is not the whole line').toBeLessThan(narrow.imageWidth - 10);
+});
+
+/**
+ * Owner decision of 17.12.2026 ("sofort beheben"): the review page is
+ * rendered straight into #content (RENDER_AS_USER), and #content of Nextcloud
+ * is a flex container. Without flex: 1 1 0 and min-width: 0 the page is a
+ * flex item of flex: 0 1 auto and min-width: auto, so it is sized from its
+ * own content and never grows. Measured before the change at the local
+ * instance, 1280 px: #content was 1264 px wide and the page stopped at
+ * 1008 px, the rest of the window stayed theme background; at 375 and 768 px
+ * the window was narrower than that, so the fault did not show there.
+ *
+ * The second half of the same rule holds the page image in its frame at every
+ * width: min-width: 0 lets the page shrink to the width it is given.
+ */
+test('Prüfseite: der Inhaltsbereich nutzt die Breite, das Seitenbild bleibt im Rahmen', async ({ page }, testInfo) => {
+	const who = projectUser(testInfo);
+	const jobId = await baseJob(who, testInfo);
+	await login(page, who);
+
+	await forgeState(page, jobId, { status: 'review', pagesDone: 1, pagesTotal: 1 });
+	expect(await openReview(page, jobId)).toBe(200);
+	await expect(page.locator('#pii-review img.pii-review__image')).toBeVisible();
+	await ready(page);
+
+	const measured = await page.evaluate(() => {
+		const area = document.getElementById('pii-review');
+		const content = document.getElementById('content');
+		const frame = area?.querySelector('.pii-review__frame');
+		const image = area?.querySelector('img.pii-review__image');
+		if (!(area instanceof HTMLElement) || !(content instanceof HTMLElement) || !(frame instanceof HTMLElement) || !(image instanceof HTMLImageElement)) {
+			return null;
+		}
+		const areaBox = area.getBoundingClientRect();
+		const contentBox = content.getBoundingClientRect();
+		return {
+			window: window.innerWidth,
+			contentWidth: Math.round(contentBox.width),
+			areaWidth: Math.round(areaBox.width),
+			unused: Math.round(contentBox.right - areaBox.right),
+			imagePastFrame: Math.round(image.getBoundingClientRect().right - frame.getBoundingClientRect().right),
+			horizontalScroll: Math.round(area.scrollWidth - area.clientWidth),
+		};
+	});
+	expect(measured, 'the review area, #content, the frame and the page image all exist').not.toBeNull();
+	const seen = measured as { window: number; contentWidth: number; areaWidth: number; unused: number; imagePastFrame: number; horizontalScroll: number };
+	expect(seen.window, 'the project runs at its own width').toBe(testInfo.project.use.viewport?.width);
+	// The page takes the width #content gives it, to the pixel.
+	expect(seen.unused, `theme background right of the page at ${seen.window} px, in px`).toBeLessThanOrEqual(1);
+	expect(seen.areaWidth, 'width of the page against #content, in px').toBeGreaterThanOrEqual(seen.contentWidth - 1);
+	// And the page image keeps to its frame at the same time.
+	expect(seen.imagePastFrame, 'page image past the right edge of its frame, in px').toBeLessThanOrEqual(0);
+	expect(seen.horizontalScroll, 'sideways scrolling of the review area, in px').toBeLessThanOrEqual(0);
 });
 
 test('Prüfseite: Stand nicht aktualisiert (503) und Sitzung abgelaufen (401)', async ({ page }, testInfo) => {

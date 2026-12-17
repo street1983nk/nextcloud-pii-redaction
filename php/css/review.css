@@ -19,6 +19,20 @@
 	box-sizing: border-box;
 	height: 100%;
 	overflow-y: auto;
+	/* Owner 17.12.2026 ("sofort beheben"): #content of Nextcloud is a flex
+	 * container, and the review page is rendered straight into it
+	 * (RENDER_AS_USER, no #app-content wrapper of the server). A flex item
+	 * without these two lines keeps flex: 0 1 auto and min-width: auto, so it
+	 * is sized from its own content and never grows: measured on 17.12.2026
+	 * at 1280 px, #content was 1264 px wide and the page stopped at 1008 px
+	 * (the 960 px column plus its padding), the rest of the window stayed
+	 * theme background. min-width: 0 is the second half of the same rule: it
+	 * lets the page shrink to the width it is given, so the sheet and the
+	 * page image inside it keep to their frame instead of standing out of it.
+	 * Both lines are what the server gives its own #app-content; no width of
+	 * our own holds against the flex layout. */
+	flex: 1 1 0;
+	min-width: 0;
 }
 
 @media (min-width: 768px) {
