@@ -1,0 +1,222 @@
+# Phase 3: Accepted Risks
+
+Stand: 17.12.2026, Plan 03-17 Task 3. Format nach `01-SECURITY.md` (Abschnitt "Accepted Risks Log") und nach `02-ACCEPTED-RISKS.md`, je Restwirkung ein Abschnitt mit Messwert und wörtlichem Owner-Entscheid. Threat-IDs nur aus dem Register der Phase 3 (T-03-*). Offene Entscheide blockieren den Phasenabschluss.
+
+Messquelle, wenn nicht anders genannt: `03-MEASUREMENTS.json`, Abschnitt `l_03_measure`, aus dem Lauf "Sandbox and network proof" 49851687229 (https://github.com/street1983nk/nextcloud-pii-redaction/actions/runs/49851687229), SHA 5879d13a9a9bb6b98a23751c413a9d3fa010421a, Zweig phase-03, amd64 und arm64. Wo kein Messwert vorliegt, steht "Messwert: fehlt, Nachweis nötig".
+
+Owner-Entscheid aller Einträge dieser Datei vom 17.12.2026, Wortlaut des Owners: "alles wie empfohlen umsetzen und pushen". Je Eintrag steht darunter, was damit angenommen wurde.
+
+Übersicht:
+
+| AR | Titel | Threat-IDs | Status |
+|----|-------|------------|--------|
+| AR-03-01 | OCR-Zeichenboxen als Schätzung innerhalb des Wortes (A4) | T-03-09 | entschieden 17.12. |
+| AR-03-02 | Teileliste und Vererbung nur gegen eigenes XML belegt (A1 bis A3) | T-03-13, T-03-14 | entschieden 17.12. |
+| AR-03-03 | Weißer Text über Malreihenfolge statt Pixelvergleich (A8) | T-03-19 | entschieden 17.12. |
+| AR-03-04 | Startaufschlag und Indexladen je OCR-Kind | T-03-30, T-03-28 | entschieden 17.12., Folgeplan |
+| AR-03-05 | Hinweis image_dropped nicht gebaut | T-03-35 | entschieden 17.12., Folgeplan |
+| AR-03-06 | Rundweg einer XML-Spanne auf die Vorschau-Stelle nur als Kandidatenliste (Erfolgskriterium 1 für DOCX und ODT) | T-03-16 | entschieden 17.12. |
+| AR-03-07 | Grenztor prüft Importe, nicht jedes Öffnen einer Datei | T-03-32 | entschieden 17.12. |
+| AR-03-08 | Negativkontrolle des Indexdeckels biss auf arm64 nicht | T-03-36, T-03-28 | entschieden 17.12. |
+| AR-03-09 | Grenzen des Index-Kinds (1024 MiB, 510 s, NEED 640 MiB) | T-03-44, T-03-28, T-03-26 | entschieden 17.12. |
+| AR-03-10 | Grenzen des OCR-Kinds (1536 MiB, 120 s je Seite, NEED 832 MiB) | T-03-44, T-03-30 | entschieden 17.12. |
+| AR-03-11 | MAX_INDEX_BYTES 256 MiB | T-03-28, T-03-44 | entschieden 17.12. |
+| AR-03-12 | Binärträger werden als Text indexiert, Bombe endet index_failed | T-03-12, T-03-28 | entschieden 17.12., Folgeplan |
+| AR-03-13 | Render-Wanduhr für bildreiche Seiten nicht auf 300 Seiten gemessen | T-03-07 | entschieden 17.12., Nachmessung |
+
+Nicht in dieser Datei, weil im Lauf 49851687229 belegt statt offen: die Lesbarkeit der Blockschrift im OCR-Kind (Checker W9, Tor `l_03_ocr_bitmap`). Sie war lokal in 03-14 rot (13 Abweichungen) und ist in CI auf **beiden** Architekturen grün: `found=true`, `edits=0`, 26 von 26 Zeichenboxen im Bild, vor dem OCR-Lauf nicht im Index. Damit trägt auch der Beleg im echten Aufbau aus 03-15 (T-03-48).
+
+---
+
+## AR-03-01
+
+**Titel:** OCR-Zeichenboxen sind innerhalb eines Wortes eine Schätzung (Annahme A4, Pitfall 7)
+
+- **Threat-ID(s):** T-03-09 (Information Disclosure, Anzeige markiert andere Fläche als die spätere Schwärzung)
+- **Befund:** Für OCR-Text liefert MuPDF je Zeichen eine Box aus der OCR-Ausgabe (`workers/index_ocr.py`, `char["bbox"]` aus rawdict). Ob diese Boxen innerhalb eines erkannten Wortes genau auf den Glyphen sitzen oder gleichmäßig über die Wortbreite verteilt sind, ist nicht gemessen. Eine Teilschwärzung mitten im Wort (zum Beispiel nur der Nachname eines zusammengeschriebenen Ausdrucks) kann daher einige Punkte zu früh oder zu spät ansetzen.
+- **Messwert:** Gemessen ist die Lage ganzer Wörter, nicht die Teilung innerhalb eines Wortes: `l_03_ocr_pdf_ocr_image` 24 von 24 Boxen im Bildbereich, `l_03_ocr_pdf_ocr_inline` und `l_03_ocr_bitmap` je 26 von 26, `l_03_ocr_docx_image` und `l_03_ocr_odt_image` je 22 von 22, alle mit `edits=0` und auf beiden Architekturen gleich. Genauigkeit innerhalb eines Wortes: Messwert: fehlt, Nachweis nötig.
+- **Belege (Tests):** `backend/tests/test_container_index.py` (`test_l_03_ocr_finds_text_in_pdf_image`, `test_l_03_ocr_bitmap`, `test_l_03_ocr_through_preview_docx_odt`, je mit Lageprüfung `box_inside`), `backend/tests/test_index_ocr.py`.
+- **Wirksame Gegenmaßnahmen:** Eine einzige Flächenfunktion `areas_for_span` für Anzeige und spätere Schwärzung (T-03-09, AST-Zählung im Test), Boxen der Breite 0 werden ausgeweitet, eine Box, die MuPDF nicht setzen konnte, gilt als außerhalb der Seite und wird nicht als Fläche angeboten.
+- **Restwirkung:** Eine Teilfläche innerhalb eines OCR-Wortes kann bis zu einer Zeichenbreite neben der wahren Stelle liegen. Für die Schwärzung in Phase 7 bedeutet das im schlechtesten Fall einen stehen gebliebenen Zeichenrest oder eine etwas zu große Fläche; ein ganzes Wort bleibt immer vollständig abgedeckt.
+- **Bedingung für Neubewertung:** Phase 7 schwärzt wirklich; dann eine Messung mit Pixelvergleich auf einem OCR-Wort, dessen Teil geschwärzt wird.
+- **Owner-Entscheid 17.12.2026: annehmen.** Wortlaut des Owners: "alles wie empfohlen umsetzen und pushen". Angenommen wird die Ungenauigkeit innerhalb eines Wortes bis zur Schwärzung in Phase 7; die Lage ganzer Wörter ist gemessen.
+
+---
+
+## AR-03-02
+
+**Titel:** Teileliste und Vererbung von Sichtbarkeit nur gegen selbst geschriebenes XML belegt (Annahmen A1 bis A3)
+
+- **Threat-ID(s):** T-03-13 (übersehener textragender Teil, Name fehlt im Index), T-03-14 (geerbtes vanish übersehen, verborgener Name ohne Hinweis)
+- **Befund:** Die Liste der textragenden Teile einer DOCX oder ODT (A1) und die Regeln für Kopf- und Fußzeilen (A2) sowie die Vererbung von `vanish` und Farbe über die Stilebenen (A3) sind aus der Spezifikation abgeleitet und gegen Fixtures geprüft, die wir selbst geschrieben haben. Nicht ausgewertet sind Toggle-XOR, Seitenhintergrund im Druck, `w:themeColor` und der ODT-Seitenhintergrund (03-07-SUMMARY).
+- **Messwert:** Am echten Korpus liefen 90 von 95 Dateien durch das Index-Kind (`l_03_index_profile`, beide Architekturen), darunter alle sieben echten DOCX und beide abgeleiteten ODT; die übrigen fünf scheiterten an der Vorschau (3 x `preview_timeout`, 1 x Abbruch von soffice) oder an der Wanduhr (451 Seiten, siehe AR-03-09). Ein Beleg mit echten Word- und LibreOffice-Dateien, die Text absichtlich verstecken, fehlt: Messwert: fehlt, Nachweis nötig (Leck-Zoo der Phase 4).
+- **Belege (Tests):** `backend/tests/test_office_units.py`, `backend/tests/test_office_display.py` (je Teilart und je Stilebene eine Fixture, Zyklustest der basedOn-Kette), `backend/tests/test_container_index.py::test_l_03_index_profile_ladder_and_size` (echter Korpus).
+- **Wirksame Gegenmaßnahmen:** Unbekannte XML-Teile werden gelesen statt übersprungen (03-07), Stilkette über alle vier Ebenen mit Memo und Besuchsmenge, Hinweise für nicht angezeigte Teile, Vorschau-Einheiten als zweite Sicht auf dasselbe Dokument.
+- **Restwirkung:** Ein Teil oder eine Vererbungsregel, die Word oder LibreOffice anders behandeln als unsere Fixtures, kann einen Namen aus dem Index halten; die Vorschau zeigt ihn dann zwar, der Index kennt ihn aber nicht, und eine Schwärzung in Phase 7 würde ihn stehen lassen.
+- **Bedingung für Neubewertung:** Leck-Zoo der Phase 4 mit echten Word- und LibreOffice-Dateien; jede dort gefundene Lücke wird ein Fix in `index/office.py` oder `index/office_display.py`.
+- **Owner-Entscheid 17.12.2026: annehmen.** Wortlaut des Owners: "alles wie empfohlen umsetzen und pushen". Angenommen wird, dass A1 bis A3 Annahmen bleiben, bis der Leck-Zoo der Phase 4 sie prüft.
+
+---
+
+## AR-03-03
+
+**Titel:** Weißer Text wird über die Malreihenfolge erkannt, nicht über einen Pixelvergleich (Annahme A8)
+
+- **Threat-ID(s):** T-03-19 (Information Disclosure, Text, der in der Anzeige nicht auffällt, fehlt im Hinweis)
+- **Befund:** `index/pdf.py` setzt das Bit WHITE, wenn alle Farbkanäle mindestens `WHITE_LEVEL` (0xF0) erreichen und vor dem Text unter der Mitte der Box keine Fläche gemalt wurde (`page.get_bboxlog`, Zeilen 43 bis 45 und `_white`). Verglichen werden also Malbefehle, keine Pixel. Der umgekehrte Fall, weiße Schrift auf dunkler Fläche, gibt bewusst keinen Alarm.
+- **Messwert:** Die Malreihenfolge trägt für die gebauten Fälle: die Hinweise `invisible_text`, `offpage_text`, `hidden_layer` und `document_properties` sind im echten Aufbau belegt (deploy-harp, `ci/hints.sh`, Datei hints-mixed.pdf, Lauf 49851687561, sechs sqlite-Beine grün). Ein Pixelvergleich als Gegenprobe auf echten Behördenunterlagen: Messwert: fehlt, Nachweis nötig.
+- **Belege (Tests):** `backend/tests/test_pdf_units.py` (Fixtures je Sichtbarkeitsbit), `backend/tests/test_container_index.py::test_l_03_ocmd_layer_in_container`, `ci/hints.sh` mit der geschlossenen Wortliste aus `HintType.php`.
+- **Wirksame Gegenmaßnahmen:** Fünf getrennte Bits statt einer Sammelaussage (OFFPAGE, INVISIBLE, TRANSPARENT, WHITE, COVERED), Fläche einer späteren Schwärzung unabhängig vom Bit, Hinweistexte nennen nur Art, Seite und Anzahl.
+- **Restwirkung:** Weiße Schrift auf einer Fläche, die erst nach dem Text gemalt wird und die Box nicht vollständig enthält, kann ohne Hinweis bleiben; umgekehrt kann weiße Schrift auf dunklem Grund als Fund gezählt werden, wenn die dunkle Fläche vor dem Text liegt, die Mitte der Box aber nicht trifft. Beides betrifft nur den Hinweis, nicht den Index: der Text selbst steht im Index und ist schwärzbar.
+- **Bedingung für Neubewertung:** Fehlalarm oder Fehlstelle aus dem Leck-Zoo der Phase 4; dann ein Pixelvergleich auf der gerenderten Seite als zweite Linie.
+- **Owner-Entscheid 17.12.2026: annehmen.** Wortlaut des Owners: "alles wie empfohlen umsetzen und pushen". Angenommen wird die Erkennung über die Malreihenfolge ohne Pixelvergleich.
+
+---
+
+## AR-03-04
+
+**Titel:** Jedes OCR-Kind zahlt Start und lädt den ganzen Index, der Schnitt bleibt vorerst eine Seite je Kind
+
+- **Threat-ID(s):** T-03-30 (Denial of Service, Speicherbombe über OCR-Rendering), T-03-28 (Index übergroß oder Lauf endlos)
+- **Befund:** Das OCR-Kind läuft je Kandidatenseite einmal. Jeder Start kostet den Python-Aufbau, und `_next_uid` liest dabei den ganzen bisherigen Index, damit die neue Einheit eine freie Nummer bekommt. Bei vielen Kandidatenseiten summiert sich beides.
+- **Messwert:** Startaufschlag Median aus 10 Läufen 674 ms (amd64, Spanne 665 bis 688) und 757 ms (arm64, 730 bis 808), `l_03_ocr_start`. Anteil an einer Bildseite 22,1 Prozent (amd64) und 26,0 Prozent (arm64), an einer Seite mit nur gefüllten Pfaden 28,4 und 29,1 Prozent (`l_03_ocr_profile`: Median Bildseite 3048 bzw. 2916 ms, Median Pfadseite 2372 bzw. 2600 ms). Hochrechnung auf 300 Bildseiten (`l_03_ocr_projection`, als Hochrechnung gekennzeichnet): 914 s bzw. 875 s, davon 202 s bzw. 227 s reiner Start. Indexladen, aus Summen gerechnet und nicht je Kind gemessen: die abgeleitete 126-seitige ODT mit 48,3 MB Index und 124 Kandidatenseiten brauchte im Produktweg 890,1 s (amd64) und 846,6 s (arm64), davon 65,2 bzw. 86,8 s Index-Kind und 5,8 bzw. 6,6 s Rendern, also rund 6,4 s je OCR-Kind gegen 2,4 bis 3,0 s für dieselbe Seite einzeln. Kandidatenregel: 124 von 126 Seiten einer reinen Textdrucksache gelten nur wegen gefüllter Pfade als Kandidat.
+- **Belege (Tests):** `backend/tests/test_container_index.py::test_l_03_ocr_start_profile_ladder_and_projection`, `backend/tests/test_container_corpus.py` (Produktweg je Korpusdatei).
+- **Wirksame Gegenmaßnahmen:** Ein Kind je Seite hält die Angriffsfläche und den Speicher je Kind klein (gemessener Spitzenwert 872 MiB, AR-03-10), der Fortschritt wird je Seite gemeldet, ein gescheitertes Kind kostet nur eine Seite und erzeugt `image_text_unread` (T-03-31).
+- **Restwirkung:** Eine Datei mit 300 Kandidatenseiten braucht nach der Hochrechnung rund 15 Minuten, davon gut dreieinhalb Minuten reiner Start; bei großem Index kommt das Laden je Kind dazu. Der Nutzer wartet entsprechend lange, Grenzen und Fortschritt bleiben gewahrt.
+- **Bedingung für Neubewertung:** Der Folgeplan misst `_next_uid` nur aus dem Kopf und eine schärfere Kandidatenregel; bringt das nicht genug, wird gebündelt (ein Kind für mehrere Seiten, Fortschritt weiter je Seite).
+- **Owner-Entscheid 17.12.2026: annehmen, mit Folgeplan.** Wortlaut des Owners: "alles wie empfohlen umsetzen und pushen"; im Einzelnen zu (c): "OCR-Schnitt bleibt je Seite; Folgeplan anlegen, der zuerst _next_uid nur aus dem Kopf liest und die Kandidatenregel schaerft, mit Messung vorher und nachher". Der Schnitt je Seite bleibt, der Folgeplan ist in `deferred-items.md` vermerkt.
+
+---
+
+## AR-03-05
+
+**Titel:** Der Hinweis image_dropped ist gemessen, aber nicht gebaut
+
+- **Threat-ID(s):** T-03-35 (Information Disclosure, OCR-Ausfall oder fehlendes Bild bleibt unsichtbar); Fortschreibung von AR-02-10
+- **Befund:** Lässt LibreOffice ein Bild beim Wandeln still fallen, steht sein Inhalt in keiner Vorschauseite und kann auch nicht per OCR gelesen werden. Ein Signal dafür (Bildbezüge im XML gegen Bilder im Vorschau-PDF) ist in 03-14 gebaut und gemessen, aber nur als Testgröße; es gibt kein Hinweiswort, keine Texte in DE, EN und FR und keine Anzeige.
+- **Messwert:** `l_03_image_dropped`, auf beiden Architekturen gleich: bei der EMF-Bombe als DOCX ein Bildbezug im XML, Vorschau `ok`, 0 Bilder im PDF, Signal schlägt an; 0 Fehlalarme auf 46 Fixtures und auf 9 echten Dateien; Positivkontrollen `fixture/docx_image.docx` und `fixture/odt_image.odt` je 1 von 1 Bezug wiedergefunden, die BuFI-ODT 263 von 263. Schwäche der Stichprobe: von den 9 echten Dateien tragen nur 2 überhaupt Bilder.
+- **Belege (Tests):** `backend/tests/test_container_index.py::test_l_03_image_dropped`, `backend/tests/test_container_index_helpers.py` (Rechenhilfen `image_ref_count`, `image_dropped`, `false_alarms` mit Gegenprobe gegen `xml.etree`).
+- **Wirksame Gegenmaßnahmen:** Keine im Produkt. Der Nutzer sieht die Vorschau, die das Bild nicht enthält, und erhält für gelesene Bilder den Hinweis `image_text_ocr`; ein still gefallenes Bild bleibt unerwähnt.
+- **Restwirkung:** Ein Dokument, dessen Bild LibreOffice fallen lässt, wird geprüft, ohne dass jemand erfährt, dass ein Bildinhalt fehlt. Enthielt das Bild personenbezogene Daten, bleibt es unentdeckt, die spätere Schwärzung beträfe es ohnehin nicht, weil das Bild auch in der Kopie fehlt.
+- **Bedingung für Neubewertung:** Folgeplan mit Hinweiswort, Texten in DE, EN und FR, Anzeige und Gleichstand der drei Sprachen; davor eine breitere Stichprobe echter Dateien mit Bildern.
+- **Owner-Entscheid 17.12.2026: nicht in Phase 3 bauen, Restwirkung annehmen.** Wortlaut des Owners: "alles wie empfohlen umsetzen und pushen"; im Einzelnen zu (d): "image_dropped NICHT in Phase 3 bauen, Folgeplan mit Texten DE/EN/FR vormerken, Restwirkung als AR mit den gemessenen Zahlen".
+
+---
+
+## AR-03-06
+
+**Titel:** SC1 DOCX/ODT bis Phase 7: die Abbildung einer XML-Spanne auf die Vorschau-Stelle liegt nur als Kandidatenliste vor
+
+- **Threat-ID(s):** T-03-16 (Information Disclosure, Kandidatenliste wird als Zuordnung missverstanden und markiert eine falsche Stelle)
+- **Befund:** Erfolgskriterium 1 der Phase verlangt den Rundweg jeder Textspanne auf dieselbe Stelle im Vorschau-PDF. Für Text-PDF und für die Vorschau-Einheiten selbst ist dieser Rundweg belegt (gleiche Strecke). Für DOCX und ODT ist die Abbildung XML-Spanne auf Vorschau-Stelle laut `03-CONTEXT.md` ausdrücklich zurückgestellt und nur als Kandidatenliste in `index/candidates.json` vorbereitet; festgelegt wird sie in Phase 7. Die ROADMAP bleibt unverändert.
+- **Messwert:** Kandidatenliste am echten Korpus und an den Fixtures, 54 Office-Dateien, auf beiden Architekturen identisch (`l_03_index_profile.files.*.candidates`): 40745 Absätze gesamt, davon 10127 mit genau einem Kandidaten, 3838 mit mehreren ("several"), 3895 ohne Kandidaten ("none"), 3284 zu kurz ("too_short"), 114 ohne Treffer im Vorschaustrom ("unmatched") und 2 mehrdeutig ("ambiguous"). Für die größte Einzeldatei (BuFI-ODT): 16413 Absätze, 9175 mit genau einem, 3838 mit mehreren, 3400 ohne Kandidaten.
+- **Belege (Tests):** `backend/tests/test_candidates.py`, `backend/tests/test_container_index_helpers.py` (`candidate_shares`), `backend/tests/test_container_index.py::test_l_03_index_profile_ladder_and_size`.
+- **Wirksame Gegenmaßnahmen:** Die Liste steht nur im Index und wird in Phase 3 nirgends angezeigt; mehrere Kandidaten werden als mehrere geführt statt als erster Treffer; der Docstring verweist auf Phase 7.
+- **Restwirkung:** Für DOCX und ODT kann Phase 3 keine Stelle im Vorschau-PDF zu einer XML-Spanne garantieren. Ein Viertel der Absätze hat genau einen Kandidaten, knapp ein Zehntel mehrere, knapp ein Zehntel keinen; die Entscheidung je Absatz fällt erst in Phase 7.
+- **Bedingung für Neubewertung:** Phase 7 legt die Abbildung fest, dann wird dieser Eintrag durch den dortigen Beleg ersetzt.
+- **Owner-Entscheid 17.12.2026: annehmen.** Wortlaut des Owners: "alles wie empfohlen umsetzen und pushen". Angenommen wird, dass der Rundweg für DOCX und ODT bis Phase 7 offen bleibt.
+
+---
+
+## AR-03-07
+
+**Titel:** Das Grenztor prüft Importe, nicht jedes Öffnen einer Datei
+
+- **Threat-ID(s):** T-03-32 (Elevation of Privilege, Server parst Index oder Fremd-XML)
+- **Befund:** `backend/tests/test_server_boundary.py` prüft mit einem Syntaxbaum-Tor und einem Laufzeit-Tor, dass keine Serverdatei einen Indexleser oder Dokumentparser importiert. Ein Lesen von Index-Dateien per `open()` ohne solchen Import sähe dieses Tor nicht.
+- **Messwert:** Zweite Linie, im Code nachgezählt: Der Server hat keinen Code, der eine Index-Datei öffnet. `INDEX_DIR` kommt in `runner/` genau zweimal vor, beim Import und in `runner.py:943` (`shutil.rmtree(folder / INDEX_DIR, ignore_errors=True)`, also nur Löschen); `api/` nennt den Ordner nicht. Gelesen werden nur `hints.json` und `ocr-<n>.json` mit Größendeckel. Die PHP-App nimmt ihrerseits nur die geprüfte Hinweisliste an (03-08: geschlossene Wortliste aus `HintType.php`, Zahlenbereiche, Deckel 200).
+- **Belege (Tests):** `backend/tests/test_server_boundary.py` (Syntaxbaum-Tor über `runner/` und `api/`, Laufzeit-Tor `tests/probes/server_imports.py`, je mit Selbsttest), `backend/tests/test_runner.py` (Löschpfade), `php/tests/Unit/` (dritte Prüfung der Hinweisliste).
+- **Wirksame Gegenmaßnahmen:** Index-Dateien liegen 0600 in einem Ordner 0700 des Auftragsordners, das Index-Kind schreibt nur dorthin, der Server löscht den Ordner im Fehlerpfad und bei purge; die Antwort des Kindes wird dreifach geprüft (Kind, Server, PHP).
+- **Restwirkung:** Ein künftiger Serverpfad, der eine Index-Datei mit `open()` läse und selbst zerlegte, bliebe vom Tor unbemerkt; gefunden würde er nur im Review oder durch das Volumen- und Kanarienscan-Tor.
+- **Bedingung für Neubewertung:** Erste Serverfunktion, die Dateien des Auftragsordners jenseits von `hints.json` und `ocr-<n>.json` liest; dann wird das Tor um eine Regel für `open()` auf `INDEX_DIR` erweitert.
+- **Owner-Entscheid 17.12.2026: annehmen.** Wortlaut des Owners: "alles wie empfohlen umsetzen und pushen". Angenommen wird die Reichweite des Importtors mit dem Code-Beleg als zweiter Linie.
+
+---
+
+## AR-03-08
+
+**Titel:** Die Negativkontrolle des Indexdeckels biss auf arm64 nicht
+
+- **Threat-ID(s):** T-03-36 (Profilgrenzen geschätzt statt gemessen), T-03-28 (Index übergroß oder Lauf endlos)
+- **Befund:** Zur Leiter gehört eine Gegenprobe: unter einem viel zu kleinen Adressraum (256 MiB) soll das Index-Kind abbrechen und nichts hinterlassen. Auf amd64 tut es das (`exit 2`, kein Index, keine hints.json). Auf arm64 lief derselbe Fall unter demselben Deckel durch.
+- **Messwert:** `l_03_index_capped`, Datei `real/1800107.pdf`, Deckel 256 MiB: amd64 `end=exit:2`, `exit=2`, `index_left=false`, `hints_left=false`, VmPeak 259352 kB nach 53,4 s; arm64 `end=ok`, `exit=0`, `index_left=true`, `hints_left=true`, VmPeak 261788 kB nach 100,3 s. Der freie Lauf derselben Datei brauchte 535044 kB (amd64) bzw. 559316 kB (arm64) VmPeak, der glibc-Allokator belegt unter einem harten RLIMIT_AS also deutlich weniger virtuellen Speicher.
+- **Belege (Tests):** `backend/tests/test_container_index.py::test_l_03_index_profile_ladder_and_size` (Leiter mit Positivkontrolle und Gegenprobe), `backend/tests/test_container_index_helpers.py` (`ladder_caps`, `proposal`).
+- **Wirksame Gegenmaßnahmen:** Die Positivkontrolle trägt auf beiden Architekturen (Sprossen 768, 1024 und 1280 MiB liefen durch); der gesetzte Deckel (AR-03-09) stützt sich auf den VmPeak beider Architekturen, nicht auf die Gegenprobe. Das Kind ist ohnehin fail-closed: jede Ausnahme endet als `exit 2` ohne Rückstand.
+- **Restwirkung:** Für arm64 ist nicht belegt, dass der Adressraum-Deckel einen Lauf wirklich abbricht; belegt ist nur, dass er die echte Arbeit nicht behindert. Ein Angriff, der den Index-Speicher treiben will, trifft dort zuerst die Wanduhr (510 s) und den Indexdeckel (256 MiB, AR-03-11), nicht RLIMIT_AS.
+- **Bedingung für Neubewertung:** Eine Gegenprobe, die auf arm64 sicher beißt (kleinerer Deckel oder eine Datei mit höherem Speicherbedarf), zum Beispiel zusammen mit dem Folgeplan aus AR-03-12.
+- **Owner-Entscheid 17.12.2026: annehmen.** Wortlaut des Owners: "alles wie empfohlen umsetzen und pushen". Angenommen wird die fehlende Gegenprobe auf arm64, weil Positivkontrolle und VmPeak beider Architekturen vorliegen.
+
+---
+
+## AR-03-09
+
+**Titel:** Grenzen des Index-Kinds: RLIMIT_AS 1024 MiB, Wanduhr 510 s, NEED 640 MiB
+
+- **Threat-ID(s):** T-03-44 (Profilgrenzen ohne Messung im Produkt), T-03-28 (Index übergroß oder Lauf endlos), T-03-26 (übernommenes Index-Kind)
+- **Befund:** Bis zu diesem Plan trug das Profil `index` Startwerte (2 GiB, 300 s) und der RAM-Wächter 768 MiB. Gemessen wird jetzt am echten Korpus auf beiden Architekturen.
+- **Messwert:** Höchster VmPeak eines durchgelaufenen Index-Kindes 559316 kB (arm64) und 535044 kB (amd64), beide auf `real/1800107.pdf` mit 112 Seiten; x 1,5 = 819,3 MiB, aufgerundet auf 256 MiB = **1024 MiB**. Leiter 1,25/1,5/2 (768, 1024, 1280 MiB) lief auf beiden Architekturen durch. Höchster VmPeak überhaupt: 816 MiB (amd64) bzw. 792 MiB (arm64) für die 451-seitige BuFI-ODT, die das Produkt vorher als `too_many_pages` ablehnt. Wanduhr: schlimmste gemessene Dauer je Seite innerhalb des Seitendeckels 838,6 ms (arm64, 93923 ms für 112 Seiten; amd64 685,3 ms), auf 300 Seiten hochgerechnet 251,6 s, x 2 = 503,2 s, aufgerundet auf 30 s = **510 s**. NEED: höchster Spitzen-RSS VmHWM 503560 kB (amd64; arm64 494212 kB) x 1,25 = 614,7 MiB, aufgerundet auf 64 MiB = **640 MiB**.
+- **Belege (Tests):** `backend/tests/test_jail_profiles.py` (`test_the_index_cap_is_the_measured_value_of_the_larger_architecture`, `test_the_index_wall_clock_covers_the_measured_page_cost_of_300_pages`, `test_the_index_need_is_the_measured_peak_rss`, je mit Rundungsprüfung und Kommentarprüfung), `backend/tests/test_container_index.py::test_l_03_index_profile_ladder_and_size`.
+- **Wirksame Gegenmaßnahmen:** Deckel, Wanduhr und RLIMIT_CPU je Prozess, Gruppen-Kill, `oom_score_adj 1000`, fail-closed ohne Rückstand, RAM-Wächter vor dem Start, Seitendeckel MAX_PAGES 300 der Vorprüfung.
+- **Restwirkung:** Die Werte gelten für den gemessenen Korpus. Eine Datei, die mehr Anker je Seite erzeugt als `1800107.pdf`, kann den Deckel erreichen und endet dann als `index_failed`; jenseits des Seitendeckels trifft sie ohnehin die Vorprüfung. Die alte Wanduhr von 300 s hat die 451-seitige ODT auf beiden Architekturen abgeschnitten (`word=timeout`), eine 300-seitige Datei desselben Zuschnitts hätte sie knapp verfehlt.
+- **Bedingung für Neubewertung:** Neue Dokumentart mit deutlich mehr Einheiten je Seite; Änderung an `index/office.py` oder `index/store.py`, die den Speicher oder die Dauer verschiebt; jede Änderung von MAX_PAGES.
+- **Owner-Entscheid 17.12.2026: setzen.** Wortlaut des Owners: "alles wie empfohlen umsetzen und pushen"; im Einzelnen: "a1 RLIMIT_AS index = 1024 MiB (VmPeak 559316 kB arm64 x 1,5, Raster 256, Lauf 49851687229)", "a2 Wanduhr index = 510 s (838,6 ms/Seite arm64 x 300 x 2, aufgerundet auf 30 s)", "a4 NEED nach Rasterregel des Plans: index 640 MiB".
+
+---
+
+## AR-03-10
+
+**Titel:** Grenzen des OCR-Kinds: RLIMIT_AS 1536 MiB, Wanduhr 120 s je Seite, NEED 832 MiB
+
+- **Threat-ID(s):** T-03-44 (Profilgrenzen ohne Messung im Produkt), T-03-30 (Speicherbombe über OCR-Rendering)
+- **Befund:** Das Profil `index_ocr` trug Startwerte (2 GiB, 120 s). Gemessen wird jetzt die teuerste Seite des Korpus und der Fixtures.
+- **Messwert:** Höchster VmPeak eines OCR-Kindes 893068 kB (arm64) und 892192 kB (amd64), beide auf `fixture/pdf_ocr_large.pdf` Seite 1 (die Seite über dem Renderdeckel); x 1,5 = 1308,2 MiB, aufgerundet auf 256 MiB = **1536 MiB**. Leiter 1,25/1,5/2 (1280, 1536, 1792 MiB) lief auf beiden Architekturen durch; Gegenprobe mit 256 MiB endet als `verdict_failed` ohne übrig gebliebene Einheit (beide Architekturen). Wanduhr: längste gemessene Seite 21436 ms (arm64; amd64 21379 ms), also 18 Prozent der **120 s**, die bleiben. NEED: höchster Spitzen-RSS VmHWM 666052 kB (amd64; arm64 665508 kB) x 1,25 = 813,1 MiB, aufgerundet auf 64 MiB = **832 MiB**. 64 von 64 Kandidatenseiten liefen durch.
+- **Belege (Tests):** `backend/tests/test_jail_profiles.py` (`test_the_index_ocr_cap_is_the_measured_value_of_the_larger_architecture`, `test_the_index_ocr_wall_clock_stays_at_the_measured_page_cost`, `test_the_index_ocr_need_is_the_measured_peak_rss`), `backend/tests/test_container_index.py::test_l_03_ocr_start_profile_ladder_and_projection`.
+- **Wirksame Gegenmaßnahmen:** dpi-Deckel nach MAX_RENDER_PIXELS vor dem Rendern, ein Kind je Seite, tessdata explizit in der Leseliste, deny_connect, fail-closed mit `image_text_unread` statt stillem Verlust.
+- **Restwirkung:** Der Wert stammt von einer Fixture, die absichtlich über dem Renderdeckel liegt; echte Seiten blieben darunter (Median 2,9 bis 3,0 s, Spitze 21,4 s). Eine künftige Engine-Version mit größerem Speicherbedarf könnte den Deckel erreichen, das Kind endet dann je Seite mit `image_text_unread`.
+- **Bedingung für Neubewertung:** Neue MuPDF- oder Tesseract-Version im Abbild; Änderung von MAX_RENDER_PIXELS; Bündelung mehrerer Seiten in ein Kind (AR-03-04).
+- **Owner-Entscheid 17.12.2026: setzen.** Wortlaut des Owners: "alles wie empfohlen umsetzen und pushen"; im Einzelnen: "a3 RLIMIT_AS index_ocr = 1536 MiB (VmPeak 893068 kB arm64 x 1,5, Raster 256), Wanduhr 120 s je Seite bleibt", "a4 NEED nach Rasterregel des Plans: ... index_ocr 832 MiB (Raster 64, Faktor 1,25)".
+
+---
+
+## AR-03-11
+
+**Titel:** MAX_INDEX_BYTES bleibt 256 MiB, jetzt gemessen statt geschätzt
+
+- **Threat-ID(s):** T-03-28 (Index übergroß oder Lauf endlos), T-03-44 (Grenzen ohne Messung im Produkt)
+- **Befund:** Der Deckel für die Gesamtgröße eines Index stand als Startwert bei 256 MiB (Annahme A6 der Recherche: etwa 15 MB für 300 Seiten). Gemessen wird jetzt die größte Indexgröße je Seite am echten Korpus.
+- **Messwert:** `l_03_index_size`, auf beiden Architekturen identisch: größte Indexgröße je Seite 383696 B, x 300 Seiten (MAX_PAGES) x Faktor 2 = 219,6 MiB, aufgerundet auf 64 MiB = **256 MiB**, also genau der heutige Wert. Größter wirklich geschriebener Index: 48345733 B (amd64) bzw. 48345690 B (arm64) für die 126-seitige abgeleitete ODT, das ist knapp ein Fünftel des Deckels. Annahme A6 war damit um den Faktor drei zu niedrig je Seite, der Deckel trägt trotzdem.
+- **Belege (Tests):** `backend/tests/test_index_store.py` (Deckel je Einheit und gesamt), `backend/tests/test_container_index.py::test_l_03_index_profile_ladder_and_size`, `backend/tests/test_jail_profiles.py::test_the_index_profile_is_closed_and_capped` (`file_size >= MAX_INDEX_BYTES`).
+- **Wirksame Gegenmaßnahmen:** Der Schreiber prüft Einzel- und Gesamtgröße, `load()` prüft beim Lesen erneut, RLIMIT_FSIZE des Profils liegt auf demselben Wert, ein Überlauf endet fail-closed ohne Rückstand.
+- **Restwirkung:** Ein Dokument mit mehr als 383696 B Index je Seite über viele Seiten erreicht den Deckel und endet als `index_failed`, ohne dass der Nutzer erfährt, woran es lag (die Begründung nennt bewusst keine Einzelheiten). Belegt ist dieser Weg an der EMF-Bombe (AR-03-12).
+- **Bedingung für Neubewertung:** Eine echte Datei, die den Deckel erreicht; Änderung der Spalten des Index.
+- **Owner-Entscheid 17.12.2026: unverändert lassen, Kommentar auf den Messwert umstellen.** Wortlaut des Owners: "alles wie empfohlen umsetzen und pushen"; im Einzelnen: "b MAX_INDEX_BYTES bleibt 256 MiB, nur Kommentar vom Startwert auf den Messwert".
+
+---
+
+## AR-03-12
+
+**Titel:** Binärträger werden als Text indexiert, die EMF-Bombe endet deshalb als index_failed
+
+- **Threat-ID(s):** T-03-12 (Denial of Service, Zip- oder XML-Bombe im Original), T-03-28 (Index übergroß oder Lauf endlos)
+- **Befund:** `index/office.py` nimmt den Text jedes Elements in den Strom auf, auch den eines Binärträgers wie `office:binary-data` oder `w:binData`. Eine ODT, die ihr EMF als base64 in `office:binary-data` trägt, liefert damit eine einzige XML-Einheit von Millionen Zeichen. Das Index-Kind arbeitet sie ab, bis der Größendeckel greift, und der Auftrag endet als `index_failed` statt wie sein harmloser Zwilling als `review`.
+- **Messwert:** Containerlauf 49851687229, Fall `emf_odt_binary_data`: amd64 `state=index_failed`, 74,0 s, VmPeak 1417080 kB, VmHWM 1249692 kB; arm64 dasselbe Ergebnis, 84,7 s, VmPeak 1422016 kB; beide ohne Rückstand (`left=0`, `zombies=0`). Zwilling `emf_odt_binary_data_plain` mit kleinem EMF: `review` in 3,3 s, VmPeak 338176 kB. Ursache lokal ohne Container nachgestellt (echter Indexweg, 17.12.2026): base64-Nutzlast 8289672 Zeichen in einem Textknoten, `office_units` macht daraus eine XML-Einheit mit 8289680 Zeichen (15,9 s), `resolve_visibility` 36,3 s, dann `ValueError: index size over the cap` im Schreiber; Spitze 1454 MB nach 71,7 s, also derselbe Verlauf wie in CI.
+- **Belege (Tests):** `backend/tests/test_container_bombs.py::test_bomb_run` (geschlossene Liste jetzt mit `('failed', 'index_failed')`, Begründung im Kommentar), `backend/tests/test_container_bombs_helpers.py` (Selbsttest der Liste), `backend/tests/test_index_store.py` (Größendeckel).
+- **Wirksame Gegenmaßnahmen:** Fail-closed: der Schreiber bricht ab, das Kind räumt Index und hints.json weg und endet `exit 2`, der Server meldet `index_failed` ohne Einzelheiten; Vorprüfung begrenzt Mitgliedsgröße (64 MiB) und Paketgröße (256 MiB); mit dem neuen Deckel von 1024 MiB (AR-03-09) wird dieselbe Bombe künftig früher gestoppt, statt 74 bis 85 s zu laufen.
+- **Restwirkung:** Ein Dokument, das Binärdaten als Text trägt, kostet das Index-Kind bis zu seiner Wanduhr Rechenzeit und bis zu seinem Deckel Speicher, bevor es abgelehnt wird; ein Auftrag zur Zeit, also keine Verstärkung über mehrere Aufträge. Dokumente, die solche Träger harmlos nutzen (ein kleines eingebettetes Bild), verlieren nichts, ihr base64 steht aber unnötig im Index und zählt gegen den Größendeckel.
+- **Bedingung für Neubewertung:** Folgeplan "Text von Binärträgern nicht indexieren" (`office:binary-data`, `w:binData` und verwandte Träger) mit RED/GREEN und neuer Messung; danach endet dieser Fall wie sein Zwilling als `review` und der Eintrag wird geschlossen.
+- **Owner-Entscheid 17.12.2026: geschlossene Liste erweitern, Produktfix als Folgeplan.** Wortlaut des Owners: "alles wie empfohlen umsetzen und pushen"; im Einzelnen zu (f): "Variante C: die geschlossene Liste in test_container_bombs.py nimmt ('failed', 'index_failed') jetzt auf, mit dem Messwert als Begruendung; Produktfix in index/office.py als Folgeplan".
+
+---
+
+## AR-03-13
+
+**Titel:** Die Render-Wanduhr von 60 s ist für 300 bildreiche Seiten nicht gemessen
+
+- **Threat-ID(s):** T-03-07 (Denial of Service, 300 Seiten mit großer Fläche im Render-Kind)
+- **Befund:** Das Render-Kind rendert alle Seiten eines Dokuments in einem Lauf innerhalb von 60 s. Gemessen wurde das auf einer reinen Textdrucksache; für bildreiche Seiten gibt es nur eine schwächere Schranke aus dem Korpuslauf.
+- **Messwert:** `l_03_render_all`, `real/1913500.pdf`, 126 Seiten: 5,8 s (amd64) bzw. 6,6 s (arm64), also 46,3 bzw. 52,0 ms je Seite, VmPeak 130628 bzw. 130932 kB von 1024 MiB (12,5 Prozent); hochgerechnet auf 300 Seiten 13,9 bzw. 15,6 s, das sind 23 bis 26 Prozent der Wanduhr. Schwächere Schranke für bildreiche Seiten: `real/1800107.pdf` (112 Seiten, 144 Bilder) endete im Korpuslauf als `review`, das Rendern blieb also unter 60 s für 112 Seiten (unter 536 ms je Seite); auf 300 Seiten hochgerechnet wären das bis zu 161 s. Messwert für 300 bildreiche Seiten: fehlt, Nachweis nötig.
+- **Belege (Tests):** `backend/tests/test_container_index.py::test_l_03_render_all`, `backend/tests/test_container_corpus.py` (Produktweg von 1800107.pdf), `backend/tests/test_render.py` (dpi je Seite unter MAX_RENDER_PIXELS).
+- **Wirksame Gegenmaßnahmen:** dpi wird je Seite unter MAX_RENDER_PIXELS gedrückt, der Seitendeckel MAX_PAGES 300 greift vor dem Rendern, ein Abbruch endet als `render_timeout` oder `render_failed`, beides geschlossene Ergebnisse ohne Rückstand.
+- **Restwirkung:** Eine Datei mit 300 bildreichen Seiten könnte die Wanduhr erreichen; der Nutzer sieht dann "fehlgeschlagen" statt einer Prüfseite, es bleibt nichts liegen und es fließt nichts ab.
+- **Bedingung für Neubewertung:** Billige Nachmessung im nächsten Lauf (ein Containertest, der `l_03_render_all` auch auf `real/1800107.pdf` fährt); zeigt sie mehr als die Hälfte der Wanduhr, wird die Wanduhr auf einen gemessenen Wert angehoben.
+- **Owner-Entscheid 17.12.2026: bei 60 s bleiben, Lücke annehmen und nachmessen.** Wortlaut des Owners: "alles wie empfohlen umsetzen und pushen"; im Einzelnen zu (e): "Render-Wanduhr bleibt 60 s, Luecke fuer bildreiche Seiten als AR mit der billigen Nachmessung im naechsten Lauf".
