@@ -157,12 +157,15 @@ def test_the_skeleton_example_limit_minus_anon_capped_by_memavailable(tmp_path: 
     assert headroom_bytes(cgroup_root=root, meminfo=meminfo) == 1 * GIB
 
 
-def test_the_needs_are_the_provisional_skeleton_values() -> None:
+def test_the_needs_are_the_skeleton_values_and_the_measured_ones_of_phase_3() -> None:
+    # render and soffice are still the provisional values of the skeleton; index and
+    # index_ocr carry the measured peak RSS of plan 03-17 (owner 2026-12-17, run
+    # 49851687229), the arithmetic is checked in test_jail_profiles.py.
     assert memory_guard.NEED == {
         "render": 512 * MIB,
         "soffice": 1024 * MIB,
-        "index": 768 * MIB,
-        "index_ocr": 768 * MIB,
+        "index": 640 * MIB,
+        "index_ocr": 832 * MIB,
     }
     assert memory_guard.RESERVE == 256 * MIB
 

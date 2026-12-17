@@ -52,7 +52,7 @@ def test_the_wall_clocks_match_the_research_table() -> None:
         "render": 60,
         "ocr": 120,
         "detect": 3600,
-        "index": 300,
+        "index": 510,
         "index_ocr": 120,
     }
 
@@ -231,22 +231,57 @@ def test_the_index_profile_is_closed_and_capped() -> None:
     index = PROFILES["index"]
     assert index.deny_connect is True
     assert index.address_space is not None
-    assert index.address_space == 2 * GIB
+    assert index.address_space == 1024 * MIB
     assert index.file_size >= MAX_INDEX_BYTES
     assert index.python_child is True
-    assert index.wall_s == 300
+    assert index.wall_s == 510
     assert index.write_paths == ()
 
 
-def test_the_index_start_values_are_marked_for_the_ladder() -> None:
-    # Gate: the start values must not stay unnoticed; 03-17 turns this into "VmPeak".
+# Plan 03-17 (AR-03-09): VmPeak and peak RSS in KiB of the index child on the real
+# corpus, sandbox run 49851687229 of 5879d13; the owner set one cap for both
+# architectures on 2026-12-17. The duration is the worst measured one per page
+# inside MAX_PAGES (real/1800107.pdf: 93923 ms for 112 pages on arm64).
+INDEX_VMPEAK_ARM64_KIB = 559_316
+INDEX_VMPEAK_AMD64_KIB = 535_044
+INDEX_VMHWM_AMD64_KIB = 503_560
+INDEX_MS_PER_PAGE_ARM64 = 93_923 / 112
+INDEX_MAX_PAGES = 300
+
+
+def test_the_index_cap_is_the_measured_value_of_the_larger_architecture() -> None:
+    cap = PROFILES["index"].address_space
+    assert cap == 1024 * MIB
+    assert cap % (256 * MIB) == 0
+    assert cap >= INDEX_VMPEAK_ARM64_KIB * 1024 * 3 // 2
+    assert cap - 256 * MIB < INDEX_VMPEAK_ARM64_KIB * 1024 * 3 // 2  # rounded up by less than one step
+    assert cap > INDEX_VMPEAK_AMD64_KIB * 1024 * 3 // 2  # the arm64 value covers amd64 as well
     profile_comment = _comment_above(Path(profiles.__file__), '"index": _profile(')
+    for needle in ("VmPeak", "559316", "535044", "49851687229", "2026-12-17"):
+        assert needle in profile_comment, needle
+    assert "Startwert" not in profile_comment
+
+
+def test_the_index_wall_clock_covers_the_measured_page_cost_of_300_pages() -> None:
+    wall = PROFILES["index"].wall_s
+    assert wall == 510
+    assert wall % 30 == 0
+    projected_s = INDEX_MS_PER_PAGE_ARM64 * INDEX_MAX_PAGES / 1000
+    assert wall >= 2 * projected_s
+    assert wall - 30 < 2 * projected_s  # rounded up by less than one step
+    assert PROFILES["index"].cpu_s == 515
+
+
+def test_the_index_need_is_the_measured_peak_rss() -> None:
+    need = memory_guard.NEED["index"]
+    assert need == 640 * MIB
+    assert need % (64 * MIB) == 0
+    assert need >= INDEX_VMHWM_AMD64_KIB * 1024 * 5 // 4
+    assert need - 64 * MIB < INDEX_VMHWM_AMD64_KIB * 1024 * 5 // 4  # rounded up by less than one step
     need_comment = _comment_above(Path(memory_guard.__file__), '"index":')
-    for comment in (profile_comment, need_comment):
-        assert "03-14" in comment
-        assert "03-17" in comment
-        assert "Startwert" in comment
-    assert memory_guard.NEED["index"] == 768 * MIB
+    for needle in ("VmHWM", "503560", "49851687229", "2026-12-17"):
+        assert needle in need_comment, needle
+    assert "Startwert" not in need_comment
 
 
 # The tessdata folder of the Debian packages, written out here and not taken
@@ -258,7 +293,7 @@ def test_the_index_ocr_profile_is_closed_capped_and_reads_tessdata() -> None:
     ocr = PROFILES["index_ocr"]
     assert ocr.deny_connect is True
     assert ocr.address_space is not None
-    assert ocr.address_space == 2 * GIB
+    assert ocr.address_space == 1536 * MIB
     assert ocr.file_size == 64 * MIB
     assert ocr.python_child is True
     assert ocr.wall_s == 120
@@ -267,16 +302,43 @@ def test_the_index_ocr_profile_is_closed_capped_and_reads_tessdata() -> None:
     assert set(SYSTEM_READ) <= set(ocr.read_paths)
 
 
-def test_the_index_ocr_start_values_are_marked_for_the_ladder() -> None:
-    # Gate: the start values must not stay unnoticed; 03-17 turns this into "VmPeak".
+# Plan 03-17 (AR-03-10): VmPeak and peak RSS in KiB of one OCR child on
+# fixture/pdf_ocr_large.pdf page 1, the same sandbox run 49851687229.
+OCR_VMPEAK_ARM64_KIB = 893_068
+OCR_VMPEAK_AMD64_KIB = 892_192
+OCR_VMHWM_AMD64_KIB = 666_052
+OCR_LONGEST_PAGE_MS = 21_436
+
+
+def test_the_index_ocr_cap_is_the_measured_value_of_the_larger_architecture() -> None:
+    cap = PROFILES["index_ocr"].address_space
+    assert cap == 1536 * MIB
+    assert cap % (256 * MIB) == 0
+    assert cap >= OCR_VMPEAK_ARM64_KIB * 1024 * 3 // 2
+    assert cap - 256 * MIB < OCR_VMPEAK_ARM64_KIB * 1024 * 3 // 2  # rounded up by less than one step
+    assert cap > OCR_VMPEAK_AMD64_KIB * 1024 * 3 // 2  # the arm64 value covers amd64 as well
     profile_comment = _comment_above(Path(profiles.__file__), '"index_ocr": _profile(')
+    for needle in ("VmPeak", "893068", "892192", "49851687229", "2026-12-17", "L-02-13"):
+        assert needle in profile_comment, needle
+    assert "Startwert" not in profile_comment
+
+
+def test_the_index_ocr_wall_clock_stays_at_the_measured_page_cost() -> None:
+    # One page, not a whole file: the longest measured page used 18 percent of it.
+    assert PROFILES["index_ocr"].wall_s == 120
+    assert PROFILES["index_ocr"].wall_s * 1000 > 5 * OCR_LONGEST_PAGE_MS
+
+
+def test_the_index_ocr_need_is_the_measured_peak_rss() -> None:
+    need = memory_guard.NEED["index_ocr"]
+    assert need == 832 * MIB
+    assert need % (64 * MIB) == 0
+    assert need >= OCR_VMHWM_AMD64_KIB * 1024 * 5 // 4
+    assert need - 64 * MIB < OCR_VMHWM_AMD64_KIB * 1024 * 5 // 4  # rounded up by less than one step
     need_comment = _comment_above(Path(memory_guard.__file__), '"index_ocr":')
-    for comment in (profile_comment, need_comment):
-        assert "03-14" in comment
-        assert "03-17" in comment
-        assert "Startwert" in comment
-    assert "L-02-13" in profile_comment
-    assert memory_guard.NEED["index_ocr"] == 768 * MIB
+    for needle in ("VmHWM", "666052", "49851687229", "2026-12-17"):
+        assert needle in need_comment, needle
+    assert "Startwert" not in need_comment
 
 
 def test_the_tesseract_cli_profile_ocr_is_unchanged_by_plan_03_12() -> None:

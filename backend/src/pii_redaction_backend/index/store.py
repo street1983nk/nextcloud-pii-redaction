@@ -48,7 +48,13 @@ from typing import Any, Final, Self
 from pii_redaction_backend.index.model import Anchor, Origin, PageInfo, Visibility
 from pii_redaction_backend.index.normalize import Stream, join_units
 
-# Start value; plan 03-14 measures the real size on the corpus, 03-17 sets twice the largest measurement.
+# AR-03-11, owner 2026-12-17, plan 03-17: twice the largest measured index size
+# per page, 383696 B (same value on both architectures, sandbox run 49851687229 of
+# 5879d13), over the 300 pages of MAX_PAGES = 219.6 MiB, rounded up to a multiple
+# of 64 MiB = 256 MiB. That is the value this cap already had, now measured instead
+# of guessed. A run over the cap ends fail-closed: the writer raises, the index
+# child leaves nothing behind and the job ends index_failed (measured on the EMF
+# bomb in office:binary-data, 8289672 characters in one XML unit).
 MAX_INDEX_BYTES: Final = 256 * 1024 * 1024
 HEADER_FILE: Final = "header.json"
 HEADER_TMP: Final = "header.json.tmp"

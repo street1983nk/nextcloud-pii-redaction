@@ -177,25 +177,41 @@ PROFILES: Final[Mapping[str, Profile]] = types.MappingProxyType(
         "detect": _profile("detect", wall_s=3600, address_space=9728 * MIB, file_size=64 * MIB, deny_connect=True),
         # The index child (plan 03-11) reads the source with MuPDF or the
         # original with lxml, plus the preview PDF, and writes only <outdir>/index
-        # and hints.json. Startwert, gemessen wird in Plan 03-14 (VmPeak-Leiter
-        # 1,25/1,5/2 am echten Korpus), festgesetzt in 03-17. Start values, not a
-        # measurement: wall clock 300 s, 2 GiB address space (one Anchor object
-        # per DOCX/ODT character, plan 03-06, is roughly a million objects for
-        # 300 pages), file size the index cap MAX_INDEX_BYTES of index/store.py.
-        "index": _profile("index", wall_s=300, address_space=2 * GIB, file_size=MAX_INDEX_BYTES, deny_connect=True),
+        # and hints.json.
+        # RLIMIT_AS (AR-03-09), owner 2026-12-17, plan 03-17: 1.5 x the highest
+        # VmPeak of the index work on the real corpus, 559316 kB (arm64; amd64
+        # 535044 kB, both on real/1800107.pdf with 112 pages), sandbox run
+        # 49851687229 of 5879d13, rounded up to a multiple of 256 MiB = 1024 MiB,
+        # one value for both architectures. The ladder of 1.25, 1.5 and 2 x VmPeak
+        # (768, 1024, 1280 MiB) ran through on both, so the chosen cap carries the
+        # work itself. The highest VmPeak measured at all, 816 MiB of the 451 page
+        # BMBF_BuFI ODT, also stays under it; the pre-check refuses that file as
+        # too_many_pages before the index child starts.
+        # Wall clock 510 s, owner 2026-12-17: 2 x the worst measured duration per
+        # page inside the page cap, 838.6 ms (arm64, real/1800107.pdf, 93923 ms for
+        # 112 pages), projected to the 300 pages of MAX_PAGES = 503.2 s, rounded up
+        # to a multiple of 30 s. The old 300 s were a start value and too tight:
+        # the 451 page ODT ran into them on both architectures (word=timeout).
+        "index": _profile("index", wall_s=510, address_space=1024 * MIB, file_size=MAX_INDEX_BYTES, deny_connect=True),
         # The OCR child (plan 03-12): MuPDF's built-in Tesseract on one candidate
         # page, one child per page, appends one ocr unit to <outdir>/index and
-        # writes ocr-<page>.json. Startwert, Leiter in 03-14, festgesetzt in 03-17;
-        # nicht das Profil ocr der Tesseract-CLI (L-02-13), which stays as it is.
-        # Start values, not a measurement: wall clock 120 s per page, 2 GiB address
-        # space (a 300 dpi page image under MAX_RENDER_PIXELS plus Tesseract),
-        # file size 64 MiB for the columns of one OCR unit and the new header.
+        # writes ocr-<page>.json; not the ocr profile of the Tesseract CLI
+        # (L-02-13), which stays as it is.
+        # RLIMIT_AS (AR-03-10), owner 2026-12-17, plan 03-17: 1.5 x the highest
+        # VmPeak of one OCR child, 893068 kB (arm64; amd64 892192 kB, both on
+        # fixture/pdf_ocr_large.pdf page 1, the page above the render cap), sandbox
+        # run 49851687229 of 5879d13, rounded up to a multiple of 256 MiB
+        # = 1536 MiB, one value for both architectures. The ladder of 1.25, 1.5 and
+        # 2 x VmPeak (1280, 1536, 1792 MiB) ran through on both.
+        # Wall clock stays at 120 s per page, owner 2026-12-17: the longest page of
+        # the same run took 21436 ms (arm64), 18 percent of it.
+        # File size 64 MiB for the columns of one OCR unit and the new header.
         # TESSDATA is named in read_paths on its own, although /usr covers it, so
         # a narrower SYSTEM_READ can never cut the language data off silently.
         "index_ocr": _profile(
             "index_ocr",
             wall_s=120,
-            address_space=2 * GIB,
+            address_space=1536 * MIB,
             file_size=64 * MIB,
             read_paths=(*SYSTEM_READ, TESSDATA),
             deny_connect=True,
