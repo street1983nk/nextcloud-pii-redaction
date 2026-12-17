@@ -46,10 +46,13 @@ Measurements (record_measurement, artifact sandbox-measurements-<arch>):
   Files over MAX_PAGES are measured and named (over_max_pages), but stay out of
   the ladder and the proposals: the product refuses them before indexing.
 * l_03_index_ladder and l_03_index_capped: the ladder 1.25, 1.5 and 2 x the
-  highest VmPeak over probes/as_cap.py, and the positive control under 256 MiB,
-  which must fail. A rung over the cap of the profile cannot run (the probe
-  only lowers a hard limit, 02-28) and is named over_product_cap; the gate is
-  then the product run under the cap of the profile.
+  highest VmPeak over probes/as_cap.py, and the counter check, which has to
+  fail. A rung over the cap of the profile cannot run (the probe only lowers a
+  hard limit, 02-28) and is named over_product_cap; the gate is then the
+  product run under the cap of the profile. The counter check is no longer one
+  fixed value but the walk down CAPPED_RUNGS until a cap really stops the
+  child (plan 03-17, AR-03-08): one line per rung, and the rung that bit is the
+  measured value (bit, rungs, tried).
 * l_03_index_size: the proposal for MAX_INDEX_BYTES, 2 x the largest index per
   page x 300 pages on the 64 MiB grid, beside the value of today.
 * l_03_ocr_start: an OCR child on an empty page, 10 times, the median (the
@@ -62,8 +65,8 @@ Measurements (record_measurement, artifact sandbox-measurements-<arch>):
   (handover of 03-13); the pages run in order on the same index, as in the
   product.
 * l_03_ocr_ladder and l_03_ocr_capped: the ladder on the page with the highest
-  VmPeak, each rung on a copy of the index, and the positive control under
-  256 MiB. A child that dies after append_unit leaves its unit in the index
+  VmPeak, each rung on a copy of the index, and the same counter check down
+  CAPPED_RUNGS. A child that dies after append_unit leaves its unit in the index
   while the runner reports image_text_unread (handover of 03-13): unit_left
   says whether that happened in the control.
 * l_03_ocr_projection: 300 image pages at the median duration of one OCR
