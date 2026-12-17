@@ -619,7 +619,17 @@ if blocked:
 
 ---
 
-## Open Questions
+## Open Questions (RESOLVED)
+
+> **RESOLVED am 17.12.2026.** Alle sieben Fragen sind durch `05-CONTEXT.md` beantwortet:
+> Q1 durch D-05-01 (beide Wege, PDF und DOCX/ODT, in Phase 5 fertig), Q2 durch D-05-02
+> (Positionsregel wie vorgeschlagen, mit Sonderbehandlung kurzer Werte und nicht sichtbarer Lagen),
+> Q3 durch D-05-03 (erst messen, eigene Messwelle amd64 und arm64, Kürzung nur durch den Owner),
+> Q4 durch D-05-05 (rapidocr nur als Rückfallweg vormerken, nicht bauen), Q5 durch D-05-04
+> (pypdfium2 freigegeben mit Pin, Rad-sha256, PDFIUM_INFO im Protokoll, Jail mit deny_connect und
+> Landlock), Q6 durch D-05-06 (Digest nur zur Laufzeit, nie im Protokoll, nie im Log) und Q7 durch
+> D-05-07 (eigene 05-TEXTS-Runde mit Owner-Freigabe vor dem Bau, DE/EN/FR). Die Abschnitte unten
+> bleiben als Begründung stehen; die Empfehlungen sind keine offenen Punkte mehr.
 
 1. **Q1: Gilt der Prüfer auch für die Office-Datei, oder nur für die Ausgabe-PDF?**
    - Was wir wissen: Phase 7 verlangt in Erfolgskriterium 1 ausdrücklich "in Office-Datei **und** Ausgabe-PDF 0 Funde".
