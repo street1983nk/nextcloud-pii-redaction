@@ -5,10 +5,12 @@ this machine does not). Here a fake runner stands in for soffice; the process
 group handling is checked with real processes on Linux.
 """
 
+import hashlib
 import io
 import json
 import os
 import sys
+import threading
 import time
 import zipfile
 from pathlib import Path
@@ -35,37 +37,56 @@ DOCX = _package({"word/document.xml": b"<w/>", "word/media/image1.png": b"p", "w
 ODT = _package({"content.xml": b"<o/>", "Pictures/a.png": b"p", "Pictures/": b""})
 
 
-def _corpus(root: Path, names: list[tuple[str, str]]) -> Path:
+def _corpus(root: Path, names: list[tuple[str, str]], sizes: dict[str, int] | None = None) -> Path:
     root.mkdir()
     files = [{"name": name, "format": fmt} for name, fmt in names]
     (root / "manifest.json").write_text(json.dumps({"files": files}), encoding="utf-8")
     for name, _ in names:
-        (root / name).write_bytes(b"%PDF-1.7")
+        (root / name).write_bytes(b"%PDF-1.7".ljust((sizes or {}).get(name, 8), b"0"))
     return root
 
 
 class FakeSoffice:
     """Plays soffice: writes <stem>.<fmt> into --outdir, or does what the test asks."""
 
-    def __init__(self, answer: str = "ok", body: dict[str, bytes] | None = None, write: bool = True) -> None:
+    def __init__(
+        self, answer: str = "ok", body: dict[str, bytes] | None = None, write: bool = True, sleep_s: float = 0.0
+    ) -> None:
         self.answer = answer
         self.body = body or {"docx": DOCX, "odt": ODT}
         self.write = write
+        self.sleep_s = sleep_s
         self.calls: list[list[str]] = []
+        self._lock = threading.Lock()
+        self.running = 0
+        self.at_once = 0
 
     def __call__(self, argv: list[str], timeout_s: float) -> str:
         assert timeout_s == cc().TIMEOUT_S
-        self.calls.append(argv)
-        outdir = Path(argv[argv.index("--outdir") + 1])
-        fmt = argv[argv.index("--convert-to") + 1].split(":", 1)[0]
-        assert outdir.is_dir()
-        if self.write:
-            (outdir / f"{Path(argv[-1]).stem}.{fmt}").write_bytes(self.body[fmt])
-        return self.answer
+        with self._lock:
+            self.calls.append(argv)
+            self.running += 1
+            self.at_once = max(self.at_once, self.running)
+        try:
+            outdir = Path(argv[argv.index("--outdir") + 1])
+            fmt = argv[argv.index("--convert-to") + 1].split(":", 1)[0]
+            assert outdir.is_dir()
+            if self.sleep_s:
+                time.sleep(self.sleep_s)
+            if self.write:
+                (outdir / f"{Path(argv[-1]).stem}.{fmt}").write_bytes(self.body[fmt])
+            return self.answer
+        finally:
+            with self._lock:
+                self.running -= 1
 
     def profiles(self) -> list[Path]:
         prefix = "-env:UserInstallation=file://"
         return [Path(next(a for a in argv if a.startswith(prefix)).removeprefix(prefix)) for argv in self.calls]
+
+    def sources(self) -> list[str]:
+        """The PDF of every call, in the order the calls were started."""
+        return [Path(argv[-1]).name for argv in self.calls]
 
 
 def test_the_derived_names() -> None:
@@ -91,8 +112,9 @@ def test_the_command_imports_the_pdf_into_writer_and_exports_the_format(tmp_path
 
 
 def test_positive_control_every_pdf_becomes_a_docx_and_an_odt(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.delenv(cc().WORKERS_ENV, raising=False)
     corpus = _corpus(tmp_path / "corpus", [("a.pdf", "pdf"), ("b.docx", "docx"), ("c.pdf", "pdf")])
     out = tmp_path / "out"
     soffice = FakeSoffice()
@@ -119,10 +141,18 @@ def test_positive_control_every_pdf_becomes_a_docx_and_an_odt(
     ]
     # The DOCX of the corpus is not sent to the PDF import.
     assert all(argv[-1].endswith(".pdf") for argv in soffice.calls)
+    assert manifest[0]["sha256"] == hashlib.sha256(DOCX).hexdigest()
     lines = capsys.readouterr().out.splitlines()
-    assert len(lines) == 4
-    assert lines[0].startswith(f"CORPUS-CONVERT source=a.pdf format=docx result=ok bytes={len(DOCX)} images=2 ms=")
-    assert lines[1].startswith(f"CORPUS-CONVERT source=a.pdf format=odt result=ok bytes={len(ODT)} images=1 ms=")
+    # Four conversions, then the closing line; the four come in the order they finished.
+    assert len(lines) == 5
+    assert sorted(line.split(" ms=")[0] for line in lines[:4]) == [
+        f"CORPUS-CONVERT source=a.pdf format=docx result=ok bytes={len(DOCX)} images=2",
+        f"CORPUS-CONVERT source=a.pdf format=odt result=ok bytes={len(ODT)} images=1",
+        f"CORPUS-CONVERT source=c.pdf format=docx result=ok bytes={len(DOCX)} images=2",
+        f"CORPUS-CONVERT source=c.pdf format=odt result=ok bytes={len(ODT)} images=1",
+    ]
+    assert all(line.endswith(f" workers={cc().WORKERS}") for line in lines[:4])
+    assert lines[4].startswith(f"CORPUS-CONVERT-TOTAL files=4 ok=4 workers={cc().WORKERS} ms=")
 
 
 def test_every_conversion_gets_a_fresh_profile_that_is_removed_after(tmp_path: Path) -> None:
@@ -188,6 +218,139 @@ def test_negative_a_corpus_without_a_usable_pdf_is_exit_2(
 def test_wrong_arguments_are_exit_2() -> None:
     assert cc().main([]) == 2
     assert cc().main(["a"]) == 2
+    assert cc().main(["--check"]) == 2
+    assert cc().main(["--check", "a"]) == 2
+
+
+# -- the conversions run side by side (plan 03-17) ---------------------------------------------
+
+
+def test_how_many_conversions_run_at_once() -> None:
+    module = cc()
+    assert module.WORKERS == 3
+    assert module.workers_from({}) == 3
+    assert module.workers_from({module.WORKERS_ENV: "1"}) == 1
+    assert module.workers_from({module.WORKERS_ENV: str(module.MAX_WORKERS)}) == module.MAX_WORKERS
+    # Nonsense and values outside the range keep the measured default instead of failing the run.
+    for asked in ("", "0", "-2", "x", "99"):
+        assert module.workers_from({module.WORKERS_ENV: asked}) == module.WORKERS
+
+
+def test_the_largest_pdf_is_started_first(tmp_path: Path) -> None:
+    """The longest conversion must not be the last one started, or it alone decides the step."""
+    corpus = _corpus(
+        tmp_path / "corpus",
+        [("small.pdf", "pdf"), ("huge.pdf", "pdf"), ("middle.pdf", "pdf")],
+        {"small.pdf": 10, "middle.pdf": 2000, "huge.pdf": 90_000},
+    )
+    names = cc().pdf_names(corpus)
+    assert [name for name, _ in cc().order(corpus, names)] == [
+        "huge.pdf",
+        "huge.pdf",
+        "middle.pdf",
+        "middle.pdf",
+        "small.pdf",
+        "small.pdf",
+    ]
+
+
+def test_positive_control_three_conversions_really_run_at_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Six conversions of 0,2 s each: serially that is 1,2 s, with three workers it stays far under."""
+    monkeypatch.setenv(cc().WORKERS_ENV, "3")
+    corpus = _corpus(tmp_path / "corpus", [("a.pdf", "pdf"), ("b.pdf", "pdf"), ("c.pdf", "pdf")])
+    soffice = FakeSoffice(sleep_s=0.2)
+    started = time.monotonic()
+    assert cc().main([str(corpus), str(tmp_path / "out")], soffice) == 0
+    took = time.monotonic() - started
+    assert len(soffice.calls) == 6
+    assert soffice.at_once == 3, f"{soffice.at_once} conversions at once, not three"
+    assert took < 0.9, f"six conversions of 0,2 s took {took:.2f} s, that is no three at once"
+
+
+def test_negative_one_worker_is_the_old_serial_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The counter check of the test above: with one worker nothing overlaps and it takes the sum."""
+    monkeypatch.setenv(cc().WORKERS_ENV, "1")
+    corpus = _corpus(tmp_path / "corpus", [("a.pdf", "pdf"), ("b.pdf", "pdf"), ("c.pdf", "pdf")])
+    soffice = FakeSoffice(sleep_s=0.2)
+    started = time.monotonic()
+    assert cc().main([str(corpus), str(tmp_path / "out")], soffice) == 0
+    assert soffice.at_once == 1
+    assert time.monotonic() - started >= 1.2
+
+
+def test_the_manifest_keeps_the_order_of_the_corpus_whatever_finishes_first(tmp_path: Path) -> None:
+    corpus = _corpus(
+        tmp_path / "corpus",
+        [("a.pdf", "pdf"), ("b.pdf", "pdf")],
+        {"a.pdf": 10, "b.pdf": 90_000},
+    )
+    out = tmp_path / "out"
+    assert cc().main([str(corpus), str(out)], FakeSoffice()) == 0
+    manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))["files"]
+    assert [(e["source"], e["format"]) for e in manifest] == [
+        ("a.pdf", "docx"),
+        ("a.pdf", "odt"),
+        ("b.pdf", "docx"),
+        ("b.pdf", "odt"),
+    ]
+
+
+# -- --check: the gate of the conversion cache in sandbox.yml ----------------------------------
+
+
+def _converted(tmp_path: Path) -> tuple[Path, Path]:
+    corpus = _corpus(tmp_path / "corpus", [("a.pdf", "pdf"), ("c.pdf", "pdf")])
+    out = tmp_path / "out"
+    assert cc().main([str(corpus), str(out)], FakeSoffice()) == 0
+    return corpus, out
+
+
+def test_positive_control_check_passes_on_a_folder_this_corpus_made(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    corpus, out = _converted(tmp_path)
+    capsys.readouterr()
+    assert cc().main([cc().CHECK, str(corpus), str(out)]) == 0
+    assert capsys.readouterr().out.splitlines() == ["CORPUS-CONVERT-CHECK result=ok files=4"]
+
+
+@pytest.mark.parametrize("reason", ["no_manifest", "other_corpus", "not_ok", "size", "sha256"])
+def test_negative_check_is_exit_3_when_the_folder_does_not_match(
+    tmp_path: Path, reason: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    corpus, out = _converted(tmp_path)
+    manifest = out / "manifest.json"
+    files = json.loads(manifest.read_text(encoding="utf-8"))["files"]
+    if reason == "no_manifest":
+        manifest.unlink()
+    elif reason == "other_corpus":
+        # A folder made from a corpus with one more PDF: nothing is broken, it is just not ours.
+        files.append(dict(files[0], name="d_pdf.docx", source="d.pdf"))
+        manifest.write_text(json.dumps({"files": files}), encoding="utf-8")
+    elif reason == "not_ok":
+        files[0]["result"] = "timeout"
+        manifest.write_text(json.dumps({"files": files}), encoding="utf-8")
+    elif reason == "size":
+        (out / files[0]["name"]).write_bytes(DOCX + b"x")
+    else:
+        files[0]["sha256"] = "0" * 64
+        manifest.write_text(json.dumps({"files": files}), encoding="utf-8")
+    capsys.readouterr()
+    assert cc().main([cc().CHECK, str(corpus), str(out)]) == 3
+    assert capsys.readouterr().out.splitlines() == [f"CORPUS-CONVERT-CHECK result={reason} files=4"]
+
+
+def test_negative_check_is_exit_3_on_a_folder_that_was_never_written(tmp_path: Path) -> None:
+    corpus = _corpus(tmp_path / "corpus", [("a.pdf", "pdf")])
+    assert cc().main([cc().CHECK, str(corpus), str(tmp_path / "nothing")]) == 3
+
+
+def test_negative_check_does_not_convert(tmp_path: Path) -> None:
+    corpus = _corpus(tmp_path / "corpus", [("a.pdf", "pdf")])
+    soffice = FakeSoffice()
+    assert cc().main([cc().CHECK, str(corpus), str(tmp_path / "out")], soffice) == 3
+    assert soffice.calls == []
+    assert not (tmp_path / "out").exists()
 
 
 # -- the process group, with real processes ------------------------------------------------

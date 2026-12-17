@@ -1140,6 +1140,86 @@ def test_self_the_real_corpus_rules_fire() -> None:
     assert real_corpus_problems(source.replace(REAL_FETCH, "true")) == ["the real corpus is not fetched exactly once"]
 
 
+# -- sandbox.yml: the conversion cache of plan 03-17 (owner 17.12.2026) ----------------------
+
+CONVERT_CACHE_KEY = "real-derived-${{ matrix.arch }}-${{ steps.convfp.outputs.key }}"
+CONVERT_CHECK = "pii-sandbox:test -I /opt/convert_corpus.py --check /real-corpus /real-derived"
+CONVERT_CACHE_LINE = 'line="CORPUS-CONVERT-CACHE arch=${ARCH} result=${result} save=${save} key=${CONVERT_KEY}"'
+CONVERT_SAVE_GATE = "if: steps.convert.outputs.save == 'true'"
+CONVERT_SOURCES = "sha256sum ./*.pdf manifest.json"
+CONVERT_CONVERTER = "dpkg-query"
+
+
+def convert_cache_problems(source: str) -> list[str]:
+    """A hit counts only when the sources and the converter match, it is visible, and it can be turned off."""
+    found: list[str] = []
+    steps = _steps(source)
+    if source.count(CONVERT_CACHE_KEY) != 2:
+        found.append("the restore and the save of the converted corpus do not use one and the same key")
+    fingerprint = [step for step in steps if "CORPUS-CONVERT-KEY" in step]
+    if len(fingerprint) != 1:
+        found.append("the key of the converted corpus is not made in exactly one step")
+    else:
+        if CONVERT_SOURCES not in fingerprint[0]:
+            found.append("the key does not hash the source files of the corpus")
+        if CONVERT_CONVERTER not in fingerprint[0]:
+            found.append("the key does not hash the converter of the test image")
+    if CONVERT_CHECK not in source:
+        found.append("a restored folder is taken without checking it against the corpus")
+    if CONVERT_CACHE_LINE not in source:
+        found.append("the log does not say whether the corpus was converted or restored")
+    if "fresh_convert" not in source or "schedule:" not in source:
+        found.append("there is no regular run that converts without the cache")
+    if CONVERT_SAVE_GATE not in source:
+        found.append("the cache is saved without the gate of the conversion step")
+    return found
+
+
+def test_the_conversion_cache_cannot_hide_a_stale_folder() -> None:
+    assert convert_cache_problems(SANDBOX.read_text(encoding="utf-8")) == []
+
+
+def test_self_the_conversion_cache_rules_fire() -> None:
+    source = SANDBOX.read_text(encoding="utf-8")
+    other_key = source.replace(
+        f"          key: {CONVERT_CACHE_KEY}\n",
+        "          key: real-derived-${{ matrix.arch }}\n",
+        1,
+    )
+    assert convert_cache_problems(other_key) == [
+        "the restore and the save of the converted corpus do not use one and the same key"
+    ]
+    assert convert_cache_problems(source.replace(CONVERT_SOURCES, "true")) == [
+        "the key does not hash the source files of the corpus"
+    ]
+    assert convert_cache_problems(source.replace(CONVERT_CONVERTER, "true")) == [
+        "the key does not hash the converter of the test image"
+    ]
+    assert convert_cache_problems(source.replace(CONVERT_CHECK, "true")) == [
+        "a restored folder is taken without checking it against the corpus"
+    ]
+    assert convert_cache_problems(source.replace(CONVERT_CACHE_LINE, 'line="done"')) == [
+        "the log does not say whether the corpus was converted or restored"
+    ]
+    assert convert_cache_problems(source.replace("  schedule:\n", "")) == [
+        "there is no regular run that converts without the cache"
+    ]
+    assert convert_cache_problems(source.replace(CONVERT_SAVE_GATE, "if: always()")) == [
+        "the cache is saved without the gate of the conversion step"
+    ]
+
+
+def test_the_container_job_may_run_longer_than_the_run_that_was_cut_off() -> None:
+    """Plan 03-17: run 49964376278 ended the arm64 job at 2:00:48 on the old limit of 120 min."""
+    assert "    timeout-minutes: 150\n" in SANDBOX.read_text(encoding="utf-8")
+
+
+def test_the_conversions_run_three_at_once() -> None:
+    """The measured 38,9 min of arm64 are six conversions one after another; nothing is left out."""
+    source = SANDBOX.read_text(encoding="utf-8")
+    assert "-e PII_CONVERT_WORKERS=3" in source
+
+
 # -- sandbox.yml: the soffice diagnosis of quick 261128-qaa (owner 28.11.2026) ---------------
 
 REAL_DIAG_RUN = "pii-sandbox:test -I /opt/soffice_diag.py /real-derived /real-diag"

@@ -24,6 +24,16 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      fresh_convert:
+        description: 'Convert the real corpus again instead of taking it out of the cache'
+        type: boolean
+        default: false
+  # The regular full run of plan 03-17: once a week the conversion cache is not used at
+  # all, so a cached folder that no longer matches its sources can never hide behind a key
+  # for longer than seven days. Scheduled runs happen on the default branch.
+  schedule:
+    - cron: '41 3 * * 0'
 
 permissions:
   contents: read
@@ -38,7 +48,11 @@ jobs:
     runs-on: ${{ matrix.runner }}
     # 120 and not 60 since plan 02-24: the PDF import of the real corpus and
     # sixteen product runs of it come on top of the container proofs.
-    timeout-minutes: 120
+    # 150 and not 120 since plan 03-17: run 49964376278 ended the arm64 job at 2:00:48 on
+    # the old limit with the test step unfinished (amd64 1:57:10 complete). The conversion
+    # cache and the three conversions at once take about 25 min off that job, and this limit
+    # is the net for the run in which neither helps, not a licence to leave anything out.
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
@@ -174,21 +188,115 @@ jobs:
           test -f ci/out/real-corpus/manifest.json
           echo "REAL_CORPUS=${GITHUB_WORKSPACE}/ci/out/real-corpus" >> "${GITHUB_ENV}"
 
+      # The key of the conversion cache below (plan 03-17). A hit may only count when the
+      # sources AND the converter are the same, so the key is a digest of both halves:
+      #   - the source files themselves, hashed here and not through the name of the fetch
+      #     script, because the script could point at a changed document under the same URL;
+      #   - what converts them: the package list of the test image (that is where the
+      #     LibreOffice version stands, the one thing that decides how a PDF is imported),
+      #     the recipe of the image, the lock file of its environment and ci/convert_corpus.py.
+      # Not the image id: it is the result of a build without a build cache, so it can differ
+      # between two runs of the same recipe. It is logged next to the key all the same, so a
+      # reader can compare two runs; and the weekly run above converts without the cache.
+      - name: The fingerprint of the sources and of the converter
+        id: convfp
+        env:
+          ARCH: ${{ matrix.arch }}
+          FRESH: ${{ inputs.fresh_convert }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          corpus=$(cd "${REAL_CORPUS}" && sha256sum ./*.pdf manifest.json | LC_ALL=C sort | sha256sum | cut -d' ' -f1)
+          packages=$(docker run --rm --network none --entrypoint /usr/bin/dpkg-query pii-sandbox:test \
+            -W -f '${Package} ${Version}\n' | LC_ALL=C sort | sha256sum | cut -d' ' -f1)
+          recipe=$(sha256sum backend/Dockerfile backend/uv.lock ci/convert_corpus.py | sha256sum | cut -d' ' -f1)
+          key=$(printf '%s|%s|%s|%s\n' "${ARCH}" "${corpus}" "${packages}" "${recipe}" | sha256sum | cut -d' ' -f1)
+          image=$(docker image inspect --format '{{.Id}}' pii-sandbox:test)
+          use=on
+          if [ "${EVENT}" = "schedule" ] || [ "${FRESH}" = "true" ]; then
+            use=off
+          fi
+          echo "key=${key}" >> "${GITHUB_OUTPUT}"
+          echo "CONVERT_CACHE=${use}" >> "${GITHUB_ENV}"
+          echo "CONVERT_KEY=${key}" >> "${GITHUB_ENV}"
+          line="CORPUS-CONVERT-KEY arch=${ARCH} cache=${use} key=${key} corpus=${corpus} packages=${packages} recipe=${recipe} image=${image}"
+          echo "${line}"
+          echo "${line}" >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Restore the converted corpus
+        id: derived
+        if: env.CONVERT_CACHE == 'on'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/real-derived
+          key: real-derived-${{ matrix.arch }}-${{ steps.convfp.outputs.key }}
+
       # Step 2 of plan 02-24: the three PDFs as DOCX and ODT, made by the
       # LibreOffice of the test image outside the sandbox (a foreign tool, not
       # the code under test: ci/convert_corpus.py) in a throwaway container
       # without network. The files stay in RUNNER_TEMP and are never uploaded;
       # a failed conversion is written down and fails test_container_corpus.py.
+      #
+      # Plan 03-17 (owner 17.12.2026, "Umfang nicht kuerzen, sondern wenn Aufgaben parallel
+      # gehen, machen"): the same six conversions took 38,9 min on arm64 in run 49964376278,
+      # every run again. They now happen once per fingerprint, and when they happen they run
+      # three at once. Nothing is left out either way: a restored folder is only taken when
+      # --check finds the manifest of exactly these sources with every conversion ok and every
+      # file there with its recorded size and sha256; anything else converts. The line
+      # CORPUS-CONVERT-CACHE says which of the two it was.
       - name: Convert the PDFs of the real corpus outside the sandbox
+        id: convert
+        env:
+          ARCH: ${{ matrix.arch }}
+          CACHE_HIT: ${{ steps.derived.outputs.cache-hit }}
         run: |
+          set -euo pipefail
           derived="${RUNNER_TEMP}/real-derived"
           sudo install -d -o 10001 -g 10001 -m 0755 "${derived}"
-          docker run --rm --network none --user 10001:10001 --entrypoint /app/.venv/bin/python \
-            -v "${REAL_CORPUS}:/real-corpus:ro" -v "${derived}:/real-derived" \
-            -v "${GITHUB_WORKSPACE}/ci/convert_corpus.py:/opt/convert_corpus.py:ro" \
-            pii-sandbox:test -I /opt/convert_corpus.py /real-corpus /real-derived
+          check_derived() {
+            docker run --rm --network none --user 10001:10001 --entrypoint /app/.venv/bin/python \
+              -v "${REAL_CORPUS}:/real-corpus:ro" -v "${derived}:/real-derived:ro" \
+              -v "${GITHUB_WORKSPACE}/ci/convert_corpus.py:/opt/convert_corpus.py:ro" \
+              pii-sandbox:test -I /opt/convert_corpus.py --check /real-corpus /real-derived
+          }
+          result=miss
+          save=false
+          if [ "${CONVERT_CACHE}" != "on" ]; then
+            result=fresh
+          elif [ "${CACHE_HIT}" = "true" ] && check_derived; then
+            result=hit
+          fi
+          if [ "${result}" != "hit" ]; then
+            if [ "${CACHE_HIT}" = "true" ]; then
+              # A restored folder that did not pass its own gate is dropped, not patched up:
+              # a file of another corpus must not survive next to the new conversions.
+              sudo rm -rf "${derived}"
+              sudo install -d -o 10001 -g 10001 -m 0755 "${derived}"
+            fi
+            docker run --rm --network none --user 10001:10001 --entrypoint /app/.venv/bin/python \
+              -e PII_CONVERT_WORKERS=3 \
+              -v "${REAL_CORPUS}:/real-corpus:ro" -v "${derived}:/real-derived" \
+              -v "${GITHUB_WORKSPACE}/ci/convert_corpus.py:/opt/convert_corpus.py:ro" \
+              pii-sandbox:test -I /opt/convert_corpus.py /real-corpus /real-derived
+            # Only a folder that passes its own gate is worth keeping, and a failed
+            # conversion must reach test_container_corpus.py rather than the cache.
+            if [ "${result}" = "miss" ] && check_derived; then
+              save=true
+            fi
+          fi
           test -f "${derived}/manifest.json"
+          echo "save=${save}" >> "${GITHUB_OUTPUT}"
           echo "REAL_DERIVED=${derived}" >> "${GITHUB_ENV}"
+          line="CORPUS-CONVERT-CACHE arch=${ARCH} result=${result} save=${save} key=${CONVERT_KEY}"
+          echo "${line}"
+          echo "${line}" >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Save the converted corpus
+        if: steps.convert.outputs.save == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/real-derived
+          key: real-derived-${{ matrix.arch }}-${{ steps.convfp.outputs.key }}
 
       # The soffice diagnosis of quick 261128-qaa (owner 28.11.2026): the images
       # of every derived file counted and sized, and copies of the 1800107
