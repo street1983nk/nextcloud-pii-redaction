@@ -26,6 +26,7 @@ import pytest
 from tests.index_markers import fingerprint
 from tests.test_container_detect_memory import GRID_MIB
 from tests.test_container_index import (
+    CAPPED_RUNGS,
     DROPPED_SIGNAL,
     INDEX_GRID_MIB,
     INDEX_PAGES,
@@ -34,6 +35,7 @@ from tests.test_container_index import (
     PROJECTION_PAGES,
     box_inside,
     candidate_shares,
+    capped_problems,
     false_alarms,
     fuzzy_hit,
     image_dropped,
@@ -52,6 +54,58 @@ from tests.test_container_index import (
 MODULE = Path(__file__).with_name("test_container_index.py")
 KIB = 1024
 MIB = 1024 * 1024
+
+# -- the counter check of the two ladders (AR-03-08, plan 03-17) --------------------------------
+
+
+def _try(cap_mib: int, word: str, **extra: object) -> dict[str, object]:
+    """One rung of the counter check as the container test writes it down."""
+    return {
+        "cap_mib": cap_mib,
+        "word": word,
+        "as_limit": str(cap_mib * MIB),
+        "vmpeak_kb": cap_mib * KIB - 356,
+        "index_left": False,
+        "hints_left": False,
+        **extra,
+    }
+
+
+def test_the_counter_check_walks_down_until_it_really_bites() -> None:
+    """The rungs go down, not up, and the lowest one lies under the 215 MiB this work needs."""
+    assert CAPPED_RUNGS == (256, 192, 128, 96)
+    assert list(CAPPED_RUNGS) == sorted(CAPPED_RUNGS, reverse=True)
+    assert min(CAPPED_RUNGS) * KIB < 220_052
+
+
+def test_positive_control_a_rung_that_bit_under_its_cap_is_a_proof() -> None:
+    bit = _try(192, "exit:2")
+    assert capped_problems([_try(256, "ok"), bit], bit) == []
+
+
+def test_negative_a_counter_check_that_never_bit_is_a_failure() -> None:
+    """The arm64 case of run 49964376278: the child ran through, and that is not an all clear."""
+    tried = [_try(cap, "ok") for cap in CAPPED_RUNGS]
+    assert capped_problems(tried, None) == [
+        f"no rung of {CAPPED_RUNGS} MiB stopped the child, the counter check cannot see an abort"
+    ]
+
+
+def test_negative_a_rung_the_kernel_never_limited_proves_nothing() -> None:
+    tried = [_try(256, "exit:2", as_limit="-")]
+    assert capped_problems(tried, tried[0]) == ["rung 256 MiB did not run under its cap (as_limit=-)"]
+
+
+def test_negative_a_rung_over_its_own_cap_proves_nothing() -> None:
+    tried = [_try(256, "exit:2", vmpeak_kb=256 * KIB + 1)]
+    assert capped_problems(tried, tried[0]) == [f"rung 256 MiB took {256 * KIB + 1} kB over a cap of {256 * KIB} kB"]
+
+
+@pytest.mark.parametrize("left", ["index_left", "hints_left", "unit_left"])
+def test_negative_a_stopped_child_that_left_something_behind_is_a_failure(left: str) -> None:
+    bit = _try(128, "exit:2", **{left: True})
+    assert capped_problems([bit], bit) == [f"the rung of 128 MiB stopped the child but left {left}"]
+
 
 # -- the ladder and the proposal ---------------------------------------------------------------
 

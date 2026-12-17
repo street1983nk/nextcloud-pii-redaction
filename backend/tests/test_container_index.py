@@ -109,7 +109,7 @@ import statistics
 import sys
 import time
 import zipfile
-from collections.abc import Iterable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
@@ -132,6 +132,7 @@ from tests.proc_sample import PeakSampler
 from tests.test_container_ar_risks import _say, measure_line
 from tests.test_container_detect_memory import (
     AS_CAP,
+    KIB,
     LADDER_FACTORS,
     MIB,
     OVER_PRODUCT_CAP,
@@ -430,8 +431,18 @@ OCR_CAP: Final = PROFILES["index_ocr"].address_space
 RENDER_PROFILE: Final = PROFILES["render"]
 # The dpi of the runner (runner.RENDER_DPI); the render child gets it as an argument.
 RENDER_DPI: Final = 120
-# The positive control of both ladders: far under any measured peak (the grid step of 02-24).
-CAPPED_MIB: Final = 256
+# The counter check of both ladders: a cap so small that the child has to give up, which is what
+# proves the apparatus can see an abort at all. Until 17.12.2026 this was the single value 256 MiB
+# (the grid step of 02-24) with the comment "far under any measured peak". The measurement of run
+# 49964376278 showed that it is not far under anything: on the index child of real/1800107.pdf the
+# cap of 262144 KiB met a VmPeak of 259352 KiB on amd64 (abort) and of 261788 KiB on arm64, which
+# is 356 KiB under the cap, so there the child ran through and the test was red (AR-03-08). The
+# counter check sat on the edge and its outcome depended on the architecture. It now walks down
+# until it really bites, and the first biting rung is a measured value, not a guess. That it must
+# bite somewhere is certain: resident memory can never exceed the address space, and the same runs
+# measured a VmHWM of 220344 KiB (amd64) and 220052 KiB (arm64), so a rung under 215 MiB cannot be
+# survived by this work.
+CAPPED_RUNGS: Final = (256, 192, 128, 96)
 START_REPEATS: Final = 10
 # The cases of 03-01 whose marker stands only as pixels of a PDF image.
 PDF_OCR_CASES: Final = ("pdf_ocr_image", "pdf_ocr_inline")
@@ -1149,6 +1160,29 @@ async def test_l_03_ocmd_layer_in_container(tmp_path: Path, capsys: pytest.Captu
 # -- measurement: the index child on the corpus, its ladder and the index cap -----------------------------
 
 
+def capped_problems(tried: Sequence[Mapping[str, Any]], bit: Mapping[str, Any] | None) -> list[str]:
+    """Why a counter check proves nothing: no rung stopped the child, or a rung did not run under its cap.
+
+    A rung that the kernel never limited, or one whose VmPeak stands over the cap it was given,
+    says nothing about the cap: then the apparatus is broken, not the child. The rung that bit
+    has to leave the work folder empty, because the child of this package is fail closed.
+    """
+    found: list[str] = []
+    for attempt in tried:
+        cap_kb = int(attempt["cap_mib"]) * KIB
+        if attempt["as_limit"] != str(int(attempt["cap_mib"]) * MIB):
+            found.append(f"rung {attempt['cap_mib']} MiB did not run under its cap (as_limit={attempt['as_limit']})")
+        if int(attempt["vmpeak_kb"]) > cap_kb:
+            found.append(f"rung {attempt['cap_mib']} MiB took {attempt['vmpeak_kb']} kB over a cap of {cap_kb} kB")
+    if bit is None:
+        found.append(f"no rung of {CAPPED_RUNGS} MiB stopped the child, the counter check cannot see an abort")
+        return found
+    for key in ("index_left", "hints_left", "unit_left"):
+        if bit.get(key):
+            found.append(f"the rung of {bit['cap_mib']} MiB stopped the child but left {key}")
+    return found
+
+
 def _rung(factor: float, cap_mib: int, product_cap: int | None, word: str, run: Run | None) -> dict[str, Any]:
     return {
         "factor": factor,
@@ -1158,6 +1192,24 @@ def _rung(factor: float, cap_mib: int, product_cap: int | None, word: str, run: 
         **(run.fields() if run is not None else {}),
         "product_cap_mib": product_cap // MIB if product_cap else None,
     }
+
+
+async def _until_it_bites(
+    rung: Callable[[int, Path], Awaitable[dict[str, Any]]], under: Path
+) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+    """The counter check: the rungs of CAPPED_RUNGS from above, until one of them stops the child.
+
+    It stops at the first rung that bites, so an architecture on which the first rung already
+    bites pays nothing for the ones below it (amd64 in run 49964376278), and an architecture on
+    which it does not keeps measuring instead of passing in silence (arm64, AR-03-08).
+    """
+    tried: list[dict[str, Any]] = []
+    for cap_mib in CAPPED_RUNGS:
+        attempt = await rung(cap_mib, under / f"capped-{cap_mib}")
+        tried.append(attempt)
+        if attempt["word"] != OK:
+            return tried, attempt
+    return tried, None
 
 
 async def _index_rung(item: Indexed, outdir: Path, cap_mib: int) -> tuple[str, Run]:
@@ -1208,15 +1260,22 @@ async def test_l_03_index_profile_ladder_and_size(
             continue
         word, run = await _index_rung(peak, tmp_path / f"rung-{factor}-{cap_mib}", cap_mib)
         rungs.append(_rung(factor, cap_mib, INDEX_CAP, word, run))
-    capped_word, capped_run = await _index_rung(peak, tmp_path / "capped", CAPPED_MIB)
-    capped: dict[str, Any] = {
-        "file": f"{peak.origin}/{peak.name}",
-        "cap_mib": CAPPED_MIB,
-        "word": capped_word,
-        **capped_run.fields(),
-        "index_left": (tmp_path / "capped" / INDEX_DIR).exists(),
-        "hints_left": (tmp_path / "capped" / "hints.json").exists(),
-    }
+
+    async def capped_rung(cap_mib: int, outdir: Path) -> dict[str, Any]:
+        word, run = await _index_rung(peak, outdir, cap_mib)
+        return {
+            "file": f"{peak.origin}/{peak.name}",
+            "cap_mib": cap_mib,
+            "word": word,
+            **run.fields(),
+            "index_left": (outdir / INDEX_DIR).exists(),
+            "hints_left": (outdir / "hints.json").exists(),
+        }
+
+    tried, bit = await _until_it_bites(capped_rung, tmp_path)
+    # The rung that bit carries the keys of this measurement; which rungs were walked stays in the
+    # record and in one log line per rung, so a later reader sees what each architecture needed.
+    capped: dict[str, Any] = {**(bit or tried[-1]), "bit": bit is not None, "rungs": len(tried)}
     sizes: dict[str, Any] = {
         "bytes_per_page_max": maxima["bytes_per_page"],
         "factor": INDEX_FACTOR,
@@ -1227,10 +1286,11 @@ async def test_l_03_index_profile_ladder_and_size(
         "set_here": False,
     }
     lines += [measured("l_03_index_ladder", rung) for rung in rungs]
-    lines += [measured("l_03_index_capped", capped), measured("l_03_index_size", sizes)]
+    lines += [measured("l_03_index_capped", {"n": n, **attempt}) for n, attempt in enumerate(tried, 1)]
+    lines.append(measured("l_03_index_size", sizes))
     _say(capsys, *lines)
     record_measurement("l_03_index_ladder", {"file": f"{peak.origin}/{peak.name}", "rungs": rungs})
-    record_measurement("l_03_index_capped", capped)
+    record_measurement("l_03_index_capped", {**capped, "tried": tried})
     record_measurement("l_03_index_size", sizes)
 
     report = "\n".join(lines[-6:])
@@ -1240,10 +1300,9 @@ async def test_l_03_index_profile_ladder_and_size(
     assert len(gated) == 1, report
     # Over the cap of the profile a rung cannot run; the gate is then the product run, which was ok.
     assert gated[0]["word"] in {OK, OVER_PRODUCT_CAP}, f"{report}\ntwice the VmPeak already breaks the index child"
-    # The positive control: the apparatus can see an abort, and the child leaves nothing behind.
-    assert capped_word != OK, f"{report}\nthe index child ran through under {CAPPED_MIB} MiB"
-    assert not capped["index_left"], report
-    assert not capped["hints_left"], report
+    # The counter check: a cap that really stops the index child, on every architecture, and a
+    # child that leaves nothing behind when it is stopped.
+    assert capped_problems(tried, bit) == [], report
 
 
 # -- measurement: the OCR child, its start cost, its ladder and the projection ------------------------------
@@ -1406,21 +1465,26 @@ async def test_l_03_ocr_start_profile_ladder_and_projection(
             continue
         word, run, _, _ = await _ocr_rung(peak, tmp_path / f"rung-{factor}-{cap_mib}", cap_mib)
         rungs.append(_rung(factor, cap_mib, OCR_CAP, word, run))
-    word, run, units_before, units_after = await _ocr_rung(peak, tmp_path / "capped", CAPPED_MIB)
-    capped: dict[str, Any] = {
-        "at": maxima["vmpeak_at"],
-        "cap_mib": CAPPED_MIB,
-        "word": word,
-        **run.fields(),
-        "units_before": units_before,
-        "units_after": units_after,
-        "unit_left": units_after > units_before and word != OK,
-    }
+
+    async def capped_rung(cap_mib: int, outdir: Path) -> dict[str, Any]:
+        word, run, units_before, units_after = await _ocr_rung(peak, outdir, cap_mib)
+        return {
+            "at": maxima["vmpeak_at"],
+            "cap_mib": cap_mib,
+            "word": word,
+            **run.fields(),
+            "units_before": units_before,
+            "units_after": units_after,
+            "unit_left": units_after > units_before and word != OK,
+        }
+
+    tried, bit = await _until_it_bites(capped_rung, tmp_path)
+    capped: dict[str, Any] = {**(bit or tried[-1]), "bit": bit is not None, "rungs": len(tried)}
     lines += [measured("l_03_ocr_ladder", rung) for rung in rungs]
-    lines.append(measured("l_03_ocr_capped", capped))
+    lines += [measured("l_03_ocr_capped", {"n": n, **attempt}) for n, attempt in enumerate(tried, 1)]
     _say(capsys, *lines)
     record_measurement("l_03_ocr_ladder", {"at": maxima["vmpeak_at"], "rungs": rungs})
-    record_measurement("l_03_ocr_capped", capped)
+    record_measurement("l_03_ocr_capped", {**capped, "tried": tried})
 
     report = "\n".join(lines[-5:])
     assert start["index"] == OK, report
@@ -1429,7 +1493,8 @@ async def test_l_03_ocr_start_profile_ladder_and_projection(
     gated = [rung for rung in rungs if rung["gated"]]
     assert len(gated) == 1, report
     assert gated[0]["word"] in {OK, OVER_PRODUCT_CAP}, f"{report}\ntwice the VmPeak already breaks the OCR child"
-    assert word != OK, f"{report}\nthe OCR child read its page under {CAPPED_MIB} MiB"
+    # The same counter check as for the index child: a cap that really stops this one too.
+    assert capped_problems(tried, bit) == [], report
 
 
 # -- measurement: the render child on the longest document ---------------------------------------------------
