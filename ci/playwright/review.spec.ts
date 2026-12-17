@@ -727,6 +727,74 @@ test('Prüfseite: der Sprung holt die Markierung ins Sichtfenster', async ({ pag
 	await expect(page.locator('#pii-review .pii-review__caption')).toBeFocused();
 });
 
+// The three hint rectangles of job 5 of the local instance (pdf_hints_mixed.pdf),
+// read from oc_pii_job_hints on 17.12.2026: all three sit on page 1, so the
+// jump never changes the page image and the mark has to land in the view from
+// the jump itself. offpage_text carries x0 = x1 = 0 and marks the whole line.
+const PAGE_ONE_HINTS: ForgedHint[] = [
+	{ type: 'offpage_text', page: 1, rect: [0, 2720, 0, 2917], count: 65 },
+	{ type: 'invisible_text', page: 1, rect: [1210, 3195, 8765, 3392], count: 72 },
+	{ type: 'hidden_layer', page: 1, rect: [1210, 3671, 8474, 3867], count: 70 },
+];
+
+/**
+ * The case the owner measured by hand on 17.12.2026: every jump button of job
+ * 5, and every one of them a second time without the way back. All three
+ * hints lie on page 1, so no page image is loaded in between and nothing but
+ * the jump can bring the mark into the view; the page image of the job (992
+ * by 1404) is taller than the view at 1280 px, so the area really scrolls
+ * (scrollTop ran to its maximum of 1222 px before the fix of e38a817, with
+ * the mark 111 to 240 px above the view).
+ *
+ * This runs in the wide project only and takes no picture: the picture helper
+ * screenshot() grows the viewport until the whole review area fits, and the
+ * fault shows at the real window size only. At 375 px the page image is
+ * shorter than the view and the mark lands in it by chance.
+ */
+test('Prüfseite: jeder Sprung und jeder zweite Sprung holt die Markierung ins Sichtfenster', async ({ page }, testInfo) => {
+	test.skip(!isFunctional(testInfo), 'the fault needs the wide view, one run is enough');
+	const who = projectUser(testInfo);
+	const jobId = await baseJob(who, testInfo);
+	await login(page, who);
+
+	await forgeState(page, jobId, { status: 'review', pagesDone: 1, pagesTotal: 1, hints: PAGE_ONE_HINTS, hintsAcknowledged: false });
+	expect(await openReview(page, jobId)).toBe(200);
+	await ready(page);
+
+	const mark = page.locator('#pii-review .pii-review__mark');
+	for (const [index, hint] of PAGE_ONE_HINTS.entries()) {
+		for (const attempt of ['erster Sprung', 'zweiter Sprung']) {
+			// The reader has scrolled to the end of the page before the jump,
+			// so a jump that does nothing at all cannot pass here. The second
+			// one goes to the same hint, with the mark already drawn.
+			await page.evaluate(() => {
+				const area = document.getElementById('pii-review');
+				if (area instanceof HTMLElement) {
+					area.scrollTop = area.scrollHeight;
+				}
+			});
+			await page.locator(`#pii-hint-jump-${index}`).click();
+			await expect(mark).toBeVisible();
+			await expect
+				.poll(async () => {
+					const seen = await markInView(page);
+					return seen !== null && seen.top >= 0 && seen.bottom >= 0;
+				}, { message: `${hint.type}, ${attempt}: the mark lies in the view of #pii-review` })
+				.toBe(true);
+			const seen = await markInView(page);
+			expect(seen, 'the mark and the scroller #pii-review both exist').not.toBeNull();
+			const measured = seen as { top: number; bottom: number; scrollTop: number; overflow: number };
+			// Without something to scroll the check would hold by itself.
+			expect(measured.overflow, `${hint.type}: the review area scrolls at this width`).toBeGreaterThan(0);
+			expect(measured.top, `${hint.type}, ${attempt}: from the top edge of the view to the mark, in px`).toBeGreaterThanOrEqual(0);
+			expect(measured.bottom, `${hint.type}, ${attempt}: from the mark to the bottom edge of the view, in px`).toBeGreaterThanOrEqual(0);
+			await expect(page.locator('#pii-review .pii-review__caption')).toBeFocused();
+		}
+		await page.locator('#pii-review .pii-review__back').click();
+		await expect(mark).toHaveCount(0);
+	}
+});
+
 // The rectangles of job 5 of the local instance (pdf_hints_mixed.pdf), read
 // from oc_pii_job_hints on 17.12.2026: offpage_text carries x0 = x1 = 0 and
 // so has no width at all, invisible_text has 7555 of RECT_SCALE (75,55
@@ -858,6 +926,96 @@ test('Prüfseite: der Inhaltsbereich nutzt die Breite, das Seitenbild bleibt im 
 	// And the page image keeps to its frame at the same time.
 	expect(seen.imagePastFrame, 'page image past the right edge of its frame, in px').toBeLessThanOrEqual(0);
 	expect(seen.horizontalScroll, 'sideways scrolling of the review area, in px').toBeLessThanOrEqual(0);
+});
+
+// The states of a job that is still running, plus the two ends: every one of
+// them shows the state region, most of them the card or the line, three of
+// them the progress bar. The review state is the control of the group, it is
+// the only one the width test above covers.
+const WIDTH_STATES: { state: string; forged: Forged }[] = [
+	{ state: 'warteschlange', forged: { status: 'queued', stage: 'waiting', ahead: 0 } },
+	{ state: 'warteschlange-vor', forged: { status: 'queued', stage: 'waiting', ahead: 3 } },
+	{ state: 'analyse-start', forged: { status: 'analyzing', stage: null } },
+	{ state: 'analyse-pruefung', forged: { status: 'analyzing', stage: 'checking' } },
+	{ state: 'analyse-umwandlung', forged: { status: 'analyzing', stage: 'converting' } },
+	{ state: 'analyse-seitenbild', forged: { status: 'analyzing', stage: 'rendering' } },
+	{ state: 'analyse-lesen', forged: { status: 'analyzing', stage: 'indexing' } },
+	{ state: 'analyse-bildtext', forged: { status: 'analyzing', stage: 'reading_images', pagesDone: 1, pagesTotal: 4 } },
+	{ state: 'bestaetigung', forged: { status: 'confirm' } },
+	{ state: 'kopie-laeuft', forged: { status: 'applying', pagesDone: 3, pagesTotal: 9 } },
+	{ state: 'fehlschlag', forged: { status: 'failed', reason: 'backend_unavailable' } },
+	{ state: 'pruefung', forged: { status: 'review', pagesDone: 1, pagesTotal: 1 } },
+];
+
+/**
+ * The width of the review page per state, measured against the rule the page
+ * itself carries: the area #pii-review takes the whole width of #content, and
+ * the column inside it takes the width the area leaves after its padding, up
+ * to the max-width of the column (960 px, the reading width of the UI-SPEC).
+ *
+ * Measured before the flex rule of php/css/review.css, at 1280 px: the area
+ * was sized from its own content in every running state, 278 to 450 px wide
+ * in a #content of 1264 px, so the card and the progress bar stood in a
+ * narrow column at the left edge. The review state hid the fault, because its
+ * page image made the content wide by itself. Nothing here forges a page
+ * image or a hint: each state is the page as the server renders it.
+ *
+ * Runs in the wide project only: at 375 and 768 px the window is narrower
+ * than the column cap, so every state fills the width by itself and the fault
+ * cannot show.
+ */
+test('Prüfseite: jeder Laufzustand nutzt die Breite', async ({ page }, testInfo) => {
+	test.skip(!isFunctional(testInfo), 'the fault needs a window wider than the reading column');
+	const who = projectUser(testInfo);
+	const jobId = await baseJob(who, testInfo);
+	await login(page, who);
+
+	for (const { state, forged } of WIDTH_STATES) {
+		await page.unrouteAll({ behavior: 'wait' });
+		await forgeState(page, jobId, forged);
+		expect(await openReview(page, jobId), `the review page of the state ${state}`).toBe(200);
+		await ready(page);
+
+		const measured = await page.evaluate(() => {
+			const area = document.getElementById('pii-review');
+			const content = document.getElementById('content');
+			const column = area?.querySelector('.pii-review__column');
+			const region = document.getElementById('pii-review-state');
+			if (!(area instanceof HTMLElement) || !(content instanceof HTMLElement) || !(column instanceof HTMLElement) || !(region instanceof HTMLElement)) {
+				return null;
+			}
+			const style = getComputedStyle(area);
+			const inner = area.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
+			const cap = Number.parseFloat(getComputedStyle(column).maxWidth);
+			const progress = area.querySelector('.pii-review__progress');
+			return {
+				window: window.innerWidth,
+				contentWidth: Math.round(content.getBoundingClientRect().width),
+				areaWidth: Math.round(area.getBoundingClientRect().width),
+				unused: Math.round(content.getBoundingClientRect().right - area.getBoundingClientRect().right),
+				columnWidth: Math.round(column.getBoundingClientRect().width),
+				wantedColumn: Math.round(Math.min(cap, inner)),
+				regionWidth: Math.round(region.getBoundingClientRect().width),
+				progressWidth: progress === null ? null : Math.round(progress.getBoundingClientRect().width),
+				horizontalScroll: Math.round(area.scrollWidth - area.clientWidth),
+			};
+		});
+		expect(measured, `the review area, #content, the column and the state region of ${state} all exist`).not.toBeNull();
+		const seen = measured as { window: number; contentWidth: number; areaWidth: number; unused: number; columnWidth: number; wantedColumn: number; regionWidth: number; progressWidth: number | null; horizontalScroll: number };
+		expect(seen.window, 'the project runs at its own width').toBe(testInfo.project.use.viewport?.width);
+		// The area takes the width #content gives it, in this state too.
+		expect(seen.unused, `${state}: theme background right of the page at ${seen.window} px, in px`).toBeLessThanOrEqual(1);
+		expect(seen.areaWidth, `${state}: width of the page against #content, in px`).toBeGreaterThanOrEqual(seen.contentWidth - 1);
+		// And the column reaches its reading width instead of hugging the card.
+		expect(seen.wantedColumn, `${state}: the window is wider than the reading column`).toBeGreaterThan(0);
+		expect(Math.abs(seen.columnWidth - seen.wantedColumn), `${state}: column ${seen.columnWidth} px against the width the area leaves (${seen.wantedColumn} px)`).toBeLessThanOrEqual(1);
+		// What the state shows stands on that column, not in a narrow strip.
+		expect(seen.regionWidth, `${state}: width of the state region against the column, in px`).toBeGreaterThanOrEqual(seen.columnWidth - 1);
+		if (seen.progressWidth !== null) {
+			expect(seen.progressWidth, `${state}: width of the progress bar against the column, in px`).toBeGreaterThanOrEqual(seen.columnWidth - 1);
+		}
+		expect(seen.horizontalScroll, `${state}: sideways scrolling of the review area, in px`).toBeLessThanOrEqual(0);
+	}
 });
 
 test('Prüfseite: Stand nicht aktualisiert (503) und Sitzung abgelaufen (401)', async ({ page }, testInfo) => {
