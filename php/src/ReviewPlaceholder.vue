@@ -232,6 +232,7 @@
 							@load="onImageLoad"
 							@error="onImageError">
 						<div v-if="markStyle !== null && !imageLoading"
+							ref="markRegion"
 							class="pii-review__mark"
 							role="img"
 							:aria-label="t('pii_redaction', 'Marked location of the hint')"
@@ -344,6 +345,7 @@ const imageLoading = ref(true)
 const imageRetry = ref(0)
 const stateRegion = ref<HTMLElement | null>(null)
 const captionRegion = ref<HTMLElement | null>(null)
+const markRegion = ref<HTMLElement | null>(null)
 // Plan 03-10 (D-03-01): the hints, their acknowledgment and the shown page.
 const hints = ref<Hint[]>(parseHints(start.hints))
 const hintsAcknowledged = ref(start.hintsAcknowledged === true)
@@ -777,6 +779,16 @@ function showPage(page: number, rect: Hint['rect']): void {
 	mark.value = rect
 }
 
+/**
+ * Brings the mark into the view of the scroller #pii-review. Without this the
+ * focus of the caption alone scrolls the caption into view, and the mark above
+ * it stays outside the view (measured at 1280 px: scrollTop at its maximum,
+ * the mark not visible).
+ */
+function revealMark(): void {
+	markRegion.value?.scrollIntoView({ block: 'center', inline: 'nearest' })
+}
+
 /** The jump to the location of a hint; the focus goes to the caption. */
 async function jumpTo(index: number): Promise<void> {
 	const hint = hints.value[index]
@@ -786,7 +798,9 @@ async function jumpTo(index: number): Promise<void> {
 	lastJump.value = index
 	showPage(hint.page as number, hint.rect)
 	await nextTick()
-	captionRegion.value?.focus()
+	// First the mark into view, then the focus without a scroll of its own.
+	revealMark()
+	captionRegion.value?.focus({ preventScroll: true })
 }
 
 /** Back to page 1; the focus returns to the entry of the last jump. */
@@ -800,11 +814,16 @@ async function backToFirst(): Promise<void> {
 	}
 }
 
-function onImageLoad(event: Event): void {
+async function onImageLoad(event: Event): Promise<void> {
 	imageLoading.value = false
 	const target = event.target as HTMLImageElement | null
 	if (target !== null && target.naturalWidth > 0 && target.naturalHeight > 0) {
 		naturalSize[shownPage.value] = { width: target.naturalWidth, height: target.naturalHeight }
+	}
+	// A jump to another page draws the mark only once this image is there.
+	if (mark.value !== null) {
+		await nextTick()
+		revealMark()
 	}
 }
 

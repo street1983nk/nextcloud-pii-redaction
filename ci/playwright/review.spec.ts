@@ -658,6 +658,74 @@ test('Prüfseite: nicht sichtbare Inhalte, Sprung zur Fundstelle, Kenntnisnahme 
 	await hintShot(page, testInfo, 'hinweise-alle-woerter');
 });
 
+/**
+ * The box of the mark against the box of the scroller #pii-review: both gaps
+ * are at least 0 when the whole mark lies in the view.
+ */
+async function markInView(page: Page): Promise<{ top: number, bottom: number, scrollTop: number, overflow: number } | null> {
+	return page.evaluate(() => {
+		const area = document.getElementById('pii-review');
+		const element = area?.querySelector('.pii-review__mark');
+		if (!(area instanceof HTMLElement) || !(element instanceof HTMLElement)) {
+			return null;
+		}
+		const box = element.getBoundingClientRect();
+		const view = area.getBoundingClientRect();
+		return {
+			top: Math.round(box.top - view.top),
+			bottom: Math.round(view.bottom - box.bottom),
+			scrollTop: Math.round(area.scrollTop),
+			overflow: Math.round(area.scrollHeight - area.clientHeight),
+		};
+	});
+}
+
+/**
+ * The jump has to bring the mark into the view, not only the caption: with the
+ * focus of the caption alone the browser scrolls #pii-review to its end and
+ * the mark stands above the view, so the reader sees a white area (measured on
+ * 17.12.2026 at 1280 px: scrollTop at its maximum, the mark outside). At 375 px
+ * the page image is too short for the fault to show, so this runs in the wide
+ * project only.
+ */
+test('Prüfseite: der Sprung holt die Markierung ins Sichtfenster', async ({ page }, testInfo) => {
+	test.skip(!isFunctional(testInfo), 'the fault needs the wide view, one run is enough');
+	const who = projectUser(testInfo);
+	const jobId = await baseJob(who, testInfo);
+	await login(page, who);
+
+	await forgeState(page, jobId, hintsForged(HINTS));
+	// A page image taller than the view: the mark of the hint on page 2 lies
+	// at 40 to 48 percent of it, well above the end of the scroller.
+	const tall = await neutralPng(page, 800, 2400);
+	await forgePageImage(page, jobId, 2, tall);
+	expect(await openReview(page, jobId)).toBe(200);
+
+	const image = page.locator('#pii-review img.pii-review__image');
+	const loaded = page.waitForResponse((response) => new URL(response.url()).pathname.endsWith(`/review/${jobId}/page/2`), { timeout: RESPONSE_TIMEOUT });
+	await page.locator(`#pii-hint-jump-${JUMP_INDEX}`).click();
+	expect((await loaded).status()).toBe(200);
+	await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.complete && element.naturalHeight === 2400)).toBe(true);
+	await expect(page.locator('#pii-review .pii-review__mark')).toBeVisible();
+
+	// The check itself: both gaps at least 0, so the whole mark is in the view.
+	await expect
+		.poll(async () => {
+			const seen = await markInView(page);
+			return seen !== null && seen.top >= 0 && seen.bottom >= 0;
+		})
+		.toBe(true);
+	const seen = await markInView(page);
+	expect(seen, 'the mark and the scroller #pii-review both exist').not.toBeNull();
+	const measured = seen as { top: number, bottom: number, scrollTop: number, overflow: number };
+	// Without something to scroll the check would hold by itself.
+	expect(measured.overflow, 'the review area scrolls at this width').toBeGreaterThan(0);
+	expect(measured.top, 'from the top edge of the view to the mark, in px').toBeGreaterThanOrEqual(0);
+	expect(measured.bottom, 'from the mark to the bottom edge of the view, in px').toBeGreaterThanOrEqual(0);
+	// The caption keeps the focus: the jump stays usable by keyboard.
+	await expect(page.locator('#pii-review .pii-review__caption')).toBeFocused();
+});
+
 test('Prüfseite: Stand nicht aktualisiert (503) und Sitzung abgelaufen (401)', async ({ page }, testInfo) => {
 	const who = projectUser(testInfo);
 	const jobId = await baseJob(who, testInfo);
