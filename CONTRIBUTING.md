@@ -43,6 +43,34 @@ npm run build
 The PHP unit tests run in CI (`.github/workflows/php.yml`) against a Nextcloud
 server checkout.
 
+## The local stack
+
+The PHP app reaches the local Nextcloud container with one command, never with
+a hand-made `docker cp`:
+
+```sh
+ci/deploy-php.sh            # npm run build, then into the container
+ci/deploy-php.sh --no-build # the bundles that are already there
+```
+
+It builds, stages the app under `ci/out/php-deploy/`, raises the version of
+that staged copy by one build number (`0.1.0` becomes `0.1.0.1`, `0.1.0.2` and
+so on), copies it into the container and runs `occ upgrade`. The release
+version in `php/appinfo/info.xml` stays untouched, so the store archive and the
+lockstep gate against the ExApp version never see a development number.
+
+The raise is not cosmetic. Nextcloud builds the cache buster of every app asset
+out of versions, not out of content, and serves the file with
+`Cache-Control: max-age=15778463`: a stylesheet carries `md5` of the version in
+`appinfo/info.xml`, a script carries the hash over the installed versions of
+all apps. Without the raise, a new build lands under the URL the old build
+already has, and a browser profile that once loaded the old bundle keeps
+serving it for half a year. A hand measurement in such a profile then measures
+code that is no longer in the repository: on 17 December 2026 one reported two
+product defects that did not exist. If you ever measure by hand without this
+script, use a fresh profile or a hard reload, and read the `?v=` of the bundle
+in the network panel before you believe a finding.
+
 ## Pull requests
 
 - One concern per pull request, with tests; a behaviour change without a test
