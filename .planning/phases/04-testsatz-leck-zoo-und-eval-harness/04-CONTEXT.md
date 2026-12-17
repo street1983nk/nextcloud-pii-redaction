@@ -1,0 +1,67 @@
+# Phase 4: Testsatz, Leck-Zoo und Eval-Harness - Context
+
+**Gathered:** 2026-12-17
+**Status:** Ready for planning (eine offene Frage, siehe unten)
+**Source:** /gsd:discuss-phase 4 nach der RESEARCH.md vom 17.12.2026
+
+<domain>
+## Phase Boundary
+
+Phase 4 liefert den Maßstab, an dem alles Spätere gemessen wird: einen Leck-Zoo mit je einer Datei pro Leckklasse, erzeugt mit fremden Werkzeugen und mit Kanarienwerten versehen, einen eigenen Goldstandard-Testsatz mit verschlossenem Holdout, und einen Harness, der Leckrate und Recall berichtet. Kein Erkennungs-, Schwärzungs- oder Prüfercode entsteht hier.
+
+</domain>
+
+<decisions>
+## Implementation Decisions
+
+### MRC-Klasse ohne Scanner (Z09)
+- **D-04-01 (Owner 17.12.2026):** Es gibt kein Scangerät. Die Klasse "MRC, getrennte Bild- und Textebenen aus einem Scanner" wird deshalb nicht mit echtem Gerät erzeugt, sondern über künstlich gebaute Bildebenen ersatzgeprüft, und geht ausdrücklich als Restrisiko ins Register der Phase. Der Nachweis dieser einen Klasse ist damit schwächer als bei allen anderen, und das steht so im Risikoregister, nicht nur im Plan.
+
+### Signatur- und Altrevisions-Klasse mit Acrobat
+- **D-04-02 (Owner 17.12.2026):** Statt des freien Ersatzes (JSignPdf plus qpdf) wird Acrobat beschafft, damit diese Klasse mit dem Werkzeug entsteht, das Behörden tatsächlich einsetzen. Folge für den Plan: die Erzeugung ist eine Windows-Runde von Hand mit Herstellungsprotokoll und sha256, Owner-Aufgabe, fällig vor Abschluss der Phase; der Rest der Phase läuft davon unabhängig weiter und wird dadurch nicht blockiert.
+
+### Umfang und Teilung des Testsatzes
+- **D-04-03 (Owner 17.12.2026):** 400 Dokumente, davon 120 im verschlossenen Holdout (statt der vorgeschlagenen 200/60). Begründung: belastbarere Zahlen je Kategorie, vor allem bei seltenen Kategorien.
+
+### Dreisprachigkeit des Testsatzes
+- **D-04-04 (Owner 17.12.2026):** Der Testsatz wird gleich in allen drei Sprachen gefüllt, nicht nur strukturell vorbereitet. Phase 14 (EN/FR auf DE-Niveau) ist damit weitgehend vorbereitet.
+- **Annahme A-04-01, vom Planer zu bestätigen oder dem Owner vorzulegen:** Die 400 Dokumente sind die Gesamtzahl und werden nach Sprache geschichtet (Vorschlag 240 DE, 80 EN, 80 FR, Holdout anteilig), nicht 400 je Sprache. 400 je Sprache wären 1200 Dokumente und würden Phase 4 so weit dehnen, dass sie Phase 6 blockiert.
+
+### Fremdmodell-Gegenprobe
+- **D-04-05 (Owner 17.12.2026):** Der Owner legt beide API-Konten an und hinterlegt die Schlüssel als Secrets; der Abruf läuft im CI-Runner, damit Anfrage, Prompt und Rohantworten mit sha256 eingefroren und damit reproduzierbar sind. Nur die ausdrücklich öffentlichen Holdout-Dokumente gehen hinaus. Die Auszeichnungen der Fremdmodelle sind Gegenprobe gegen vergessene Spannen, nicht Quelle des Goldstandards, und dienen ausschließlich der Messung (geprüfte Nutzungsbedingungen beider Anbieter).
+
+</decisions>
+
+<open_questions>
+## Offen, vor dem Bau des Tresors zu klären
+
+- **O-04-01 (Owner hat die Frage am 17.12.2026 übersprungen, also NICHT entschieden):** Wer hält den Schlüssel des Holdout-Tresors, und wird eine GitHub-Umgebung mit Pflichtfreigabe angelegt, oder bleibt der Schlüssel ausschließlich lokal beim Owner? Davon hängt ab, ob das Release-Gate automatisch mitlaufen kann oder von Hand belegt wird. Der Planer baut die Verschlusstechnik (AESGCM, sha256 des Archivs vorab im Repo, append-only Öffnungsregister, Pfad- und Ausgabe-Gate) so, dass beide Wege offenstehen, und legt die Entscheidung dem Owner vor, bevor ein Schlüssel irgendwo hinterlegt wird.
+
+</open_questions>
+
+<specifics>
+## Feststehende Bezugspunkte (aus der Recherche und früheren Entscheiden)
+
+- **Drei Herkunftsstufen des Zoos:** Stufe A (LibreOffice, qpdf) wird in CI auf beiden Architekturen neu gebaut; Stufe B (Word-Klassen wie SmartArt, Diagramm-Cache, Datenbindung, Glossar, Textfeld-Fallback, Kopfzeilen-Varianten) entsteht einmalig unter Windows und wird mit Herstellungsprotokoll und sha256 eingefroren; Stufe C (fremdes Material) kommt nie ins Repo.
+- **Kein Byte-Vergleich bei Word-Dateien:** Word schreibt bei jedem Speichern andere rsid, docId und Zeitstempel. Abgesichert wird über einen Klassennachweis (der Marker ist über genau den Kanal der Klasse auffindbar, mit Gegenkontrolle), nicht über den Hash allein.
+- **Goldstandard als Echtstruktur mit eingesetzten Kunstpersonen:** veröffentlichte Bundesgerichtsentscheidungen sind bereits anonymisiert, Ratsvorlagen enthalten echte Namen, und Paragraf 5 Absatz 2 UrhG ordnet für sonstige amtliche Werke das Änderungsverbot nach Paragraf 62 an (CC BY-ND des Transparenzportals ebenso). Ins Repo kommt nur Selbstverfasstes oder DL-DE/Zero.
+- **Owner-Entscheide vom 07.11.2026 gelten weiter:** eigener Goldstandard statt FAU/ALeKS, zwei fremde Modelle statt Claude, Modell und Version und Prompt festschreiben, nur öffentliche Dokumente an die APIs.
+- **Reproduzierbar ist der eingefrorene Lauf**, nicht der erneute Aufruf: seed ist bei Gemini nur best effort.
+- **Kleines lizenzfreies CI-Korpus im Repo, große Korpora nur lokal mit sha256-Manifest** (Erfolgskriterium 4).
+- **Namensherkunft:** Datenlizenz des Perzeptionsdatensatzes vor Nutzung prüfen, sonst Rückfall auf Wikidata CC0. Das entscheidet der Planer anhand der Lizenz, keine Owner-Frage.
+
+</specifics>
+
+<deferred>
+## Deferred / außerhalb dieser Phase
+
+- Eigenes Modell aus den Auszeichnungen trainieren: ausgeschlossen, solange die Nutzungsbedingungen der beiden Anbieter das verbieten (V2-01, eigene rechtliche Klärung oder eigene Auszeichnung nötig).
+- Zweite OCR-Maschine, Prüferbau, Schwärzung: Phasen 5 bis 7.
+- Nachholen der MRC-Klasse mit echtem Gerät, falls doch eines beschafft wird.
+
+</deferred>
+
+---
+
+*Phase: 04-testsatz-leck-zoo-und-eval-harness*
+*Context gathered: 2026-12-17 via /gsd:discuss-phase*
