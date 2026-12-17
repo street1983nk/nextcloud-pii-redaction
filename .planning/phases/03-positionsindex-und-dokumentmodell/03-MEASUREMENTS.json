@@ -8373,5 +8373,177 @@
     "note": "Plan 03-17 Task 2. The l_03_* keys below are copied unchanged from the artifacts sandbox-measurements-amd64 and sandbox-measurements-arm64 of run 49851687229 ('Sandbox and network proof') on 5879d13 (docs(03): table without style and xref gaps fixed, counter check in the test image), branch phase-03. Every l_03 measurement test ran and wrote its keys on both architectures; the amd64 job ended failure and the arm64 job was cancelled by the fail-fast of the matrix (four failures outside the l_03 tests: the bomb case emf_odt_binary_data now ends index_failed, and the test-only render work of test_container_soffice.py still passes a file where workers/render.py takes the output folder since plan 03-04, which also broke two l_02_01 tests). Entered 2026-12-16.",
     "run": "https://github.com/street1983nk/nextcloud-pii-redaction/actions/runs/49851687229",
     "sha": "5879d13a9a9bb6b98a23751c413a9d3fa010421a"
+  },
+  "l_03_capped_recheck": {
+    "amd64": {
+      "l_03_index_capped": {
+        "as_limit": "201326592",
+        "bit": true,
+        "cap_mib": 192,
+        "end": "exit:2",
+        "exit": 2,
+        "file": "real/1800107.pdf",
+        "hints_left": false,
+        "index_left": false,
+        "ms": 2558,
+        "processes_peak": 1,
+        "rungs": 2,
+        "samples": 411,
+        "signal": null,
+        "tried": [
+          {
+            "as_limit": "268435456",
+            "cap_mib": 256,
+            "end": "ok",
+            "exit": 0,
+            "file": "real/1800107.pdf",
+            "hints_left": true,
+            "index_left": true,
+            "ms": 62866,
+            "processes_peak": 1,
+            "samples": 11102,
+            "signal": null,
+            "vmhwm_kb": 221212,
+            "vmpeak_kb": 261112,
+            "word": "ok"
+          },
+          {
+            "as_limit": "201326592",
+            "cap_mib": 192,
+            "end": "exit:2",
+            "exit": 2,
+            "file": "real/1800107.pdf",
+            "hints_left": false,
+            "index_left": false,
+            "ms": 2558,
+            "processes_peak": 1,
+            "samples": 411,
+            "signal": null,
+            "vmhwm_kb": 146992,
+            "vmpeak_kb": 191680,
+            "word": "exit:2"
+          }
+        ],
+        "vmhwm_kb": 146992,
+        "vmpeak_kb": 191680,
+        "word": "exit:2"
+      },
+      "l_03_ocr_capped": {
+        "as_limit": "268435456",
+        "at": "fixture/pdf_ocr_large.pdf#1",
+        "bit": true,
+        "cap_mib": 256,
+        "end": "ok",
+        "exit": 0,
+        "ms": 635,
+        "processes_peak": 1,
+        "rungs": 1,
+        "samples": 69,
+        "signal": null,
+        "tried": [
+          {
+            "as_limit": "268435456",
+            "at": "fixture/pdf_ocr_large.pdf#1",
+            "cap_mib": 256,
+            "end": "ok",
+            "exit": 0,
+            "ms": 635,
+            "processes_peak": 1,
+            "samples": 69,
+            "signal": null,
+            "unit_left": false,
+            "units_after": 2,
+            "units_before": 2,
+            "vmhwm_kb": 221640,
+            "vmpeak_kb": 259992,
+            "word": "verdict_failed"
+          }
+        ],
+        "unit_left": false,
+        "units_after": 2,
+        "units_before": 2,
+        "vmhwm_kb": 221640,
+        "vmpeak_kb": 259992,
+        "word": "verdict_failed"
+      }
+    },
+    "arm64": {
+      "l_03_index_capped": {
+        "as_limit": "268435456",
+        "bit": true,
+        "cap_mib": 256,
+        "end": "exit:2",
+        "exit": 2,
+        "file": "real/1800107.pdf",
+        "hints_left": false,
+        "index_left": false,
+        "ms": 75410,
+        "processes_peak": 1,
+        "rungs": 1,
+        "samples": 13017,
+        "signal": null,
+        "tried": [
+          {
+            "as_limit": "268435456",
+            "cap_mib": 256,
+            "end": "exit:2",
+            "exit": 2,
+            "file": "real/1800107.pdf",
+            "hints_left": false,
+            "index_left": false,
+            "ms": 75410,
+            "processes_peak": 1,
+            "samples": 13017,
+            "signal": null,
+            "vmhwm_kb": 218664,
+            "vmpeak_kb": 261212,
+            "word": "exit:2"
+          }
+        ],
+        "vmhwm_kb": 218664,
+        "vmpeak_kb": 261212,
+        "word": "exit:2"
+      },
+      "l_03_ocr_capped": {
+        "as_limit": "268435456",
+        "at": "fixture/pdf_ocr_large.pdf#1",
+        "bit": true,
+        "cap_mib": 256,
+        "end": "ok",
+        "exit": 0,
+        "ms": 739,
+        "processes_peak": 1,
+        "rungs": 1,
+        "samples": 77,
+        "signal": null,
+        "tried": [
+          {
+            "as_limit": "268435456",
+            "at": "fixture/pdf_ocr_large.pdf#1",
+            "cap_mib": 256,
+            "end": "ok",
+            "exit": 0,
+            "ms": 739,
+            "processes_peak": 1,
+            "samples": 77,
+            "signal": null,
+            "unit_left": false,
+            "units_after": 2,
+            "units_before": 2,
+            "vmhwm_kb": 221064,
+            "vmpeak_kb": 260616,
+            "word": "verdict_failed"
+          }
+        ],
+        "unit_left": false,
+        "units_after": 2,
+        "units_before": 2,
+        "vmhwm_kb": 221064,
+        "vmpeak_kb": 260616,
+        "word": "verdict_failed"
+      }
+    },
+    "run": "50062550025",
+    "sha": "31025a4e129815520dde6f7ae18570b417486ce8"
   }
 }

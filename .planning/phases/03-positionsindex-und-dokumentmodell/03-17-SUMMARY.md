@@ -16,9 +16,13 @@ provides:
   - "NEED des RAM-Wächters: index 640 MiB, index_ocr 832 MiB (Spitzen-RSS x 1,25, Raster 64 MiB)"
   - "MAX_INDEX_BYTES 256 MiB, jetzt mit Messwert statt Startwert begründet"
   - "test_jail_profiles.py: je Wert ein Tor für Zahl, Rundung und Kommentar (VmPeak, VmHWM, Lauf, Datum)"
-  - "03-ACCEPTED-RISKS.md: AR-03-01 bis AR-03-13 mit Messwert und wörtlichem Owner-Entscheid"
+  - "03-ACCEPTED-RISKS.md: AR-03-01 bis AR-03-14 mit Messwert und wörtlichem Owner-Entscheid"
   - "ci/lib.sh: db_query liefert auf dem MariaDB-Bein ein leeres Feld für NULL wie das SQLite-Bein"
   - "test_container_soffice.py: Renderarbeit übergibt den Ausgabeordner; test_container_bombs.py nimmt index_failed in die geschlossene Liste"
+  - "Gegenprobe beider Leitern als absteigende Sprossen CAPPED_RUNGS (256, 192, 128, 96) MiB mit Abbruch beim ersten Treffer; capped_problems prüft as_limit, VmPeak unter dem Deckel und dass nichts liegen bleibt"
+  - "03-MEASUREMENTS.json: Abschnitt l_03_capped_recheck mit den Sprossen beider Architekturen aus Lauf 50062550025"
+  - "ci/convert_corpus.py: Wandlung nebenläufig (PII_CONVERT_WORKERS, größte Quelle zuerst), sha256 je Wandlung im Manifest, Prüfmodus --check"
+  - "sandbox.yml: Zwischenspeicher der Korpus-Wandlung mit Fingerabdruck aus Quellen und Wandler, Volllauf ohne Speicher per schedule und fresh_convert, Zeilen CORPUS-CONVERT-KEY und CORPUS-CONVERT-CACHE, timeout-minutes 150"
 affects: [03-18, 04, 07]
 tech-stack:
   added: []
@@ -38,6 +42,12 @@ key-files:
     - backend/tests/test_container_bombs.py
     - backend/tests/test_container_soffice.py
     - ci/lib.sh
+    - ci/convert_corpus.py
+    - .github/workflows/sandbox.yml
+    - backend/tests/test_container_index.py
+    - backend/tests/test_container_index_helpers.py
+    - backend/tests/test_ci_convert_corpus.py
+    - backend/tests/test_workflows.py
     - .planning/ROADMAP.md
     - .planning/phases/03-positionsindex-und-dokumentmodell/deferred-items.md
 key-decisions:
@@ -46,14 +56,16 @@ key-decisions:
   - "03-17: image_dropped wird in Phase 3 nicht gebaut, die Restwirkung ist mit den gemessenen Zahlen angenommen"
   - "03-17: Render-Wanduhr bleibt 60 s, die Lücke für bildreiche Seiten wird im nächsten Lauf nachgemessen"
   - "03-17: index_failed ist ein geschlossenes Ergebnis eines Bombenlaufs; der Produktfix (Text von Binärträgern nicht indexieren) wird ein eigener Plan"
+  - "03-17: die Gegenprobe eines Deckels ist kein fester Wert, sondern eine absteigende Leiter mit Abbruch beim ersten Treffer; ein fester Wert dicht am Bedarf macht den Ausgang zum Münzwurf (belegt in zwei Läufen mit vertauschten Rollen der Architekturen)"
+  - "03-17: die Korpus-Wandlung wird zwischengespeichert und läuft nebenläufig, Umfang unverändert; ein Treffer gilt nur bei passendem Fingerabdruck aus Quellen und Wandler und nach bestandenem --check, dazu ein wöchentlicher Volllauf ohne Speicher (Owner-Auftrag 17.12.)"
 requirements-completed: []
-duration: ca. 420 min (zwei CI-Runden)
+duration: ca. 600 min (drei CI-Runden)
 completed: 2026-12-17
 ---
 
 # Phase 3 Plan 17: Push, Messauswertung, Owner-Entscheide, RESIDUAL Summary
 
-Die Messung der Phase 3 lief im CI auf beiden Architekturen, vier Fehlschläge wurden auf drei Ursachen zurückgeführt und zwei davon behoben; der Owner hat die gemessenen Grenzen gesetzt (Index 1024 MiB und 510 s, OCR 1536 MiB, NEED 640 und 832 MiB, Indexdeckel 256 MiB) und zwölf Restwirkungen angenommen. Der zweite Lauf ist auf amd64 grün; auf arm64 fehlt der Beleg noch an zwei Punkten: der Auftrag lief in die Zeitgrenze von 120 min und die Gegenprobe des Indexdeckels beißt dort nicht (AR-03-08, offen).
+Die Messung der Phase 3 lief im CI auf beiden Architekturen, vier Fehlschläge wurden auf drei Ursachen zurückgeführt und zwei davon behoben; der Owner hat die gemessenen Grenzen gesetzt (Index 1024 MiB und 510 s, OCR 1536 MiB, NEED 640 und 832 MiB, Indexdeckel 256 MiB) und dreizehn Restwirkungen angenommen. Der dritte Lauf (50062550025 auf SHA 31025a4) ist auf **amd64 und arm64 grün**: der rote Test war eine Gegenprobe auf der Kante des Bedarfs, deren Ausgang in zwei Läufen zwischen den Architekturen hin und her sprang, und steckt jetzt in einer absteigenden Leiter mit Messwert; die Zeitgrenze fiel, weil die Korpus-Wandlung zwischengespeichert wird und nebenläufig läuft, ohne dass ein Test oder eine Datei aus dem Lauf genommen wurde (arm64 110,1 min statt 120,8 min Abbruch).
 
 ## Ergebnis
 
@@ -128,6 +140,36 @@ Die beiden offenen Punkte des zweiten Laufs wurden behoben, nicht angenommen. **
 
 **(2) Die Zeit: dieselbe Arbeit seltener und nebenlaeufig, nichts gekürzt.** Owner-Rahmen vom 17.12.2026: "Umfang nicht kuerzen, sondern wenn Aufgaben parallel gehen, machen". Kein Test und keine Korpusdatei wurde aus dem Lauf genommen. `ci/convert_corpus.py` wandelt jetzt in einem Pool (größte Quelle zuerst, `PII_CONVERT_WORKERS`, Standard 3), schreibt den sha256 jeder Wandlung ins Manifest und kennt einen Prüfmodus `--check`; `sandbox.yml` legt den Ordner in den Runner-Zwischenspeicher unter einem Schlüssel aus Quell-sha256 **und** Wandler-Fingerabdruck (Paketliste des Testabbilds, `backend/Dockerfile`, `backend/uv.lock`, `ci/convert_corpus.py`), nimmt einen Treffer nur nach bestandenem `--check`, wandelt sonst neu, und wandelt sonntags per `schedule` sowie auf Wunsch per `fresh_convert` grundsätzlich frisch. Protokollzeilen `CORPUS-CONVERT-KEY` und `CORPUS-CONVERT-CACHE result=<hit|miss|fresh>`. `timeout-minutes` von 120 auf 150 als Netz (Entscheid des Ausführers, nimmt nichts weg). Restwirkung als **AR-03-14** aufgeschrieben, einschließlich der Abweichung, dass die Image-Id bewusst nicht im Schlüssel steht (sie entsteht bei jedem Neubau ohne Build-Cache neu und würde jeden Treffer verhindern); vom Owner angenommen.
 
+**Ergebnis des dritten Laufs (50062550025, SHA 31025a4, 17.12.2026): alle vier Workflows grün, Sandbox auf amd64 UND arm64.** Damit ist die Wahrheit des Plans erfüllt.
+
+| Workflow | Ergebnis |
+|---|---|
+| Python gates (50062549744) | success |
+| Security scans (50062549750) | success |
+| Deploy through HaRP (50062549847) | success |
+| Sandbox and network proof (50062550025) | **success auf beiden Architekturen** |
+
+PHP gates läuft auf diesem SHA nicht (Pfadfilter `php/**`); `git diff --stat aae7e50..31025a4 -- php/` ist leer, der grüne Beleg des ersten Laufs gilt weiter.
+
+Containertests: amd64 **146 passed**, 3150 deselected in 4433,79 s (1:13:53); arm64 **145 passed, 1 skipped**, 3150 deselected in 5219,01 s (1:26:59). Das eine Übersprungene nennt seinen Grund: `SKIPPED [1] tests/test_container_soffice_risk.py:121: risk proof on amd64 only: job budget, quick 261129-7ze`. Dazu je Architektur Speicherflut 3 passed und Brückentest 1 passed. Auf arm64 lief diesmal auch das Jail-Modul des Angriffskorpus, das im Lauf davor ganz fehlte: `CORPUS-JAIL-SUM files=47 passed=47 refused=34 wrong=0 max_ms=666 total_s=28.9 heartbeat=ja pid1=ja zombies=0`. Die 3150 statt 3125 deselected sind die 25 neuen lokalen Tests dieser Runde.
+
+**Gemessene Zeit, vorher und nachher (Schrittzeiten aus den Protokollen, keine Schätzung):**
+
+| Posten | Lauf 49964376278 (vorher) | Lauf 50062550025 (jetzt) |
+|---|---|---|
+| Wandlung amd64 | 21,0 min | **7,75 min** (`CORPUS-CONVERT-TOTAL ms=464684`) |
+| Wandlung arm64 | 38,9 min | **17,1 min** (`CORPUS-CONVERT-TOTAL ms=1025269`) |
+| Testschritt amd64 | 89,6 min (fertig) | 73,9 min (fertig) |
+| Testschritt arm64 | 77,5 min (abgebrochen) | **87,0 min (fertig)** |
+| Auftrag amd64 | 117,2 min | **85,7 min** |
+| Auftrag arm64 | 120,8 min (Zeitgrenze) | **110,1 min** |
+
+Meine Erwartung vor dem Lauf war 13 bis 16 min für die arm64-Wandlung: **sie hat nicht ganz getragen**, gemessen sind 17,1 min, 1,1 min über der oberen Schranke. Der Grund steht in den Zahlen: die Summe der sechs Einzeldauern ist auf arm64 auf 45,3 min gestiegen (seriell 38,9 min), das Gedränge kostet dort 16 Prozent mehr Arbeit; auf amd64 fast nichts (21,9 gegen 21,0 min). Nebenläufigkeit ist damit belegt und nicht behauptet: 45,3 min Arbeit in 17,1 min Wanduhr. Beide Beine meldeten `result=miss save=true`, dieser Lauf hat den Speicher also erst gefüllt; die Wirkung des Speichers selbst ist noch nicht belegt und braucht einen zweiten Lauf auf demselben Fingerabdruck.
+
+**Nicht erklärt, nur festgehalten:** der amd64-Testschritt war 15,7 min schneller als im Lauf davor (73,9 gegen 89,6 min), obwohl dieselben 146 Tests liefen und die neue Gegenprobe-Sprosse dort 65 s kostet. Das schreibe ich **nicht** dem Umbau zu; es sieht nach Schwankung der Runner aus. Belegt ist nur, dass dieselbe Auswahl lief (146 passed, 3150 deselected).
+
+**Die Gegenprobe des Indexdeckels, und was der Lauf nebenbei bewiesen hat:** die Leiter beißt auf beiden Architekturen, und die beiden haben die Rollen getauscht. Auf amd64 lief die Sprosse 256 MiB diesmal **durch** (`"vmpeak_kb": 261112,` `03-MEASUREMENTS.json:8407`, `"word": "ok"` `:8408`) und erst 192 MiB brach ab (`:8423`, `:8424`, nichts liegen geblieben); auf arm64 brach schon 256 MiB ab (`"vmpeak_kb": 261212,` `:8499`, `"word": "exit:2"` `:8500`). Im Lauf davor war es umgekehrt. Zwei VmPeak-Werte, die 100 kB auseinanderliegen, mit entgegengesetztem Ausgang: der alte Ausgang war ein Münzwurf an der Kante und keine Eigenschaft der Architektur. **Mit der alten Fassung wäre dieser Lauf auf amd64 rot gewesen.** `capped_problems` ist auf beiden leer, die Gegenprobe des OCR-Kindes beißt auf beiden bei 256 MiB. Die Messwerte stehen unverändert aus den Artefakten in `03-MEASUREMENTS.json`, Abschnitt `l_03_capped_recheck` (ans Ende gehängt, damit die in AR-03-08 zitierten Zeilennummern des Abschnitts `l_03_measure` gültig bleiben).
+
 ## Gegenprobe zur Bombe (ohne Container, lokal)
 
 Vor dem Entscheid (f) wurde die Ursache belegt statt vermutet, weil `workers/index.py` jede Ausnahme schluckt (fail closed, Exit 2) und das CI-Protokoll nur `index_failed` zeigt. Der echte Indexweg lief lokal im venv auf derselben Fixture: base64-Nutzlast 8289672 Zeichen in einem Textknoten von `content.xml` (EMF 5,9 MB), `office_units` macht daraus **eine** XML-Einheit mit 8289680 Zeichen (15,9 s), `resolve_visibility` 36,3 s, dann `ValueError: index size over the cap` im Indexschreiber; Spitze 1454 MB nach 71,7 s. CI: 74,0 s und VmPeak 1417080 kB (amd64), 84,7 s und 1422016 kB (arm64). Der Zwilling mit kleinem EMF endet in 3,3 s als review. Damit steht fest: der Größendeckel greift, nichts bleibt liegen, und der Produktfix (Text von Binärträgern nicht indexieren) ist ein eigener Plan, kein Teil dieses.
@@ -139,9 +181,11 @@ Vor dem Entscheid (f) wurde die Ursache belegt statt vermutet, weil `workers/ind
 - Messdatei: der Pruefbefehl des Plans (`l_03_measure` mit amd64, arm64, run, sha) ergibt `ok`, beide Architekturen tragen dieselben 18 Schlüssel.
 - Playwright-Artefakt des ersten Laufs: 96 neue Bilder nachgezählt, acht Zustände der Phase 3 je genau 12 Projekte (943 Bilder, 158 Zustände gesamt).
 - **Zweiter Lauf (aae7e50, 17.12.2026, Lauf 49964376278):** Python gates, Security scans und Deploy through HaRP **grün**, auch das Bein stable35 mariadb (der db_query-Fix trägt). PHP gates läuft auf diesem SHA nicht, weil der Pfadfilter `php/**` nicht greift; `git diff --stat 5879d13..aae7e50 -- php/` ist leer, der grüne Beleg des ersten Laufs gilt also weiter. Sandbox and network proof: **amd64 grün** (Containerschritt 146 passed, 3125 deselected in 5374,8 s = 1:29:34; dazu Speicherflut 3 passed und Brücke 1 passed), **arm64 abgebrochen an der Zeitgrenze** `timeout-minutes: 120` nach 2:00:48.
-- **arm64 offen (zwei Befunde, Entscheidungsvorlage an den Owner):** (1) Zeitgrenze: der arm64-Auftrag verbringt 38,9 min allein mit dem Wandeln des echten Korpus vor den Tests (amd64 21,0 min), danach bleiben 77,5 min für einen Testschritt, der auf amd64 89,6 min braucht. (2) Ein roter Test: die Gegenprobe des Indexdeckels beißt auf arm64 nicht (AR-03-08), `test_l_03_index_profile_ladder_and_size` schlägt dort fehl. Damit ist die Wahrheit "sandbox.yml grün auf amd64 **und** arm64" noch nicht erfüllt; der Plan bleibt bis dahin offen.
+- **arm64 offen (zwei Befunde, Entscheidungsvorlage an den Owner):** (1) Zeitgrenze: der arm64-Auftrag verbringt 38,9 min allein mit dem Wandeln des echten Korpus vor den Tests (amd64 21,0 min), danach bleiben 77,5 min für einen Testschritt, der auf amd64 89,6 min braucht. (2) Ein roter Test: die Gegenprobe des Indexdeckels beißt auf arm64 nicht (AR-03-08), `test_l_03_index_profile_ladder_and_size` schlägt dort fehl. Damit war die Wahrheit "sandbox.yml grün auf amd64 **und** arm64" nach dem zweiten Lauf noch nicht erfüllt; beide Punkte sind in der dritten Runde behoben, siehe unten.
+- **Lokal vor dem dritten Push (Windows, nach dem Gegenprobe-Fix und dem Zwischenspeicher):** `uv run pytest -q` in Datei (`backend/tests/out/pytest-03-17-task3.log`), **3217 passed, 217 skipped, Exit-Code 0** (262,6 s), 25 Tests mehr als vorher. `ruff check` über `backend`, `ci` und `scripts` grün, `ruff format --check` 211 Dateien unverändert, `PYRIGHT_PYTHON_FORCE_VERSION=latest pyright` 0 Fehler, `vulture` Exit 0. Workflow-YAML geparst: gültig, ein Auftrag, `timeout-minutes: 150`, 31 Schritte. shellcheck läuft in CI nur über `ci/*.sh` und `docker/*.sh`, nicht über `run:`-Blöcke; die neuen Blöcke tragen `set -euo pipefail`.
+- **Dritter Lauf (31025a4, 17.12.2026, Lauf 50062550025): alle vier Workflows success, Sandbox auf amd64 (146 passed) und arm64 (145 passed, 1 übersprungen mit Grund) grün.** Schrittzeiten, Wandlungszeiten und die Sprossen der Gegenprobe stehen oben in "Task 3, zweite Runde"; die Messwerte der Gegenprobe unverändert aus den Artefakten in `03-MEASUREMENTS.json`, Abschnitt `l_03_capped_recheck`.
 
-## Offener Punkt: arm64 an der Zeitgrenze (Lauf 49964376278, nur festgehalten, nicht weiter untersucht)
+## Behobener Punkt: arm64 an der Zeitgrenze (Lauf 49964376278, behoben im Lauf 50062550025)
 
 Der arm64-Auftrag wurde nach 2:00:48 an `timeout-minutes: 120` in `.github/workflows/sandbox.yml` abgebrochen, amd64 war im selben Lauf grün (1:57:10 Auftrag, davon 1:29:34 Testschritt). Schrittzeiten aus dem vorhandenen Protokoll, ohne neue Messung:
 
@@ -157,7 +201,9 @@ Zum Vergleich der Testschritt im Lauf 49851687229: amd64 85,2 min, arm64 81,5 mi
 
 **Was auf arm64 in diesem Lauf nachweislich durchlief** (Markerzeilen im Protokoll): Reichweitentests je Profil (AR-02-03, 03:46:16), Bombenmodul inklusive der vier `_256`-Fälle (bis 03:48:56), soffice-Deckelprobe (04:17:29), Korpus-Produktweg über alle echten und abgeleiteten Dateien (ab 04:17:20), die OCR-Belege der Phase 3 (04:21:27, darunter `l_03_ocr_bitmap` mit 0 Abweichungen), Indexprofil, Leiter, Gegenprobe und Größenvorschlag (04:49:33), OCR-Start, OCR-Profil, OCR-Leiter und Hochrechnung (04:53:24), `l_03_render_all` (04:53:30), `l_03_image_dropped`, die OOM-Ecken (04:54:06 bis 04:54:40), die detect-Varianten (04:57:29) und torchbench (04:57:34, letzte Inhaltszeile). Alle 18 Schlüssel `l_03_*` stehen im Artefakt `sandbox-measurements-arm64`.
 
-**Was auf arm64 nicht erreicht wurde:** das Jail-Modul des Angriffskorpus (`CORPUS-JAIL-SUM`, 47 Dateien) fehlt ganz; alles, was auf amd64 nach torchbench noch lief (dort 04:41:30 bis 04:58:28, rund 17 min Testzeit); die beiden Folgeschritte "Speicherflut im detect-Jail" und "Brückentest unter Host-Mitschnitt" (auf arm64 übersprungen, weil der Testschritt abgebrochen wurde); und eine Ergebniszeile des Moduls (keine `passed`-Zeile, gezählt 112 Fortschrittszeichen gegen 146 Tests auf amd64). Ein einziger Fehlschlag ist im Fortschritt sichtbar (ein `F` um 04:53:24, an der Stelle, an der amd64 einen Punkt setzt): `test_l_03_index_profile_ladder_and_size`, Ursache ist die Gegenprobe des Indexdeckels aus AR-03-08; der Fehlertext selbst fehlt, weil die Zusammenfassung vor dem Abbruch nicht mehr gedruckt wurde.
+**Im dritten Lauf (50062550025) ist dieser Punkt zu:** der arm64-Auftrag braucht 110,1 min statt 120,8 min und wird fertig, der Wandlungsschritt 17,1 min statt 38,9 min, der Testschritt läuft zum ersten Mal auf arm64 durch (87,0 min, 145 passed, 1 übersprungen). Was hier als Grund genannt war, ist gemessen behoben, ohne dass etwas aus dem Lauf genommen wurde.
+
+**Was auf arm64 im zweiten Lauf nicht erreicht wurde** (im dritten dann alles, siehe oben): das Jail-Modul des Angriffskorpus (`CORPUS-JAIL-SUM`, 47 Dateien) fehlte ganz; alles, was auf amd64 nach torchbench noch lief (dort 04:41:30 bis 04:58:28, rund 17 min Testzeit); die beiden Folgeschritte "Speicherflut im detect-Jail" und "Brückentest unter Host-Mitschnitt" (auf arm64 übersprungen, weil der Testschritt abgebrochen wurde); und eine Ergebniszeile des Moduls (keine `passed`-Zeile, gezählt 112 Fortschrittszeichen gegen 146 Tests auf amd64). Ein einziger Fehlschlag ist im Fortschritt sichtbar (ein `F` um 04:53:24, an der Stelle, an der amd64 einen Punkt setzt): `test_l_03_index_profile_ladder_and_size`, Ursache ist die Gegenprobe des Indexdeckels aus AR-03-08; der Fehlertext selbst fehlt, weil die Zusammenfassung vor dem Abbruch nicht mehr gedruckt wurde.
 
 ## Deviations from Plan
 
@@ -177,11 +223,27 @@ Zum Vergleich der Testschritt im Lauf 49851687229: amd64 85,2 min, arm64 81,5 mi
 - **Files modified:** ci/lib.sh
 - **Commit:** d8f06dd
 
+**3. [Rule 1 - Bug] Die Gegenprobe des Indexdeckels stand auf der Kante des Bedarfs**
+- **Found during:** Task 3, zweite Runde (roter Test des Laufs 49964376278 auf arm64, AR-03-08)
+- **Issue:** `CAPPED_MIB = 256` war als "far under any measured peak" kommentiert, lag aber nur 19 Prozent über dem gemessenen Bedarf (VmHWM 220052 bzw. 220344 kB). Der Ausgang war deshalb ein Münzwurf: im Lauf 49964376278 lief arm64 durch und amd64 brach ab, im Lauf 50062550025 genau umgekehrt. Der Deckel selbst wirkt auf beiden Architekturen (belegt über `as_limit` im `/proc` des Kindes und über den freien Lauf mit 559316 kB), es war also ein Fehler des Prüfmusters und kein Produktbefund.
+- **Fix:** Absteigende Gegenprobe `CAPPED_RUNGS` (256, 192, 128, 96) MiB mit Abbruch beim ersten Treffer, die erste beißende Sprosse ist der Messwert; `capped_problems()` verlangt zusätzlich, dass jede Sprosse wirklich unter ihrem Deckel lief und dass der beißende Lauf nichts hinterlässt. Dieselbe Leiter auch im OCR-Kind.
+- **Files modified:** backend/tests/test_container_index.py, backend/tests/test_container_index_helpers.py
+- **Commit:** 025ed73
+
+**4. [Rule 3 - Blocker] Der arm64-Auftrag lief in die Zeitgrenze, bevor seine Tests fertig waren**
+- **Found during:** Task 3, zweite Runde (Lauf 49964376278, Abbruch nach 2:00:48)
+- **Issue:** 38,9 min des Auftrags gingen für das Wandeln des echten Korpus drauf, das in jedem Lauf dieselbe Arbeit noch einmal machte; danach blieb zu wenig Zeit für den Testschritt.
+- **Fix:** Wandlung in den Runner-Zwischenspeicher (Schlüssel aus Quell-sha256 und Wandler-Fingerabdruck, Treffer nur nach `--check`, Volllauf ohne Speicher sonntags und per `fresh_convert`, eine Protokollzeile je Lauf) und drei Wandlungen gleichzeitig; `timeout-minutes` 120 auf 150 als Netz. Kein Test und keine Korpusdatei wurde entfernt.
+- **Files modified:** ci/convert_corpus.py, .github/workflows/sandbox.yml, backend/tests/test_ci_convert_corpus.py, backend/tests/test_workflows.py
+- **Commit:** 11fc005
+
 ### Bewusste Auslegungen
 
 - Der dritte Fehlschlag (Bombe endet `index_failed`) wurde **nicht** selbst entschieden: er betrifft das Produktverhalten und ging als Punkt (f) an den Owner; umgesetzt ist dessen Variante C (geschlossene Liste jetzt, Produktfix als Folgeplan).
 - Der lokale Vorschlag aus 03-14 (index 768 MiB) wurde durch die CI-Zahlen überholt, weil `1800107.pdf` seit dem xref-Fix indexierbar ist und zum neuen Höchstwert wurde; vorgelegt und gesetzt wurden 1024 MiB.
-- `php.yml` läuft nur bei Änderungen unter `php/`; die neuen Commits fassen keine PHP-Datei an (`git diff --stat 5879d13..HEAD -- php/` ist leer), der grüne Beleg des ersten Laufs gilt also weiter.
+- `php.yml` läuft nur bei Änderungen unter `php/`; die neuen Commits fassen keine PHP-Datei an (`git diff --stat 5879d13..HEAD -- php/` und `git diff --stat aae7e50..31025a4 -- php/` sind leer), der grüne Beleg des ersten Laufs gilt also weiter.
+- Der Schlüssel des Wandlungs-Zwischenspeichers trägt die **Paketliste** des Testabbilds statt seiner Image-Id. Begründung: die Id entsteht bei jedem Neubau ohne Build-Cache neu und würde jeden Treffer verhindern, die Paketliste trägt genau die LibreOffice-Version, die das Ergebnis entscheidet. Die Abweichung von der Owner-Formulierung "Digest des Testabbilds" wurde vorgelegt und angenommen; die Image-Id steht zum Vergleich in der Zeile `CORPUS-CONVERT-KEY`. Als Restwirkung steht sie in AR-03-14.
+- Die 15,7 min, um die der amd64-Testschritt schneller war als im Lauf davor, werden **nicht** dem Umbau zugeschrieben: am Testschritt ändert der Umbau nur die eine zusätzliche Gegenprobe-Sprosse (+65 s). Es ist als unerklärte Schwankung festgehalten, mit dem Beleg, dass dieselbe Auswahl lief.
 
 ## Known Stubs
 
@@ -189,16 +251,19 @@ Keine.
 
 ## Threat Flags
 
-Keine neue Fläche. T-03-44 (Werte aus der Messdatei mit Kommentar und Test, zweiter Lauf belegt die Arbeit unter dem Deckel), T-03-45 (AR-03-01 bis AR-03-13 mit Messwert und wörtlichem Entscheid), T-03-46 (Prüfausgaben und Freigabe je SHA, Autor street1983nk) umgesetzt.
+Keine neue Fläche. T-03-44 (Werte aus der Messdatei mit Kommentar und Test, zweiter und dritter Lauf belegen die Arbeit unter dem Deckel; der Zwischenspeicher der Wandlung bekommt seine eigene Zeile AR-03-14, weil er die Grundlage einer Messung betrifft), T-03-45 (AR-03-01 bis AR-03-14 mit Messwert und wörtlichem Entscheid), T-03-46 (Prüfausgaben und Freigabe je SHA, Autor street1983nk, drei Freigaben: 5879d13, aae7e50, 31025a4) umgesetzt.
 
 ## Übergaben
 
 - **03-18:** Abnahme auf den Bildern des zweiten Laufs (die Prüfseite ist erstmals vollständig im Bild); die vier Folgepläne aus `deferred-items.md` (OCR-Kosten je Kind, image_dropped, Binärträger im Index, Nachmessung der Render-Wanduhr) gehören in die Phasenplanung danach.
+- **Nächster Lauf, egal welcher Plan ihn auslöst:** Er fällt auf denselben Fingerabdruck der Wandlung und muss `CORPUS-CONVERT-CACHE ... result=hit` melden. Erst damit ist die Wirkung des Zwischenspeichers belegt statt behauptet (AR-03-14, "Messwert: fehlt, Nachweis nötig"). Die Zeile gehört in das SUMMARY des Plans, der den Lauf auslöst.
 - **Phase 4:** Der Leck-Zoo prüft die Annahmen A1 bis A3 (AR-03-02) und soll die Fehlalarmquote von `image_dropped` (AR-03-05) und den weißen Text (AR-03-03) gegen echte Dateien halten.
 - **Phase 7:** Erfolgskriterium 1 für DOCX und ODT (AR-03-06) und die Genauigkeit der OCR-Zeichenboxen (AR-03-01).
 
 ## Self-Check: PASSED
 
-- Dateien vorhanden: 03-MEASUREMENTS.json, 03-ACCEPTED-RISKS.md, 03-17-SUMMARY.md
-- Commits vorhanden: b379c18, d8f06dd, 96946e2, 2524120, 8ab898c, aae7e50 (gepusht), 8259bcf (lokal, wartet auf Push-Freigabe)
-- Nicht erfüllt und offen gehalten: "sandbox.yml grün auf amd64 und arm64" (arm64 an der Zeitgrenze, dazu der rote Test aus AR-03-08); 03-17 bleibt in ROADMAP und STATE offen
+- Dateien vorhanden: 03-MEASUREMENTS.json (jetzt mit `l_03_measure` und `l_03_capped_recheck`), 03-ACCEPTED-RISKS.md (AR-03-01 bis AR-03-14), 03-17-SUMMARY.md
+- Commits vorhanden und gepusht: b379c18, d8f06dd, 96946e2, 2524120, 8ab898c, aae7e50, 8259bcf, af56a3c, 025ed73, 11fc005, b84b626, 82ce7f5, 31025a4
+- Alle Wahrheiten erfüllt: `sandbox.yml` auf dem freigegebenen SHA 31025a4 auf **amd64 und arm64 grün** (Lauf 50062550025), `deploy-harp.yml` grün, `php.yml` unberührt mit gültigem Beleg des ersten Laufs; die Grenzen tragen gemessene Werte mit Begründung und Test; die Render-Wanduhr ist gemessen und entschieden (AR-03-13); OCR-Schnitt und `image_dropped` sind entschieden (AR-03-04, AR-03-05); jede Restwirkung steht als AR-03-NN mit Messwert und wörtlichem Entscheid.
+- Offen, bewusst und benannt: die Wirkung des Wandlungs-Zwischenspeichers (ein Lauf mit `result=hit`) ist in AR-03-14 als "Messwert: fehlt, Nachweis nötig" geführt und wird vom nächsten Lauf geliefert; sie ist keine Bedingung dieses Plans.
+- Noch nicht gepusht: die Dokumentation dieses Ergebnisses (SUMMARY, Messdatei, Risikodatei, STATE, ROADMAP), wartet auf eine eigene Push-Freigabe.
