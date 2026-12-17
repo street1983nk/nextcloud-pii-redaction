@@ -188,3 +188,9 @@ Keine neue Fläche. T-03-44 (Werte aus der Messdatei mit Kommentar und Test, zwe
 - **03-18:** Abnahme auf den Bildern des zweiten Laufs (die Prüfseite ist erstmals vollständig im Bild); die vier Folgepläne aus `deferred-items.md` (OCR-Kosten je Kind, image_dropped, Binärträger im Index, Nachmessung der Render-Wanduhr) gehören in die Phasenplanung danach.
 - **Phase 4:** Der Leck-Zoo prüft die Annahmen A1 bis A3 (AR-03-02) und soll die Fehlalarmquote von `image_dropped` (AR-03-05) und den weißen Text (AR-03-03) gegen echte Dateien halten.
 - **Phase 7:** Erfolgskriterium 1 für DOCX und ODT (AR-03-06) und die Genauigkeit der OCR-Zeichenboxen (AR-03-01).
+
+## Self-Check: PASSED
+
+- Dateien vorhanden: 03-MEASUREMENTS.json, 03-ACCEPTED-RISKS.md, 03-17-SUMMARY.md
+- Commits vorhanden: b379c18, d8f06dd, 96946e2, 2524120, 8ab898c, aae7e50 (gepusht), 8259bcf (lokal, wartet auf Push-Freigabe)
+- Nicht erfüllt und offen gehalten: "sandbox.yml grün auf amd64 und arm64" (arm64 an der Zeitgrenze, dazu der rote Test aus AR-03-08); 03-17 bleibt in ROADMAP und STATE offen
