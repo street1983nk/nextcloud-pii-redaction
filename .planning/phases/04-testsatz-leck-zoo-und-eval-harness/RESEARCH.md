@@ -626,7 +626,21 @@ keine Erklärung. Wenn der Text abgeschnitten erscheint, setze "truncated": true
 | A7 | 60 Holdout-Dokumente mit je 4.000 Eingabe-Token sind der richtige Umfang | Kostenrechnung | Umfang und Kosten skalieren linear; Owner entscheidet |
 | A8 | `cryptography` ist in der Dev-Umgebung importierbar (über pdfminer.six) | Muster 6 | Sonst `age` als Systempaket |
 
-## Open Questions
+## Open Questions (RESOLVED 17.12.2026, beim Planen)
+
+Keine dieser Fragen ist mehr offen. Aufloesung je Frage, mit Fundstelle:
+
+| Frage | Aufloesung | Fundstelle |
+|---|---|---|
+| 1 Scanner fuer Z09 | kein Geraet; Ersatzpruefung ueber kuenstlich gebaute Bildebenen, Restrisiko ins Register | 04-CONTEXT.md D-04-01; Plan 04-14; Register AR-04-01 in Plan 04-21 |
+| 2 Acrobat | wird beschafft; Windows-Runde von Hand mit Herstellungsprotokoll und sha256, blockiert nichts | 04-CONTEXT.md D-04-02; Plan 04-15 |
+| 3 Umfang und Teilung des Testsatzes | 400 gesamt (240 DE, 80 EN, 80 FR), 120 im Holdout (72/24/24), Entwicklungsteil 168/56/56 | 04-CONTEXT.md D-04-03 und A-04-01; Festlegung mit Nachrechnung in Plan 04-08 |
+| 4 Tresorschluessel und Umgebung | noch nicht entschieden gewesen (O-04-01), beide Wege gebaut, Entscheid wird eingeholt | Plan 04-06 (Technik fuer beide Wege), Plan 04-19 (Entscheid) |
+| 5 API-Schluessel und Ort des Laufs | Owner legt beide Konten an, Schluessel als Geheimnisse, Abruf im Runner; bei Weg B vom Owner-Rechner | 04-CONTEXT.md D-04-05; Plaene 04-19 und 04-20 |
+| 6 Sprachen des Testsatzes | gleich dreisprachig fuellen, nicht nur strukturell vorbereiten | 04-CONTEXT.md D-04-04; Plan 04-12 |
+| 7 NeuRIS-Nutzungsbedingungen | vor dem ersten Abruf lesen und woertlich zitieren; bis dahin nur einzelne Entscheidungen nach Paragraf 5 Abs. 1 UrhG, kein Massendownload | Plan 04-05, Task 1 |
+
+Der urspruengliche Wortlaut der Fragen bleibt darunter stehen, damit die Begruendungen nachlesbar sind.
 
 1. **Scanner für die MRC-/Scan-Klasse (Z09).**
    Was wir wissen: an diesem Rechner ist kein Scanner und kein Multifunktionsgerät angeschlossen; SCAN-01 bis SCAN-04 sind aber v1-Anforderungen.

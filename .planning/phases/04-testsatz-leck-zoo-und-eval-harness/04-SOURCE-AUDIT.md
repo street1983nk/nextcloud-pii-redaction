@@ -1,6 +1,6 @@
 # Phase 4: Abdeckung der Quellen durch die Plaene
 
-Stand: 17.12.2026, erstellt beim Planen. Vier Quellarten: ROADMAP-Ziel und Erfolgskriterien (GOAL), Anforderungen (REQ), Recherche (RESEARCH), Owner-Entscheide und offene Fragen aus dem CONTEXT (CONTEXT). Jede Zeile ist einem Plan zugeordnet; keine Zeile ist offen.
+Stand: 17.12.2026, erstellt beim Planen, nach der Planpruefung ergaenzt (23 Plaene, 11 Wellen). Vier Quellarten: ROADMAP-Ziel und Erfolgskriterien (GOAL), Anforderungen (REQ), Recherche (RESEARCH), Owner-Entscheide und offene Fragen aus dem CONTEXT (CONTEXT). Jede Zeile ist einem Plan zugeordnet; keine Zeile ist offen.
 
 ## GOAL: Erfolgskriterien aus ROADMAP "### Phase 4"
 
@@ -8,7 +8,7 @@ Stand: 17.12.2026, erstellt beim Planen. Vier Quellarten: ROADMAP-Ziel und Erfol
 |----|--------|--------|
 | 1 | Leck-Zoo je Leckklasse mit Kanarienwerten, erzeugt mit fremden Werkzeugen | 04-02 (Vertrag), 04-07 (Nachweis), 04-10 (LibreOffice, qpdf), 04-11 (Word), 04-13 (Signatur), 04-14 (MRC-Ersatz), 04-15 (Acrobat), 04-21 (Vollstaendigkeitstor) |
 | 2 | Positivkontrollen Overlay und inkrementell werden als Leck erkannt | 04-13 (beide Pflichttests), 04-15 (Acrobat-Variante, falls JSignPdf nicht anhaengt) |
-| 3 | Leckrate, Dokumentanteil, Recall je Kategorie, Format, Dokumenttyp und Namensherkunft; Holdout von anderer Hand, nur zum Gate geoeffnet | 04-03 (Kennzahlen), 04-04 (Namensherkunft), 04-08 (Schichtung, Bericht), 04-06 (Tresor), 04-19 (Versiegelung, Gate), 04-17 und 04-20 (Fremdmodelle) |
+| 3 | Leckrate, Dokumentanteil, Recall je Kategorie, Format, Dokumenttyp und Namensherkunft; Holdout von anderer Hand, nur zum Gate geoeffnet | 04-03 (Kennzahlen), 04-04 (Namensherkunft), 04-08 (Schichtung, Bericht), **04-22 (Grundlauf ueber ein echtes Korpus mit Berichtsartefakt)**, 04-06 (Tresor), 04-19 (Versiegelung, Gate), 04-17 und 04-20 (Fremdmodelle) |
 | 4 | Kleines lizenzfreies CI-Korpus im Repo, grosse Korpora nur lokal mit sha256-Manifest | 04-16 |
 
 ## REQ: Anforderungen aus REQUIREMENTS.md
@@ -16,7 +16,7 @@ Stand: 17.12.2026, erstellt beim Planen. Vier Quellarten: ROADMAP-Ziel und Erfol
 | ID | Inhalt | Plaene |
 |----|--------|--------|
 | LEAK-04 | Leck-Zoo mit Kanarienwerten je Leckklasse aus fremden Werkzeugen; Mutationstest mit Pruefer-Recall 100 Prozent je Klasse als Release-Gate | 04-01, 04-02, 04-07, 04-10, 04-11, 04-13, 04-14, 04-15, 04-18, 04-21 (die Datengrundlage und die Schnittstelle; der Mutationstest selbst gehoert nach LEAK-01 bis LEAK-03 in Phase 5) |
-| REL-01 | Eigener Testsatz mit Leckrate und Dokumentanteil als Hauptkennzahlen, je Kategorie, Format, Dokumenttyp; Recall nach Namensherkunft; Holdout von anderer Hand | 04-03, 04-04, 04-05, 04-06, 04-08, 04-09, 04-12, 04-13, 04-16, 04-17, 04-19, 04-20, 04-21 |
+| REL-01 | Eigener Testsatz mit Leckrate und Dokumentanteil als Hauptkennzahlen, je Kategorie, Format, Dokumenttyp; Recall nach Namensherkunft; Holdout von anderer Hand | 04-03, 04-04, 04-05, 04-06, 04-08, 04-09, 04-12, 04-13, 04-16, 04-17, 04-19, 04-20, 04-21, 04-22, 04-23 |
 
 ## RESEARCH: Muster, Pitfalls und Umgebungsbefunde
 
@@ -49,7 +49,7 @@ Stand: 17.12.2026, erstellt beim Planen. Vier Quellarten: ROADMAP-Ziel und Erfol
 | Open Question 1 | Scanner fuer Z09 | 04-14, 04-21 (AR-04-01) |
 | Open Question 2 | Acrobat | 04-15 |
 | Open Question 3 | Umfang und Teilung des Testsatzes | 04-08 (Festlegung A-04-01), 04-09, 04-12, 04-19 |
-| Open Question 4 | Wer haelt den Tresorschluessel | 04-06 (beide Wege offen), 04-19 (Entscheid) |
+| Open Question 4 | Wer haelt den Tresorschluessel | 04-06 (beide Wege offen), 04-19 (Entscheid), 04-23 (Trockenlauf des Gate-Wegs) |
 | Open Question 5 | API-Schluessel und Ort des Laufs | 04-19, 04-20 |
 | Open Question 6 | Sprachen des Testsatzes | 04-12 (D-04-04, gleich dreisprachig) |
 | Open Question 7 | NeuRIS-Nutzungsbedingungen | 04-05 (vor dem Abruf gelesen und zitiert) |
@@ -64,7 +64,7 @@ Stand: 17.12.2026, erstellt beim Planen. Vier Quellarten: ROADMAP-Ziel und Erfol
 | D-04-03 | 400 Dokumente, 120 im Holdout | 04-08, 04-09, 04-12, 04-19 |
 | D-04-04 | Testsatz gleich dreisprachig fuellen | 04-12 |
 | D-04-05 | Zwei Fremdmodelle, Schluessel als Geheimnisse, Lauf im Runner, Antworten eingefroren, nur zur Messung | 04-17, 04-19, 04-20 |
-| A-04-01 | 400 gesamt, nach Sprache geschichtet | **bestaetigt** und als Festlegung in 04-08 (240 DE, 80 EN, 80 FR; Holdout 72/24/24), mit Nachrechnung je Zelle |
+| A-04-01 | 400 gesamt, nach Sprache geschichtet | **bestaetigt** und als Festlegung in 04-08 (240 DE, 80 EN, 80 FR; Entwicklungsteil 168/56/56; Holdout 72/24/24, Achsen nur Sprache mal Format), mit Nachrechnung je Zelle |
 | O-04-01 | Schluesselhaltung des Holdouts | **nicht entschieden**: 04-06 baut beide Wege, 04-19 holt den Entscheid; kein Schluessel vorher |
 
 ## Nicht abgedeckt, weil ausserhalb dieser Phase
