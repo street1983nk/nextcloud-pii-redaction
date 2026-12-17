@@ -95,8 +95,23 @@ RUNS: Final[dict[str, tuple[str, bool]]] = {
     **{plain + SMALL_SUFFIX: (plain, True) for plain in PLAINS},
 }
 # The closed list of outcomes of a DOCX or ODT through the product path for this module.
+# index_failed, owner 2026-12-17 (plan 03-17, AR-03-12): since the index child of
+# phase 3 runs behind the preview, a bomb may now end there instead of at the
+# preview. Measured on emf_odt_binary_data (sandbox run 49851687229, amd64 74.0 s
+# and VmPeak 1417080 kB, arm64 84.7 s and 1422016 kB, and in process without a
+# container): its base64 EMF is one text node of 8289672 characters, office_units
+# makes one XML unit of it and the index writer refuses it over MAX_INDEX_BYTES
+# ("index size over the cap"). Fail-closed, nothing is left behind, and the twin
+# with the small EMF still ends review in 3.3 s. Not indexing the text of binary
+# carriers at all is a plan of its own.
 CLOSED: Final = frozenset(
-    {("review", None), ("failed", "render_failed"), ("failed", "render_timeout"), ("failed", "too_large")}
+    {
+        ("review", None),
+        ("failed", "render_failed"),
+        ("failed", "render_timeout"),
+        ("failed", "too_large"),
+        ("failed", "index_failed"),
+    }
 )
 DASH: Final = "-"
 
