@@ -32,6 +32,18 @@
 .PARAMETER Only
     Build only the named class keys instead of all of them.
 
+.PARAMETER TimeoutSeconds
+    The wall clock limit for one class, default 180. The number comes from measurement
+    and not from a feeling: plain text plus SaveAs2 returned in under a second, the
+    successful run of eleven classes took about 75 seconds per class including the Word
+    start, and the hang of 2026-12-18 was still a hang after 90 seconds. 180 is about
+    2.4 times the measured average and twice the measured abort threshold, so a healthy
+    class has room on a slow machine and a hang is named within three minutes.
+
+.PARAMETER ChildClass
+    Internal: builds exactly one class in this process and is started by the run loop,
+    not by a human.
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File ci/zoo/build_windows.ps1
 #>
@@ -39,7 +51,9 @@
 param(
     [string] $Out,
     [string] $Classes,
-    [string[]] $Only
+    [string[]] $Only,
+    [int] $TimeoutSeconds = 180,
+    [string] $ChildClass
 )
 
 Set-StrictMode -Version 2.0
@@ -502,20 +516,11 @@ if ($Only) {
 
 if (-not (Test-Path -LiteralPath $Out)) { New-Item -ItemType Directory -Path $Out | Out-Null }
 
-$winword = Join-Path $env:ProgramFiles 'Microsoft Office\root\Office16\WINWORD.EXE'
-if (-not (Test-Path -LiteralPath $winword)) { throw "WINWORD.EXE not found at $winword" }
-$build = (Get-Item -LiteralPath $winword).VersionInfo.ProductVersion
-$system = (Get-CimInstance Win32_OperatingSystem).Caption + ' ' + [System.Environment]::OSVersion.Version.ToString()
-$day = (Get-Date).ToString('yyyy-MM-dd')
-$before = @(Get-Process -Name WINWORD, EXCEL -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
-
-$word = New-Object -ComObject Word.Application
-$word.Visible = $false
-$word.DisplayAlerts = 0
 # Marker hygiene: no spell check, no grammar check and no autocorrect may touch a
 # marker, and nothing may be autoformatted into something else (pitfall 3). These
-# options live in the user profile, so the old values are read back first and put
-# back in the end: a build must not leave the machine of the owner changed.
+# options live in the user profile, so the old values are written to a snapshot file
+# before the first change and put back in the end: a build must not leave the machine
+# of the owner changed, not even when a class had to be killed.
 $switches = @(
     'CheckSpellingAsYouType', 'CheckGrammarAsYouType', 'SuggestSpellingCorrections',
     'AutoFormatAsYouTypeReplaceQuotes', 'AutoFormatAsYouTypeReplaceSymbols',
@@ -525,47 +530,193 @@ $switches = @(
     'AutoFormatAsYouTypeApplyHeadings', 'AutoFormatAsYouTypeApplyBulletedLists',
     'AutoFormatAsYouTypeApplyNumberedLists'
 )
-$saved = @{}
-foreach ($switch in $switches) {
+$optionSnapshot = Join-Path $env:TEMP 'zoo-word-options.json'
+
+function Open-ZooWord {
+    <#  One hidden Word instance, always configured the same way. #>
+    $instance = New-Object -ComObject Word.Application
+    $instance.Visible = $false
+    $instance.DisplayAlerts = 0
+    return $instance
+}
+
+function Close-ZooWord {
+    <#  Quit and release, because only a clean quit writes the options into the profile. #>
+    param($Instance)
+    try { $Instance.Quit() } catch { }
+    try { [void] [System.Runtime.InteropServices.Marshal]::ReleaseComObject($Instance) } catch { }
+    [GC]::Collect()
+    [GC]::WaitForPendingFinalizers()
+}
+
+function Set-ZooOptionsFalse {
+    <#  The hygiene switches of one instance, each failure reported and none fatal. #>
+    param($Instance)
+    foreach ($name in $switches) {
+        try { $Instance.Options.$name = $false }
+        catch { Write-Output ("{""key"":""options"",""status"":""unknown"",""name"":""" + $name + """}") }
+    }
+    try { $Instance.AutoCorrect.ReplaceText = $false } catch { }
+}
+
+function Restore-ZooOptions {
+    <#  Put the values of the snapshot file back and delete the file afterwards. #>
+    param([string] $Path)
+    if (-not (Test-Path -LiteralPath $Path)) { return }
+    $snapshot = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
+    $instance = Open-ZooWord
     try {
-        $saved[$switch] = $word.Options.$switch
-        $word.Options.$switch = $false
+        foreach ($property in $snapshot.PSObject.Properties) {
+            $name = $property.Name
+            try {
+                if ($name -eq 'AutoCorrectReplaceText') { $instance.AutoCorrect.ReplaceText = [bool] $property.Value }
+                else { $instance.Options.$name = [bool] $property.Value }
+            }
+            catch { Write-Output ("{""key"":""options"",""status"":""unknown"",""name"":""" + $name + """}") }
+        }
+    }
+    finally { Close-ZooWord -Instance $instance }
+    Remove-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    Write-Output '{"key":"options","status":"restored"}'
+}
+
+# -- child mode: exactly one class in exactly one own process -------------------------
+# A blocked call into SaveAs2 blocks the STA thread of its own runspace and cannot be
+# cancelled from that thread, so the only place a limit can bite is a process boundary.
+if ($ChildClass) {
+    if ($order -notcontains $ChildClass) { throw "the class table knows no key $ChildClass" }
+    $childRecord = $null
+    $childWord = Open-ZooWord
+    # The child sets the hygiene switches in its OWN instance and never restores them:
+    # the parent owns the snapshot and the restore, so a killed child cannot leave the
+    # profile of the owner changed.
+    Set-ZooOptionsFalse -Instance $childWord
+    try {
+        $childRecord = & $ChildClass -Word $childWord -Out $Out
+        $childRecord['status'] = 'built'
     }
     catch {
-        Write-Output ("{""key"":""options"",""status"":""unknown"",""name"":""" + $switch + """}")
+        $childRecord = @{ key = $ChildClass; file = ''; steps = @(); status = 'failed'; reason = $_.Exception.Message }
     }
+    finally {
+        Write-Output ('ZOORECORD ' + ($childRecord | ConvertTo-Json -Compress -Depth 4))
+        Close-ZooWord -Instance $childWord
+    }
+    if ($childRecord['status'] -eq 'built') { exit 0 }
+    exit 1
 }
-$savedReplaceText = $word.AutoCorrect.ReplaceText
-$word.AutoCorrect.ReplaceText = $false
+
+# -- the parent run: one bounded child process per class ------------------------------
+
+$winword = Join-Path $env:ProgramFiles 'Microsoft Office\root\Office16\WINWORD.EXE'
+if (-not (Test-Path -LiteralPath $winword)) { throw "WINWORD.EXE not found at $winword" }
+$build = (Get-Item -LiteralPath $winword).VersionInfo.ProductVersion
+$system = (Get-CimInstance Win32_OperatingSystem).Caption + ' ' + [System.Environment]::OSVersion.Version.ToString()
+$day = (Get-Date).ToString('yyyy-MM-dd')
+$before = @(Get-Process -Name WINWORD, EXCEL -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+
+# Self healing: a snapshot that is still lying around belongs to a run that was killed
+# before its restore could run. Such a state is repaired first and only then replaced,
+# because a run must repair it instead of inheriting it.
+Restore-ZooOptions -Path $optionSnapshot
+$parentWord = Open-ZooWord
+try {
+    $saved = @{}
+    foreach ($switch in $switches) {
+        try { $saved[$switch] = [bool] $parentWord.Options.$switch }
+        catch { Write-Output ("{""key"":""options"",""status"":""unknown"",""name"":""" + $switch + """}") }
+    }
+    try { $saved['AutoCorrectReplaceText'] = [bool] $parentWord.AutoCorrect.ReplaceText } catch { }
+    # The snapshot is written before the first change, not after it.
+    $saved | ConvertTo-Json -Compress | Set-Content -LiteralPath $optionSnapshot -Encoding UTF8
+    Set-ZooOptionsFalse -Instance $parentWord
+}
+finally { Close-ZooWord -Instance $parentWord }
+
+$hostExe = (Get-Process -Id $PID).Path
+$built = 0
+$timedOut = 0
+$failed = 0
+$script:exitCode = 0
 
 try {
     foreach ($key in $order) {
+        $watch = [System.Diagnostics.Stopwatch]::StartNew()
+        $stamp = [guid]::NewGuid().ToString('n')
+        $outFile = Join-Path $env:TEMP ('zoo-child-' + $stamp + '-out.txt')
+        $errFile = Join-Path $env:TEMP ('zoo-child-' + $stamp + '-err.txt')
+        $arguments = @(
+            '-NoProfile', '-ExecutionPolicy', 'Bypass',
+            '-File', ('"' + $PSCommandPath + '"'),
+            '-ChildClass', $key,
+            '-Out', ('"' + $Out + '"'),
+            '-Classes', ('"' + $Classes + '"')
+        )
+        $proc = Start-Process -FilePath $hostExe -ArgumentList $arguments -PassThru -WindowStyle Hidden `
+            -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+        # Windows PowerShell 5.1 reports a null ExitCode for a Start-Process object whose
+        # handle was never cached, so the handle is touched once right after the start.
+        [void] $proc.Handle
+        $finished = $proc.WaitForExit($TimeoutSeconds * 1000)
+        $watch.Stop()
         $record = $null
-        try {
-            $record = & $key -Word $word -Out $Out
-            $record['status'] = 'built'
+        if ($finished) {
+            $recordLine = $null
+            if (Test-Path -LiteralPath $outFile) {
+                foreach ($line in @(Get-Content -LiteralPath $outFile)) {
+                    if ($line -like 'ZOORECORD *') { $recordLine = $line.Substring(10) }
+                    elseif ($line.Trim()) { Write-Output $line }
+                }
+            }
+            if ($recordLine) {
+                $parsed = $recordLine | ConvertFrom-Json
+                $record = @{}
+                foreach ($property in $parsed.PSObject.Properties) { $record[$property.Name] = $property.Value }
+            }
+            else {
+                $reason = 'the child ended without a record'
+                if (Test-Path -LiteralPath $errFile) {
+                    $text = Get-Content -LiteralPath $errFile -Raw
+                    if ($text) { $reason = $text.Trim() }
+                }
+                $record = @{ key = $key; file = ''; steps = @(); status = 'failed'; reason = $reason }
+            }
         }
-        catch {
-            $record = @{ key = $key; file = ''; steps = @(); status = 'failed'; reason = $_.Exception.Message }
+        else {
+            $record = @{ key = $key; file = ''; steps = @(); status = 'timeout'; reason = "no return within $TimeoutSeconds s" }
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 3
+            # A COM activated WINWORD.EXE is a child of the DCOM launcher and not of the
+            # killed PowerShell, so killing the child does not kill Word. The classes run
+            # strictly serially and the parent holds no instance while a class runs, so
+            # every process outside the baseline belongs to the dead child.
+            $strays = @(Get-Process -Name WINWORD, EXCEL -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Id })
+            foreach ($stray in $strays) {
+                Write-Output ("{""key"":""cleanup"",""status"":""killed"",""process"":""" + $stray.ProcessName + """,""id"":" + $stray.Id + "}")
+                Stop-Process -Id $stray.Id -Force -ErrorAction SilentlyContinue
+            }
         }
+        $record['elapsed'] = [math]::Round($watch.Elapsed.TotalSeconds, 1)
         $record['tool'] = 'Microsoft Word'
         $record['version'] = $build
         $record['os'] = $system
         $record['built'] = $day
         $record['recipe'] = 'recipes/stage_b.md'
         Write-Output ($record | ConvertTo-Json -Compress -Depth 4)
+        switch ($record['status']) {
+            'built' { $built++ }
+            'timeout' { $timedOut++ }
+            default { $failed++ }
+        }
+        Remove-Item -LiteralPath $outFile, $errFile -Force -ErrorAction SilentlyContinue
     }
+    # One line a reader cannot miss, because a silent run is what this change is about.
+    Write-Output ('{"key":"total","entries":' + $order.Count + ',"built":' + $built +
+        ',"timeout":' + $timedOut + ',"failed":' + $failed + '}')
+    if (($timedOut + $failed) -gt 0) { $script:exitCode = 1 }
 }
 finally {
-    foreach ($switch in $saved.Keys) {
-        try { $word.Options.$switch = $saved[$switch] } catch { }
-    }
-    try { $word.AutoCorrect.ReplaceText = $savedReplaceText } catch { }
-    $word.Quit()
-    [void] [System.Runtime.InteropServices.Marshal]::ReleaseComObject($word)
-    Remove-Variable word
-    [GC]::Collect()
-    [GC]::WaitForPendingFinalizers()
+    Restore-ZooOptions -Path $optionSnapshot
     Start-Sleep -Seconds 3
     # A hidden instance left standing is a finding, not a detail: it keeps a lock on
     # the built file and the next run would read a half written package.
@@ -577,3 +728,7 @@ finally {
     Get-ChildItem -LiteralPath $env:TEMP -Filter 'zoo-z*-source.png' -ErrorAction SilentlyContinue |
         Remove-Item -Force -ErrorAction SilentlyContinue
 }
+
+# The exit must happen after the finally block has run, so the code is set in the loop
+# and the script ends here and nowhere else.
+exit $script:exitCode
