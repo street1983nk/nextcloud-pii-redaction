@@ -17,6 +17,7 @@ commits:
   - dc3570a fix(261218-smu) das Korpustor liest seine Ausnahmen aus den Pins
   - 218a3d5 fix(261218-smu) die Groessengrenze gilt fuer jede Ausnahme des Korpustors
   - 3f186ad docs(261218-smu) das Rezept nennt das Korpustor und zwei falsche Zitate
+  - 6299dbd docs(261218-smu) die SUMMARY des Quick mit allen gemessenen Belegen
 pushed: false
 completed: 2026-12-18
 ---
@@ -265,6 +266,8 @@ Produktcode, keine Route, kein Dateizugriff.
 - `dc3570a` fix(261218-smu): das Korpustor liest seine Ausnahmen aus den Pins
 - `218a3d5` fix(261218-smu): die Groessengrenze gilt fuer jede Ausnahme des Korpustors
 - `3f186ad` docs(261218-smu): das Rezept nennt das Korpustor und zwei falsche Zitate
+- `6299dbd` docs(261218-smu): die SUMMARY des Quick mit allen gemessenen Belegen
+- `(dieser)` docs(261218-smu): die Commit-Liste der SUMMARY nachgezogen
 
 Nichts gepusht.
 
