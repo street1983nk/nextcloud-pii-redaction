@@ -49,13 +49,22 @@ NEUTRAL = {"pdf": "stage_b_neutral.pdf", "docx": "stage_b_neutral.docx"}
 SENTINEL = "ZOONEUTRALSTAGEB"
 # sha256 and size of the neutral files, pinned here because they carry no manifest entry:
 # the keys neutral_pdf and neutral_docx belong to plan 04-10 (LibreOffice, stage A).
-# The DOCX half is still missing: Word on the producer machine stopped writing any DOCX
-# that carries more than plain text in the middle of the producer run (recipe, "Der Abbruch
-# dieses Laufs"). It is named here instead of being silently left out.
+# Both halves come out of the run of 2026-12-18 18:06, the first run after the PSObject
+# wrapper of Join-Path was taken out of every COM call: one run, one Word, both files,
+# which is what the recipe claims about this counter check.
 NEUTRAL_PINS: dict[str, tuple[str, int]] = {
-    "stage_b_neutral.pdf": ("113f542832397f8159ed85b9fbe971b748dcf74589227ae51ab7feaf6d3e8824", 27425),
+    "stage_b_neutral.docx": ("2c8e781e8d3a36d1c9b50223c0c63988269aca9b61bae984ae618d743f0596af", 13488),
+    "stage_b_neutral.pdf": ("d512cd959986273b050914634f450d9d5706a6acadfd834fd2f5529ac5233389", 27425),
 }
-MISSING_NEUTRAL = ("stage_b_neutral.docx",)
+# Built, frozen and pinned, and still without a manifest entry: the proof channel of this
+# class is embedded_image_ocr with deu+eng, and tesseract is neither on this machine with
+# deu nor in the ubuntu-24.04 runner image. probe therefore answers with missing and with
+# a refusal, and an entry would turn two parametrised cases red (measured, see the recipe
+# under Z07). A file in the tree without a pin would be unproved after a checkout (T-04-32),
+# so it is pinned here, where its own test says why it stands outside the fragment.
+HELD_BACK_PINS: dict[str, tuple[str, int]] = {
+    "docx_cropped_image.docx": ("d6f4fff5f4779116a325d580b95d6ad4a763707045783b4d4b3a9cd3262e39df", 24920),
+}
 # What plan 04-11 was given to build, and what became of it. A class that Word cannot
 # write is named here instead of being invented; the recipe carries the measurement.
 PLAN_KEYS = (
@@ -229,8 +238,6 @@ def test_the_neutral_file_of_this_stage_is_really_built_and_really_read(fmt: str
     """The counter check needs a file that answers, not a file that is absent or empty."""
     path = FILES / name
     if not path.is_file():
-        if name in MISSING_NEUTRAL:
-            pytest.skip(f"{name}: the producer run of plan 04-11 was halted, see the recipe and the summary")
         pytest.fail(f"{name} is missing; build_windows.ps1 builds it in the same run")
     blob = path.read_bytes()
     spec: dict[str, Any] = (
@@ -257,6 +264,38 @@ def test_every_neutral_file_is_pinned_here_because_it_carries_no_manifest_entry(
 
     assert found_size == wanted_size
     assert found_hash == wanted_hash
+
+
+@pytest.mark.parametrize("name", sorted(HELD_BACK_PINS))
+def test_every_held_back_file_is_pinned_here_too(name: str) -> None:
+    """A frozen file without a fragment entry is pinned here, or nothing holds it at all."""
+    path = FILES / name
+    if not path.is_file():
+        pytest.fail(f"{name} is pinned in this module and not in the tree")
+    wanted_hash, wanted_size = HELD_BACK_PINS[name]
+
+    found_hash, found_size = digest(path)
+
+    assert found_size == wanted_size
+    assert found_hash == wanted_hash
+
+
+@pytest.mark.parametrize("name", sorted(HELD_BACK_PINS))
+def test_every_held_back_file_still_has_the_reason_that_holds_it_back(name: str) -> None:
+    """The reason is measured on every run, never remembered from a note.
+
+    A held back class stands outside the fragment because its channel gives no
+    verdict here. The day the channel does give one, that reason is gone and the
+    entry is due; this test is the one place that notices it.
+    """
+    key = Path(name).stem
+    entry = classes()[key]
+
+    result = proof().probe(entry, (FILES / name).read_bytes())
+
+    if result.refused == () and sorted(result.missing) == []:
+        pytest.fail(f"{key} now proves itself here: write its entry into {FRAGMENT.name} (plan 04-18)")
+    assert key not in entries()
 
 
 # -- the hygiene of this module itself ---------------------------------------------------------

@@ -118,13 +118,21 @@ bekommt den Inhalt dieses Ordners nach `$Out` verschoben. Der Vater legt den Ord
 und raeumt ihn weg, nie das Kind: ein hart beendetes Kind kann nichts mehr aufraeumen,
 und nur der Vater kennt das Ergebnis.
 
-Folge fuer diesen Satz: ausgeliefert sind die beiden PDF-Klassen Z01 und Z04 und die
-Gegenkontrolle `stage_b_neutral.pdf`. Die acht DOCX-Klassen und
-`stage_b_neutral.docx` fehlen weiterhin in `manifest.stage_b.json` und bleiben in
-`check_manifest.py --strict` offen. Der Erzeuger ist vollstaendig und jede dieser
-Klassen ist mit genau diesen Schritten schon einmal gebaut und durch ihren Kanal belegt
-worden (die Messwerte stehen unten je Klasse); fuer die Auslieferung fehlt nur noch ein
-Lauf mit der korrigierten Uebergabe.
+Folge fuer diesen Satz: der Lauf nach der Korrektur hat am 18.12.2026 um 18:06 alle
+neun Klassen gebaut, die der Erzeuger kennt (`built=9 timeout=0 failed=0`), je Klasse
+zwischen 3,9 s und 9,8 s. `manifest.stage_b.json` traegt seitdem neun Eintraege: Z01,
+Z04 und die sieben DOCX-Klassen Z10, Z11, Z12, Z13, Z14, Z15 und Z17 docx. Beide
+Gegenkontrollen `stage_b_neutral.pdf` und `stage_b_neutral.docx` liegen eingefroren im
+Baum und sind in `backend/tests/test_zoo_stage_b.py` mit sha256 festgenagelt, weil sie
+keinen Manifesteintrag tragen. Offen bleiben zwei Schluessel dieses Plans: Z03
+(Seitenlabels, dieser Word-Build schreibt kein `/PageLabels`) und Z07 (beschnittenes
+Bild, gebaut und eingefroren, aber der Nachweiskanal verweigert hier das Urteil). Was
+beide zurueckhaelt, steht gemessen in ihrem eigenen Abschnitt weiter unten.
+
+Die neu gebaute `stage_b_neutral.pdf` ist die behaltene: ihr Pin wurde auf den neuen
+Stand gezogen, statt die alte Datei zurueckzuholen. Der Grund ist der Zweck dieser
+Datei: die Gegenkontrolle soll aus **einem** Lauf mit **einem** Word stammen, und nur
+so stammen beide Haelften, die PDF und das DOCX, aus derselben Herstellung.
 
 ## Die Zeitgrenze je Klasse
 
@@ -304,10 +312,20 @@ als Nothing. Kein Handgriff in der Oberflaeche und kein nachgebautes XML.
   das Urteil. Das Abbild von `ubuntu-24.04` auf GitHub bringt Tesseract gar nicht mit
   (am 18.12.2026 im Readme des Runner-Abbilds geprueft). Die Datei liegt gebaut und
   mit sha256 festgenagelt im Baum, ist aber **nicht** in `manifest.stage_b.json`
-  eingetragen: ein Eintrag wuerde
-  `tests/test_zoo_class_proof.py::test_every_delivered_entry_proves_its_class_through_its_own_channels`
-  rot machen, weil dieser Test `refused == ()` verlangt. Der Eintrag gehoert
-  nachgezogen, sobald `tesseract-ocr` samt `tesseract-ocr-deu` in der Pruefstufe
+  eingetragen.
+- **Warum kein Eintrag, nachgemessen am 18.12.2026 nach dem Bau (nicht vermutet):** mit
+  einem Eintrag laufen genau zwei Faelle rot, beide an derselben Ursache. `probe` gibt
+  auf der fertigen Datei `missing = ['cropped_margin']` und
+  `refused = ['tesseract is not available, so this channel gives no verdict']` zurueck.
+  Rot werden dadurch
+  `tests/test_zoo_class_proof.py::test_every_delivered_entry_proves_its_class_through_its_own_channels[docx_cropped_image]`
+  an `assert sorted(result.missing) == []` (Zeile 877, danach stuende `refused == ()`
+  an) und
+  `tests/test_zoo_stage_b.py::test_every_frozen_class_proves_itself_through_its_own_channels[docx_cropped_image]`
+  an `assert sorted(result.missing) == []` (Zeile 209). Ohne den Eintrag ist der ganze
+  Satz gruen. Die aeltere Lesart "Z07 ist nicht baubar" ist damit ueberholt: die Klasse
+  ist gebaut, nur ihr Nachweis ist auf diesem Rechner nicht zu fuehren. Der Eintrag
+  gehoert nachgezogen, sobald `tesseract-ocr` samt `tesseract-ocr-deu` in der Pruefstufe
   steht (Plan 04-18) oder der Eintragstest Verweigerungen als Containerfall behandelt.
 - **Ursache in der Wirklichkeit:** Zuschneiden in Word loescht keine Pixel. Wer eine
   Adresse aus einem Scan "wegschneidet", liefert sie im Paket vollstaendig mit.
@@ -325,9 +343,9 @@ als Nothing. Kein Handgriff in der Oberflaeche und kein nachgebautes XML.
   "verschiedene Kanarien", und verschieden sind sie, nur nicht trennbar nach Zweig.
   Im Fallback steht zusaetzlich `o:gfxdata`, eine base64-kodierte Kopie der Form:
   dort findet eine Rohsuche nichts, was ein eigener Befund fuer Phase 5 ist.
-- **Zweite Grenze, die dieses Laufs:** nicht ausgeliefert, weil Word das Speichern
-  eingestellt hat (siehe "Der Abbruch dieses Laufs"); der Nachweis oben stammt von der
-  um 07:15 gebauten Datei, `probe` fand `choice` und `fallback` in `word/document.xml`.
+- **Ausgeliefert, am eingefrorenen Stand gemessen:** nach der Korrektur der
+  PSObject-Huelle am 18.12.2026 um 18:06 in 5,2 s gebaut. `probe` findet `choice` und
+  `fallback` in `word/document.xml`, `missing` und `refused` leer.
 - **Ursache in der Wirklichkeit:** ein Schwaerzer, der nur den modernen Zweig
   bearbeitet, laesst die Kopie im Fallback stehen, und alte Leser zeigen genau die.
 
@@ -340,10 +358,11 @@ als Nothing. Kein Handgriff in der Oberflaeche und kein nachgebautes XML.
   `word/diagrams/drawing1.xml`.
 - **Gemessen:** beide Teile tragen beide Marker, weil Word den Knotentext in den
   Zeichnungszwischenspeicher spiegelt. Die Datei bringt ausserdem `layout1.xml`,
-  `quickStyle1.xml` und `colors1.xml` mit (Messung an einer um 07:14 gebauten Datei,
-  `probe` fand `diagram_data` und `diagram_drawing` in `data1.xml`).
-- **Grenze dieses Laufs:** nicht ausgeliefert, weil Word das Speichern eingestellt hat
-  (siehe "Der Abbruch dieses Laufs").
+  `quickStyle1.xml` und `colors1.xml` mit.
+- **Ausgeliefert, am eingefrorenen Stand gemessen:** am 18.12.2026 um 18:06 in 4,3 s
+  gebaut. `probe` findet beide Marker und nennt als Fundort `data1.xml`, weil der Kanal
+  beim ersten Treffer aufhoert; eine Suche Mitglied fuer Mitglied belegt, dass **beide**
+  Marker in `data1.xml` **und** in `drawing1.xml` stehen. `missing` und `refused` leer.
 - **Ursache in der Wirklichkeit:** Organigramme tragen Namen, und der Text steckt
   zweimal im Paket, nie im Hauptteil.
 
@@ -358,9 +377,9 @@ als Nothing. Kein Handgriff in der Oberflaeche und kein nachgebautes XML.
 - **Nachweis:** `zip_member_raw` auf `word/charts/chart1.xml`, rekursiv in
   `word/embeddings/*.xlsx`. Gemessen: `chart_xml` steht in `chart1.xml`,
   `embedded_xlsx` in `word/embeddings/Microsoft_Excel_Worksheet.xlsx!xl/sharedStrings.xml`.
-- **Grenze dieses Laufs:** nicht ausgeliefert, weil Word das Speichern eingestellt hat
-  (siehe "Der Abbruch dieses Laufs"); der Nachweis oben stammt von der um 07:14
-  gebauten Datei.
+- **Ausgeliefert, am eingefrorenen Stand gemessen:** am 18.12.2026 um 18:06 in 9,8 s
+  gebaut, die langsamste Klasse des Satzes, weil Excel dafuer startet. `missing` und
+  `refused` leer.
 - **Ursache in der Wirklichkeit:** das Diagramm zeigt nur die Rubriken, die
   eingebettete Arbeitsmappe traegt die ganze Tabelle, oft mit Rohdaten.
 
@@ -372,10 +391,10 @@ als Nothing. Kein Handgriff in der Oberflaeche und kein nachgebautes XML.
   `bound_control` traegt, `XMLMapping.SetMapping` auf `/zoo/leak`; `IsMapped` wird
   zurueckgelesen und ein nicht gebundenes Element ist ein Abbruch.
 - **Nachweis:** `zip_member_raw` auf `customXml/item1.xml` und `word/document.xml`.
-  Gemessen: der gebundene Wert steht in beiden Teilen, der Titel nur im Hauptteil.
-- **Grenze dieses Laufs:** nicht ausgeliefert, weil Word das Speichern eingestellt hat
-  (siehe "Der Abbruch dieses Laufs"); der Nachweis oben stammt von der um 07:15
-  gebauten Datei.
+  Gemessen am eingefrorenen Stand: der gebundene Wert steht in `word/document.xml`
+  **und** in `customXml/item1.xml`, der Titel nur im Hauptteil.
+- **Ausgeliefert, am eingefrorenen Stand gemessen:** am 18.12.2026 um 18:06 in 5,2 s
+  gebaut. `missing` und `refused` leer.
 - **Ursache in der Wirklichkeit:** wer nur den Hauptteil schwaerzt, laesst die
   gebundenen Daten stehen; beim naechsten Oeffnen traegt Word sie wieder ein.
 
@@ -385,10 +404,10 @@ als Nothing. Kein Handgriff in der Oberflaeche und kein nachgebautes XML.
 - **Schritte:** Inhaltssteuerelement anlegen, Platzhaltertext auf den Marker setzen
   (siehe die Tabelle der Aufrufformen oben).
 - **Nachweis:** `zip_member_raw` auf `word/glossary/document.xml`. Gemessen: der
-  Platzhalter steht dort als `w:docPart` mit `w:docPartBody`.
-- **Grenze dieses Laufs:** nicht ausgeliefert, weil Word das Speichern eingestellt hat
-  (siehe "Der Abbruch dieses Laufs"); der Nachweis oben stammt von der um 07:28
-  gebauten Datei.
+  Platzhalter steht dort als `w:docPart` mit `w:docPartBody`; am eingefrorenen Stand
+  steht er zusaetzlich im Hauptteil, weil das Steuerelement im Dokument stehen bleibt.
+- **Ausgeliefert, am eingefrorenen Stand gemessen:** am 18.12.2026 um 18:06 in 3,9 s
+  gebaut, die schnellste Klasse des Satzes. `missing` und `refused` leer.
 - **Verworfener Weg:** ein Baustein ueber eine Vorlage (`Template.BuildingBlockEntries.Add`)
   landet zwar in der `.dotx`, aber `SaveAs2` nach `.docx` laesst den Glossarteil
   fallen (gemessen). `BuildingBlock.Value` auf dem Standardplatzhalter weist Word mit
@@ -406,10 +425,11 @@ als Nothing. Kein Handgriff in der Oberflaeche und kein nachgebautes XML.
 - **Nachweis:** `zip_member_raw` auf `word/header1.xml` bis `header3.xml`. Gemessen:
   `header1.xml` traegt die gerade Seite, `header2.xml` die ungerade,
   `header3.xml` die erste; die Nummerierung folgt der Reihenfolge des Schreibens, nicht
-  der Bedeutung, deshalb nennt der Vertrag alle drei Teile und keiner einzeln.
-- **Grenze dieses Laufs:** nicht ausgeliefert, weil Word das Speichern eingestellt hat
-  (siehe "Der Abbruch dieses Laufs"); der Nachweis oben stammt von der um 07:15
-  gebauten Datei.
+  der Bedeutung, deshalb nennt der Vertrag alle drei Teile und keiner einzeln. Am
+  eingefrorenen Stand nachgemessen: `header_first` in `header3.xml`, `header_even` in
+  `header1.xml`, `header_odd` in `header2.xml`, jeder Marker in genau einem Teil.
+- **Ausgeliefert, am eingefrorenen Stand gemessen:** am 18.12.2026 um 18:06 in 4,1 s
+  gebaut. `missing` und `refused` leer.
 - **Ursache in der Wirklichkeit:** nur eine der drei Kopfzeilen ist auf Seite 1
   sichtbar; die beiden anderen stehen trotzdem im Paket.
 
@@ -421,9 +441,10 @@ als Nothing. Kein Handgriff in der Oberflaeche und kein nachgebautes XML.
   setzen kann); eine eigene Eigenschaft `ZooClass` mit dem Wert `Z17` erzwingt
   `docProps/custom.xml`, traegt aber selbst keinen Kanarienwert.
 - **Nachweis:** `zip_member_raw` auf `docProps/core.xml`, `app.xml` und `custom.xml`.
-  Gemessen: alle drei Marker stehen in `core.xml`.
-- **Grenze dieses Laufs:** nicht ausgeliefert, weil Word das Speichern eingestellt hat
-  (siehe "Der Abbruch dieses Laufs"); der Nachweis oben stammt von der um 07:28
-  gebauten Datei.
+  Gemessen am eingefrorenen Stand: alle drei Marker stehen in `core.xml`, und weder
+  `app.xml` noch `custom.xml` traegt einen davon. Der Vertrag nennt die drei Teile
+  trotzdem, weil Word die Verteilung je Eigenschaft selbst waehlt.
+- **Ausgeliefert, am eingefrorenen Stand gemessen:** am 18.12.2026 um 18:06 in 4,1 s
+  gebaut. `missing` und `refused` leer.
 - **Ursache in der Wirklichkeit:** der Autor eines Vermerks ist die haeufigste
   Nebenwirkung einer Herausgabe, und keine Druckansicht zeigt ihn.
