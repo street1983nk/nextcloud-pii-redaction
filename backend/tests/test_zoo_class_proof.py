@@ -47,6 +47,7 @@ from tests.zoo_markers import classes, fingerprint, marker
 THIS_FILE = Path(__file__)
 ZOO = REPO_ROOT / "ci" / "zoo"
 PROOF = ZOO / "proof.py"
+BUILDER = REPO_ROOT / "ci" / "make_index_fixtures.py"
 FRAGMENTS = "manifest.*.json"
 # Where the files of stage A stand in CI; the fragments name them relative to it (plan 04-10).
 ZOO_ENV = "PII_ZOO"
@@ -149,10 +150,9 @@ def wrapped(text: str) -> str:
     return f"{XML_HEAD}<w:document {W_NS}><w:body><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:body></w:document>"
 
 
-def split_runs(text: str) -> str:
-    """The same text, with a spell check mark between every two letters (pitfall 3)."""
-    runs = "".join(f'<w:r><w:t>{char}</w:t></w:r><w:proofErr w:type="spellStart"/>' for char in text)
-    return f"{XML_HEAD}<w:document {W_NS}><w:body><w:p>{runs}</w:p></w:body></w:document>"
+def torn(text: str) -> str:
+    """The same text in one run per letter, with a spell check mark in between (pitfall 3)."""
+    return "".join(f'<w:p><w:r><w:t>{char}</w:t></w:r><w:proofErr w:type="spellStart"/></w:p>' for char in text)
 
 
 def zipped(parts: list[tuple[str, str | bytes]]) -> bytes:
@@ -202,10 +202,7 @@ def textbox_docx() -> bytes:
     body = (
         f"{XML_HEAD}<w:document {W_NS}><w:body><w:p><w:r>"
         f"<w:t>{marker('docx_textbox_fallback', 'fallback')}</w:t></w:r></w:p>"
-        + "".join(
-            f'<w:p><w:r><w:t>{char}</w:t></w:r><w:proofErr w:type="spellStart"/></w:p>'
-            for char in marker("docx_textbox_fallback", "choice")
-        )
+        + torn(marker("docx_textbox_fallback", "choice"))
         + "</w:body></w:document>"
     )
     return zipped([("word/document.xml", body)])
@@ -295,13 +292,19 @@ def neutral_odt() -> bytes:
     )
 
 
+# The word the block letter case of phase 3 carries in front of its marker; the container
+# measurement of 03-15 read it with no edit at all, so the stroke font is proved readable.
+BITMAP_WORD = "MERKZEICHEN "
+
+
 def stroke_image(text: str) -> tuple[int, int, bytes]:
     """Pixels of the text in the stroke font of phase 3: no font of the system is needed."""
     return builder().block_pixels(text)
 
 
 def png_of(text: str) -> bytes:
-    width, height, pixels = stroke_image(text)
+    """A grey PNG of the text in the stroke font, with the word phase 3 measured in front of it."""
+    width, height, pixels = stroke_image(f"{BITMAP_WORD}{text}")
     return builder()._png(width, height, pixels)
 
 
@@ -505,11 +508,15 @@ def test_zip_member_raw_refuses_what_is_no_container_at_all() -> None:
 
 
 def test_the_channel_of_a_docx_class_finds_nothing_in_the_neutral_package() -> None:
-    chart = proof().probe(classes()["docx_chart_cache"], neutral_docx())
-    textbox = proof().probe(classes()["docx_textbox_fallback"], neutral_docx())
+    blob = neutral_docx()
+    chart = proof().probe(classes()["docx_chart_cache"], blob)
+    textbox = proof().probe(classes()["docx_textbox_fallback"], blob)
+    neutral = proof().probe(classes()["neutral_docx"], blob)
 
     assert sorted(chart.found) == []
     assert sorted(textbox.found) == []
+    # Positive control: the counterpart really was built and really carries a canary of its own.
+    assert sorted(neutral.found) == ["body_text"]
 
 
 # -- odf_content_raw ---------------------------------------------------------------------------
@@ -523,7 +530,7 @@ def test_odf_content_raw_finds_both_branches_and_the_hidden_paragraph() -> None:
 
 
 def test_odf_content_raw_reads_meta_xml_as_well() -> None:
-    result = proof().probe(classes()["odt_meta_thumbnail"], meta_odt(png_of("MERKZEICHEN")))
+    result = proof().probe(classes()["odt_meta_thumbnail"], meta_odt(png_of("VORSCHAU OHNE MARKER")))
 
     assert "meta_creator" in result.found
     assert result.where["meta_creator"] == "odf_content_raw:meta.xml"
@@ -567,10 +574,13 @@ def test_the_raw_stream_channel_finds_nothing_in_the_neutral_pdf() -> None:
     blob = neutral_pdf()
     plain = proof().probe(classes()["pdf_struct_plain"], blob)
     encrypted = proof().probe(classes()["pdf_struct_encrypted"], blob)
+    neutral = proof().probe(classes()["neutral_pdf"], blob)
 
     assert sorted(plain.found) == []
     assert sorted(encrypted.found) == []
     assert "decrypted" not in encrypted.flags
+    # Positive control: the counterpart really was built and really carries a canary of its own.
+    assert sorted(neutral.found) == ["body_text"]
 
 
 # -- pdf_structure -----------------------------------------------------------------------------
@@ -678,13 +688,14 @@ def test_the_image_of_a_package_member_is_pulled_out_and_its_marker_is_no_raw_hi
     value = marker("docx_cropped_image", "cropped_margin")
     blob = image_docx(png_of(value))
 
-    images = module.images(blob, ["word/media/image1.png"])
-    raw = module.raw_hit(blob, value)
-    control = module.raw_hit(image_docx(wrapped(value).encode()), value)
+    pulled = module.images(blob, ["word/media/image1.png"])
+    picture = module.raw_hit(pulled[0].data, value) if pulled else None
+    control = module.raw_hit(wrapped(value).encode(), value)
 
-    assert [(image.name, image.kind) for image in images] == [("word/media/image1.png", "png")]
-    # The marker stands as pixels only: a raw search must not find it, and the search is not blind.
-    assert raw == (False, False)
+    assert [(image.name, image.kind) for image in pulled] == [("word/media/image1.png", "png")]
+    # The marker stands in the image as pixels only: the raw search must not find it there.
+    assert picture == (False, False)
+    # Positive control of the same search on the same kind of text: it is not blind.
     assert control == (True, False)
 
 
@@ -703,7 +714,7 @@ def test_a_missing_tesseract_is_a_refusal_and_never_a_silent_no_marker(monkeypat
     module = proof()
     monkeypatch.setattr(module, "TESSERACT", "tesseract-not-here-04-07")
 
-    result = module.probe(classes()["docx_cropped_image"], image_docx(png_of("MERKZEICHEN")))
+    result = module.probe(classes()["docx_cropped_image"], image_docx(png_of("VORSCHAU OHNE MARKER")))
 
     assert any("tesseract" in reason for reason in result.refused)
     assert sorted(result.found) == []
@@ -715,11 +726,24 @@ def test_an_entry_without_an_image_says_so_instead_of_reporting_a_clean_file() -
     assert any("image" in reason for reason in result.refused)
 
 
+def in_the_image() -> ModuleType:
+    """The channel module inside the test image; it fails loudly when nothing mounted ci/.
+
+    The test stage of the image carries no ci/ of its own (see tests/conftest.py).
+    sandbox.yml has to mount the folder for the two OCR cases, and plan 04-18 is
+    the one that does it; until then this says so by name instead of skipping.
+    """
+    missing = [path.name for path in (PROOF, BUILDER) if not path.is_file()]
+    if missing:
+        pytest.fail(f"{', '.join(missing)} is not in this image: sandbox.yml has to mount ci/ (plan 04-18)")
+    return proof()
+
+
 @pytest.mark.container
 def test_tesseract_reads_the_marker_out_of_the_pulled_image() -> None:
     value = marker("docx_cropped_image", "cropped_margin")
 
-    result = proof().probe(classes()["docx_cropped_image"], image_docx(png_of(value)))
+    result = in_the_image().probe(classes()["docx_cropped_image"], image_docx(png_of(value)))
 
     assert sorted(result.found) == ["cropped_margin"]
     assert result.where["cropped_margin"] == "embedded_image_ocr:word/media/image1.png"
@@ -727,7 +751,7 @@ def test_tesseract_reads_the_marker_out_of_the_pulled_image() -> None:
 
 @pytest.mark.container
 def test_tesseract_reads_no_marker_out_of_the_neutral_image() -> None:
-    result = proof().probe(classes()["docx_cropped_image"], image_docx(png_of("MERKZEICHEN")))
+    result = in_the_image().probe(classes()["docx_cropped_image"], image_docx(png_of("VORSCHAU OHNE MARKER")))
 
     assert sorted(result.found) == []
     assert result.refused == ()
@@ -806,7 +830,23 @@ def delivered() -> dict[str, Path]:
     return files
 
 
-@pytest.mark.parametrize("key", sorted(classes()))
+def table_keys(*, with_counterpart: bool = False) -> list[str]:
+    """The keys of the table for the parametrisation, read at import of this module.
+
+    The test stage of the image carries tests/ and nothing beside it, and pytest
+    imports every module before -m deselects (plan 02-12,
+    tests/test_collection_reads_no_files.py). A table that is not in the image is
+    therefore an empty parametrisation here and never an import error; that it is
+    there in the repository is held by the tests above, which read it when they run.
+    """
+    try:
+        table = classes()
+    except OSError:
+        return []
+    return sorted(key for key, entry in table.items() if entry["counterpart"] or not with_counterpart)
+
+
+@pytest.mark.parametrize("key", table_keys())
 def test_every_delivered_entry_proves_its_class_through_its_own_channels(key: str) -> None:
     entry = classes()[key]
     files = delivered()
@@ -822,7 +862,7 @@ def test_every_delivered_entry_proves_its_class_through_its_own_channels(key: st
     assert result.refused == ()
 
 
-@pytest.mark.parametrize("key", sorted(key for key, entry in classes().items() if entry["counterpart"]))
+@pytest.mark.parametrize("key", table_keys(with_counterpart=True))
 def test_the_channels_of_every_delivered_class_find_nothing_in_its_counterpart(key: str) -> None:
     entry = classes()[key]
     files = delivered()

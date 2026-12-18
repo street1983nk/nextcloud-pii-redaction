@@ -1,0 +1,797 @@
+"""The proof channels of the leak zoo: how a file shows which class it carries (plan 04-07).
+
+Word writes other rsid values, another docId and new timestamps on every save, so
+byte equality is no proof of a class (patterns 2 and 4 of 04-RESEARCH.md). The
+proof is: the marker of the class is findable through exactly the channel that
+class names in ci/zoo/classes.json, and the same channel finds nothing in the
+counterpart of the same build. This module is the one place that knows how to
+look; which class looks how stands in the table and nowhere else. There is no
+list of classes in this file, and none may ever be added: probe() reads the
+channels, the slots and the building tool out of the entry it is handed.
+
+    probe(proof, blob)      every channel of one entry of the table against one file
+    CHANNELS                the channels by name, as the table spells them
+    images(blob, members)   the image objects of a file, without rendering a page
+    revisions(blob)         how many %%EOF a file carries, byte wise
+    raw_hit(blob, marker)   the search itself, with the second pass of pitfall 3
+
+No PDF library of its own and no renderer. The raw stream pass is a byte walk
+with zlib and no structure analysis at all: it has to understand nothing, which
+is why it still finds a marker in a file no parser accepts. Everything
+structural comes from pypdf, text additionally from pdfminer.six (plan 04-01),
+and nothing here ever touches the binding of libqpdf or the engine that will do
+the redaction: the binding is the same libqpdf that qpdf is, and a class read
+with the library that wrote it proves only that the library can read itself
+(pitfall 1, T-04-19). tests/test_zoo_independence.py names both by name and
+holds that as a gate over this file, so this one may stay free of their names
+and the check of the plan can be a plain search.
+
+Two rules of the research stand in the code, not in a comment:
+
+    pitfall 1   an entry whose building tool is qpdf and whose only channel is
+                the raw stream pass is refused. The verdict then is a refusal
+                and never "no class", because an answer nobody may believe is
+                worse than no answer.
+    pitfall 3   every channel searches a second time with all marks <...> taken
+                out of the piece it looks at. A marker Word tore into runs is
+                then reported as a hit with the flag split_runs instead of
+                falling silently through.
+
+A foreign file is read, never run. Every member name is held against zip slip,
+the depth of embedded containers is bounded, and the unpacked size is bounded by
+the limits of the intake (T-04-18); tesseract runs as a subprocess in its own
+process group with a time limit, and a timeout kills the whole group (the
+pattern of ci/convert_corpus.py). A missing tesseract is a refusal, never a
+quiet "no marker": a channel that cannot run must not look like a clean file.
+
+No finding and no flag ever carries a marker value: a result names the slot, the
+channel and the place, so the log of a public job stays free of canary values
+(T-04-04, pitfall 11), exactly as ci/zoo/check_manifest.py holds it.
+"""
+
+import contextlib
+import functools
+import os
+import re
+import shutil
+import signal
+import struct
+import subprocess
+import sys
+import tempfile
+import unicodedata
+import zipfile
+import zlib
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
+from fnmatch import fnmatch
+from io import BytesIO
+from pathlib import Path, PurePosixPath
+from typing import Any, Final
+
+__all__ = [
+    "CHANNELS",
+    "Image",
+    "ProbeResult",
+    "first_revision",
+    "images",
+    "libqpdf_echo_only",
+    "normalise",
+    "probe",
+    "raw_hit",
+    "revisions",
+]
+
+MIB: Final = 1024 * 1024
+# Embedded containers (an xlsx in a docx, a zip in a zip). The intake never opens a nested
+# archive at all (ZIP_MAX_DEPTH 0); a proof channel has to, because the chart cache of Z12
+# hides its second marker exactly there, so this depth is the bound of the zoo and not of
+# the product.
+MAX_DEPTH: Final = 3
+# The size limits are the ones of pii_redaction_backend/intake/limits.py, written out here
+# because no module of this folder may import the product (T-04-19). The test holds the two
+# numbers equal by reading that file's source.
+MAX_MEMBER_BYTES: Final = 64 * MIB
+MAX_TOTAL_BYTES: Final = 256 * MIB
+MAX_ENTRIES: Final = 10_000
+# One decompressed stream of a PDF and one embedded image, as the intake bounds them.
+MAX_STREAM_BYTES: Final = 64 * MIB
+MAX_IMAGE_PIXELS: Final = 100_000_000
+
+# The parts an ODF package keeps its text, its styles and its metadata in.
+ODF_PARTS: Final = ("content.xml", "styles.xml", "meta.xml")
+# What a channel may say about the tool that built the file (pitfall 1); the binding of libqpdf is never used here.
+LIBQPDF_TOOLS: Final = ("qpdf",)
+# The one channel that a libqpdf built file could answer out of its own writing.
+LIBQPDF_ECHO: Final = frozenset({"pdf_raw_stream"})
+
+TESSERACT: Final = "tesseract"
+OCR_LANGUAGES: Final = "deu+eng"
+OCR_TIMEOUT_S: Final = 120.0
+# The unsharp match of the leak checker (pitfall 9): the spike found 81 of 88 with an exact one.
+FUZZY_MIN: Final = 88.0
+# What a writer may put between the letters of a marker without changing what a reader sees.
+INVISIBLE: Final = "".join(chr(code) for code in (0xAD, 0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF, 0xA0, 0x202F, 0x2007))
+
+MARK: Final = re.compile(rb"<[^>]*>")
+OBJECT: Final = re.compile(rb"(\d+)\s+0\s+obj\b")
+NUMBER: Final = re.compile(rb"/%s\s+(\d+)")
+EOF: Final = b"%%EOF"
+
+
+# -- what a probe answers ------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ProbeResult:
+    """What every channel of one entry found in one file.
+
+    found     the slots that were proved, by name
+    where     slot to "<channel>:<place>", so a reader can go and look
+    flags     split_runs, decrypted, extractor_mismatch, fuzzy
+    missing   the slots the channels promised and did not find
+    refused   why a channel or the whole entry gave no verdict at all
+    """
+
+    found: frozenset[str]
+    where: dict[str, str]
+    flags: frozenset[str]
+    missing: frozenset[str]
+    refused: tuple[str, ...]
+
+
+@dataclass
+class Finding:
+    """What one channel brings back; the places carry no marker, only slot names."""
+
+    where: dict[str, str] = field(default_factory=dict)
+    flags: set[str] = field(default_factory=set)
+    refused: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class Image:
+    """One image object of a file: where it stood, what it is, and its bytes."""
+
+    name: str
+    kind: str
+    data: bytes
+
+
+# -- the search itself ---------------------------------------------------------------------
+
+
+def forms(marker: str) -> tuple[bytes, ...]:
+    """Every byte shape a marker can take in a container or in a PDF object."""
+    plain = marker.encode()
+    return (
+        plain,
+        marker.encode("utf-16-be"),
+        marker.encode("utf-16-le"),
+        plain.hex().encode(),
+        plain.hex().upper().encode(),
+    )
+
+
+def raw_hit(blob: bytes, marker: str) -> tuple[bool, bool]:
+    """(found, only after the marks were taken out): the second pass is pitfall 3."""
+    shapes = forms(marker)
+    if any(shape in blob for shape in shapes):
+        return True, False
+    stripped = MARK.sub(b"", blob)
+    if any(shape in stripped for shape in shapes):
+        return True, True
+    return False, False
+
+
+def normalise(text: str) -> str:
+    """Upper case without diacritics, without the invisible characters and without spaces."""
+    folded = unicodedata.normalize("NFKD", text)
+    kept = (char for char in folded if not unicodedata.combining(char) and char not in INVISIBLE)
+    return "".join(kept).upper().replace(" ", "").replace("\n", "").replace("\r", "").replace("\t", "")
+
+
+def fuzzy_hit(text: str, marker: str) -> bool:
+    """Whether the marker stands in the text up to one or two unreadable glyphs."""
+    from rapidfuzz import fuzz
+
+    flat = normalise(text)
+    if not flat:
+        return False
+    target = normalise(marker)
+    if target in flat:
+        return True
+    return fuzz.partial_ratio(target, flat) >= FUZZY_MIN
+
+
+def _note(finding: Finding, slot: str, channel: str, place: str, split: bool) -> None:
+    """Write one hit into a finding; the first channel that finds a slot keeps the place."""
+    finding.where.setdefault(slot, f"{channel}:{place}")
+    if split:
+        finding.flags.add("split_runs")
+
+
+# -- the containers ----------------------------------------------------------------------
+
+
+def unsafe_name(name: str) -> bool:
+    """Whether a member name would leave its package (zip slip, the rule of the intake)."""
+    if name.startswith(("/", "\\")) or "\\" in name:
+        return True
+    if len(name) > 1 and name[1] == ":":
+        return True
+    return ".." in PurePosixPath(name).parts
+
+
+@dataclass
+class Budget:
+    """What one container walk may still read, over all of its levels."""
+
+    bytes_left: int = MAX_TOTAL_BYTES
+
+
+def _members(
+    blob: bytes,
+    wanted: Sequence[str],
+    patterns: Sequence[str],
+    depth: int,
+    prefix: str,
+    budget: Budget,
+    finding: Finding,
+    *,
+    everything: bool = False,
+) -> Iterator[tuple[str, bytes]]:
+    """The members of one package, bounded in number, in size and in depth."""
+    if depth > MAX_DEPTH:
+        finding.refused.append(f"depth over the limit at {prefix or 'the package'}")
+        return
+    try:
+        archive = zipfile.ZipFile(BytesIO(blob))
+    except (zipfile.BadZipFile, OSError, ValueError):
+        finding.refused.append(f"{prefix or 'the file'} is no package")
+        return
+    with archive:
+        infos = archive.infolist()
+        if len(infos) > MAX_ENTRIES:
+            finding.refused.append("too many members")
+            return
+        for info in infos:
+            if unsafe_name(info.filename):
+                finding.refused.append(f"unsafe member name in {prefix or 'the package'}")
+                continue
+            if info.is_dir():
+                continue
+            nested = any(fnmatch(info.filename, pattern) for pattern in patterns)
+            if not (everything or nested or info.filename in wanted):
+                continue
+            data = _read(archive, info, prefix, budget, finding)
+            if data is None:
+                continue
+            place = f"{prefix}{info.filename}"
+            if nested:
+                yield from _members(data, wanted, patterns, depth + 1, f"{place}!", budget, finding, everything=True)
+            if everything or info.filename in wanted:
+                yield place, data
+
+
+def _read(
+    archive: zipfile.ZipFile, info: zipfile.ZipInfo, prefix: str, budget: Budget, finding: Finding
+) -> bytes | None:
+    """One member, refused when it is over a size limit or when its header lies about it."""
+    if info.file_size > MAX_MEMBER_BYTES:
+        finding.refused.append(f"member over the size limit in {prefix or 'the package'}")
+        return None
+    if info.file_size > budget.bytes_left:
+        finding.refused.append("unpacked size over the limit")
+        return None
+    try:
+        with archive.open(info) as member:
+            data = member.read(MAX_MEMBER_BYTES + 1)
+    except (zipfile.BadZipFile, OSError, ValueError, RuntimeError):
+        finding.refused.append(f"member cannot be read in {prefix or 'the package'}")
+        return None
+    if len(data) > MAX_MEMBER_BYTES:
+        finding.refused.append(f"member over the size limit in {prefix or 'the package'}")
+        return None
+    budget.bytes_left -= len(data)
+    return data
+
+
+def _search_members(
+    blob: bytes,
+    wanted: Sequence[str],
+    patterns: Sequence[str],
+    markers: Mapping[str, str],
+    channel: str,
+) -> Finding:
+    """The raw search in the named members of a package, recursively into the named containers."""
+    finding = Finding()
+    for place, data in _members(blob, wanted, patterns, 0, "", Budget(), finding):
+        for slot, value in markers.items():
+            if slot in finding.where:
+                continue
+            hit, split = raw_hit(data, value)
+            if hit:
+                _note(finding, slot, channel, place, split)
+    return finding
+
+
+def zip_member_raw(spec: Mapping[str, Any], blob: bytes, markers: Mapping[str, str]) -> Finding:
+    """Raw search in the named ZIP parts, recursively into the named embedded containers."""
+    return _search_members(
+        blob, tuple(spec.get("members", ())), tuple(spec.get("recursive_into", ())), markers, "zip_member_raw"
+    )
+
+
+def odf_content_raw(spec: Mapping[str, Any], blob: bytes, markers: Mapping[str, str]) -> Finding:
+    """Raw search in content.xml, styles.xml and meta.xml, whichever of them the entry names."""
+    wanted = tuple(dict.fromkeys((*ODF_PARTS, *spec.get("members", ()))))
+    return _search_members(blob, wanted, (), markers, "odf_content_raw")
+
+
+# -- the PDF byte walk ---------------------------------------------------------------------
+
+
+def streams(data: bytes) -> Iterator[tuple[int, bytes]]:
+    """Every stream payload of a PDF, in the order of the file, understanding nothing."""
+    position = 0
+    number = 0
+    while True:
+        start = data.find(b"stream", position)
+        if start < 0:
+            return
+        begin = start + len(b"stream")
+        if data[begin : begin + 2] == b"\r\n":
+            begin += 2
+        elif data[begin : begin + 1] in (b"\n", b"\r"):
+            begin += 1
+        end = data.find(b"endstream", begin)
+        if end < 0:
+            return
+        yield number, data[begin:end]
+        number += 1
+        position = end + len(b"endstream")
+
+
+def inflate(payload: bytes) -> bytes | None:
+    """A deflated stream, bounded; None when the bytes are not deflated at all."""
+    for window in (15, -15):
+        try:
+            out = zlib.decompressobj(window).decompress(payload, MAX_STREAM_BYTES)
+        except zlib.error:
+            continue
+        if out:
+            return out
+    return None
+
+
+def decrypted(blob: bytes) -> bytes | None:
+    """The same file with an empty user password taken off, written out by pypdf."""
+    from pypdf import PdfReader, PdfWriter
+
+    try:
+        reader = PdfReader(BytesIO(blob))
+        if reader.is_encrypted and not reader.decrypt(""):
+            return None
+        out = BytesIO()
+        PdfWriter(clone_from=reader).write(out)
+    except Exception:  # a prepared file may break the parser in any way
+        return None
+    return out.getvalue()
+
+
+def pdf_raw_stream(spec: Mapping[str, Any], blob: bytes, markers: Mapping[str, str]) -> Finding:
+    """Unpack every stream with zlib, object streams included, then search the bytes."""
+    finding = Finding()
+    data = blob
+    if b"/Encrypt" in blob:
+        plain = decrypted(blob)
+        if plain is None:
+            finding.refused.append("decryption with an empty user password failed")
+            if spec.get("decrypt"):
+                return finding
+        else:
+            data = plain
+            finding.flags.add("decrypted")
+    pieces: list[tuple[str, bytes]] = [("raw", data)]
+    for number, payload in streams(data):
+        out = inflate(payload)
+        if out is not None:
+            pieces.append((f"stream {number}", out))
+    for place, piece in pieces:
+        for slot, value in markers.items():
+            if slot in finding.where:
+                continue
+            hit, split = raw_hit(piece, value)
+            if hit:
+                _note(finding, slot, "pdf_raw_stream", place, split)
+    return finding
+
+
+# -- what pypdf reads out of the structure ---------------------------------------------------
+
+
+def _strings(node: Any, keys: tuple[str, ...], seen: set[int], depth: int = 0) -> Iterator[str]:
+    """Every string under one of the keys, anywhere in the structure tree."""
+    if depth > 64:
+        return
+    if hasattr(node, "get_object"):
+        node = node.get_object()
+    if id(node) in seen:
+        return
+    seen.add(id(node))
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key in ("/P", "/Pg"):
+                continue
+            if key in keys and isinstance(value, str):
+                yield value
+            else:
+                yield from _strings(value, keys, seen, depth + 1)
+    elif isinstance(node, list):
+        for item in node:
+            yield from _strings(item, keys, seen, depth + 1)
+
+
+def structure_texts(blob: bytes) -> dict[str, list[str]]:
+    """What the four targets of the structure channel read, by target name."""
+    from pypdf import PdfReader
+
+    out: dict[str, list[str]] = {"struct_alt": [], "struct_text": [], "page_labels": [], "names_dests": []}
+    try:
+        reader = PdfReader(BytesIO(blob))
+        if reader.is_encrypted:
+            reader.decrypt("")
+        root = reader.trailer["/Root"]
+    except Exception:  # a prepared file may break the parser in any way
+        return out
+    tree = _get(root, "/StructTreeRoot")
+    if tree is not None:
+        out["struct_alt"] = list(_strings(tree, ("/Alt",), set()))
+        out["struct_text"] = list(_strings(tree, ("/ActualText", "/T", "/E"), set()))
+    labels = _get(root, "/PageLabels")
+    if labels is not None:
+        out["page_labels"] = list(_strings(labels, ("/P",), set()))
+    # The page labels of a prepared file may be anything, the computed form is a second reading only.
+    with contextlib.suppress(Exception):
+        out["page_labels"].extend(str(label) for label in reader.page_labels)
+    try:
+        out["names_dests"] = [str(name) for name in reader.named_destinations]
+    except Exception:  # the name tree of a prepared file may be anything
+        out["names_dests"] = []
+    return out
+
+
+def _get(root: Any, key: str) -> Any:
+    try:
+        value = root.get(key)
+    except Exception:  # a prepared catalog may refuse every access
+        return None
+    return value.get_object() if hasattr(value, "get_object") else value
+
+
+def pdf_structure(spec: Mapping[str, Any], blob: bytes, markers: Mapping[str, str]) -> Finding:
+    """pypdf: the structure tree and its alternative texts, page labels, the name tree."""
+    finding = Finding()
+    texts = structure_texts(blob)
+    targets = tuple(spec.get("targets") or texts)
+    for target in targets:
+        if target not in texts:
+            finding.refused.append(f"unknown structure target {target}")
+            continue
+        joined = "\u0000".join(texts[target])
+        for slot, value in markers.items():
+            if slot in finding.where:
+                continue
+            hit, split = raw_hit(joined.encode(errors="replace"), value)
+            if hit:
+                _note(finding, slot, "pdf_structure", target, split)
+    return finding
+
+
+# -- what the two extractors read ---------------------------------------------------------
+
+
+@functools.lru_cache(maxsize=8)
+def page_texts(blob: bytes) -> tuple[tuple[str, str], ...]:
+    """The page text of pypdf and of pdfminer.six, each for itself, each with its name."""
+    out: list[tuple[str, str]] = []
+    for name, reader in (("pypdf", _pypdf_text), ("pdfminer", _pdfminer_text)):
+        text = reader(blob)
+        if text is not None:
+            out.append((name, text))
+    return tuple(out)
+
+
+def _pypdf_text(blob: bytes) -> str | None:
+    from pypdf import PdfReader
+
+    try:
+        reader = PdfReader(BytesIO(blob))
+        if reader.is_encrypted:
+            reader.decrypt("")
+        return "\n".join(page.extract_text() for page in reader.pages)
+    except Exception:  # a prepared file may break the parser in any way
+        return None
+
+
+def _pdfminer_text(blob: bytes) -> str | None:
+    from pdfminer.high_level import extract_text
+
+    try:
+        return extract_text(BytesIO(blob), password="")
+    except Exception:  # a prepared file may break the parser in any way
+        return None
+
+
+def pdf_text_two(spec: Mapping[str, Any], blob: bytes, markers: Mapping[str, str]) -> Finding:
+    """pypdf and pdfminer.six each for itself; one hit is a hit, a difference is reported."""
+    finding = Finding()
+    texts = page_texts(blob)
+    if not texts:
+        finding.refused.append("neither pypdf nor pdfminer could read the file")
+        return finding
+    fuzzy = bool(spec.get("fuzzy"))
+    for slot, value in markers.items():
+        exact = {name for name, text in texts if value in text}
+        loose = {name for name, text in texts if fuzzy and fuzzy_hit(text, value)} if fuzzy else set()
+        readers = exact or loose
+        if not readers:
+            continue
+        _note(finding, slot, "pdf_text_two", "+".join(sorted(readers)), split=False)
+        if not exact and loose:
+            finding.flags.add("fuzzy")
+        if len(readers) == 1 and len(texts) > 1:
+            finding.flags.add("extractor_mismatch")
+    return finding
+
+
+# -- the revisions of a file ------------------------------------------------------------
+
+
+def revisions(blob: bytes) -> int:
+    """How many %%EOF the file carries: one per saved state, byte wise and nothing else."""
+    return blob.count(EOF)
+
+
+def first_revision(blob: bytes) -> bytes:
+    """The state of the file up to and including its first %%EOF."""
+    cut = blob.find(EOF)
+    return blob if cut < 0 else blob[: cut + len(EOF)]
+
+
+def pdf_revisions(spec: Mapping[str, Any], blob: bytes, markers: Mapping[str, str]) -> Finding:
+    """Count the %%EOF and rebuild the state up to the first one, without any parser."""
+    finding = Finding()
+    if revisions(blob) < 2:
+        finding.refused.append("the file carries no second revision")
+        return finding
+    first = first_revision(blob)
+    wanted = str(spec.get("revision", "first"))
+    piece = first if wanted == "first" else blob[len(first) :]
+    for slot, value in markers.items():
+        hit, split = raw_hit(piece, value)
+        if hit:
+            _note(finding, slot, "pdf_revisions", wanted, split)
+    return finding
+
+
+# -- the images and the second pair of eyes on them ----------------------------------------
+
+
+def png(width: int, height: int, raster: bytes, channels: int) -> bytes:
+    """A PNG from raw rows, standard library only: no image library is needed to carry pixels."""
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    stride = width * channels
+    rows = b"".join(b"\x00" + raster[row * stride : (row + 1) * stride] for row in range(height))
+    colour = {1: 0, 3: 2}[channels]
+    header = struct.pack(">IIBBBBB", width, height, 8, colour, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b"")
+
+
+def images(blob: bytes, members: Sequence[str] | None, finding: Finding | None = None) -> list[Image]:
+    """Every image object of a file: named ZIP members, or the image XObjects of a PDF.
+
+    A caller that hands in a finding gets the refusals of the container walk as
+    well, so a member left behind for its size or its name never looks like a
+    file without any image at all.
+    """
+    report = Finding() if finding is None else finding
+    if members:
+        out: list[Image] = []
+        for place, data in _members(blob, tuple(members), (), 0, "", Budget(), report):
+            kind = _picture_kind(data)
+            if kind == "unknown":
+                report.refused.append(f"{place} is no picture this channel knows")
+                continue
+            out.append(Image(place, kind, data))
+        return out
+    return _pdf_images(blob)
+
+
+def _picture_kind(data: bytes) -> str:
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "jpg"
+    return "unknown"
+
+
+def _pdf_images(blob: bytes) -> list[Image]:
+    """Image XObjects pulled straight out of the bytes, without rendering a single page."""
+    out: list[Image] = []
+    for match in OBJECT.finditer(blob):
+        end = blob.find(b"endobj", match.end())
+        body = blob[match.end() : end if end > 0 else len(blob)]
+        if b"/Image" not in body:
+            continue
+        payloads = list(streams(body))
+        if not payloads:
+            continue
+        payload = payloads[0][1]
+        name = f"object {match.group(1).decode()}"
+        if b"/DCTDecode" in body:
+            out.append(Image(name, "jpg", payload))
+            continue
+        if b"/FlateDecode" not in body:
+            continue
+        picture = _raster_png(body, payload)
+        if picture is not None:
+            out.append(Image(name, "png", picture))
+    return out
+
+
+def _raster_png(body: bytes, payload: bytes) -> bytes | None:
+    """A deflated raster as a PNG; None when the numbers of the object do not add up."""
+    width = _number(body, b"Width")
+    height = _number(body, b"Height")
+    if not width or not height or width * height > MAX_IMAGE_PIXELS:
+        return None
+    if _number(body, b"BitsPerComponent") != 8:
+        return None
+    raster = inflate(payload)
+    if raster is None:
+        return None
+    channels = 3 if b"/DeviceRGB" in body else 1
+    if len(raster) != width * height * channels:
+        return None
+    return png(width, height, raster, channels)
+
+
+def _number(body: bytes, key: bytes) -> int:
+    match = re.search(rb"/" + key + rb"\s+(\d+)", body)
+    return int(match.group(1)) if match else 0
+
+
+def ocr(image: Image, dpi: int) -> str | None:
+    """Tesseract on one image, in its own process group and with a time limit."""
+    if shutil.which(TESSERACT) is None:
+        return None
+    with tempfile.TemporaryDirectory(prefix="zoo-ocr-") as folder:
+        path = Path(folder) / f"image.{image.kind}"
+        path.write_bytes(image.data)
+        argv = [TESSERACT, str(path), "stdout", "-l", OCR_LANGUAGES, "--dpi", str(dpi)]
+        process = subprocess.Popen(  # noqa: S603 - a fixed command, the path comes from this module
+            argv,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        try:
+            out, _ = process.communicate(timeout=OCR_TIMEOUT_S)
+        except subprocess.TimeoutExpired:
+            kill_group(process.pid)
+            process.wait()
+            return None
+        finally:
+            kill_group(process.pid)
+    return out.decode(errors="replace") if process.returncode == 0 else None
+
+
+def kill_group(pgid: int) -> None:
+    """Whatever tesseract left in its group goes with it (the pattern of ci/convert_corpus.py)."""
+    if sys.platform == "win32":
+        return
+    try:
+        os.killpg(pgid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        return
+
+
+def embedded_image_ocr(spec: Mapping[str, Any], blob: bytes, markers: Mapping[str, str]) -> Finding:
+    """Pull the image object out of the file and let tesseract read it; no page is rendered."""
+    finding = Finding()
+    found = images(blob, spec.get("members"), finding)
+    if not found:
+        finding.refused.append("no image to read in this file")
+        return finding
+    if shutil.which(TESSERACT) is None:
+        finding.refused.append(f"{TESSERACT} is not available, so this channel gives no verdict")
+        return finding
+    dpi = int(spec.get("dpi", 300))
+    for image in found:
+        text = ocr(image, dpi)
+        if text is None:
+            finding.refused.append(f"{TESSERACT} read nothing from {image.name}")
+            continue
+        for slot, value in markers.items():
+            if slot in finding.where:
+                continue
+            if value in text or fuzzy_hit(text, value):
+                _note(finding, slot, "embedded_image_ocr", image.name, split=False)
+    return finding
+
+
+Channel = Callable[[Mapping[str, Any], bytes, Mapping[str, str]], Finding]
+
+CHANNELS: Final[dict[str, Channel]] = {
+    "embedded_image_ocr": embedded_image_ocr,
+    "odf_content_raw": odf_content_raw,
+    "pdf_raw_stream": pdf_raw_stream,
+    "pdf_revisions": pdf_revisions,
+    "pdf_structure": pdf_structure,
+    "pdf_text_two": pdf_text_two,
+    "zip_member_raw": zip_member_raw,
+}
+
+
+# -- one entry of the table against one file --------------------------------------------
+
+
+def libqpdf_echo_only(entry: Mapping[str, Any]) -> bool:
+    """Whether an entry would prove its class out of the writing of libqpdf alone (pitfall 1)."""
+    tool = str(entry.get("tool") or "").lower()
+    if not any(name in tool for name in LIBQPDF_TOOLS):
+        return False
+    kinds = {str(channel.get("kind")) for channel in entry.get("proof") or ()}
+    return bool(kinds) and kinds <= LIBQPDF_ECHO
+
+
+def contract_refusals(entry: Mapping[str, Any]) -> list[str]:
+    """Why an entry gets no verdict at all: an unknown channel or a proof nobody may believe."""
+    refusals: list[str] = []
+    channels = entry.get("proof") or ()
+    markers = entry.get("markers") or {}
+    if not channels:
+        refusals.append("the entry names no channel")
+    for channel in channels:
+        kind = str(channel.get("kind"))
+        if kind not in CHANNELS:
+            refusals.append(f"unknown channel {kind}")
+        for slot in channel.get("slots") or ():
+            if slot not in markers:
+                refusals.append(f"the channel {kind} names the slot {slot}, and the entry carries no marker for it")
+    if libqpdf_echo_only(entry):
+        refusals.append("the only channel is the raw stream pass of a libqpdf built file")
+    return refusals
+
+
+def probe(proof: Mapping[str, Any], blob: bytes) -> ProbeResult:
+    """Every channel of one entry of ci/zoo/classes.json against one file.
+
+    ``proof`` is the entry, not one channel of it: a channel names its slots only,
+    while the marker values, the building tool and the whole list of channels stand
+    in the entry, and the rule of pitfall 1 can only be judged on the whole list.
+    """
+    promised = frozenset(slot for channel in proof.get("proof") or () for slot in channel.get("slots") or ())
+    refusals = contract_refusals(proof)
+    if refusals:
+        return ProbeResult(frozenset(), {}, frozenset(), promised, tuple(refusals))
+    markers: Mapping[str, str] = proof.get("markers") or {}
+    where: dict[str, str] = {}
+    flags: set[str] = set()
+    for channel in proof["proof"]:
+        slots: tuple[str, ...] = tuple(channel.get("slots") or ())
+        wanted: dict[str, str] = {slot: markers[slot] for slot in slots if slot not in where}
+        if not wanted:
+            continue
+        finding = CHANNELS[str(channel["kind"])](channel, blob, wanted)
+        where.update({slot: place for slot, place in finding.where.items() if slot not in where})
+        flags |= finding.flags
+        refusals.extend(finding.refused)
+    found = frozenset(where)
+    return ProbeResult(found, where, frozenset(flags), promised - found, tuple(refusals))
