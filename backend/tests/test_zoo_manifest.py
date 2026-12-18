@@ -528,7 +528,8 @@ def test_stage_a_carries_no_hash_and_stage_b_carries_one(tmp_path: Path) -> None
     write_fragment(with_hash, "stage_a", [record])
     code, _, err = run(with_hash)
     assert code == 2
-    assert "sha256" in err and "pdf_actualtext" in err
+    assert "sha256" in err
+    assert "pdf_actualtext" in err
 
     without_hash = zoo_dir(tmp_path / "b")
     record = manifest_entry("docx_glossary", without_hash)
@@ -536,7 +537,8 @@ def test_stage_a_carries_no_hash_and_stage_b_carries_one(tmp_path: Path) -> None
     write_fragment(without_hash, "stage_b", [record])
     code, _, err = run(without_hash)
     assert code == 2
-    assert "sha256" in err and "docx_glossary" in err
+    assert "sha256" in err
+    assert "docx_glossary" in err
 
     rebuilt = zoo_dir(tmp_path / "c")
     record = manifest_entry("pdf_actualtext", rebuilt)
