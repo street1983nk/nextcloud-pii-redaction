@@ -45,3 +45,61 @@
   Gegenprobe, die belegt, dass **jeder Anker Zeichen fuer Zeichen derselbe bleibt**, weil ein
   falscher Anker die Schwaerzung an die falsche Stelle setzen wuerde. Dazu den Test aufteilen, damit
   die Aufloesung eng und die Lesezeit mit ihrer gemessenen Zahl gehalten wird.
+  - BEHOBEN 2026-12-18 (Quick 261218-q8v, lokal, nichts gepusht): RED dba547a (Ankerorakel mit
+    Form, Zugehoerigkeit, Inhalt und Tail-Laufeigenschaft, Zeittest aufgeteilt), GREEN 6843c06 (der
+    Pfad wird beim Hinabsteigen mitgefuehrt), davor 71e65a5 (die getpath-Regeln als Literale und die
+    drei Haertefaelle). `_Walker.walk` nimmt den Pfad als Parameter; `_steps` baut je Elternknoten in
+    einem Durchgang die Pfade aller Kinder, `_units` holt `getpath` nur noch einmal je TEIL fuer die
+    Wurzel, der zweite Aufruf je Nachlauf entfaellt ganz, und der Rueckfall auf `self.tree.getpath(`
+    bleibt die einzige Stelle in der Walk-Schleife (Quellgate ohne Kommentarzeilen).
+    GEGENPROBE (`backend/tests/probes/anchor_parity.py`, laedt die Vorfassung ueber
+    `git show dba547a:` und `spec_from_file_location`): 58 Dateien, 123 Einheiten, 20 959 Anker,
+    0 Abweichungen, Rueckgabewert 0. Positivkontrolle im selben Lauf: ein um einen Geschwister
+    verschobener Tail-Anker wird gesehen.
+    MESSUNG (Prozessorzeit, ruhige Maschine, je zweimal, `office_walk_bench.py`; Wanduhr lag
+    durchweg 0,00 bis 0,03 s darueber):
+
+    | Stile | praefixiert alt | praefixiert neu | Standard-NS alt | Standard-NS neu |
+    |---|---|---|---|---|
+    | 2500 | 0,05 s | 0,03 s | 0,06 s | 0,03 s |
+    | 5000 | 0,17 s | 0,06 s | 0,28 s | 0,06 s |
+    | 10000 | 1,09 s | 0,13 s | 1,35 s | 0,14 s |
+    | 20000 | 5,34 s | 0,30 s | 5,70 s | 0,28 s |
+
+    Faktor je Verdoppelung von 3,7 bis 6,4 auf 2,0 bis 2,4; bei 20000 Stilen faellt die Lesezeit um
+    das 17,8fache (praefixiert) und das 20,4fache (Standard-Namensraum), also um mehr als eine
+    Groessenordnung. Die `*`-Kette ist damit NICHT schlechter als die praefixierte, der befuerchtete
+    Rest von T-q8v-03 tritt nicht ein.
+    GRENZEN: `test_a_very_deep_chain_is_read_in_bounded_time` steht auf 3,0 s Prozessorzeit
+    (Zehnfaches der gemessenen 0,250 bis 0,281 s, aufgerundet, Mindestwert 3,0 s);
+    `test_a_very_deep_chain_resolves_fast` steht auf 5,0 s Prozessorzeit (Fuenffaches der gemessenen
+    0,156 bis 0,172 s waere 0,9 s, es entscheidet der Mindestwert 5,0 s). Beide Fenster umfassen je
+    genau einen Aufruf, der Bau der Kette liegt ausserhalb.
+    KORREKTUR AM BEFUND OBEN: die 17,94 s bei 20000 Stilen waren WANDUHR unter Last. Auf ruhiger
+    Maschine misst dieselbe Lesung 5,27 bis 5,36 s Prozessorzeit; 17,94 / 5,34 ist 3,36, also genau
+    der Lastfaktor, den der Befund selbst nennt. Der rote Schritt war deshalb mit 5,36 s gegen die
+    Grenze von 5,0 s knapper als erwartet, aber in zwei Laeufen reproduzierbar rot.
+    OFFENE LUECKEN:
+    - AR-q8v-01 (vorbestehend, NICHT von diesem Quick verursacht): zwei Praefixe auf EINER URI
+      machen den getpath-Pfad falsch aufloesbar. libxml2 zaehlt den Schritt je PRAEFIX, XPath waehlt
+      je NAMENSRAUM-URI; bei `<a:root xmlns:a="U" xmlns:a2="U"><a:x n="1"/><a2:x n="2"/><a:x n="3"/>`
+      schreibt lxml fuer das dritte Kind `/a:root/a:x[2]`, und dieser Pfad loest auf das ZWEITE auf.
+      Da `Anchor.path` ein Produktdatum ist (store.py interniert ihn und gibt ihn unveraendert
+      zurueck), wuerde in einem solchen Teil die Schwaerzung am falschen Element schneiden. Die 46
+      Fixtures und die neun Zoo-DOCX tragen keinen solchen Alias (gemessen: 0 Faelle), der
+      Haertefall 1 sieben. Fall des Angriffs, nicht des Alltags; festgehalten in
+      `test_two_prefixes_on_one_uri_make_a_getpath_path_point_elsewhere`.
+    - Die echten DOCX und ODT des Korpus liefen NICHT mit: `ci/fetch_corpus.py` und
+      `ci/convert_corpus.py` legen nichts im Repo ab, und lokal liegt kein Korpusordner. Die Sonde
+      nimmt ihn ueber `--corpus <dir>` entgegen und nennt das Fehlen als Luecke.
+    - Die neun Zoo-DOCX tragen keinen einzigen Tail-Anker (Word schreibt keinen Leerraum zwischen
+      Marken). Die Laufeigenschaft der Tail-Anker ruht deshalb auf den 46 Fixtures (95 Tail-Anker)
+      und den drei Haertefaellen (2721, 1140 und 1292 Tail-Anker).
+    - Der eine Parser (`huge_tree=False`) weist mehr als 256 geschachtelte Elemente als `damaged` ab
+      (gemessen mit Positivkontrolle). Die "rund 500 Ebenen" des Plans sind durch `parse_part` gar
+      nicht erreichbar; der Haertefall laeuft mit 250 Ebenen, und T-q8v-05 (Rekursionsgrenze) ist
+      damit nicht nur angenommen, sondern vom Parser gedeckelt.
+    - Der `*`-Schritt bekommt den Index NICHT immer, wie der Plankopf behauptete: er entfaellt, wenn
+      das Element das einzige Element-Kind seines Elternknotens ist (die Wurzel `/*` ist nur der
+      bekannteste Fall davon). Gemessen und als Literal festgehalten; `_steps` setzt die gemessene
+      Regel um.

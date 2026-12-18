@@ -330,12 +330,16 @@ def deep_chain(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     }
 
 
-# MEASURED 18.12.2026 on the processor time of resolve_visibility itself, then by the rule of this
-# plan: at least five times the measured value, rounded up, never under 5.0 s.
+# MEASURED 18.12.2026, PROCESSOR time of resolve_visibility itself at 20000 styles: 0.156 to 0.172 s
+# (three runs, quiet machine). Rule of this plan: at least five times the measured value, rounded
+# up, never under 5.0 s. Five times 0.172 s is 0.9 s, so the floor of 5.0 s decides. The 0.48 to
+# 0.67 s of the finding of 18.12.2026 are WALL CLOCK and carry no limit here.
 RESOLVE_LIMIT = 5.0
-# Set from the measured PROCESSOR time of office_units at 20000 styles: ten times, rounded up to a
-# whole second, never under 3.0 s. Task 4 writes the final number and the measurement behind it.
-READ_LIMIT = 5.0
+# MEASURED 18.12.2026, PROCESSOR time of office_units at 20000 styles AFTER the change: 0.250 to
+# 0.281 s (three runs, quiet machine); before the change the same measurement gave 5.27 to 5.36 s,
+# which is why a limit of 5.0 s was the RED step. Rule of this plan: ten times the measured value,
+# rounded up to a whole second, never under 3.0 s. Ten times 0.281 s is 2.81 s, rounded up 3.0 s.
+READ_LIMIT = 3.0
 
 
 def test_a_very_deep_chain_resolves_fast(deep_chain: dict[str, Any]) -> None:
