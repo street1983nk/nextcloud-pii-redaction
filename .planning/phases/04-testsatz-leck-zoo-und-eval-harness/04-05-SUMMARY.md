@@ -55,7 +55,7 @@ completed: 2026-12-18
 - **Duration:** rund 150 min
 - **Tasks:** 2 von 2
 - **Files modified:** 3 (alle neu)
-- **Commits:** fbd973d (Tabelle), 344d752 (roter Test), 3f589f0 (Skript, gruen)
+- **Commits:** fbd973d (Tabelle), 344d752 (roter Test), 3f589f0 (Skript, gruen), 381fa63 (SUMMARY), f7f92d8 (Korrektur der Bearbeitungs-Flagge nach Owner-Entscheid), 2ae13f1 (SUMMARY dazu)
 
 ## Accomplishments
 
@@ -231,15 +231,19 @@ Kein Mangel, nur ein Hinweis: vier zusaetzliche Eintraege kamen dazu, damit alle
 
 ## Nachweise (Tore und Livelauf)
 
+Stand nach der Korrekturrunde vom 18.12.2026 (Owner-Entscheid zur Bearbeitungs-Flagge):
+
 | Tor | Ergebnis |
 |---|---|
-| `uv run pytest` (Vollsuite) | **3367 passed, 217 skipped**, Exit 0 (vorher 3224/217; 73 davon sind die neuen Tests dieses Plans) |
-| `uv run pytest -q tests/test_ci_corpus_sources.py` | 73 passed |
+| `uv run pytest -q tests/test_ci_corpus_sources.py` | **83 passed** (73 vor der Korrektur, 10 neue zur Flagge) |
+| `uv run pytest` (Vollsuite) | **3519 passed, 274 skipped, 7 failed**. Kein einziger Fehlschlag gehoert zu diesem Plan: vier in `test_eval_metrics.py`, einer in `test_eval_match.py`, einer in `test_zoo_class_proof.py` und einer in `test_collection_reads_no_files.py`, dessen Ursache `tests/zoo_markers.py` ist (liest `ci/zoo/classes.json` beim Import). Das sind die zeitgleich laufenden Plaene 04-03, 04-06 und 04-07; `ci/eval/match.py`, `ci/eval/metrics.py` und `ci/zoo/proof.py` waren beim Lauf noch nicht einmal eingecheckt. Nach Abzug der fremden Tests entspricht das der genannten Grundlinie 3373/217 plus die 10 neuen dieses Plans. Nichts davon wurde von mir angefasst (Regel: keine fremden Dateien) |
+| `uv run pytest -q tests/test_ci_corpus_sources.py` (vor der Korrektur) | 73 passed, Vollsuite damals 3367 passed, 217 skipped, Exit 0 |
 | `uv run pytest -q tests/test_shared_scripts_lint.py` | 4 passed (die beiden von 04-04 gemeldeten Tests sind gruen) |
-| `uv run ruff check --no-cache ../ci .` | All checks passed |
-| `uv run ruff format --check --no-cache ../ci .` | 218 files already formatted |
+| `uv run ruff check --no-cache ../ci/corpus tests/test_ci_corpus_sources.py` | All checks passed |
+| `uv run ruff format --check --no-cache ../ci/corpus tests/test_ci_corpus_sources.py` | 3 files already formatted |
 | `PYRIGHT_PYTHON_FORCE_VERSION=latest uv run pyright` | 0 errors, 0 warnings, 0 informations |
 | `uv run vulture` | keine Ausgabe |
+| `uv run ruff check --no-cache . ../ci` (ganzer Baum) | ein Befund RUF007 in `ci/eval/match.py:200`, fremde Datei aus Plan 04-06/04-07, nicht angefasst. Vor der Korrekturrunde war derselbe Lauf gruen (218 files already formatted, All checks passed) |
 
 Livelauf am 18.12.2026 (echtes Netz, Ziel ausserhalb des Repositorys):
 
@@ -273,5 +277,6 @@ Keine neue Angriffsflaeche ausserhalb des Bedrohungsregisters des Plans. T-04-11
 
 - `ci/corpus/sources.json` vorhanden, gueltiges JSON, 29 Dokumente, reines ASCII
 - `ci/corpus/fetch_public.py` vorhanden, exportiert `main`, verweist auf `sources.json`
-- `backend/tests/test_ci_corpus_sources.py` vorhanden, 73 Tests gruen
-- Commits vorhanden: fbd973d, 344d752, 3f589f0
+- `backend/tests/test_ci_corpus_sources.py` vorhanden, 83 Tests gruen
+- Commits vorhanden: fbd973d, 344d752, 3f589f0, 381fa63, f7f92d8, 2ae13f1
+- Livelauf nach der Korrektur wiederholt: Exit 0, Laufmanifest 20 wahr / 9 falsch, `sha256sum -c` 29 von 29 OK
