@@ -239,11 +239,11 @@ Plans:
 Plans:
 - [x] 04-01-PLAN.md: Werkzeuge und Pakete beschaffen (qpdf, JRE, vier Messpakete, Checkpoint)
 - [x] 04-02-PLAN.md: Vertrag des Leck-Zoos: Klassen, Kanarienwerte, Nachweiskanaele, Manifest
-- [ ] 04-03-PLAN.md: Kennzahlen des Harness: Leckrate, Dokumentanteil, Recall
+- [x] 04-03-PLAN.md: Kennzahlen des Harness: Leckrate, Dokumentanteil, Recall
 - [x] 04-04-PLAN.md: Namensgrundlage: acht Sprachraumgruppen mit belegter Herkunft
 - [x] 04-05-PLAN.md: Oeffentliche Quellen des Testsatzes mit Lizenz und Rechtsgrund
-- [ ] 04-06-PLAN.md: Tresor des Holdouts: versiegeln, oeffnen, festlegen, protokollieren
-- [ ] 04-07-PLAN.md: Nachweiskanaele, ueber die jede Zoo-Datei ihre Klasse beweist
+- [x] 04-06-PLAN.md: Tresor des Holdouts: versiegeln, oeffnen, festlegen, protokollieren
+- [x] 04-07-PLAN.md: Nachweiskanaele, ueber die jede Zoo-Datei ihre Klasse beweist
 - [ ] 04-08-PLAN.md: Schichtung und Bericht je Zelle
 - [ ] 04-09-PLAN.md: Deutscher Teil des Testsatzes: Echtstruktur mit Kunstpersonen
 - [ ] 04-10-PLAN.md: Leckklassen aus LibreOffice und qpdf
