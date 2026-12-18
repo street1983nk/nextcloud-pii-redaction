@@ -271,6 +271,53 @@ def test_hidden_layer_characters_come_after_a_line_border(results: dict[str, pdf
         assert HintType.HIDDEN_LAYER in words(result)
 
 
+def _layer_pdf(builder: ModuleType, case: str, state: bytes, ops: bytes) -> bytes:
+    """One line inside an optional content group, state being /OFF or /ON of the default config."""
+    return builder._page_pdf(
+        builder.HEAD + b"/OC /OC1 BDC\n" + builder._text(72, 600, builder._line(case), ops=ops) + b"EMC\n",
+        resources=b"/Properties << /OC1 6 0 R >> ",
+        catalog=b"/OCProperties << /OCGs [6 0 R] /D << /Order [6 0 R] " + state + b" [6 0 R] >> >> ",
+        extra=(b"<< /Type /OCG /Name (Vertraulich) >>",),
+    )
+
+
+def test_invisible_text_inside_a_switched_off_layer_reports_both_kinds(builder: ModuleType) -> None:
+    # Owner decision O-03-01 of 2026-12-18: every visibility bit of a character gets its own hint.
+    # The nesting of the finding of 2026-12-16: the render mode belongs to the graphics state, so
+    # without q/Q the layer line stays invisible too and MuPDF reports it in spite of the layer.
+    case = "pdf_hidden_layer"
+    result = from_bytes(_layer_pdf(builder, case, b"/OFF", b"3 Tr "))
+    bits = marker_vis(result, case)
+    found = words(result)
+    assert bits
+    assert all(vis & Visibility.INVISIBLE for vis in bits)
+    assert all(vis & Visibility.HIDDEN_LAYER for vis in bits)
+    assert HintType.INVISIBLE_TEXT in found
+    assert HintType.HIDDEN_LAYER in found
+
+
+def test_invisible_text_inside_a_layer_that_is_on_keeps_the_layer_out_of_the_hints(builder: ModuleType) -> None:
+    # Gegenprobe, so the gate above cannot pass by calling every layer hidden.
+    case = "pdf_hidden_layer"
+    result = from_bytes(_layer_pdf(builder, case, b"/ON", b"3 Tr "))
+    bits = marker_vis(result, case)
+    found = words(result)
+    assert bits
+    assert all(vis == Visibility.INVISIBLE for vis in bits)
+    assert HintType.INVISIBLE_TEXT in found
+    assert HintType.HIDDEN_LAYER not in found
+
+
+def test_a_character_of_two_classes_gives_a_hint_for_each_class(builder: ModuleType) -> None:
+    # The same decision in general: a tiny invisible character is told twice, once per bit.
+    result = from_bytes(builder._simple("pdf_tiny", size=1.0, ops=b"3 Tr "))
+    bits = set(marker_vis(result, "pdf_tiny"))
+    found = words(result)
+    assert bits == {Visibility.TINY | Visibility.INVISIBLE}
+    assert HintType.TINY_TEXT in found
+    assert HintType.INVISIBLE_TEXT in found
+
+
 def test_actualtext_keeps_both_streams(results: dict[str, pdf.PdfResult]) -> None:
     result = results["pdf_actualtext"]
     actual = hits(result, marker("pdf_actualtext"))
