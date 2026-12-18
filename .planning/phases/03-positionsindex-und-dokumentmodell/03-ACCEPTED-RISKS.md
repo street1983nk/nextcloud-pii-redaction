@@ -23,6 +23,7 @@ Owner-Entscheid der Einträge dieser Datei vom 17.12.2026, Wortlaut des Owners: 
 | AR-03-11 | MAX_INDEX_BYTES 256 MiB | T-03-28, T-03-44 | entschieden 17.12. |
 | AR-03-12 | Binärträger werden als Text indexiert, Bombe endet index_failed | T-03-12, T-03-28 | entschieden 17.12., Folgeplan |
 | AR-03-13 | Render-Wanduhr für bildreiche Seiten nicht auf 300 Seiten gemessen | T-03-07 | entschieden 17.12., Nachmessung |
+| AR-03-15 | Ebenen-Zuordnung ueber den Gruppennamen und nur auf der Originalseite | T-03-19 | neu 18.12., aus der Umsetzung von O-03-01 |
 | AR-03-14 | Zwischenspeicher der Korpus-Wandlung: ein Treffer wird an einem Fingerabdruck geprüft, nicht an einer neuen Wandlung | T-03-44 | entschieden 17.12. (Owner-Auftrag) |
 
 Nicht in dieser Datei, weil im Lauf 49851687229 belegt statt offen: die Lesbarkeit der Blockschrift im OCR-Kind (Checker W9, Tor `l_03_ocr_bitmap`). Sie war lokal in 03-14 rot (13 Abweichungen) und ist in CI auf **beiden** Architekturen grün: `found=true`, `edits=0`, 26 von 26 Zeichenboxen im Bild, vor dem OCR-Lauf nicht im Index. Damit trägt auch der Beleg im echten Aufbau aus 03-15 (T-03-48).
@@ -285,7 +286,12 @@ stehen sie jetzt als eigene Punkte. Keiner von beiden hat einen Owner-Entscheid.
 - **Warum es zählt:** Phase 5 prüft, ob nach der Schwärzung noch etwas im Dokument steckt. Deckt sich
   dort ein Fund auf eine Ebene, die der Hinweis nie genannt hat, fehlt dem Prüfer die Spur.
 - **Entscheidungsbedarf:** vor dem Start von Phase 5.
-- **Owner-Entscheid:** OFFEN.
+- **Owner-Entscheid 18.12.2026: alle zutreffenden Arten melden.** Erteilt als Auswahl
+  "Alle zutreffenden Arten", auf die Frage, was der Prüfer bei einem mehrfach unsichtbaren Zeichen
+  sehen soll. Wortlaut der gewählten Fassung: "Jedes Sichtbarkeitsbit eines Zeichens erzeugt seinen
+  eigenen Hinweis, hier also invisible_text UND hidden_layer. Der Prüfer sieht beide Gründe, und
+  Phase 5 kann einen Fund später auf die Ebene zurückführen." Damit ist O-03-01 entschieden und
+  wandert in die Umsetzung, nicht in die Annahme.
 
 ### O-03-02: Schriftgröße genau 1 pt löst keinen `tiny_text` aus
 
@@ -296,4 +302,45 @@ stehen sie jetzt als eigene Punkte. Keiner von beiden hat einen Owner-Entscheid.
 - **Fundstelle:** `03-07-SUMMARY.md:115` (Owner-Frage aus 03-07, Antwort F1 betraf nur "unter 1 pt").
 - **Entscheidungsbedarf:** vor Phase 8 (Erkennung) oder früher, wenn Phase 4 einen Leck-Zoo-Fall
   mit 1 pt baut.
-- **Owner-Entscheid:** OFFEN.
+- **Owner-Entscheid 18.12.2026: 1 pt mitzählen.** Erteilt als Auswahl "1 pt mitzählen", Wortlaut der
+  gewählten Fassung: "Die Regel wird auf kleiner oder gleich 1 pt geändert. Schließt genau die Lücke,
+  die Word erzeugt, ohne neue Fehlalarme: unter 1 pt gab es nie legitimen Text." Die Grenze bleibt
+  also bei 1 pt und wird nur einschließend; 4 pt wurde ausdrücklich nicht gewählt.
+
+
+---
+
+## AR-03-15: Die Ebene wird über ihren Namen und nur auf der Originalseite zugeordnet
+
+Entstanden am 18.12.2026 bei der Umsetzung von O-03-01 (Commits e2bee3d und 71ea405).
+
+- **Threat-ID(s):** T-03-19 (unsichtbarer Inhalt bleibt unbemerkt)
+- **Befund:** Die Ursache der Lücke lag tiefer als vermutet, und das ist gemessen, nicht hergeleitet:
+  eine abgeschaltete Ebene fehlt in `rawdict` nur so lange, wie ihr Text gemalt wird. Text mit
+  Render-Modus 3 läuft bei MuPDF über `fz_ignore_text`, das die Ebene gar nicht fragt, und steht
+  deshalb trotz abgeschalteter Ebene im Seitentext. Die bisherige Regel "nur in der Kopie mit allen
+  Ebenen gefunden" konnte dort nichts finden. Neu benennt `page.get_texttrace()` die Ebene jeder
+  Spanne (`span["layer"]`), und die Zeichen werden über Codepunkt und Ursprung zugeordnet
+  (`index/pdf.py:272 bis 292`).
+- **Belege (Tests):** `backend/tests/test_index_pdf.py`, vier Fälle: der Befund selbst (fordert
+  `INVISIBLE` **und** `HIDDEN_LAYER` samt beider Hinweisworte), Gegenprobe mit eingeschalteter Ebene,
+  schärfere Gegenprobe mit zwei Ebenen (nur die abgeschaltete trägt die Klasse, eine Regel die jede
+  benannte Ebene markiert fällt durch), und derselbe Weg über ein OCMD, dessen Gruppe aus ist und in
+  `/Order` fehlt (Annahme A7, gemessen: Bits 66 = INVISIBLE|HIDDEN_LAYER). Alle vier waren vor dem
+  Fix rot. Vollsuite danach 3224 passed, 217 skipped.
+- **Restwirkung 1, Name statt Objekt:** Die Zuordnung läuft über den **Namen** der Gruppe. Zwei
+  Gruppen mit demselben Namen, davon eine ausgeschaltet, markieren beide; das ist fail closed, also
+  lieber ein Hinweis zu viel. Eine abgeschaltete Gruppe **ohne** `/Name` bekommt dagegen keinen Namen
+  und damit kein Bit. Beide Fälle sind aus dem Code hergeleitet, nicht gebaut.
+- **Restwirkung 2, nur die Originalseite:** Markiert wird der Seitentext der Originalseite. Für
+  Zeichen, die erst aus der CropBox-Kopie stammen (Text außerhalb einer verschobenen CropBox), wird
+  die Ebenenzuordnung nicht erneut berechnet. Ein unsichtbares Zeichen, das gleichzeitig außerhalb
+  der CropBox **und** in einer abgeschalteten Ebene liegt, bekäme weiterhin nur `offpage_text` und
+  `invisible_text`. Hergeleitet, nicht gemessen, und bewusst nicht mitgebaut (Umfang).
+- **Bedingung für Neubewertung:** Ein Fall des Leck-Zoos (Phase 4) oder ein Fund des unabhängigen
+  Prüfers (Phase 5), der eine abgeschaltete Ebene ohne Namen oder die Kombination aus CropBox und
+  Ebene trifft. Dann wandert die Zuordnung vom Namen auf die Gruppennummer und wird auch auf der
+  Kopie berechnet.
+- **Owner-Entscheid:** der Entscheid vom 18.12.2026 zu O-03-01 ("alle zutreffenden Arten") ist
+  umgesetzt; diese beiden Restwirkungen sind die Grenze dieser Umsetzung und stehen hier, damit
+  Phase 4 und 5 sie treffen können.

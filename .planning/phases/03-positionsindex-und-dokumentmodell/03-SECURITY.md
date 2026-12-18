@@ -289,3 +289,30 @@ zwei zugesagte **Nachweise**: zwei Owner-Entscheide zu Restwirkungen von T-03-19
 niedergeschriebene Push-Freigabe je SHA für die Commits der Runde 03-18 (T-03-46). Beide
 blockieren den Phasenabschluss nach den Regeln dieses Projekts und sind ohne Code-Änderung zu
 schliessen.
+
+
+---
+
+## Nachtrag vom 18.12.2026: die beiden offenen Bedrohungen sind geschlossen
+
+Dieser Abschnitt wurde nach dem Bericht von der Hauptsitzung angefuegt, damit der Prueftext selbst
+unveraendert bleibt.
+
+**T-03-46 (Push ohne Freigabe) GESCHLOSSEN.** Die vermisste Freigabe der vierzehn Commits
+`3d13f89..e0b2763` steht jetzt woertlich in `03-18-SUMMARY.md`, Abschnitt "Push-Freigaben dieses
+Plans": Auswahl "Jetzt pushen" fuer 13a3e11 (17.12.2026) und Wortlaut "Go" fuer e0b2763
+(18.12.2026), je mit dem SHA, den die Freigabe deckt, und dem Vermerk, dass sie keinen Merge nach
+`main` einschliesst. Commit ba8a3d8.
+
+**T-03-45 (Restwirkung ohne Entscheid) GESCHLOSSEN.** Der Owner hat beide Entscheide am 18.12.2026
+erteilt, sie stehen woertlich in `03-ACCEPTED-RISKS.md` bei O-03-01 und O-03-02. Beide sind nicht
+angenommen, sondern umgesetzt:
+- O-03-02: die Grenze fuer winzigen Text schliesst genau 1 pt ein (`index/pdf.py:137`,
+  `index/office_display.py:406` und `:574`); RED 0e211b2, GREEN 2893c92, mit Gegenprobe 1,01 pt.
+- O-03-01: ein Zeichen traegt jetzt jedes zutreffende Sichtbarkeitsbit. Die Hinweisschicht war nicht
+  die Ursache, sie laeuft schon je Bit; dem Zeichen fehlte `HIDDEN_LAYER` ganz, weil MuPDF Text mit
+  Render-Modus 3 ueber `fz_ignore_text` malt und die Ebene dabei nicht fragt. RED e2bee3d,
+  GREEN 71ea405, vier Faelle samt zweier Gegenproben. Kein neues Hinweiswort und kein neuer
+  HintType-Wert; die Grenze dieser Umsetzung steht als AR-03-15.
+
+Vollsuite nach beiden Fixes: 3224 passed, 217 skipped. ruff, ruff format, pyright und vulture gruen.

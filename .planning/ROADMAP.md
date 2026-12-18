@@ -17,7 +17,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 - [x] **Phase 1: Zwei-App-Gerüst und Integrationsbeweis** - PHP-App und ExApp im Lockstep, Dateiaktion bis Dummy-Kopie, Auftrag an Datei-ID und Etag, kein Klartext in Nextcloud, Warteschlange
 - [x] **Phase 2: Sicherer Dateieingang und Kindprozess-Sandbox** - Parser nur in Kindprozessen ohne Geheimnis, Vorprüfung, Bomben-/XXE-Korpus, Ablehnung mit Grund, versteckte Netzaufrufe abgestellt (komplett 16.12.2026: 41/41 Pläne, SECURITY 103/103, VERIFICATION passed)
-- [ ] **Phase 3: Positionsindex und Dokumentmodell** - Ein Index für Anzeige, Suche, Erkennung und Schwärzung, Normalisierung mit Rückabbildung, unsichtbare Inhalte, OCR für Bilder in Text-PDFs
+- [x] **Phase 3: Positionsindex und Dokumentmodell** - Ein Index für Anzeige, Suche, Erkennung und Schwärzung, Normalisierung mit Rückabbildung, unsichtbare Inhalte, OCR für Bilder in Text-PDFs (komplett 18.12.2026: 18/18 Pläne, SECURITY 46/48 bestätigt und die zwei offenen geschlossen, VERIFICATION 4/4 Erfolgskriterien, UI-Abnahme durch den Owner; die Stelle einer DOCX/ODT-Spanne im Vorschau-PDF bleibt laut AR-03-06 Phase 7)
 - [ ] **Phase 4: Testsatz, Leck-Zoo und Eval-Harness** - Leckklassen-Korpus mit Kanarienwerten aus fremden Werkzeugen, Leckrate als Hauptkennzahl, Holdout von anderer Hand
 - [ ] **Phase 5: Unabhängiger Leck-Prüfer** - Eigenes Paket ohne PyMuPDF und ohne gemeinsamen Code, fünf Prüfwege, fail-closed
 - [ ] **Phase 6: Echte Schwärzung Text-PDF** - Entfernen unter jeder Fläche, Allowlist-Bereinigung, Neuschreiben, gerundete Balken, Modus "Höchste Sicherheit"
