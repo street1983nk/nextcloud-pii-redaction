@@ -24,21 +24,35 @@ zoo_markers.fingerprint() only (T-04-04), and a scan over the source of this
 module holds that rule with classes.json as its positive control.
 """
 
+import contextlib
 import hashlib
+import io
 import json
 import re
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from tests import zoo_markers
-from tests.conftest import REPO_ROOT, repo_text
+from tests.conftest import REPO_ROOT, ci_module, repo_text
 from tests.zoo_markers import CANARY, classes, fingerprint, marker
 
 ZOO = REPO_ROOT / "ci" / "zoo"
 CLASSES_JSON = ZOO / "classes.json"
+CHECK_MANIFEST = ZOO / "check_manifest.py"
 ROADMAP = REPO_ROOT / ".planning" / "ROADMAP.md"
+
+# Which producer plan writes which fragment: no two plans of one wave write the same file.
+FRAGMENTS = {
+    "stage_a": frozenset({"04-10", "04-13"}),
+    "stage_b": frozenset({"04-11"}),
+    "mrc": frozenset({"04-14"}),
+    "acrobat": frozenset({"04-15"}),
+}
 
 # The 29 keys of the closed table, in the order of plan 04-02, and nothing else.
 EXPECTED_KEYS = (
@@ -322,3 +336,290 @@ def test_the_canary_of_the_zoo_is_the_canary_of_the_repository() -> None:
     assert CANARY == index_markers.CANARY
     assert fingerprint("control") == index_markers.fingerprint("control")
     assert json.loads(repo_text(CLASSES_JSON))["canary"] == CANARY
+
+
+# -- the manifest check ----------------------------------------------------------------------
+
+
+def checker() -> Any:
+    """ci/zoo/check_manifest.py as a module."""
+    return ci_module("zoo/check_manifest")
+
+
+def zoo_dir(tmp_path: Path) -> Path:
+    """A zoo directory with the real class table and an empty file folder."""
+    target = tmp_path / "zoo"
+    (target / "files").mkdir(parents=True)
+    shutil.copyfile(CLASSES_JSON, target / "classes.json")
+    return target
+
+
+def manifest_entry(key: str, target: Path) -> dict[str, Any]:
+    """A manifest entry that says the truth about its key, with its file written for stage B."""
+    item = entry(key)
+    record: dict[str, Any] = {
+        "key": key,
+        "file": f"files/{key}.{item['format']}",
+        "sha256": None,
+        "bytes": None,
+        "markers": dict(item["markers"]),
+        "proof": [dict(channel) for channel in item["proof"]],
+        "origin": {
+            "stage": item["stage"],
+            "tool": item["tool"],
+            "version": "test-build",
+            "os": "test-os",
+            "built": "2026-12-18",
+            "recipe": f"recipes/{key}.md",
+        },
+        "licence": "selbst verfasst, AGPL-3.0-or-later wie das Repo",
+        "personal_data": "none",
+        "normalise": item["normalise"],
+    }
+    if item["stage"] == "A":
+        record["rebuilt_each_run"] = True
+    else:
+        blob = f"zoo proof file for {key}".encode()
+        (target / record["file"]).write_bytes(blob)
+        record["sha256"] = hashlib.sha256(blob).hexdigest()
+        record["bytes"] = len(blob)
+    return record
+
+
+def write_fragment(target: Path, name: str, entries: list[dict[str, Any]]) -> Path:
+    """One manifest fragment in the shape the producer plans write it."""
+    path = target / f"manifest.{name}.json"
+    path.write_text(json.dumps({"entries": entries}, indent=1, ensure_ascii=False), encoding="utf-8")
+    return path
+
+
+def complete_zoo(tmp_path: Path) -> Path:
+    """Every entry of the table, spread over the four fragments of the producer plans."""
+    target = zoo_dir(tmp_path)
+    for name, plans in FRAGMENTS.items():
+        write_fragment(target, name, [manifest_entry(key, target) for key in classes() if entry(key)["plan"] in plans])
+    return target
+
+
+def run(target: Path, *flags: str) -> tuple[int, str, str]:
+    """The checker on a directory; the code, what it printed and what it reported."""
+    streams: dict[str, io.StringIO] = {"out": io.StringIO(), "err": io.StringIO()}
+    with (
+        contextlib.redirect_stdout(streams["out"]),
+        contextlib.redirect_stderr(streams["err"]),
+    ):
+        code = checker().main([str(target), *flags])
+    return code, streams["out"].getvalue(), streams["err"].getvalue()
+
+
+def test_a_complete_zoo_passes_in_both_modes(tmp_path: Path) -> None:
+    target = complete_zoo(tmp_path)
+
+    code, out, err = run(target)
+    assert (code, err) == (0, "")
+    assert str(ENTRIES) in out
+
+    code, out, err = run(target, "--strict")
+    assert (code, err) == (0, ""), err
+    assert str(ENTRIES) in out
+
+
+def test_a_run_through_the_command_line_ends_with_the_same_code(tmp_path: Path) -> None:
+    # The in-process runs above never touch sys.exit; one real call proves the exit code itself.
+    done = subprocess.run(  # noqa: S603 - the interpreter of this test run on a script of this repository
+        [sys.executable, "-I", str(CHECK_MANIFEST), str(complete_zoo(tmp_path)), "--strict"],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert str(ENTRIES) in done.stdout
+
+
+def test_an_empty_set_of_fragments_is_open_but_not_complete(tmp_path: Path) -> None:
+    target = zoo_dir(tmp_path)
+
+    code, out, err = run(target)
+    assert (code, err) == (0, "")
+    assert "0" in out
+
+    code, _, err = run(target, "--strict")
+    assert code == 1
+    for key in classes():
+        assert key in err, f"the strict mode is silent about the open entry {key}"
+    for value in all_markers():
+        assert value not in err
+
+
+def test_an_unknown_key_is_refused_by_its_name(tmp_path: Path) -> None:
+    target = zoo_dir(tmp_path)
+    record = manifest_entry("neutral_pdf", target)
+    record["key"] = "pdf_invented_class"
+    write_fragment(target, "stage_a", [record])
+
+    code, _, err = run(target)
+
+    assert code == 2
+    assert "pdf_invented_class" in err
+
+
+def test_the_same_key_in_two_fragments_is_refused(tmp_path: Path) -> None:
+    target = complete_zoo(tmp_path)
+    write_fragment(target, "extra", [manifest_entry("docx_glossary", target)])
+
+    code, _, err = run(target)
+
+    assert code == 2
+    assert "docx_glossary" in err
+    assert "manifest.extra.json" in err
+    assert "manifest.stage_b.json" in err
+
+
+def test_a_marker_in_the_file_name_is_refused(tmp_path: Path) -> None:
+    target = zoo_dir(tmp_path)
+    record = manifest_entry("pdf_actualtext", target)
+    record["file"] = f"files/{marker('pdf_actualtext', 'actual_text')}.pdf"
+    write_fragment(target, "stage_a", [record])
+
+    code, _, err = run(target)
+
+    assert code == 2
+    assert "pdf_actualtext" in err
+    # The refusal names the key, never the value it refuses.
+    assert marker("pdf_actualtext", "actual_text") not in err
+
+
+def test_a_wrong_hash_or_size_names_the_file_and_no_marker(tmp_path: Path) -> None:
+    for broken, field in (("sha256", "sha256"), ("bytes", "bytes")):
+        target = zoo_dir(tmp_path / broken)
+        record = manifest_entry("docx_glossary", target)
+        record[field] = "0" * 64 if field == "sha256" else 1
+        write_fragment(target, "stage_b", [record])
+
+        code, _, err = run(target)
+
+        assert code == 2
+        assert "files/docx_glossary.docx" in err
+        assert field in err
+        for value in all_markers():
+            assert value not in err
+
+
+def test_a_file_of_stage_b_that_is_missing_is_refused(tmp_path: Path) -> None:
+    target = zoo_dir(tmp_path)
+    record = manifest_entry("docx_glossary", target)
+    (target / record["file"]).unlink()
+    write_fragment(target, "stage_b", [record])
+
+    code, _, err = run(target)
+
+    assert code == 2
+    assert "files/docx_glossary.docx" in err
+
+
+def test_stage_a_carries_no_hash_and_stage_b_carries_one(tmp_path: Path) -> None:
+    # Pattern 2: stage A is rebuilt in every run, so byte equality is not asked for there.
+    # The other way round a missing hash would mean a frozen file nobody can hold to anything.
+    with_hash = zoo_dir(tmp_path / "a")
+    record = manifest_entry("pdf_actualtext", with_hash)
+    record["sha256"] = "0" * 64
+    write_fragment(with_hash, "stage_a", [record])
+    code, _, err = run(with_hash)
+    assert code == 2
+    assert "sha256" in err and "pdf_actualtext" in err
+
+    without_hash = zoo_dir(tmp_path / "b")
+    record = manifest_entry("docx_glossary", without_hash)
+    record["sha256"] = None
+    write_fragment(without_hash, "stage_b", [record])
+    code, _, err = run(without_hash)
+    assert code == 2
+    assert "sha256" in err and "docx_glossary" in err
+
+    rebuilt = zoo_dir(tmp_path / "c")
+    record = manifest_entry("pdf_actualtext", rebuilt)
+    del record["rebuilt_each_run"]
+    write_fragment(rebuilt, "stage_a", [record])
+    code, _, err = run(rebuilt)
+    assert code == 2
+    assert "rebuilt_each_run" in err
+
+
+def test_a_contradiction_about_the_normalisation_is_refused(tmp_path: Path) -> None:
+    target = zoo_dir(tmp_path)
+    record = manifest_entry("pdf_signature", target)
+    record["normalise"] = True
+    write_fragment(target, "stage_a", [record])
+
+    code, _, err = run(target)
+
+    assert code == 2
+    assert "normalise" in err
+    assert "pdf_signature" in err
+
+
+def test_a_changed_marker_table_or_proof_channel_is_refused(tmp_path: Path) -> None:
+    target = zoo_dir(tmp_path)
+    record = manifest_entry("odt_conditional_text", target)
+    record["markers"].pop("condition_false")
+    write_fragment(target, "stage_a", [record])
+    code, _, err = run(target)
+    assert code == 2
+    assert "condition_false" in err
+    for value in all_markers():
+        assert value not in err
+
+    other = zoo_dir(tmp_path / "proof")
+    record = manifest_entry("odt_conditional_text", other)
+    record["proof"] = [{"kind": "pdf_text_two", "slots": ["condition_true"]}]
+    write_fragment(other, "stage_a", [record])
+    code, _, err = run(other)
+    assert code == 2
+    assert "proof" in err
+
+
+def test_a_missing_field_is_named_and_an_unknown_one_too(tmp_path: Path) -> None:
+    target = zoo_dir(tmp_path)
+    record = manifest_entry("pdf_actualtext", target)
+    del record["licence"]
+    record["origin"].pop("version")
+    record["suspicious"] = "nothing the contract knows"
+    write_fragment(target, "stage_a", [record])
+
+    code, _, err = run(target)
+
+    assert code == 2
+    assert "licence" in err
+    assert "version" in err
+    assert "suspicious" in err
+
+
+def test_a_fragment_that_is_no_table_at_all_is_refused_by_its_name(tmp_path: Path) -> None:
+    target = zoo_dir(tmp_path)
+    (target / "manifest.broken.json").write_text("[not json", encoding="utf-8")
+
+    code, _, err = run(target)
+
+    assert code == 2
+    assert "manifest.broken.json" in err
+
+
+def test_a_missing_class_table_is_refused_instead_of_assumed(tmp_path: Path) -> None:
+    target = tmp_path / "empty"
+    target.mkdir()
+
+    code, _, err = run(target)
+
+    assert code == 2
+    assert "classes.json" in err
+
+
+def test_the_usage_line_answers_a_wrong_call() -> None:
+    streams = io.StringIO()
+    with contextlib.redirect_stderr(streams):
+        code = checker().main([])
+
+    assert code == 2
+    assert "usage" in streams.getvalue()
