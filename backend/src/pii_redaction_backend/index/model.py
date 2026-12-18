@@ -19,7 +19,8 @@ MAX_HINTS: Final = 200
 # A hint rectangle is a share of the displayed page, whole numbers 0 to RECT_SCALE.
 RECT_SCALE: Final = 10000
 MAX_HINT_COUNT: Final = 10_000_000
-# Font size below which a character counts as tiny (assumption A9, put to the owner in 03-03).
+# Font size up to and including which a character counts as tiny (owner decision O-03-02 of
+# 2026-12-18: 1 pt itself counts, it is the smallest size Word offers).
 TINY_PT: Final = 1.0
 INDEX_DIR: Final = "index"
 HINTS_FILE: Final = "hints.json"

@@ -34,8 +34,10 @@ style:display false, or one on a master page no style uses, is not displayed.
 
 White: a text colour whose three channels are at least LIGHT_MIN on a
 background that is light too (run shading, highlight, paragraph shading, cell
-shading, page colour; ODT text and paragraph background). Tiny: a font size
-under TINY_PT (owner answer F1 in 03-TEXTS.md).
+shading, page colour; ODT text and paragraph background). Tiny: a font size of
+at most TINY_PT (owner decision O-03-02 of 2026-12-18: 1 pt itself counts, it
+is the smallest size Word offers; before that the rule was strict, F1 in
+03-TEXTS.md).
 
 Assumptions A2 (display rules of headers and footers) and A3 (inheritance of
 vanish and colour through styles) of 03-RESEARCH.md stay assumptions here: the
@@ -401,7 +403,7 @@ class _DocxPart:
 
 def _tiny_half_points(value: Any) -> bool:
     try:
-        return value is not None and int(value) / 2 < TINY_PT
+        return value is not None and int(value) / 2 <= TINY_PT
     except (TypeError, ValueError):
         return False
 
@@ -569,7 +571,7 @@ class _OdtPart:
             points = size[1] if size is not None and size[0] == "pt" else None
             if size is not None and size[0] == "pct":
                 points = ODT_DEFAULT_PT * size[1]
-            if points is not None and points < TINY_PT:
+            if points is not None and points <= TINY_PT:
                 bits |= Visibility.TINY
         self.memo[position] = (bits, _nearest(chain, ODT_CARRIERS))
         return self.memo[position]

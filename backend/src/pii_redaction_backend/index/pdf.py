@@ -47,7 +47,8 @@ Visibility per character (Pattern 4, the bits combine):
 - COVERED: a fill painted after the text contains the box (painting order).
   Fills inside a text markup annotation (highlight and the like) do not count:
   they are drawn over the text on purpose and leave it readable.
-- TINY: font size below model.TINY_PT (owner answer F1: 1 pt).
+- TINY: font size at most model.TINY_PT (owner decision O-03-02 of 2026-12-18:
+  1 pt counts in, because Word offers it as its smallest size).
 - HIDDEN_LAYER: only found with all layers on.
 
 Never used: the text search and the word list of the engine, nor dehyphenation (Anti-Patterns).
@@ -123,7 +124,7 @@ def _span_vis(span: dict[str, Any]) -> Visibility:
     flags = int(span.get("char_flags", FILLED))
     if alpha == 0:
         vis |= Visibility.TRANSPARENT if flags & FILLED and not flags & CLIPPED else Visibility.INVISIBLE
-    if float(span.get("size", TINY_PT)) < TINY_PT:
+    if float(span.get("size", math.inf)) <= TINY_PT:
         vis |= Visibility.TINY
     return vis
 
