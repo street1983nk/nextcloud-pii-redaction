@@ -23,11 +23,16 @@ ci/playwright/screenshots/
 # Outputs of the CI scripts (fixtures, ids, logs, dumps, measurements)
 ci/out/
 backend/tests/out/
+# The sealed holdout set never enters the tree, neither sealed nor opened; only its
+# sha256 does, in ci/eval/holdout.sha256, and only before a measurement (plan 04-06).
+ci/eval/out/
+*.sealed
 
 # Keys never enter the repository. The app key lives outside it, under
 # C:\Users\Student\.nextcloud\certificates\<app_id>.key, and in CI only as the
 # secret APP_PRIVATE_KEY (see SKELETON.md).
 *.key
+*.holdoutkey
 *.pem
 *.p12
 *.csr

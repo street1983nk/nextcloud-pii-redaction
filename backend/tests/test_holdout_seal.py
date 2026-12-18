@@ -439,6 +439,16 @@ def guarded_findings(source: str, guarded: Iterable[str]) -> list[str]:
     return found
 
 
+def source_of(path: Path) -> str:
+    """The text of a scanned file; a byte that is no UTF-8 must not blind the gate.
+
+    A guarded name is ASCII, so a replacement character can never hide one: a file that
+    is not valid UTF-8 is a fault of its own, and this gate keeps judging it instead of
+    ending in a decoding error before it reached the rest of the tree.
+    """
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
 def _scanned() -> list[Path]:
     tests = sorted(TESTS.rglob("*.py"))
     scripts = sorted(CI.rglob("*.py"))
@@ -456,11 +466,7 @@ def _others() -> list[Path]:
 def test_only_the_vault_itself_names_the_key_variables_or_the_holdout_directory(holdout: ModuleType) -> None:
     guarded = holdout.GUARDED_NAMES
 
-    named = {
-        path.name: findings
-        for path in _others()
-        if (findings := guarded_findings(path.read_text(encoding="utf-8"), guarded))
-    }
+    named = {path.name: findings for path in _others() if (findings := guarded_findings(source_of(path), guarded))}
 
     assert named == {}
     # Positive control: the gate does see the vault, it is let through by path only.
@@ -485,9 +491,7 @@ def test_no_other_file_even_mentions_the_names_in_a_comment(holdout: ModuleType)
     """A second check beside the AST gate and deliberately not its pattern: a plain text search."""
     guarded = list(holdout.GUARDED_NAMES)
 
-    named = {
-        path.name: hits for path in _others() if (hits := plaintext_hits(path.read_text(encoding="utf-8"), guarded))
-    }
+    named = {path.name: hits for path in _others() if (hits := plaintext_hits(source_of(path), guarded))}
 
     assert named == {}
     # Positive control: the search finds the names where they stand, and the AST gate ignores a comment.
