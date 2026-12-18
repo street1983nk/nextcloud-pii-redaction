@@ -22,3 +22,26 @@
 - 2026-12-17 (bei 03-17, Lauf 49851687229): DER CONTAINERSCHRITT FINDET EINE VERALTETE TESTARBEIT ERST SPÄT. Die Renderarbeit von `test_container_soffice.py` übergab seit Plan 03-04 einen Dateinamen, wo `workers/render.py` den Ausgabeordner nimmt; aufgefallen ist das erst im ersten vollen Containerlauf nach 03-04, also 13 Pläne später, und es riss drei Tests mit (darunter zwei der Phase 2). Vorschlag als eigener kleiner Plan: ein lokales Tor, das jede Arbeit der `profile_works`-Liste gegen die Argumentprüfung ihres Kindes hält (render nimmt drei Argumente, das zweite ist ein Ordner), mit Positivkontrolle (eine absichtlich falsche Arbeit muss das Tor auslösen); Messung ist das Tor selbst, es läuft ohne Container. Gemeldet an die Hauptsession am 17.12.2026.
 - 2026-12-17 (bei 03-17, Owner-Regel "jedem Befund nachgehen"): FOLGEPLAN GEGENPROBE DES INDEXDECKELS, DIE AUCH AUF ARM64 BEISST. Gemessen in Lauf 49851687229 (`l_03_index_capped`, `real/1800107.pdf`, Deckel 256 MiB): amd64 bricht ab (`end=exit:2`, kein Index, keine hints.json), arm64 läuft durch (`end=ok`, `exit=0`, `index_left=true`), weil der Allokator unter einem harten RLIMIT_AS weniger virtuellen Speicher belegt (freier Lauf 559316 kB gegen 261788 kB unter dem Deckel). Damit ist für arm64 nur die Positivkontrolle belegt, nicht das Beißen des Deckels. Vorschlag: die Sprosse der Gegenprobe senken (oder eine Datei mit höherem Bedarf wählen), bis das Kind auf beiden Architekturen abbricht, und den Wert als Messung festhalten; Positivkontrolle bleibt die Leiter. Siehe AR-03-08.
 - 2026-12-17 (bei 03-17, neuer Befund beim Schreiben der Risikodatei): GESCHLOSSENE LISTE DES OOM-ECKENMODULS KENNT index_failed NICHT. `backend/tests/test_container_oom_corner.py:95` führt `CLOSED_REASONS` ohne `failed/index_failed`, obwohl das Modul den echten Produktweg fährt (`product_path.run_product`, Zeilen 431 und 536) und Phase 3 die Index-Stufe hinter die Vorschau gesetzt hat. Heute kein Fehler: alle vier Ecken (corner_sigkill, below_sigkill, below_exit, soffice_real_256) scheitern absichtlich schon in der Vorschau und enden `render_failed` oder `render_timeout` (Lauf 49851687229, OOM-CORNER-Zeilen), die Index-Stufe wird nie erreicht. Die Unerreichbarkeit ist aber eine Annahme, kein Tor. Vorschlag (nicht in diesem Plan, weil er einen weiteren Containerlauf kostet): im Modul ausdrücklich prüfen, dass die Stufenfolge nie `indexing` enthält, dann bleibt die kurze Liste belegt; alternativ `failed/index_failed` mit Begründung aufnehmen. Gemeldet an die Hauptsession am 17.12.2026.
+- 2026-12-18 (bei Phase 4 gefunden, gehoert aber Phase 3): FOLGEPLAN PFAD JE ELEMENT STATT NEU
+  BERECHNET. `walk()` in `index/office.py:409` ruft fuer **jedes** Element `self.tree.getpath(element)`,
+  dazu ein zweites Mal `getpath(child)` fuer jeden Nachlauf. lxml muss dafuer bei gleichnamigen
+  Geschwistern deren Zahl ermitteln, und das waechst ueberproportional. Gemessen am 18.12.2026 auf
+  ruhiger Maschine, zweimal bestaetigt und ueber vier Groessen hochgezogen (Stilkette aus
+  `test_a_very_deep_chain_resolves_fast`): 2500 Stile 0,10 s, 5000 0,28 s, 10000 2,15 s, 20000
+  17,94 s, also **Faktor 7,7 bis 8,3 bei jeder Verdoppelung**. Die Stilaufloesung selbst, um die es
+  dem Test geht, braucht dabei nur 0,48 bis 0,67 s und skaliert gut; der Testaufbau kostet 0,02 s.
+  Das Profil nennt die Stelle eindeutig: `walk` traegt 2,26 s Eigenzeit von 2,8 s Gesamtzeit bei
+  10000 Stilen.
+  Folge fuer das Produkt: hochgerechnet kosten 40000 Stile rund zweieinhalb Minuten und 60000 naehern
+  sich der Wanduhr des Index-Kindes von 510 s. Ein gewoehnliches Dokument traegt einige hundert
+  Stile, der Fall ist also keiner des Alltags, sondern einer des Angriffs, und dort faengt ihn die
+  Wanduhr ab, knapper als gedacht.
+  Nebenbefund am Test: `test_a_very_deep_chain_resolves_fast` misst die Summe aus Lesen und
+  Aufloesen gegen eine Grenze von 30 s. Da 18 der 19 s auf das Lesen entfallen, schuetzt die Grenze
+  nicht die Aussage, die der Name verspricht, und unter Last (mehrere Ausfuehrer) reisst sie: dort
+  wurden 32 bis 69 s gemessen.
+  **Owner-Entscheid 18.12.2026, Auswahl "Ursache beheben, eigener Plan":** den Pfad beim Hinabsteigen
+  mitfuehren statt ihn je Element neu zu berechnen. Auflage desselben Entscheids: RED/GREEN und eine
+  Gegenprobe, die belegt, dass **jeder Anker Zeichen fuer Zeichen derselbe bleibt**, weil ein
+  falscher Anker die Schwaerzung an die falsche Stelle setzen wuerde. Dazu den Test aufteilen, damit
+  die Aufloesung eng und die Lesezeit mit ihrer gemessenen Zahl gehalten wird.
