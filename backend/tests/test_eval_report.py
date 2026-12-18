@@ -382,6 +382,27 @@ def test_a_cell_that_was_never_measured_is_shown_as_a_gap_and_never_left_out() -
     assert gap["state"] == metrics().TOO_FEW
 
 
+def test_every_axis_table_carries_its_whole_closed_list_and_marks_the_rest_a_gap() -> None:
+    """Not only the grid: an axis table that leaves its unmeasured cells out hides them."""
+    module, data = report_module(), sampling()
+    report = built()
+
+    expected = {
+        "format": data["formats"],
+        "doctype": data["doctypes"],
+        "name_origin": data["name_origins"],
+        "language": data["languages"],
+    }
+    for axis, names in expected.items():
+        assert list(report["tables"][axis]) == list(names), axis
+        measured = [name for name, cell in report["tables"][axis].items() if cell["spans"] > 0]
+        gaps = [name for name, cell in report["tables"][axis].items() if cell["occupancy"] == module.GAP]
+        assert len(measured) == 1, axis
+        assert len(gaps) == len(names) - 1, axis
+    # The category axis has no closed list yet, so it shows what was measured and nothing else.
+    assert list(report["tables"]["category"]) == ["PERSON"]
+
+
 def test_a_cell_whose_actual_occupancy_differs_from_the_target_shows_both_numbers() -> None:
     module = report_module()
     report = built(spans=spans_of(30))
@@ -454,6 +475,35 @@ def test_a_report_over_no_find_at_all_reads_as_a_full_leak_and_never_as_zero() -
     assert report["tables"]["category"]["PERSON"]["recall_exact"]["value"] == 0.0
     # And the interval of a full leak does not reach down to zero.
     assert report["headline"]["leak_rate"]["low"] > 0.9
+
+
+def test_a_rate_with_nothing_to_divide_never_reads_belastbar() -> None:
+    """Found by looking at a real report: 40 gold spans and not one find read belastbar."""
+    metric = metrics()
+    spans = spans_of(30)
+    without = built(spans=spans)["precision"]["rate"]
+
+    assert without["spans"] == 30
+    assert without["n"] == 0
+    assert without["value"] is None
+    assert without["state"] == metric.TOO_FEW
+    # Counter control: one find on the same gold and the same rate carries a number.
+    found = [metric.Found(doc_id=spans[0].doc_id, start=spans[0].start, end=spans[0].end, level="E1")]
+    with_one = built(spans=spans, found=found)["precision"]["rate"]
+    assert (with_one["n"], with_one["value"], with_one["state"]) == (1, 1.0, metric.ENOUGH)
+
+
+def test_the_text_form_holds_one_line_per_node_and_stays_readable() -> None:
+    """A run log of a few thousand lines is read by nobody; nothing is left out for it."""
+    report = built()
+    lines = render_of(report).splitlines()
+
+    assert len(lines) < 700
+    # Every cell of the grid stands there with its own line, gap or not.
+    for name in report["grid"]:
+        assert any(line.startswith(f"grid.{name} ") for line in lines), name
+        for metric_name in report_module().METRIC_NAMES:
+            assert any(line.startswith(f"grid.{name}.{metric_name} ") for line in lines), (name, metric_name)
 
 
 def test_a_positive_control_that_did_not_pass_stops_the_report_even_without_a_span() -> None:
