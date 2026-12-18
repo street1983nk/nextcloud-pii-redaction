@@ -246,8 +246,8 @@ Plans:
 - [x] 04-07-PLAN.md: Nachweiskanaele, ueber die jede Zoo-Datei ihre Klasse beweist
 - [x] 04-08-PLAN.md: Schichtung und Bericht je Zelle
 - [ ] 04-09-PLAN.md: Deutscher Teil des Testsatzes: Echtstruktur mit Kunstpersonen
-- [ ] 04-10-PLAN.md: Leckklassen aus LibreOffice und qpdf
-- [ ] 04-11-PLAN.md: Leckklassen, die kein freies Werkzeug schreibt (SmartArt, Datenbindung)
+- [x] 04-10-PLAN.md: Leckklassen aus LibreOffice und qpdf
+- [~] 04-11-PLAN.md: Leckklassen, die kein freies Werkzeug schreibt (SmartArt, Datenbindung) - TEILWEISE: 2 von 9 Klassen geliefert, 7 warten auf einen Neustart des Rechners
 - [ ] 04-12-PLAN.md: Englischer und franzoesischer Teil des Testsatzes (D-04-04)
 - [ ] 04-13-PLAN.md: Erfolgskriterium 2: die beiden Positivkontrollen des Spikes (Checkpoint)
 - [ ] 04-14-PLAN.md: MRC-Klasse ersatzweise pruefbar machen (kein Scanner, AR-04-01)
