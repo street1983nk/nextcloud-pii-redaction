@@ -13,7 +13,7 @@ carry what it keeps out.
 import re
 
 from tests.conftest import BACKEND_ROOT, REPO_ROOT
-from tests.test_public_texts import BINARY_SUFFIXES, tracked_files
+from tests.test_public_texts import BINARY_SUFFIXES, read_text_or_none, tracked_files
 
 PEM_PRIVATE_KEY = re.compile("-----BEGIN(?: [A-Z0-9]+)* " + "PRIVATE KEY-----")
 SSH_KEY = re.compile(r"ssh-(?:rsa|ed25519)\s+" + "AAAA" + r"[0-9A-Za-z+/=]{20,}")
@@ -42,11 +42,17 @@ def test_no_tracked_file_is_key_material() -> None:
 
 def test_no_tracked_file_carries_a_secret() -> None:
     findings = []
+    read = 0
     for path in tracked_files():
         if path.suffix in BINARY_SUFFIXES:
             continue
-        findings += secret_findings(path.relative_to(REPO_ROOT).as_posix(), path.read_text(encoding="utf-8"))
+        source = read_text_or_none(path)
+        if source is None:
+            continue
+        read += 1
+        findings += secret_findings(path.relative_to(REPO_ROOT).as_posix(), source)
 
+    assert read >= 20, "every file was stepped over as binary, so the gate judged nothing"
     assert findings == []
 
 

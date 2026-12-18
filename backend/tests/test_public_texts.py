@@ -92,6 +92,23 @@ def tracked_files() -> list[Path]:
     return [REPO_ROOT / line for line in output.splitlines() if line and (REPO_ROOT / line).is_file()]
 
 
+def read_text_or_none(path: Path) -> str | None:
+    """The text of a file, or None when it is not text at all.
+
+    BINARY_SUFFIXES names the binary kinds this repository expects, and a list
+    like that is never complete: a corpus run leaves a .pdf, a .docx or an .odt
+    behind, and read_text then dies on the first one, so the gate judges nothing
+    at all instead of judging everything else. Measured twice on 2026-12-18, once
+    on a left-over Antrag.docx under ci/out and once on seven exp_*.pdf under
+    backend/. Bytes that are not text cannot carry a dash, an emoji or a secret,
+    so they are stepped over, and the callers assert that something was read.
+    """
+    try:
+        return path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
 def dash_and_emoji_findings(name: str, source: str) -> list[str]:
     findings = []
     if EM_DASH in source:
@@ -147,12 +164,18 @@ def test_no_tracked_text_carries_a_dash_or_an_emoji() -> None:
     assert len(files) > 30
 
     findings = []
+    read = 0
     for path in files:
         relative = path.relative_to(REPO_ROOT).as_posix()
         if relative in EXEMPT or relative.startswith(EXEMPT_PREFIXES) or path.suffix in BINARY_SUFFIXES:
             continue
-        findings += dash_and_emoji_findings(relative, path.read_text(encoding="utf-8"))
+        source = read_text_or_none(path)
+        if source is None:
+            continue
+        read += 1
+        findings += dash_and_emoji_findings(relative, source)
 
+    assert read >= 20, "every file was stepped over as binary, so the gate judged nothing"
     assert findings == []
 
 
