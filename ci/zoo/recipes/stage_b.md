@@ -78,12 +78,89 @@ Klassen ist mit genau diesen Schritten schon einmal gebaut und durch ihren Kanal
 belegt worden (die Messwerte stehen unten je Klasse); fuer die Auslieferung fehlt nur
 ein Lauf auf einem Rechner, dessen Word wieder speichert.
 
+## Die Zeitgrenze je Klasse
+
+Der Abbruch oben ist der Grund fuer diese Grenze: `SaveAs2` kehrte nicht zurueck, und
+weil der Erzeuger seine JSON-Zeile erst nach der Rueckkehr der Klassenfunktion schreibt,
+stand der Lauf 16 Minuten lang ohne eine einzige Zeile und ohne Datei. Welche Klasse
+haengt und wie lange, war aus der Ausgabe nicht zu lesen. Das meldet der Erzeuger jetzt
+selbst.
+
+- **Parameter:** `-TimeoutSeconds`, Standard **180**.
+- **Herleitung der 180** aus den Messungen dieses Rezepts, nicht geschaetzt: reiner Text
+  plus `SaveAs2` kehrte in unter einer Sekunde zurueck (08:17); der erfolgreiche Lauf
+  ueber elf Klassen dauerte von 07:14 bis 07:28, also rund 75 s je Klasse samt
+  Word-Start; der Haenger war nach 90 s immer noch ein Haenger. 180 s sind das 2,4-fache
+  des gemessenen Mittels je Klasse und das Doppelte der gemessenen Abbruchschwelle. Eine
+  gesunde Klasse hat damit auch auf einem langsamen Rechner Luft, und ein Haenger hat
+  nach drei Minuten einen Namen statt nach sechzehn. Wer die Zahl aendern will, legt
+  eine Gegenmessung daneben, kein Gefuehl.
+- **Mechanismus:** Der Erzeuger ruft sich je Klasse selbst als eigener Prozess auf
+  (`-ChildClass <key>`), das Kind haelt seine eigene Word-Instanz, und der Vater wartet
+  mit `WaitForExit(ms)`. Laeuft die Grenze ab, beendet der Vater das Kind hart und dazu
+  jeden WINWORD- oder EXCEL-Prozess, der nicht in der Ausgangsliste des Laufs stand.
+  Eine COM-gestartete WINWORD.EXE haengt am DCOM-Starter und nicht am Kind, deshalb ist
+  dieser Abgleich der einzige verlaessliche Griff. Ein blockierter COM-Aufruf blockiert
+  genau den STA-Faden seiner eigenen Laufumgebung und ist von diesem Faden aus nicht
+  abbrechbar; eine Prozessgrenze ist also die einzige Stelle, an der eine Zeitgrenze
+  ueberhaupt greifen kann.
+- **Ehrlicher Preis:** ein Word-Start je Klasse statt einer je Lauf. Gemessene
+  Referenz ist der Lauf von 07:14 bis 07:28; ein kalter Word-Start dauert wenige
+  Sekunden, zwoelf Starts kosten also rund eine Minute auf eine knappe Viertelstunde.
+  Der Erzeuger laeuft auf dem Rechner des Owners und nie in CI, das ist diese Minute
+  wert. Nebenwirkung in die richtige Richtung: eine frische Instanz je Klasse kann
+  keinen Zustand der vorigen Klasse mitschleppen.
+- **Die Zeile beim Ablauf** traegt `key`, `elapsed` (Sekunden mit einer Nachkommastelle),
+  `status` auf `timeout` und `reason`; je hart beendetem Prozess kommt eine Zeile
+  `{"key":"cleanup","status":"killed","process":...,"id":...}` dazu, damit das Beenden
+  sichtbar ist und nicht still. Der Lauf macht mit der naechsten Klasse weiter.
+- **Am Ende** steht immer eine Zeile
+  `{"key":"total","entries":N,"built":B,"timeout":T,"failed":F}`, und der Erzeuger endet
+  mit Rueckgabewert 1, sobald `T + F` groesser null ist, sonst mit 0.
+- **An der Herstellung aendert die Grenze nichts.** Die zwoelf Klassenfunktionen sind
+  unveraendert, belegt ueber den sha256 ihres Bereichs in der Datei
+  (`c632a1c65a8ef99f1efce9e09a1818eb484c6f6e3774e551126ad4ad5c3dde82`, vor und nach der
+  Aenderung gleich).
+
+Eine Grenze, die noch nie ausgeloest hat, ist keine Grenze, deshalb die Messung vom
+2026-12-18 um 11:47 mit `-Only pdf_structtree -TimeoutSeconds 1 -Out <Wegwerfordner>`
+(eine Sekunde ist kuerzer als jeder Word-Start, die Klasse kann also nicht fertig
+werden):
+
+```
+{"key":"cleanup","status":"killed","process":"WINWORD","id":16180}
+{"tool":"Microsoft Word","steps":[],"key":"pdf_structtree","version":"16.0.20625.20232","recipe":"recipes/stage_b.md","os":"Microsoft Windows 11 Pro 10.0.26200.0","elapsed":1,"status":"timeout","reason":"no return within 1 s","built":"2026-12-18","file":""}
+{"key":"total","entries":1,"built":0,"timeout":1,"failed":0}
+{"key":"options","status":"restored"}
+```
+
+Rueckgabewert 1. WINWORD- und EXCEL-Prozesse davor 0, danach 0. Die Schalter
+`CheckSpellingAsYouType`, `AutoFormatAsYouTypeReplaceQuotes` und
+`AutoCorrect.ReplaceText` lasen davor und danach dieselben Werte (falsch, wahr, wahr),
+die Schnappschussdatei war danach weg. Diese Messung belegt, dass die Grenze greift;
+sie belegt nicht, dass Word wieder speichert. Das sind zwei verschiedene Fragen.
+
+Die zweite Frage, am selben Tag um 11:49 mit der Standardgrenze gemessen
+(`-Only docx_properties -TimeoutSeconds 180`): `elapsed` 180, `status` `timeout`,
+Rueckgabewert 1, danach null WINWORD- und EXCEL-Prozesse. Word speichert auf diesem
+Rechner also weiterhin kein DOCX, auch nach dem Neustart nicht. Genau dafuer ist die
+Grenze da: statt sechzehn Minuten Stille steht die Klasse nach drei Minuten mit Namen
+und Dauer im Protokoll, und der Lauf laeuft weiter.
+
 ## Markerhygiene
 
 Vor dem ersten Dokument schaltet der Erzeuger Rechtschreibpruefung, Grammatikpruefung
 und AutoFormat-waehrend-der-Eingabe aus und setzt `AutoCorrect.ReplaceText` auf
 falsch. Diese Schalter liegen im Benutzerprofil, deshalb liest der Erzeuger die alten
-Werte vorher aus und stellt sie am Ende wieder her. Die Marker enthalten weder
+Werte vorher aus und stellt sie am Ende wieder her. Die alten Werte stehen dabei nicht
+nur im Arbeitsspeicher, sondern vor der ersten Aenderung als JSON in
+`%TEMP%\zoo-word-options.json`, und der Vaterprozess stellt sie am Ende daraus wieder
+her und loescht die Datei; die Kindprozesse schalten nur in ihrer eigenen Instanz und
+stellen nichts zurueck, damit ein hart beendetes Kind das Profil nicht veraendert
+hinterlassen kann. Findet ein Lauf die Datei beim Start schon vor, gehoert sie zu einem
+Lauf, der vor seiner Wiederherstellung beendet wurde: der neue Lauf stellt zuerst daraus
+wieder her, loescht sie und nimmt dann seinen eigenen Schnappschuss, meldet beides als
+`{"key":"options","status":"restored"}`. Die Marker enthalten weder
 Leerzeichen noch Trennstellen; zerlegt Word sie dennoch ueber Laufgrenzen, meldet
 `probe` das als `split_runs`, und die Datei bleibt gueltig (Fallgrube 3).
 
