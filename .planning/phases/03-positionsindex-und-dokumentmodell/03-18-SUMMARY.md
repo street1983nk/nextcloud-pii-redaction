@@ -88,3 +88,23 @@ Phasenabschluss.
 T-03-47 (Fläche abgenommen, die niemand gesehen hat): gemindert. Das Vertragstor aus 03-16
 sichert, dass jeder Zustand und jedes der 26 Wörter im Raster vorkommt; dieser Vermerk nennt
 Datum und Lauf-Nummern.
+
+## Push-Freigaben dieses Plans
+
+Nachgetragen am 18.12.2026, weil die Sicherheitsprüfung (T-03-46) sie hier zu Recht vermisst hat;
+Muster wie `03-17-SUMMARY.md:137`.
+
+**Erste Freigabe, für `13a3e113a24dbc5ae74a3b5b0b4e9b4b83b9d1a3`** (die zwölf Commits der Abnahme und
+der beiden Fixes, `3d13f89..13a3e11`): der Owner hat sie am 17.12.2026 als **Auswahl "Jetzt pushen"**
+erteilt, auf die Frage, ob die Arbeit des Abends nach `phase-03` gepusht werden soll. Gepusht auf
+`phase-03`. Alle fünf Workflows auf diesem Stand grün (50150208156, 50150208009, 50150207946,
+50150207904, 50150207981).
+
+**Zweite Freigabe, für `e0b2763`** (`ci/deploy-php.sh` aus c6777d9 und der Abschluss dieses Plans):
+der Owner hat sie am 18.12.2026 im Wortlaut **"Go"** erteilt, auf die Frage "Soll ich die beiden
+lokalen Commits c6777d9 und e0b2763 nach `phase-03` pushen?" (dieselbe Antwort deckte das Abräumen
+des lokalen Aufbaus). Gepusht auf `phase-03` (`13a3e11..e0b2763`).
+
+Beide Freigaben decken nur diese Pushes auf den Zweig `phase-03`: kein Merge nach `main`, keine
+Wiederholung eines roten Auftrags. Die Commits aa055ca und bcb23d3 (Phasenprüfung, Buchführung,
+geklärte Verschiebungen) liegen lokal und sind nicht freigegeben.
