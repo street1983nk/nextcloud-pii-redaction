@@ -47,6 +47,7 @@ computed first and the message names a marker only through `fingerprint()`
 
 import time
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -375,7 +376,272 @@ def test_every_frozen_zoo_docx_is_present_and_unchanged() -> None:
     assert not missing, f"frozen zoo DOCX missing: {missing}"
 
 
-# -- part 2 lives in the same module from task 2 on -----------------------------------------------
+# -- the anchor oracle ----------------------------------------------------------------------
+
+
+class _PartOracle:
+    """Everything a part needs for the four properties, all of it taken from the tree itself."""
+
+    def __init__(self, root: Any) -> None:
+        self.root = root
+        self.tree = root.getroottree()
+        self.nsmap = office.path_namespaces(root)
+        self.table = office.element_table(root)
+        # Document position per node; the element table is the second, path independent handle.
+        self.position = {id(node): number for number, node in enumerate(self.table)}
+        # A URI bound to more than one prefix makes a getpath path ambiguous for XPath (lxml, not us).
+        counted: dict[str, int] = {}
+        for uri in self.nsmap.values():
+            counted[uri] = counted.get(uri, 0) + 1
+        self.aliased = frozenset(uri for uri, many in counted.items() if many > 1)
+        # The independent tail oracle: path -> the element whose .tail it is, for every non-empty tail.
+        self.tail_owner = {self.tree.getpath(node): node for node in self.table if node is not root and node.tail}
+        # The order the tails are due in: a tail stands behind its element's SUBTREE, so the expected
+        # order is the order of the closing tags, not document order. Computed from the tree alone.
+        self.tail_rank = self._closing_order()
+        self._hits: dict[str, list[Any]] = {}
+
+    def _closing_order(self) -> dict[str, int]:
+        order: dict[str, int] = {}
+        stack = [(self.root, iter(self.root))]
+        while stack:
+            node, children = stack[-1]
+            child = next(children, None)
+            if child is None:
+                stack.pop()
+                if node is not self.root and node.tail:
+                    order[self.tree.getpath(node)] = len(order)
+                continue
+            stack.append((child, iter(child)))
+        return order
+
+    def hits(self, path: str) -> list[Any]:
+        found = self._hits.get(path)
+        if found is None:
+            found = list(self.root.xpath(path, namespaces=self.nsmap))
+            self._hits[path] = found
+        return found
+
+    def ambiguity_allowed(self, node: Any) -> bool:
+        tag = node.tag
+        if not isinstance(tag, str) or not tag.startswith("{"):
+            return False
+        return tag[1:].partition("}")[0] in self.aliased
+
+
+def _source(node: Any, slot: str) -> str:
+    if slot == "text":
+        return node.text or ""
+    if slot == "tail":
+        return node.tail or ""
+    return node.get(slot[1:]) or ""
+
+
+def _tail_runs(unit: Any) -> dict[str, list[tuple[int, int | None, str]]]:
+    """Tail characters of one unit grouped by path, in the order the stream holds them."""
+    grouped: dict[str, list[tuple[int, int | None, str]]] = {}
+    for place, anchor in enumerate(unit.anchors):
+        if anchor.slot == "tail":
+            grouped.setdefault(anchor.path, []).append((place, anchor.offset, unit.chars[place]))
+    return grouped
+
+
+def check_anchors(result: Any) -> dict[str, int]:
+    """Form, membership, content and the tail run property for every anchor of one file.
+
+    Raises AssertionError on the first broken property; returns the counters, because a silently
+    dropped content check would otherwise look exactly like a green run.
+    """
+    oracles = {part: _PartOracle(root) for part, root in result.trees.items()}
+    counters = {"checked": 0, "skipped": 0, "tails": 0, "ambiguous": 0, "aliased_miss": 0, "anchors": 0}
+    for number, unit in enumerate(result.units):
+        oracle = oracles[unit.part]
+        where = f"{unit.part} unit {number}"
+        for place, anchor in enumerate(unit.anchors):
+            counters["anchors"] += 1
+            holder = oracle.table[unit.elements[place]]
+            if anchor.slot == "tail":
+                counters["tails"] += 1
+                node = oracle.tail_owner.get(anchor.path)
+                assert node is not None, f"{where} char {place}: tail path points at no tail"
+                # The element table carries the PARENT at a tail: that and nothing more.
+                assert node.getparent() is holder, f"{where} char {place}: tail is not under its parent"
+            else:
+                node = holder
+                # Form: the path is what lxml itself writes for the element the table names.
+                same = oracle.tree.getpath(node) == anchor.path
+                assert same, f"{where} char {place}: path is not the canonical path of its element"
+            # Membership: the path resolved by XPath hits that very element. The one documented
+            # exception is a URI bound to two prefixes, where getpath counts per prefix and XPath
+            # counts per URI; that is lxml's, not ours, and it is pinned by its own test below.
+            found = oracle.hits(anchor.path)
+            if not any(hit is node for hit in found):
+                assert oracle.ambiguity_allowed(node), f"{where} char {place}: path misses its element"
+                counters["aliased_miss"] += 1
+            elif len(found) != 1:
+                assert oracle.ambiguity_allowed(node), f"{where} char {place}: {len(found)} hits for one path"
+                counters["ambiguous"] += 1
+            # Content: a synthetic character has no offset in the source and is skipped on purpose.
+            if anchor.offset is None:
+                counters["skipped"] += 1
+                continue
+            text = _source(node, anchor.slot)
+            inside = anchor.offset < len(text)
+            assert inside, f"{where} char {place}: offset {anchor.offset} beyond {len(text)} characters"
+            assert text[anchor.offset] == unit.chars[place], f"{where} char {place}: other character at the offset"
+            counters["checked"] += 1
+        _check_tail_runs(unit, oracle, where)
+    _check_tail_coverage(result, oracles)
+    return counters
+
+
+def _check_tail_runs(unit: Any, oracle: _PartOracle, where: str) -> None:
+    """Per path: offsets 0..len-1 without a gap, joined exactly the .tail of that element."""
+    order: list[int] = []
+    for path, run in _tail_runs(unit).items():
+        node = oracle.tail_owner[path]
+        offsets = [offset for _, offset, _ in run]
+        assert offsets == list(range(len(offsets))), f"{where}: tail offsets of one path are not a run"
+        joined = "".join(char for _, _, char in run)
+        assert joined == (node.tail or ""), f"{where}: the tail run of one path is not that element's tail"
+        order.append(oracle.tail_rank[path])
+    # The groups follow the order of the closing tags the tree itself prescribes.
+    assert order == sorted(order), f"{where}: tail groups are out of the order the tree prescribes"
+
+
+def _check_tail_coverage(result: Any, oracles: dict[str, _PartOracle]) -> None:
+    """Every element with a non-empty tail is a group exactly once, and no other path is one."""
+    seen: dict[str, set[str]] = {part: set() for part in oracles}
+    for unit in result.units:
+        for path in _tail_runs(unit):
+            seen[unit.part].add(path)
+    for part, oracle in oracles.items():
+        expected = set(oracle.tail_owner)
+        missing = sorted(expected - seen[part])[:3]
+        extra = sorted(seen[part] - expected)[:3]
+        assert not missing, f"{part}: tails without an anchor group: {missing}"
+        assert not extra, f"{part}: anchor groups without a tail: {extra}"
+
+
+def _oracle_over(path: Path, fmt: Any) -> dict[str, int]:
+    return check_anchors(office.office_units(path, fmt))
+
+
+def test_every_anchor_of_the_46_fixtures_holds(office_cases: tuple[Path, tuple[str, ...]]) -> None:
+    outdir, names = office_cases
+    total = {"checked": 0, "skipped": 0, "tails": 0, "ambiguous": 0, "aliased_miss": 0, "anchors": 0}
+    for name in names:
+        counted = _oracle_over(outdir / name, _fmt(name))
+        assert counted["checked"] > 0, f"{name}: not one character was checked against the source"
+        for key, value in counted.items():
+            total[key] += value
+    # Lower bound, MEASURED 18.12.2026 (7046 checked, 153 synthetic, 95 of them tails): a silently
+    # dropped content check must not look green.
+    assert total["checked"] >= 7_000, f"only {total['checked']} characters checked"
+    assert total["tails"] >= 95, f"only {total['tails']} tail anchors in the whole fixture set"
+    assert total["aliased_miss"] == 0, "a fixture carries the prefix alias defect"
+
+
+def test_every_anchor_of_the_frozen_zoo_holds() -> None:
+    absent = [name for name, path in zoo_inputs() if not path.is_file()]
+    if absent:
+        pytest.skip(f"frozen zoo DOCX missing: {absent}")
+    total = 0
+    for name, path in zoo_inputs():
+        counted = _oracle_over(path, "docx")
+        assert counted["checked"] > 0, f"{name}: not one character was checked against the source"
+        total += counted["checked"]
+    # MEASURED 18.12.2026: 2675 characters checked, 294 synthetic. Word writes no whitespace between
+    # tags, so the nine zoo DOCX carry NOT ONE tail anchor; the tail properties rest on the hard
+    # cases and on the fixtures, never on the zoo.
+    assert total >= 2_600, f"only {total} characters of the zoo checked"
+
+
+# MEASURED 18.12.2026: characters checked against the source and tail anchors per hard case.
+HARD_FLOOR = {
+    HARD_SIBLINGS: (4_300, 2_700),
+    HARD_DEEP: (1_800, 1_100),
+    HARD_DEFAULT_NS: (2_200, 1_200),
+}
+
+
+@pytest.mark.parametrize("case", HARD_CASES)
+def test_every_anchor_of_a_hard_case_holds(case: str, hard_cases: Path) -> None:
+    counted = _oracle_over(hard_cases / case, "docx")
+    chars, tails = HARD_FLOOR[case]
+    assert counted["checked"] >= chars, f"{case}: only {counted['checked']} characters checked"
+    assert counted["tails"] >= tails, f"{case}: only {counted['tails']} tail anchors"
+
+
+def test_two_prefixes_on_one_uri_make_a_getpath_path_point_elsewhere() -> None:
+    """FOUND 18.12.2026, pre-existing and not caused by this quick (AR-q8v-01).
+
+    libxml2 numbers a step per PREFIX, XPath selects per NAMESPACE URI. With two prefixes on one
+    URI the two disagree: the path lxml writes for the third child resolves to the second one.
+    `Anchor.path` is a product datum (store.py interns it and hands it back unchanged), so in such
+    a part the redaction would cut at the wrong element. The nine zoo DOCX and the 46 fixtures
+    carry no alias at all (measured: aliased_miss 0), so this is a case of attack, not of everyday
+    documents, but it is not fixed by this plan and it is not silenced either.
+    """
+    xml = '<a:root xmlns:a="U" xmlns:a2="U"><a:x n="1"/><a2:x n="2"/><a:x n="3"/></a:root>'
+    root = parse_part(xml.encode())
+    tree = root.getroottree()
+    wanted = root[2]
+    path = tree.getpath(wanted)
+    assert path == "/a:root/a:x[2]"
+    hit = root.xpath(path, namespaces=office.path_namespaces(root))
+    # One hit, canonical form, and still the WRONG element: only the element table tells them apart.
+    assert len(hit) == 1
+    assert hit[0] is not wanted
+    assert hit[0].get("n") == "2"
+    assert wanted.get("n") == "3"
+
+
+def test_the_oracle_catches_a_path_moved_by_one_sibling(hard_cases: Path) -> None:
+    """Positive control: without it a green oracle would only mean the oracle is blind."""
+    result = office.office_units(hard_cases / HARD_SIBLINGS, "docx")
+    moved = _move_one_tail_anchor(result)
+    assert moved, "the control could not move a tail anchor"
+    with pytest.raises(AssertionError):
+        check_anchors(result)
+    second = office.office_units(hard_cases / HARD_SIBLINGS, "docx")
+    assert _move_one_text_anchor(second), "the control could not move a text anchor"
+    with pytest.raises(AssertionError):
+        check_anchors(second)
+
+
+def _move_one_tail_anchor(result: Any) -> bool:
+    """Point one tail anchor at the next same-named sibling, the way an off-by-one would."""
+    for unit in result.units:
+        for place, anchor in enumerate(unit.anchors):
+            if anchor.slot != "tail" or not anchor.path.endswith("]"):
+                continue
+            head, _, number = anchor.path[:-1].rpartition("[")
+            wrong = f"{head}[{int(number) + 1}]"
+            if wrong in {other.path for other in unit.anchors}:
+                unit.anchors[place] = replace(anchor, path=wrong)
+                return True
+    return False
+
+
+def _move_one_text_anchor(result: Any) -> bool:
+    """Point one text anchor at another element that really exists, canonical form intact."""
+    for unit in result.units:
+        paths = [anchor.path for anchor in unit.anchors if anchor.slot == "text"]
+        for place, anchor in enumerate(unit.anchors):
+            other = next((path for path in paths if path != anchor.path), None)
+            if anchor.slot == "text" and other is not None:
+                unit.anchors[place] = replace(anchor, path=other)
+                return True
+    return False
+
+
+def test_the_walk_asks_lxml_for_a_path_in_one_place_only() -> None:
+    """The fallback for an unknown node kind is the only getpath left in the walk."""
+    source = OFFICE_SOURCE.read_text(encoding="utf-8").splitlines()
+    lines = [line for line in source if not line.lstrip().startswith("#")]
+    calls = sum(line.count("self.tree.getpath(") for line in lines)
+    assert calls <= 1, f"{calls} getpath calls in the walk, at most 1 (the fallback)"
 
 
 def test_a_marker_is_named_through_its_fingerprint_only() -> None:

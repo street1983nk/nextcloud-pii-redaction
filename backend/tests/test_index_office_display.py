@@ -299,20 +299,62 @@ def test_a_cycle_member_with_vanish_still_hides(tmp_path: Path) -> None:
     assert hidden, "vanish inside a cycle lost"
 
 
-def test_a_very_deep_chain_resolves_fast(tmp_path: Path) -> None:
-    depth = 20_000
+# The deep chain was ONE test with ONE limit of 30 s over reading AND resolving (quick 261218-q8v).
+# 18 of the 19 s fell on the reading, so the limit did not protect what the name promised. The chain
+# is built once here, read once, and each of the two tests below holds its own measured number.
+#
+# WHY PROCESSOR TIME: the wall clock of this very test grew by up to 3.6 fold under several
+# executors on 18.12.2026 (32 to 69 s against 19 s on a quiet machine), the processor time of a
+# single threaded run does not. Do not build this back to time.monotonic(); the wall clock is
+# measured alongside and named in the message only.
+DEEP_DEPTH = 20_000
+
+
+@pytest.fixture(scope="module")
+def deep_chain(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
+    """The chain of 20000 styles, built once and read once; the build lies outside both windows."""
     styles = '<w:style w:type="paragraph" w:styleId="S0"><w:rPr><w:vanish/></w:rPr></w:style>' + "".join(
-        f'<w:style w:type="paragraph" w:styleId="S{n}"><w:basedOn w:val="S{n - 1}"/></w:style>' for n in range(1, depth)
+        f'<w:style w:type="paragraph" w:styleId="S{n}"><w:basedOn w:val="S{n - 1}"/></w:style>'
+        for n in range(1, DEEP_DEPTH)
     )
     marker = MARKERS["docx_vanish_based_on"]
-    started = time.monotonic()
-    result, display = _build(tmp_path, "deep.docx", _chain_docx(styles, f"S{depth - 1}", marker))
-    elapsed = time.monotonic() - started
-    assert elapsed < 30
+    path = tmp_path_factory.mktemp("deep") / "deep.docx"
+    path.write_bytes(_chain_docx(styles, f"S{DEEP_DEPTH - 1}", marker))
+    cpu, wall = time.process_time(), time.monotonic()
+    result = office.office_units(path, "docx")  # the window holds exactly this one call
+    return {
+        "result": result,
+        "marker": marker,
+        "cpu": time.process_time() - cpu,
+        "wall": time.monotonic() - wall,
+    }
+
+
+# MEASURED 18.12.2026 on the processor time of resolve_visibility itself, then by the rule of this
+# plan: at least five times the measured value, rounded up, never under 5.0 s.
+RESOLVE_LIMIT = 5.0
+# Set from the measured PROCESSOR time of office_units at 20000 styles: ten times, rounded up to a
+# whole second, never under 3.0 s. Task 4 writes the final number and the measurement behind it.
+READ_LIMIT = 5.0
+
+
+def test_a_very_deep_chain_resolves_fast(deep_chain: dict[str, Any]) -> None:
+    result = deep_chain["result"]
+    cpu, wall = time.process_time(), time.monotonic()
+    display = office_display.resolve_visibility(result)  # the window holds exactly this one call
+    spent, clock = time.process_time() - cpu, time.monotonic() - wall
+    inside = spent < RESOLVE_LIMIT
+    assert inside, f"resolving took {spent:.2f} s of processor time ({clock:.2f} s wall clock)"
     assert display.style_cycles == 0
-    places = list(_positions(result, marker))
+    places = list(_positions(result, deep_chain["marker"]))
     hidden = bool(places) and all(bits & Visibility.HIDDEN_STYLE for bits in _bits_at(display, places))
     assert hidden, "vanish at the end of a deep chain lost"
+
+
+def test_a_very_deep_chain_is_read_in_bounded_time(deep_chain: dict[str, Any]) -> None:
+    spent, clock = deep_chain["cpu"], deep_chain["wall"]
+    inside = spent < READ_LIMIT
+    assert inside, f"reading took {spent:.2f} s of processor time ({clock:.2f} s wall clock)"
 
 
 # -- headers and footers of DOCX (assumption A2) ---------------------------------------------------
