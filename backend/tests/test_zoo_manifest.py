@@ -44,6 +44,8 @@ from tests.zoo_markers import CANARY, classes, fingerprint, marker
 ZOO = REPO_ROOT / "ci" / "zoo"
 CLASSES_JSON = ZOO / "classes.json"
 CHECK_MANIFEST = ZOO / "check_manifest.py"
+ZOO_FILES = ZOO / "files"
+GITATTRIBUTES = REPO_ROOT / ".gitattributes"
 ROADMAP = REPO_ROOT / ".planning" / "ROADMAP.md"
 
 # Which producer plan writes which fragment: no two plans of one wave write the same file.
@@ -625,3 +627,75 @@ def test_the_usage_line_answers_a_wrong_call() -> None:
 
     assert code == 2
     assert "usage" in streams.getvalue()
+
+
+# -- the binary rules ------------------------------------------------------------------------
+
+
+def attribute_lines() -> list[str]:
+    """The lines of .gitattributes a checkout reads, without the comments."""
+    return [line.strip() for line in repo_text(GITATTRIBUTES).splitlines() if line.strip() and line[0] != "#"]
+
+
+def binary_rule(name: str, lines: list[str]) -> str | None:
+    """The line that makes a file of this name binary, or None if no line does."""
+    suffix = Path(name).suffix
+    return next((line for line in lines if line == f"*{suffix} binary"), None)
+
+
+def zoo_files() -> list[Path]:
+    """The proof files that are checked in already; before plan 04-11 there are none."""
+    return sorted(path for path in ZOO_FILES.glob("*") if path.is_file()) if ZOO_FILES.is_dir() else []
+
+
+def manifest_records() -> dict[str, dict[str, Any]]:
+    """Every entry of every fragment that stands in the repository, by key."""
+    records: dict[str, dict[str, Any]] = {}
+    for fragment in sorted(ZOO.glob("manifest.*.json")):
+        for record in json.loads(repo_text(fragment))["entries"]:
+            records[record["key"]] = record
+    return records
+
+
+def test_the_binary_rules_stand_and_stand_after_the_text_rule() -> None:
+    lines = attribute_lines()
+    at_text = lines.index("* text=auto eol=lf")
+
+    # Positive control: the search does see a rule that is there and does not see one that is not.
+    assert binary_rule("logo.png", lines) == "*.png binary"
+    assert binary_rule("notes.txt", lines) is None
+
+    for suffix in (".pdf", ".docx", ".odt", ".p12"):
+        rule = f"*{suffix} binary"
+        assert rule in lines, f"{rule} is missing: a checkout could change a proof file"
+        # Later lines win in .gitattributes, so a binary rule before the text rule would do nothing.
+        assert lines.index(rule) > at_text, f"{rule} stands before the text rule and would have no effect"
+
+
+def test_every_format_of_the_class_table_is_pinned_as_binary() -> None:
+    lines = attribute_lines()
+
+    for key, item in classes().items():
+        name = f"example.{item['format']}"
+        assert binary_rule(name, lines) is not None, f"the format of {key} is not pinned as binary"
+
+
+def test_every_proof_file_that_is_checked_in_is_pinned_and_unchanged_after_the_checkout() -> None:
+    lines = attribute_lines()
+    records = manifest_records()
+    checked = 0
+
+    for path in zoo_files():
+        assert binary_rule(path.name, lines) is not None, f"{path.name} has no binary rule"
+        key = path.stem
+        if key not in records or records[key]["sha256"] is None:
+            continue
+        # Hashed after the checkout, not taken from the manifest: that is the point of the rule.
+        found, size = checker().digest_and_size(path)
+        assert found == records[key]["sha256"], f"{path.name} has another sha256 than its fragment says"
+        assert size == records[key]["bytes"], f"{path.name} has another size than its fragment says"
+        checked += 1
+
+    # Positive control for the comparison itself, which is vacuous while no file is checked in
+    # (plan 04-11 and 04-15 bring the first ones).
+    assert checked == len([path for path in zoo_files() if path.stem in records])

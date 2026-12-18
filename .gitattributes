@@ -18,3 +18,14 @@ Dockerfile text eol=lf
 .dockerignore text eol=lf
 *.png binary
 *.jpg binary
+# A proof file of the leak zoo (ci/zoo/files/, plans 04-11 and 04-15) is checked
+# in and the manifest fragment names its sha256 and its size. An end of line
+# conversion on checkout would change those bytes, so the hash would no longer
+# match or, worse, the file would no longer be the file it is there to be: a
+# DOCX is a ZIP, and a changed byte in a deflate stream does not open any more.
+# The rules stand before the first such file is checked in, because afterwards
+# nobody can tell a converted file from the one that was meant.
+*.pdf binary
+*.docx binary
+*.odt binary
+*.p12 binary
