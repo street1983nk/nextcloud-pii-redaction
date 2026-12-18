@@ -19,11 +19,15 @@ plan 03-01):
 - Boxes stay unrotated and relative to the CropBox; PageInfo carries the
   unrotated CropBox sizes and page.rotation_matrix, the rotation is applied in
   geometry.to_display only (Pitfall 2).
-- A switched off optional content group is missing in rawdict, texttrace and
-  bboxlog, and set_layer has no effect (Pitfall 3). A second in-memory copy
+- Painted text of a switched off optional content group is missing in rawdict
+  and bboxlog, and set_layer has no effect (Pitfall 3). A second in-memory copy
   has /OCProperties of the catalog set to null (also covering an OCMD whose
   group is missing from /Order); characters found only there carry
   HIDDEN_LAYER.
+- Text of an off group that MuPDF does not paint anyway (render mode 3) stands
+  in rawdict in spite of the group, so the copy above finds nothing new for it.
+  get_texttrace does name the group of such a span, and _layer_keys marks those
+  characters by their origin (O-03-01 of 2026-12-18).
 - Runs are compared as multisets of (character, box within MATCH_PT), never
   by text alone, so a visible name and the same name in a layer stay two.
 - A second run with TEXT_IGNORE_ACTUALTEXT gives the painted glyphs; with the
@@ -49,7 +53,11 @@ Visibility per character (Pattern 4, the bits combine):
   they are drawn over the text on purpose and leave it readable.
 - TINY: font size at most model.TINY_PT (owner decision O-03-02 of 2026-12-18:
   1 pt counts in, because Word offers it as its smallest size).
-- HIDDEN_LAYER: only found with all layers on.
+- HIDDEN_LAYER: found only with all layers on, or named as a layer of the page
+  text while the default configuration switches that group off.
+
+Every bit of a character gives its own hint, so a character that is invisible
+and in a switched off layer is told twice (owner decision O-03-01).
 
 Never used: the text search and the word list of the engine, nor dehyphenation (Anti-Patterns).
 """
@@ -94,6 +102,8 @@ MARKUP_ANNOTS: Final = frozenset({"Highlight", "Underline", "StrikeOut", "Squigg
 NO_TEXT_ANNOTS: Final = MARKUP_ANNOTS | {"Link", "Popup"}
 
 type Box = tuple[float, float, float, float]
+# One character of one page: its first code point and its origin (see _key).
+type _Key = tuple[str, float, float]
 
 
 @dataclass(slots=True)
@@ -154,8 +164,17 @@ def _accent_advance(span: dict[str, Any], text: str, chars: list[_Char]) -> bool
     )
 
 
-def _read(page: Any, flags: int, shift: tuple[float, float] = (0.0, 0.0)) -> list[list[_Char]]:
-    """The lines of a page as characters; boxes moved by shift into the space of the original page."""
+def _read(
+    page: Any,
+    flags: int,
+    shift: tuple[float, float] = (0.0, 0.0),
+    hidden: frozenset[_Key] = frozenset(),
+) -> list[list[_Char]]:
+    """The lines of a page as characters; boxes moved by shift into the space of the original page.
+
+    hidden holds the characters of a switched off layer that MuPDF reports anyway
+    (see _layer_keys); each of them gets HIDDEN_LAYER on top of its own bits.
+    """
     raw = page.get_text("rawdict", flags=flags, clip=pymupdf.INFINITE_RECT())
     dx, dy = shift
     lines: list[list[_Char]] = []
@@ -172,6 +191,8 @@ def _read(page: Any, flags: int, shift: tuple[float, float] = (0.0, 0.0)) -> lis
                         box, extra = (0.0, 0.0, 0.0, 0.0), Visibility.OFFPAGE
                     else:
                         extra = Visibility.VISIBLE
+                    if hidden and _key(char) in hidden:
+                        extra |= Visibility.HIDDEN_LAYER
                     moved = (box[0] + dx, box[1] + dy, box[2] + dx, box[3] + dy)
                     if _accent_advance(span, char["c"], chars):
                         last = chars[-1].bbox
@@ -246,6 +267,42 @@ def _has_layers(document: Any) -> bool:
 
 def _crop_shifted(document: Any) -> bool:
     return any(page.cropbox != page.mediabox for page in document)
+
+
+def _off_layer_names(document: Any) -> frozenset[str]:
+    """Names of the optional content groups the default configuration does not show."""
+    config = document.get_layer() or {}
+    names = {xref: str(item.get("name") or "") for xref, item in document.get_ocgs().items()}
+    off = set(config.get("off") or ())
+    if str(config.get("basestate", "ON")).upper() == "OFF":
+        off |= set(names) - set(config.get("on") or ())
+    return frozenset(names[xref] for xref in off if names.get(xref))
+
+
+def _key(char: dict[str, Any]) -> _Key:
+    """A character of one page by its first code point and its origin, rounded to the engine's precision."""
+    origin = char.get("origin") or (0.0, 0.0)
+    return (str(char["c"])[:1], round(float(origin[0]), 2), round(float(origin[1]), 2))
+
+
+def _layer_keys(page: Any, names: frozenset[str]) -> frozenset[_Key]:
+    """Characters of a switched off layer that the page text holds in spite of the layer.
+
+    Measured on 2026-12-16 and again on 2026-12-18: a switched off group is
+    missing from rawdict only as long as its text is painted. Text of render
+    mode 3 goes through fz_ignore_text, which does not ask the group, so it
+    stands in rawdict without a trace of the layer. get_texttrace names the
+    layer of every span (fz_begin_layer), so the characters of an off group are
+    named here by their origin and get HIDDEN_LAYER in _read on top of their own
+    bits (owner decision O-03-01 of 2026-12-18: one hint per bit).
+    """
+    keys: set[_Key] = set()
+    for span in page.get_texttrace():
+        if span.get("layer") not in names:
+            continue
+        for char in span.get("chars", ()):
+            keys.add((chr(int(char[0])), round(float(char[2][0]), 2), round(float(char[2][1]), 2)))
+    return frozenset(keys)
 
 
 # -- painting order --------------------------------------------------------------------------------------
@@ -372,9 +429,15 @@ def _set_origins(lines: list[list[_Char]], owners: list[tuple[Box, Origin]]) -> 
                 break
 
 
-def _page_lines(page: Any, copies: list[tuple[Any, Visibility, bool]], number: int) -> list[list[_Char]]:
-    main = _read(page, FLAGS)
-    glyphs = _read(page, GLYPH_FLAGS)
+def _page_lines(
+    page: Any,
+    copies: list[tuple[Any, Visibility, bool]],
+    number: int,
+    off_layers: frozenset[str] = frozenset(),
+) -> list[list[_Char]]:
+    hidden = _layer_keys(page, off_layers) if off_layers else frozenset()
+    main = _read(page, FLAGS, hidden=hidden)
+    glyphs = _read(page, GLYPH_FLAGS, hidden=hidden)
     # Default run against the glyph run: what only the default run has is ActualText.
     pool = _Pool(_flat(glyphs))
     for char in _flat(main):
@@ -512,11 +575,13 @@ def aggregate(hints: Iterable[Hint]) -> list[Hint]:
 def pdf_units(document: Any) -> PdfResult:
     """The position index of a PDF: one unit per page, visibility and origin per character, hints."""
     copies: list[tuple[Any, Visibility, bool]] = []
+    off_layers: frozenset[str] = frozenset()
     try:
         if _crop_shifted(document):
             copies.append((_copy(document, layers_on=False), Visibility.VISIBLE, False))
         if _has_layers(document):
             copies.append((_copy(document, layers_on=True), Visibility.HIDDEN_LAYER, True))
+            off_layers = _off_layer_names(document)
         pages: list[PageInfo] = []
         units: list[Unit] = []
         hints: list[Hint] = []
@@ -524,7 +589,7 @@ def pdf_units(document: Any) -> PdfResult:
         for number, page in enumerate(document):
             info = page_info(number + 1, page)
             owners, markup = _annotation_rects(page)
-            lines = _page_lines(page, copies, number)
+            lines = _page_lines(page, copies, number, off_layers)
             _offpage(lines, info)
             log = _painting_log(page, markup)
             for line in lines:

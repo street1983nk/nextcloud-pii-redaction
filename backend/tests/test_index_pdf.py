@@ -308,6 +308,47 @@ def test_invisible_text_inside_a_layer_that_is_on_keeps_the_layer_out_of_the_hin
     assert HintType.HIDDEN_LAYER not in found
 
 
+def test_invisible_text_of_an_ocmd_group_outside_the_order_reports_both_kinds(builder: ModuleType) -> None:
+    # The same leak over an OCMD whose group is off and missing from /Order (assumption A7).
+    case = "pdf_hidden_ocmd"
+    data = builder._page_pdf(
+        builder.HEAD + b"/OC /MC1 BDC\n" + builder._text(72, 600, builder._line(case), ops=b"3 Tr ") + b"EMC\n",
+        resources=b"/Properties << /MC1 7 0 R >> ",
+        catalog=b"/OCProperties << /OCGs [6 0 R] /D << /Order [] /OFF [6 0 R] >> >> ",
+        extra=(b"<< /Type /OCG /Name (Anlage) >>", b"<< /Type /OCMD /OCGs [6 0 R] /P /AnyOn >>"),
+    )
+    result = from_bytes(data)
+    bits = marker_vis(result, case)
+    found = words(result)
+    assert bits
+    assert all(vis & Visibility.INVISIBLE and vis & Visibility.HIDDEN_LAYER for vis in bits)
+    assert {HintType.INVISIBLE_TEXT, HintType.HIDDEN_LAYER} <= found
+
+
+def test_only_the_switched_off_layer_of_two_gets_the_layer_class(builder: ModuleType) -> None:
+    # Sharper Gegenprobe: two layers, one off and one on, both with invisible text. Only the
+    # characters of the off one may carry HIDDEN_LAYER, so a rule that marks every named layer fails.
+    off_case, on_case = "pdf_hidden_layer", "pdf_invisible_tr3"
+    data = builder._page_pdf(
+        builder.HEAD
+        + b"/OC /OC1 BDC\n"
+        + builder._text(72, 600, builder._line(off_case), ops=b"3 Tr ")
+        + b"EMC\n/OC /OC2 BDC\n"
+        + builder._text(72, 500, builder._line(on_case), ops=b"3 Tr ")
+        + b"EMC\n",
+        resources=b"/Properties << /OC1 6 0 R /OC2 7 0 R >> ",
+        catalog=b"/OCProperties << /OCGs [6 0 R 7 0 R] /D << /Order [6 0 R 7 0 R] /OFF [6 0 R] /ON [7 0 R] >> >> ",
+        extra=(b"<< /Type /OCG /Name (Vertraulich) >>", b"<< /Type /OCG /Name (Sichtbar) >>"),
+    )
+    result = from_bytes(data)
+    off_bits = marker_vis(result, off_case)
+    on_bits = marker_vis(result, on_case)
+    assert off_bits
+    assert on_bits
+    assert all(vis & Visibility.HIDDEN_LAYER for vis in off_bits)
+    assert not any(vis & Visibility.HIDDEN_LAYER for vis in on_bits)
+
+
 def test_a_character_of_two_classes_gives_a_hint_for_each_class(builder: ModuleType) -> None:
     # The same decision in general: a tiny invisible character is told twice, once per bit.
     result = from_bytes(builder._simple("pdf_tiny", size=1.0, ops=b"3 Tr "))
