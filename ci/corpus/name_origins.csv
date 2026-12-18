@@ -1,0 +1,897 @@
+# name_origins.csv - the name ground of the test set (plan 04-04, built 18.12.2026)
+#
+# The groups are language areas of the name form, never a people and never a
+# religion, and the result may serve one purpose only: to show whether the
+# recogniser gets worse on certain name forms (research pattern 7). German NER
+# models are trained on news and encyclopedia text, so a recall measured over
+# "Mueller" and "Schmidt" alone is flattering.
+#
+# Sources, both read on 18.12.2026:
+#
+# 1. "The Perception of Names in Experimental Studies on Ethnic Origin: A
+#    Cross-National Validation in Europe", Scientific Data 12:1883,
+#    doi 10.1038/s41597-025-06153-8. Its section "Data availability" names no
+#    licence of its own, it points to the OSF deposit doi 10.17605/OSF.IO/YD5QV,
+#    and that deposit carries "CC-By Attribution 4.0 International" (OSF API
+#    /v2/nodes/yd5qv/?embed=license). Reuse with attribution is therefore
+#    allowed: licence CC-BY-4.0, source token osf:yd5qv#<group>, which means
+#    the column country_name of Data/tb_dictionary_full.csv in that deposit.
+#    The groups of the study are countries of perceived origin; the mapping to
+#    language areas used here is Germany and CH-DE to de, CH-FR to fr, Turkey
+#    to tr, Morocco to ar_latin. The study carries no Polish, Russian,
+#    Vietnamese and no Italian names, so those four groups rest on source 2.
+#    Attribution, as CC-BY-4.0 asks for it: Ghekiere, A. and 23 further
+#    authors, Scientific Data 12:1883 (2025), data deposit
+#    doi 10.17605/OSF.IO/YD5QV, licence CC-BY-4.0.
+#
+# 2. Wikidata (CC0-1.0, source token wikidata:<QID>). Every such row was read
+#    back from the query service: an item with P31 family name (Q101352) or
+#    given name (Q12308941, Q11879590, Q3409032, Q202444) and P407, language
+#    of the name, of the language of its group. The value is the label of that
+#    item in the language the note names (de, en or mul); that label is what
+#    gives the Latin form of the groups ar_latin and ru_latin, so ru_latin
+#    holds the German transcription (Iwanow) beside the English one (Ivanov).
+#
+# Faker was not used: no row would have stayed empty without it.
+#
+# Columns: group, kind, value, source, licence, difficulty, derivation, note.
+#
+# difficulty is set mechanically and in this order: a space makes double_given
+# (given) or multipart (family), a hyphen makes hyphen, a trailing dot makes
+# initial, a value that is a German word of its own makes homonym, a letter
+# outside [A-Za-z'. -] makes diacritics, everything else is plain.
+#
+# derivation is "verbatim" when the value stands in its source unchanged, or
+# hyphen:, double:, initial: or particle: followed by the attested parts the
+# value was built from. Nothing here is a person: the table holds name parts,
+# the test persons are composed from them in plan 04-09.
+#
+# Occupancy, enforced by ci/corpus/names.py: at least 30 given and 30 family
+# names per group, at least three rows per group that are not plain, and all
+# seven difficulties in group de.
+group,kind,value,source,licence,difficulty,derivation,note
+de,given,A.,osf:yd5qv#Germany,CC-BY-4.0,initial,initial:Alexander,initial of an attested given name
+de,given,Alexander,osf:yd5qv#Germany,CC-BY-4.0,plain,verbatim,perception study group Germany
+de,given,Andreas,wikidata:Q4926263,CC0-1.0,plain,verbatim,Wikidata P407 German label mul
+de,given,Anna,osf:yd5qv#CH-DE,CC-BY-4.0,plain,verbatim,perception study group CH-DE
+de,given,Anna Katharina,osf:yd5qv#CH-DE+osf:yd5qv#Germany,CC-BY-4.0,double_given,double:Anna+Katharina,double given name built from two attested given names
+de,given,Anne,osf:yd5qv#Germany,CC-BY-4.0,plain,verbatim,perception study group Germany
+de,given,Barbara,osf:yd5qv#CH-DE,CC-BY-4.0,plain,verbatim,perception study group CH-DE
+de,given,Beat,osf:yd5qv#CH-DE,CC-BY-4.0,plain,verbatim,perception study group CH-DE
+de,given,Christian,osf:yd5qv#CH-DE,CC-BY-4.0,plain,verbatim,perception study group CH-DE
+de,given,Claudia,osf:yd5qv#CH-DE,CC-BY-4.0,plain,verbatim,perception study group CH-DE
+de,given,Daniel,osf:yd5qv#Germany,CC-BY-4.0,plain,verbatim,perception study group Germany
+de,given,David,osf:yd5qv#CH-DE,CC-BY-4.0,plain,verbatim,perception study group CH-DE
+de,given,Dieter,wikidata:Q18177026,CC0-1.0,plain,verbatim,Wikidata P407 German label de
+de,given,Elfriede,wikidata:Q18327552,CC0-1.0,plain,verbatim,Wikidata P407 German label en
+de,given,Erika,wikidata:Q4962499,CC0-1.0,plain,verbatim,Wikidata P407 German label de
+de,given,Flurin,osf:yd5qv#CH-DE,CC-BY-4.0,plain,verbatim,perception study group CH-DE
+de,given,Friedrich,wikidata:Q14038597,CC0-1.0,plain,verbatim,Wikidata P407 German label en
+de,given,Gerhard,wikidata:Q7996169,CC0-1.0,plain,verbatim,Wikidata P407 German label en
+de,given,Gertrud,wikidata:Q18180972,CC0-1.0,plain,verbatim,Wikidata P407 German label en
+de,given,Günter,wikidata:Q18401607,CC0-1.0,diacritics,verbatim,Wikidata P407 German label de
+de,given,Hans,wikidata:Q632842,CC0-1.0,plain,verbatim,Wikidata P407 German label en
+de,given,Hans Jürgen,wikidata:Q632842+wikidata:Q2670311,CC0-1.0,double_given,double:Hans+Jürgen,double given name built from two attested given names
+de,given,Hans-Peter,wikidata:Q632842+wikidata:Q2793400,CC0-1.0,hyphen,hyphen:Hans+Peter,hyphen form built from two attested given names
+de,given,Heike,wikidata:Q1594498,CC0-1.0,plain,verbatim,Wikidata P407 German label en
+de,given,Heinrich,wikidata:Q2018484,CC0-1.0,plain,verbatim,Wikidata P407 German label en
+de,given,Helga,wikidata:Q1035107,CC0-1.0,plain,verbatim,Wikidata P407 German label en
+de,given,Hildegard,wikidata:Q3135653,CC0-1.0,plain,verbatim,Wikidata P407 German label en
+de,given,Horst,wikidata:Q381702,CC0-1.0,plain,verbatim,Wikidata P407 German label en
+de,given,Ingrid,wikidata:Q903741,CC0-1.0,plain,verbatim,Wikidata P407 German label en
+de,given,Irmgard,wikidata:Q348680,CC0-1.0,plain,verbatim,Wikidata P407 German label en
+de,given,J.,wikidata:Q2670311,CC0-1.0,initial,initial:Jürgen,initial of an attested given name
+de,given,Johanna,wikidata:Q4120836,CC0-1.0,plain,verbatim,Wikidata P407 German label en
+de,given,Julia,osf:yd5qv#Germany,CC-BY-4.0,plain,verbatim,perception study group Germany
+de,given,Jutta,wikidata:Q18194789,CC0-1.0,plain,verbatim,Wikidata P407 German label mul
+de,given,Jürgen,wikidata:Q2670311,CC0-1.0,diacritics,verbatim,Wikidata P407 German label en
+de,given,Katharina,osf:yd5qv#Germany,CC-BY-4.0,plain,verbatim,perception study group Germany
+de,given,Klaus,wikidata:Q15635230,CC0-1.0,plain,verbatim,Wikidata P407 German label en
+de,given,Kurt,wikidata:Q1158489,CC0-1.0,plain,verbatim,Wikidata P407 German label en
+de,given,Laura,osf:yd5qv#Germany,CC-BY-4.0,plain,verbatim,perception study group Germany
+de,given,Lisa,osf:yd5qv#Germany,CC-BY-4.0,plain,verbatim,perception study group Germany
+de,given,Luca,osf:yd5qv#CH-DE,CC-BY-4.0,plain,verbatim,perception study group CH-DE
+de,given,Manfred,wikidata:Q15627437,CC0-1.0,plain,verbatim,Wikidata P407 German label en
+de,given,Marco,osf:yd5qv#CH-DE,CC-BY-4.0,plain,verbatim,perception study group CH-DE
+de,given,Maria,osf:yd5qv#Germany,CC-BY-4.0,plain,verbatim,perception study group Germany
+de,given,Marianne,osf:yd5qv#CH-DE,CC-BY-4.0,plain,verbatim,perception study group CH-DE
+de,given,Markus,osf:yd5qv#CH-DE,CC-BY-4.0,plain,verbatim,perception study group CH-DE
+de,given,Martin,osf:yd5qv#Germany,CC-BY-4.0,plain,verbatim,perception study group Germany
+de,given,Maximilian,osf:yd5qv#Germany,CC-BY-4.0,plain,verbatim,perception study group Germany
+de,given,Michael,wikidata:Q4927524,CC0-1.0,plain,verbatim,Wikidata P407 German label en
+de,given,Monika,osf:yd5qv#CH-DE,CC-BY-4.0,plain,verbatim,perception study group CH-DE
+de,given,Nicole,osf:yd5qv#CH-DE,CC-BY-4.0,plain,verbatim,perception study group CH-DE
+de,given,Patrick,osf:yd5qv#Germany,CC-BY-4.0,plain,verbatim,perception study group Germany
+de,given,Paul,osf:yd5qv#Germany,CC-BY-4.0,plain,verbatim,perception study group Germany
+de,given,Peter,osf:yd5qv#CH-DE,CC-BY-4.0,plain,verbatim,perception study group CH-DE
+de,given,Philipp,osf:yd5qv#Germany,CC-BY-4.0,plain,verbatim,perception study group Germany
+de,given,Reinhard,wikidata:Q18177338,CC0-1.0,plain,verbatim,Wikidata P407 German label de
+de,given,Renate,wikidata:Q17561028,CC0-1.0,plain,verbatim,Wikidata P407 German label de
+de,given,Rüdiger,wikidata:Q29001841,CC0-1.0,diacritics,verbatim,Wikidata P407 German label de
+de,given,Sabine,wikidata:Q18182622,CC0-1.0,plain,verbatim,Wikidata P407 German label en
+de,given,Sandra,osf:yd5qv#CH-DE,CC-BY-4.0,plain,verbatim,perception study group CH-DE
+de,given,Sarah,osf:yd5qv#CH-DE,CC-BY-4.0,plain,verbatim,perception study group CH-DE
+de,given,Sebastian,osf:yd5qv#Germany,CC-BY-4.0,plain,verbatim,perception study group Germany
+de,given,Seraina,osf:yd5qv#CH-DE,CC-BY-4.0,plain,verbatim,perception study group CH-DE
+de,given,Siegfried,wikidata:Q3483397,CC0-1.0,plain,verbatim,Wikidata P407 German label en
+de,given,Stefan,wikidata:Q4927128,CC0-1.0,plain,verbatim,Wikidata P407 German label de
+de,given,Thomas,osf:yd5qv#CH-DE,CC-BY-4.0,plain,verbatim,perception study group CH-DE
+de,given,Urs,osf:yd5qv#CH-DE,CC-BY-4.0,plain,verbatim,perception study group CH-DE
+de,given,Ursina,osf:yd5qv#CH-DE,CC-BY-4.0,plain,verbatim,perception study group CH-DE
+de,given,Volker,wikidata:Q1576766,CC0-1.0,plain,verbatim,Wikidata P407 German label de
+de,given,Waltraud,wikidata:Q386156,CC0-1.0,plain,verbatim,Wikidata P407 German label de
+de,given,Werner,wikidata:Q676823,CC0-1.0,plain,verbatim,Wikidata P407 German label en
+de,given,Wolfgang,wikidata:Q2589157,CC0-1.0,plain,verbatim,Wikidata P407 German label de
+de,family,Albrecht,wikidata:Q1158323,CC0-1.0,plain,verbatim,Wikidata P407 German label de
+de,family,Arnold,wikidata:Q694764,CC0-1.0,plain,verbatim,Wikidata P407 German label en
+de,family,Bauer,wikidata:Q1965022,CC0-1.0,homonym,verbatim,Wikidata P407 German label en
+de,family,Baumann,wikidata:Q1227792,CC0-1.0,plain,verbatim,Wikidata P407 German label de
+de,family,Beck,wikidata:Q2659856,CC0-1.0,plain,verbatim,Wikidata P407 German label en
+de,family,Becker,wikidata:Q813701,CC0-1.0,plain,verbatim,Wikidata P407 German label en
+de,family,Berger,wikidata:Q1260304,CC0-1.0,plain,verbatim,Wikidata P407 German label en
+de,family,Bergmann,wikidata:Q1258348,CC0-1.0,homonym,verbatim,Wikidata P407 German label de
+de,family,Brandt,wikidata:Q11941314,CC0-1.0,plain,verbatim,Wikidata P407 German label de
+de,family,Braun,wikidata:Q354330,CC0-1.0,homonym,verbatim,Wikidata P407 German label en
+de,family,Busch,wikidata:Q1017270,CC0-1.0,homonym,verbatim,Wikidata P407 German label de
+de,family,Böhm,wikidata:Q21492775,CC0-1.0,diacritics,verbatim,Wikidata P407 German label de
+de,family,Egli,osf:yd5qv#CH-DE,CC-BY-4.0,plain,verbatim,perception study group CH-DE
+de,family,Engel,wikidata:Q19694228,CC0-1.0,homonym,verbatim,Wikidata P407 German label en
+de,family,Fischer,osf:yd5qv#Germany,CC-BY-4.0,homonym,verbatim,perception study group Germany
+de,family,Frank,wikidata:Q13560458,CC0-1.0,plain,verbatim,Wikidata P407 German label en
+de,family,Fuchs,wikidata:Q1245268,CC0-1.0,homonym,verbatim,Wikidata P407 German label de
+de,family,Gerber,osf:yd5qv#CH-DE,CC-BY-4.0,plain,verbatim,perception study group CH-DE
+de,family,Graf,wikidata:Q1158367,CC0-1.0,homonym,verbatim,Wikidata P407 German label en
+de,family,Groß,wikidata:Q57645534,CC0-1.0,homonym,verbatim,Wikidata P407 German label de
+de,family,Günther,wikidata:Q1363678,CC0-1.0,diacritics,verbatim,Wikidata P407 German label de
+de,family,Hahn,wikidata:Q1362661,CC0-1.0,homonym,verbatim,Wikidata P407 German label mul
+de,family,Hartmann,wikidata:Q14312974,CC0-1.0,plain,verbatim,Wikidata P407 German label en
+de,family,Herrmann,wikidata:Q21143968,CC0-1.0,plain,verbatim,Wikidata P407 German label en
+de,family,Hoffmann,wikidata:Q23907787,CC0-1.0,plain,verbatim,Wikidata P407 German label de
+de,family,Hofmann,wikidata:Q27897615,CC0-1.0,plain,verbatim,Wikidata P407 German label en
+de,family,Horn,wikidata:Q735211,CC0-1.0,homonym,verbatim,Wikidata P407 German label en
+de,family,Huber,wikidata:Q1755469,CC0-1.0,plain,verbatim,Wikidata P407 German label en
+de,family,Jung,wikidata:Q1158639,CC0-1.0,homonym,verbatim,Wikidata P407 German label en
+de,family,Jäger,wikidata:Q663233,CC0-1.0,homonym,verbatim,Wikidata P407 German label de
+de,family,Kaiser,wikidata:Q1158326,CC0-1.0,homonym,verbatim,Wikidata P407 German label en
+de,family,Keller,wikidata:Q1738213,CC0-1.0,homonym,verbatim,Wikidata P407 German label de
+de,family,Klein,wikidata:Q428024,CC0-1.0,homonym,verbatim,Wikidata P407 German label en
+de,family,Koch,wikidata:Q1348074,CC0-1.0,homonym,verbatim,Wikidata P407 German label en
+de,family,Kraus,wikidata:Q931355,CC0-1.0,homonym,verbatim,Wikidata P407 German label mul
+de,family,Krause,wikidata:Q21449125,CC0-1.0,plain,verbatim,Wikidata P407 German label de
+de,family,Krämer,wikidata:Q1751814,CC0-1.0,homonym,verbatim,Wikidata P407 German label de
+de,family,Krüger,wikidata:Q1790692,CC0-1.0,diacritics,verbatim,Wikidata P407 German label de
+de,family,Köhler,wikidata:Q21449065,CC0-1.0,diacritics,verbatim,Wikidata P407 German label de
+de,family,König,wikidata:Q1795948,CC0-1.0,homonym,verbatim,Wikidata P407 German label mul
+de,family,Lange,wikidata:Q16102227,CC0-1.0,homonym,verbatim,Wikidata P407 German label de
+de,family,Lehmann,wikidata:Q1813129,CC0-1.0,plain,verbatim,Wikidata P407 German label de
+de,family,Ludwig,wikidata:Q17372492,CC0-1.0,plain,verbatim,Wikidata P407 German label de
+de,family,Lüthi,osf:yd5qv#CH-DE,CC-BY-4.0,diacritics,verbatim,perception study group CH-DE
+de,family,Marti,osf:yd5qv#CH-DE,CC-BY-4.0,plain,verbatim,perception study group CH-DE
+de,family,Mayer,wikidata:Q13725587,CC0-1.0,plain,verbatim,Wikidata P407 German label de
+de,family,Meier,wikidata:Q6582006,CC0-1.0,plain,verbatim,Wikidata P407 German label de
+de,family,Meyer,osf:yd5qv#Germany,CC-BY-4.0,plain,verbatim,perception study group Germany
+de,family,Moser,osf:yd5qv#CH-DE,CC-BY-4.0,plain,verbatim,perception study group CH-DE
+de,family,Möller,wikidata:Q1184002,CC0-1.0,diacritics,verbatim,Wikidata P407 German label de
+de,family,Müller,osf:yd5qv#CH-DE,CC-BY-4.0,homonym,verbatim,perception study group CH-DE
+de,family,Neumann,wikidata:Q21502212,CC0-1.0,plain,verbatim,Wikidata P407 German label de
+de,family,Otto,wikidata:Q2791874,CC0-1.0,plain,verbatim,Wikidata P407 German label en
+de,family,Richter,wikidata:Q2798180,CC0-1.0,homonym,verbatim,Wikidata P407 German label de
+de,family,Roth,wikidata:Q2168571,CC0-1.0,plain,verbatim,Wikidata P407 German label en
+de,family,Sauer,wikidata:Q21493035,CC0-1.0,homonym,verbatim,Wikidata P407 German label de
+de,family,Schmidt,osf:yd5qv#Germany,CC-BY-4.0,plain,verbatim,perception study group Germany
+de,family,Schmitt,wikidata:Q2246512,CC0-1.0,plain,verbatim,Wikidata P407 German label en
+de,family,Schneider,osf:yd5qv#Germany,CC-BY-4.0,homonym,verbatim,perception study group Germany
+de,family,Scholz,wikidata:Q22058820,CC0-1.0,plain,verbatim,Wikidata P407 German label en
+de,family,Schröder,wikidata:Q11703657,CC0-1.0,diacritics,verbatim,Wikidata P407 German label de
+de,family,Schubert,wikidata:Q1557438,CC0-1.0,plain,verbatim,Wikidata P407 German label en
+de,family,Schulz,osf:yd5qv#Germany,CC-BY-4.0,plain,verbatim,perception study group Germany
+de,family,Schulze,wikidata:Q21510646,CC0-1.0,plain,verbatim,Wikidata P407 German label de
+de,family,Schumacher,wikidata:Q1773921,CC0-1.0,homonym,verbatim,Wikidata P407 German label de
+de,family,Schuster,wikidata:Q1391305,CC0-1.0,homonym,verbatim,Wikidata P407 German label de
+de,family,Schwarz,wikidata:Q14947294,CC0-1.0,homonym,verbatim,Wikidata P407 German label en
+de,family,Schäfer,wikidata:Q21501831,CC0-1.0,homonym,verbatim,Wikidata P407 German label mul
+de,family,Schäfer-Koch,wikidata:Q21501831+wikidata:Q1348074,CC0-1.0,hyphen,hyphen:Schäfer+Koch,hyphen form built from two attested family names
+de,family,Seidel,wikidata:Q2266504,CC0-1.0,plain,verbatim,Wikidata P407 German label de
+de,family,Sommer,wikidata:Q4428696,CC0-1.0,homonym,verbatim,Wikidata P407 German label en
+de,family,Stein,wikidata:Q2339506,CC0-1.0,homonym,verbatim,Wikidata P407 German label en
+de,family,Suter,osf:yd5qv#CH-DE,CC-BY-4.0,plain,verbatim,perception study group CH-DE
+de,family,Vogel,wikidata:Q1715412,CC0-1.0,homonym,verbatim,Wikidata P407 German label de
+de,family,Vogt,wikidata:Q15886016,CC0-1.0,homonym,verbatim,Wikidata P407 German label de
+de,family,Wagner,osf:yd5qv#Germany,CC-BY-4.0,homonym,verbatim,perception study group Germany
+de,family,Walter,wikidata:Q18272482,CC0-1.0,plain,verbatim,Wikidata P407 German label en
+de,family,Weber,osf:yd5qv#CH-DE,CC-BY-4.0,homonym,verbatim,perception study group CH-DE
+de,family,Winter,wikidata:Q1485942,CC0-1.0,homonym,verbatim,Wikidata P407 German label mul
+de,family,Wolf,wikidata:Q16093204,CC0-1.0,homonym,verbatim,Wikidata P407 German label en
+de,family,Wyss,osf:yd5qv#CH-DE,CC-BY-4.0,plain,verbatim,perception study group CH-DE
+de,family,Ziegler,wikidata:Q198857,CC0-1.0,homonym,verbatim,Wikidata P407 German label de
+de,family,Zimmerli,osf:yd5qv#CH-DE,CC-BY-4.0,plain,verbatim,perception study group CH-DE
+de,family,Zimmermann,wikidata:Q5994029,CC0-1.0,homonym,verbatim,Wikidata P407 German label de
+de,family,von Brandt,wikidata:Q11941314,CC0-1.0,multipart,particle:von+Brandt,German name particle von in front of an attested family name
+de,family,von Hartmann,wikidata:Q14312974,CC0-1.0,multipart,particle:von+Hartmann,German name particle von in front of an attested family name
+tr,given,Adem,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Ahmet,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Ali,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Ayla,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Ayse,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Ayşe,osf:yd5qv#Turkey,CC-BY-4.0,diacritics,verbatim,perception study group Turkey
+tr,given,Bilal,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Burak,wikidata:Q1010157,CC0-1.0,plain,verbatim,Wikidata P407 Turkish label en
+tr,given,Burcu,wikidata:Q20001670,CC0-1.0,plain,verbatim,Wikidata P407 Turkish label de
+tr,given,Can,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Cem,wikidata:Q917132,CC0-1.0,plain,verbatim,Wikidata P407 Turkish label en
+tr,given,Deniz,wikidata:Q639085,CC0-1.0,plain,verbatim,Wikidata P407 Turkish label de
+tr,given,Ebru,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Elif,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Emine,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Emir,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Emre,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Enes,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Enis,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Esra,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Fatih,wikidata:Q1293119,CC0-1.0,plain,verbatim,Wikidata P407 Turkish label de
+tr,given,Fatma,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Gamze,wikidata:Q1493311,CC0-1.0,plain,verbatim,Wikidata P407 Turkish label de
+tr,given,Gizem,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Gül,wikidata:Q68841678,CC0-1.0,diacritics,verbatim,Wikidata P407 Turkish label en
+tr,given,Halil,wikidata:Q19818112,CC0-1.0,plain,verbatim,Wikidata P407 Turkish label en
+tr,given,Hamza,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Hasan,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Hatice,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Hülya,wikidata:Q1652291,CC0-1.0,diacritics,verbatim,Wikidata P407 Turkish label de
+tr,given,Hüseyin,osf:yd5qv#Turkey,CC-BY-4.0,diacritics,verbatim,perception study group Turkey
+tr,given,Ibrahim,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Ilyas,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Ipek,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Ismail,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Kemal,wikidata:Q17854733,CC0-1.0,plain,verbatim,Wikidata P407 Turkish label de
+tr,given,Layla,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Leyla,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Medina,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Medine,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Mehmet,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Melek,wikidata:Q20001394,CC0-1.0,plain,verbatim,Wikidata P407 Turkish label en
+tr,given,Meryem,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Murat,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Mustafa,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Nur,wikidata:Q3431095,CC0-1.0,plain,verbatim,Wikidata P407 Turkish label de
+tr,given,Osman,wikidata:Q12798054,CC0-1.0,plain,verbatim,Wikidata P407 Turkish label en
+tr,given,Pınar,wikidata:Q1348036,CC0-1.0,diacritics,verbatim,Wikidata P407 Turkish label de
+tr,given,Rabia,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Ramazan,wikidata:Q20001976,CC0-1.0,plain,verbatim,Wikidata P407 Turkish label en
+tr,given,Selim,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Selma,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Serkan,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Sibel,wikidata:Q1680338,CC0-1.0,plain,verbatim,Wikidata P407 Turkish label en
+tr,given,Songül,osf:yd5qv#Turkey,CC-BY-4.0,diacritics,verbatim,perception study group Turkey
+tr,given,Sultan,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Süleyman,wikidata:Q20683638,CC0-1.0,diacritics,verbatim,Wikidata P407 Turkish label de
+tr,given,Tolga,wikidata:Q61745130,CC0-1.0,plain,verbatim,Wikidata P407 Turkish label en
+tr,given,Volkan,wikidata:Q2530812,CC0-1.0,plain,verbatim,Wikidata P407 Turkish label de
+tr,given,Yasemin,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Yusuf,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Zehra,wikidata:Q20000559,CC0-1.0,plain,verbatim,Wikidata P407 Turkish label de
+tr,given,Zeynep,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,given,Ömer,osf:yd5qv#Turkey,CC-BY-4.0,diacritics,verbatim,perception study group Turkey
+tr,given,Özlem,osf:yd5qv#Turkey,CC-BY-4.0,diacritics,verbatim,perception study group Turkey
+tr,given,İbrahim,wikidata:Q343153,CC0-1.0,diacritics,verbatim,Wikidata P407 Turkish label de
+tr,given,İsmail,wikidata:Q344119,CC0-1.0,diacritics,verbatim,Wikidata P407 Turkish label de
+tr,given,Şerife,wikidata:Q77361297,CC0-1.0,diacritics,verbatim,Wikidata P407 Turkish label de
+tr,family,Acar,wikidata:Q337919,CC0-1.0,plain,verbatim,Wikidata P407 Turkish label de
+tr,family,Aktaş,wikidata:Q67203115,CC0-1.0,diacritics,verbatim,Wikidata P407 Turkish label de
+tr,family,Arslan,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,family,Aslan,wikidata:Q37532071,CC0-1.0,plain,verbatim,Wikidata P407 Turkish label en
+tr,family,Avcı,wikidata:Q790280,CC0-1.0,diacritics,verbatim,Wikidata P407 Turkish label en
+tr,family,Aydin,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,family,Aydın,wikidata:Q27229572,CC0-1.0,diacritics,verbatim,Wikidata P407 Turkish label de
+tr,family,Baran,wikidata:Q11687326,CC0-1.0,plain,verbatim,Wikidata P407 Turkish label en
+tr,family,Bulut,wikidata:Q21507048,CC0-1.0,plain,verbatim,Wikidata P407 Turkish label de
+tr,family,Celik,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,family,Demir,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,family,Doğan,wikidata:Q21491328,CC0-1.0,diacritics,verbatim,Wikidata P407 Turkish label de
+tr,family,Erdem,wikidata:Q21452051,CC0-1.0,plain,verbatim,Wikidata P407 Turkish label de
+tr,family,Erdoğan,wikidata:Q21451025,CC0-1.0,diacritics,verbatim,Wikidata P407 Turkish label de
+tr,family,Güler,wikidata:Q29000880,CC0-1.0,diacritics,verbatim,Wikidata P407 Turkish label de
+tr,family,Güneş,wikidata:Q21492830,CC0-1.0,diacritics,verbatim,Wikidata P407 Turkish label de
+tr,family,Kaplan,wikidata:Q6501864,CC0-1.0,plain,verbatim,Wikidata P407 Turkish label de
+tr,family,Kara,wikidata:Q16277659,CC0-1.0,plain,verbatim,Wikidata P407 Turkish label en
+tr,family,Kaya,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,family,Keskin,wikidata:Q21450894,CC0-1.0,plain,verbatim,Wikidata P407 Turkish label en
+tr,family,Korkmaz,wikidata:Q21491751,CC0-1.0,plain,verbatim,Wikidata P407 Turkish label en
+tr,family,Koç,wikidata:Q1690710,CC0-1.0,diacritics,verbatim,Wikidata P407 Turkish label de
+tr,family,Köse,wikidata:Q21492341,CC0-1.0,diacritics,verbatim,Wikidata P407 Turkish label de
+tr,family,Kılıç,wikidata:Q16871385,CC0-1.0,diacritics,verbatim,Wikidata P407 Turkish label de
+tr,family,Ozdemir,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,family,Ozturk,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,family,Polat,wikidata:Q56244525,CC0-1.0,plain,verbatim,Wikidata P407 Turkish label en
+tr,family,Sahin,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,family,Sezer,wikidata:Q56243960,CC0-1.0,plain,verbatim,Wikidata P407 Turkish label de
+tr,family,Tekin,wikidata:Q2401083,CC0-1.0,plain,verbatim,Wikidata P407 Turkish label de
+tr,family,Tuna,wikidata:Q16282216,CC0-1.0,plain,verbatim,Wikidata P407 Turkish label en
+tr,family,Turan,wikidata:Q2804084,CC0-1.0,plain,verbatim,Wikidata P407 Turkish label de
+tr,family,Yavuz,wikidata:Q37469183,CC0-1.0,plain,verbatim,Wikidata P407 Turkish label de
+tr,family,Yildirim,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,family,Yildiz,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,family,Yilmaz,osf:yd5qv#Turkey,CC-BY-4.0,plain,verbatim,perception study group Turkey
+tr,family,Yıldırım,wikidata:Q17854952,CC0-1.0,diacritics,verbatim,Wikidata P407 Turkish label en
+tr,family,Yıldız,wikidata:Q66057456,CC0-1.0,diacritics,verbatim,Wikidata P407 Turkish label en
+tr,family,Yılmaz,wikidata:Q1796840,CC0-1.0,diacritics,verbatim,Wikidata P407 Turkish label de
+tr,family,Çakır,wikidata:Q47543504,CC0-1.0,diacritics,verbatim,Wikidata P407 Turkish label en
+tr,family,Çelik,osf:yd5qv#Turkey,CC-BY-4.0,diacritics,verbatim,perception study group Turkey
+tr,family,Çetin,wikidata:Q21431237,CC0-1.0,diacritics,verbatim,Wikidata P407 Turkish label de
+tr,family,Çiftçi,wikidata:Q21446281,CC0-1.0,diacritics,verbatim,Wikidata P407 Turkish label de
+tr,family,Özcan,wikidata:Q28819360,CC0-1.0,diacritics,verbatim,Wikidata P407 Turkish label mul
+tr,family,Özdemir,osf:yd5qv#Turkey,CC-BY-4.0,diacritics,verbatim,perception study group Turkey
+tr,family,Özkan,wikidata:Q21502221,CC0-1.0,diacritics,verbatim,Wikidata P407 Turkish label de
+tr,family,Öztürk,osf:yd5qv#Turkey,CC-BY-4.0,diacritics,verbatim,perception study group Turkey
+tr,family,Ünal,wikidata:Q334893,CC0-1.0,diacritics,verbatim,Wikidata P407 Turkish label de
+tr,family,Şahin,osf:yd5qv#Turkey,CC-BY-4.0,diacritics,verbatim,perception study group Turkey
+tr,family,Şimşek,wikidata:Q390541,CC0-1.0,diacritics,verbatim,Wikidata P407 Turkish label en
+ar_latin,given,Abdessamad,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Achraf,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Ahmad,wikidata:Q406294,CC0-1.0,plain,verbatim,Wikidata P407 Arabic label en
+ar_latin,given,Ahmed,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Aicha,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Aisha,wikidata:Q3607213,CC0-1.0,plain,verbatim,Wikidata P407 Arabic label de
+ar_latin,given,Amina,wikidata:Q837521,CC0-1.0,plain,verbatim,Wikidata P407 Arabic label en
+ar_latin,given,Asmaa,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Ayman,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Aziz,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Chaimae,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Dalia,wikidata:Q901293,CC0-1.0,plain,verbatim,Wikidata P407 Arabic label en
+ar_latin,given,Fatima,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Fouad,wikidata:Q93541568,CC0-1.0,plain,verbatim,Wikidata P407 Arabic label en
+ar_latin,given,Hanane,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Hassan,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Hiba,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Hussein,wikidata:Q1164078,CC0-1.0,plain,verbatim,Wikidata P407 Arabic label en
+ar_latin,given,Imane,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Jamal,wikidata:Q1261968,CC0-1.0,plain,verbatim,Wikidata P407 Arabic label de
+ar_latin,given,Karim,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Karima,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Kawtar,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Khadija,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Khalid,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Mahmoud,wikidata:Q19824087,CC0-1.0,plain,verbatim,Wikidata P407 Arabic label de
+ar_latin,given,Mehdi,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Mimoun,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Mohamed,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Mohammed,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Muhammad,wikidata:Q5837762,CC0-1.0,plain,verbatim,Wikidata P407 Arabic label en
+ar_latin,given,Mustapha,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Myriam,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Nabil,wikidata:Q974853,CC0-1.0,plain,verbatim,Wikidata P407 Arabic label en
+ar_latin,given,Nadia,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Naima,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Nour,wikidata:Q20000274,CC0-1.0,plain,verbatim,Wikidata P407 Arabic label en
+ar_latin,given,Omar,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Oussama,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Rachid,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Rachida,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Rania,wikidata:Q3418966,CC0-1.0,plain,verbatim,Wikidata P407 Arabic label de
+ar_latin,given,Said,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Saida,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Salma,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Samir,wikidata:Q1158154,CC0-1.0,plain,verbatim,Wikidata P407 Arabic label en
+ar_latin,given,Samira,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Soumaya,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Yamina,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Yasmin,wikidata:Q4539302,CC0-1.0,plain,verbatim,Wikidata P407 Arabic label de
+ar_latin,given,Yasmina,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Youssef,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Youssra,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,given,Zahra,wikidata:Q8064727,CC0-1.0,plain,verbatim,Wikidata P407 Arabic label en
+ar_latin,family,Abdallah,wikidata:Q30090684,CC0-1.0,plain,verbatim,Wikidata P407 Arabic label de
+ar_latin,family,Ahmadi,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,family,Alaoui,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,family,Azizi,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,family,Barakat,wikidata:Q21484716,CC0-1.0,plain,verbatim,Wikidata P407 Arabic label en
+ar_latin,family,Benali,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,family,Benjelloun,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,family,Bennani,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,family,Bouchat,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,family,Dahmani,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,family,Darwish,wikidata:Q21507888,CC0-1.0,plain,verbatim,Wikidata P407 Arabic label de
+ar_latin,family,El Amrani,osf:yd5qv#Morocco,CC-BY-4.0,multipart,verbatim,perception study group Morocco
+ar_latin,family,El Drissi,osf:yd5qv#Morocco,CC-BY-4.0,multipart,verbatim,perception study group Morocco
+ar_latin,family,El Moussaoui,osf:yd5qv#Morocco,CC-BY-4.0,multipart,verbatim,perception study group Morocco
+ar_latin,family,Fares,wikidata:Q114119806,CC0-1.0,plain,verbatim,Wikidata P407 Arabic label en
+ar_latin,family,Filali,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,family,Ghanem,wikidata:Q5555536,CC0-1.0,plain,verbatim,Wikidata P407 Arabic label en
+ar_latin,family,Habib,wikidata:Q23776036,CC0-1.0,plain,verbatim,Wikidata P407 Arabic label en
+ar_latin,family,Haddad,wikidata:Q41558505,CC0-1.0,plain,verbatim,Wikidata P407 Arabic label en
+ar_latin,family,Hamdan,wikidata:Q30331735,CC0-1.0,plain,verbatim,Wikidata P407 Arabic label en
+ar_latin,family,Hammoud,wikidata:Q16276243,CC0-1.0,plain,verbatim,Wikidata P407 Arabic label de
+ar_latin,family,Hariri,wikidata:Q56244064,CC0-1.0,plain,verbatim,Wikidata P407 Arabic label en
+ar_latin,family,Idrissi,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,family,Jaber,wikidata:Q21450304,CC0-1.0,plain,verbatim,Wikidata P407 Arabic label en
+ar_latin,family,Jabri,wikidata:Q131736578,CC0-1.0,plain,verbatim,Wikidata P407 Arabic label en
+ar_latin,family,Jamar,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,family,Kasmi,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,family,Khoury,wikidata:Q21488946,CC0-1.0,plain,verbatim,Wikidata P407 Arabic label de
+ar_latin,family,Loukili,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,family,Maalouf,wikidata:Q21510835,CC0-1.0,plain,verbatim,Wikidata P407 Arabic label mul
+ar_latin,family,Moussa,wikidata:Q37572178,CC0-1.0,plain,verbatim,Wikidata P407 Arabic label de
+ar_latin,family,Naji,wikidata:Q6959969,CC0-1.0,plain,verbatim,Wikidata P407 Arabic label de
+ar_latin,family,Rahimi,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,family,Rahman,wikidata:Q2127407,CC0-1.0,plain,verbatim,Wikidata P407 Arabic label en
+ar_latin,family,Sabbagh,wikidata:Q37495280,CC0-1.0,plain,verbatim,Wikidata P407 Arabic label de
+ar_latin,family,Saidi,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,family,Salhi,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,family,Saïdi,osf:yd5qv#Morocco,CC-BY-4.0,diacritics,verbatim,perception study group Morocco
+ar_latin,family,Tahiri,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+ar_latin,family,Zaki,wikidata:Q21501983,CC0-1.0,plain,verbatim,Wikidata P407 Arabic label en
+ar_latin,family,Zayed,wikidata:Q116794073,CC0-1.0,plain,verbatim,Wikidata P407 Arabic label en
+ar_latin,family,Ziani,osf:yd5qv#Morocco,CC-BY-4.0,plain,verbatim,perception study group Morocco
+pl,given,Agnieszka,wikidata:Q16161911,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,given,Aleksandra,wikidata:Q16799796,CC0-1.0,plain,verbatim,Wikidata P407 Polish label en
+pl,given,Andrzej,wikidata:Q14941830,CC0-1.0,plain,verbatim,Wikidata P407 Polish label en
+pl,given,Bartosz,wikidata:Q9166097,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,given,Beata,wikidata:Q338015,CC0-1.0,plain,verbatim,Wikidata P407 Polish label en
+pl,given,Dariusz,wikidata:Q1166014,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,given,Dorota,wikidata:Q1246129,CC0-1.0,plain,verbatim,Wikidata P407 Polish label en
+pl,given,Elżbieta,wikidata:Q1334508,CC0-1.0,diacritics,verbatim,Wikidata P407 Polish label en
+pl,given,Ewa,wikidata:Q3061675,CC0-1.0,plain,verbatim,Wikidata P407 Polish label en
+pl,given,Grażyna,wikidata:Q746517,CC0-1.0,diacritics,verbatim,Wikidata P407 Polish label de
+pl,given,Grzegorz,wikidata:Q1551188,CC0-1.0,plain,verbatim,Wikidata P407 Polish label en
+pl,given,Halina,wikidata:Q16276196,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,given,Henryk,wikidata:Q13584864,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,given,Iwona,wikidata:Q18626083,CC0-1.0,plain,verbatim,Wikidata P407 Polish label en
+pl,given,Jan,wikidata:Q12173670,CC0-1.0,plain,verbatim,Wikidata P407 Polish label en
+pl,given,Janina,wikidata:Q355848,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,given,Jerzy,wikidata:Q17536409,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,given,Joanna,wikidata:Q4248351,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,given,Jolanta,wikidata:Q16277425,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,given,Józef,wikidata:Q19688659,CC0-1.0,diacritics,verbatim,Wikidata P407 Polish label en
+pl,given,Karolina,wikidata:Q1734206,CC0-1.0,plain,verbatim,Wikidata P407 Polish label en
+pl,given,Katarzyna,wikidata:Q17318005,CC0-1.0,plain,verbatim,Wikidata P407 Polish label en
+pl,given,Kazimierz,wikidata:Q19816591,CC0-1.0,plain,verbatim,Wikidata P407 Polish label en
+pl,given,Krystyna,wikidata:Q20020126,CC0-1.0,plain,verbatim,Wikidata P407 Polish label en
+pl,given,Krzysztof,wikidata:Q15041096,CC0-1.0,plain,verbatim,Wikidata P407 Polish label en
+pl,given,Magdalena,wikidata:Q842544,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,given,Marek,wikidata:Q17520946,CC0-1.0,plain,verbatim,Wikidata P407 Polish label en
+pl,given,Mariusz,wikidata:Q18193746,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,given,Mateusz,wikidata:Q10862518,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,given,Małgorzata,wikidata:Q15891793,CC0-1.0,diacritics,verbatim,Wikidata P407 Polish label en
+pl,given,Michał,wikidata:Q6835978,CC0-1.0,diacritics,verbatim,Wikidata P407 Polish label en
+pl,given,Natalia,wikidata:Q6296301,CC0-1.0,plain,verbatim,Wikidata P407 Polish label mul
+pl,given,Paweł,wikidata:Q19816823,CC0-1.0,diacritics,verbatim,Wikidata P407 Polish label de
+pl,given,Piotr,wikidata:Q15897269,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,given,Ryszard,wikidata:Q15720963,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,given,Stanisław,wikidata:Q19801658,CC0-1.0,diacritics,verbatim,Wikidata P407 Polish label de
+pl,given,Sławomir,wikidata:Q1473885,CC0-1.0,diacritics,verbatim,Wikidata P407 Polish label de
+pl,given,Tadeusz,wikidata:Q19754236,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,given,Tomasz,wikidata:Q17644435,CC0-1.0,plain,verbatim,Wikidata P407 Polish label en
+pl,given,Urszula,wikidata:Q7901326,CC0-1.0,plain,verbatim,Wikidata P407 Polish label en
+pl,given,Weronika,wikidata:Q19692509,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,given,Wojciech,wikidata:Q2588339,CC0-1.0,plain,verbatim,Wikidata P407 Polish label en
+pl,given,Władysław,wikidata:Q16282653,CC0-1.0,diacritics,verbatim,Wikidata P407 Polish label de
+pl,given,Zbigniew,wikidata:Q10998835,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,given,Zofia,wikidata:Q18201538,CC0-1.0,plain,verbatim,Wikidata P407 Polish label en
+pl,given,Łukasz,wikidata:Q19816594,CC0-1.0,diacritics,verbatim,Wikidata P407 Polish label en
+pl,family,Adamczyk,wikidata:Q351567,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,family,Borkowski,wikidata:Q453452,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,family,Chmielewski,wikidata:Q27670143,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,family,Czarnecki,wikidata:Q27824009,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,family,Duda,wikidata:Q24283002,CC0-1.0,plain,verbatim,Wikidata P407 Polish label en
+pl,family,Dudek,wikidata:Q9212821,CC0-1.0,plain,verbatim,Wikidata P407 Polish label en
+pl,family,Gajewski,wikidata:Q27825787,CC0-1.0,plain,verbatim,Wikidata P407 Polish label en
+pl,family,Grabowski,wikidata:Q21452058,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,family,Jabłoński,wikidata:Q27869195,CC0-1.0,diacritics,verbatim,Wikidata P407 Polish label de
+pl,family,Jasiński,wikidata:Q21450325,CC0-1.0,diacritics,verbatim,Wikidata P407 Polish label de
+pl,family,Jaworski,wikidata:Q21502000,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,family,Kowalczyk,wikidata:Q21510440,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,family,Kowalski,wikidata:Q3199417,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,family,Kozłowski,wikidata:Q21501744,CC0-1.0,diacritics,verbatim,Wikidata P407 Polish label de
+pl,family,Krawczyk,wikidata:Q21512649,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,family,Król,wikidata:Q27869196,CC0-1.0,diacritics,verbatim,Wikidata P407 Polish label de
+pl,family,Kwiatkowski,wikidata:Q21452373,CC0-1.0,plain,verbatim,Wikidata P407 Polish label en
+pl,family,Lewandowski,wikidata:Q21494292,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,family,Lis,wikidata:Q20726876,CC0-1.0,plain,verbatim,Wikidata P407 Polish label en
+pl,family,Majewski,wikidata:Q21449061,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,family,Malinowski,wikidata:Q20035291,CC0-1.0,plain,verbatim,Wikidata P407 Polish label en
+pl,family,Marciniak,wikidata:Q21513018,CC0-1.0,plain,verbatim,Wikidata P407 Polish label en
+pl,family,Mazur,wikidata:Q11771995,CC0-1.0,plain,verbatim,Wikidata P407 Polish label en
+pl,family,Michalski,wikidata:Q21492480,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,family,Nowak,wikidata:Q15073902,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,family,Nowakowski,wikidata:Q27868604,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,family,Olszewski,wikidata:Q28651616,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,family,Pawlak,wikidata:Q21509266,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,family,Pawłowski,wikidata:Q27680886,CC0-1.0,diacritics,verbatim,Wikidata P407 Polish label de
+pl,family,Pietrzak,wikidata:Q27808312,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,family,Piotrowski,wikidata:Q7197133,CC0-1.0,plain,verbatim,Wikidata P407 Polish label en
+pl,family,Rutkowski,wikidata:Q21493718,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,family,Sadowski,wikidata:Q2658481,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,family,Sikora,wikidata:Q21488924,CC0-1.0,plain,verbatim,Wikidata P407 Polish label en
+pl,family,Sobczak,wikidata:Q27917219,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,family,Stępień,wikidata:Q20035407,CC0-1.0,diacritics,verbatim,Wikidata P407 Polish label de
+pl,family,Szewczyk,wikidata:Q27869207,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,family,Szymański,wikidata:Q646155,CC0-1.0,diacritics,verbatim,Wikidata P407 Polish label en
+pl,family,Tomaszewski,wikidata:Q2440571,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,family,Walczak,wikidata:Q21450689,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,family,Wieczorek,wikidata:Q30102465,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,family,Wilk,wikidata:Q412179,CC0-1.0,plain,verbatim,Wikidata P407 Polish label en
+pl,family,Witkowski,wikidata:Q27869197,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,family,Wiśniewski,wikidata:Q21508207,CC0-1.0,diacritics,verbatim,Wikidata P407 Polish label de
+pl,family,Woźniak,wikidata:Q2594413,CC0-1.0,diacritics,verbatim,Wikidata P407 Polish label de
+pl,family,Wróbel,wikidata:Q21508224,CC0-1.0,diacritics,verbatim,Wikidata P407 Polish label de
+pl,family,Wójcik,wikidata:Q2596330,CC0-1.0,diacritics,verbatim,Wikidata P407 Polish label de
+pl,family,Zając,wikidata:Q144532,CC0-1.0,diacritics,verbatim,Wikidata P407 Polish label de
+pl,family,Zalewski,wikidata:Q21513185,CC0-1.0,plain,verbatim,Wikidata P407 Polish label de
+pl,family,Zieliński,wikidata:Q17099822,CC0-1.0,diacritics,verbatim,Wikidata P407 Polish label en
+ru_latin,given,Anatoli,wikidata:Q487568,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,given,Arkadi,wikidata:Q39275021,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,given,Boris,wikidata:Q39314414,CC0-1.0,plain,verbatim,Wikidata P407 Russian label en
+ru_latin,given,D.,wikidata:Q19002866,CC0-1.0,initial,initial:Dmitri,initial of an attested given name
+ru_latin,given,Dmitri,wikidata:Q19002866,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,given,Fjodor,wikidata:Q36695874,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,given,Galina,wikidata:Q123699,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,given,Gennadi,wikidata:Q1502356,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,given,Grigori,wikidata:Q5609054,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,given,Igor,wikidata:Q28038713,CC0-1.0,plain,verbatim,Wikidata P407 Russian label en
+ru_latin,given,Irina,wikidata:Q12397773,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,given,Iwan,wikidata:Q21104340,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,given,Jekaterina,wikidata:Q17317988,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,given,Jewgeni,wikidata:Q1688617,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,given,Julija,wikidata:Q1712302,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,given,Konstantin,wikidata:Q31362405,CC0-1.0,plain,verbatim,Wikidata P407 Russian label en
+ru_latin,given,Larissa,wikidata:Q75029011,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,given,Leonid,wikidata:Q29881628,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,given,Lidija,wikidata:Q29886701,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,given,Ljudmila,wikidata:Q41134709,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,given,Marina,wikidata:Q106654516,CC0-1.0,plain,verbatim,Wikidata P407 Russian label en
+ru_latin,given,Michail,wikidata:Q15621289,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,given,Nadeschda,wikidata:Q39952399,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,given,Natalja,wikidata:Q6968341,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,given,Nina,wikidata:Q29575688,CC0-1.0,plain,verbatim,Wikidata P407 Russian label en
+ru_latin,given,Oksana,wikidata:Q2017539,CC0-1.0,plain,verbatim,Wikidata P407 Russian label en
+ru_latin,given,Oleg,wikidata:Q18523982,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,given,Olga,wikidata:Q20187,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,given,Pawel,wikidata:Q1242655,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,given,Polina,wikidata:Q69338120,CC0-1.0,plain,verbatim,Wikidata P407 Russian label en
+ru_latin,given,Raissa,wikidata:Q107350920,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,given,Ruslan,wikidata:Q2031009,CC0-1.0,plain,verbatim,Wikidata P407 Russian label en
+ru_latin,given,Semjon,wikidata:Q19936362,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,given,Sinaida,wikidata:Q56316235,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,given,Sofja,wikidata:Q70497164,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,given,Stepan,wikidata:Q17496699,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,given,Swetlana,wikidata:Q1300897,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,given,Tatjana,wikidata:Q39286001,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,given,W.,wikidata:Q2253934,CC0-1.0,initial,initial:Wladimir,initial of an attested given name
+ru_latin,given,Walentina,wikidata:Q61053921,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,given,Wassili,wikidata:Q27452576,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,given,Wiktor,wikidata:Q30106749,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,given,Witali,wikidata:Q653298,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,given,Wjatscheslaw,wikidata:Q19597898,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,given,Wladimir,wikidata:Q2253934,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,family,Alexejew,wikidata:Q21492686,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,family,Andrejew,wikidata:Q30148945,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,family,Borissow,wikidata:Q24877583,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,family,Fjodorow,wikidata:Q21510562,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,family,Frolov,wikidata:Q21491437,CC0-1.0,plain,verbatim,Wikidata P407 Russian label en
+ru_latin,family,Frolow,wikidata:Q21491437,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,family,Grigorjew,wikidata:Q48538613,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,family,Gussew,wikidata:Q5620835,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,family,Iljin,wikidata:Q30108450,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,family,Ivanov,wikidata:Q16654835,CC0-1.0,plain,verbatim,Wikidata P407 Russian label en
+ru_latin,family,Iwanow,wikidata:Q16654835,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,family,Iwanow-Lebedew,wikidata:Q16654835+wikidata:Q385063,CC0-1.0,hyphen,hyphen:Iwanow+Lebedew,hyphen form built from two attested family names
+ru_latin,family,Jakowlew,wikidata:Q21450308,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,family,Jegorow,wikidata:Q12792328,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,family,Kisseljow,wikidata:Q21509370,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,family,Koroljow,wikidata:Q48800973,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,family,Kusmin,wikidata:Q71072538,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,family,Kusnezow,wikidata:Q4245091,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,family,Kuznetsov,wikidata:Q4245091,CC0-1.0,plain,verbatim,Wikidata P407 Russian label en
+ru_latin,family,Lebedev,wikidata:Q385063,CC0-1.0,plain,verbatim,Wikidata P407 Russian label en
+ru_latin,family,Lebedew,wikidata:Q385063,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,family,Makarov,wikidata:Q13553905,CC0-1.0,plain,verbatim,Wikidata P407 Russian label en
+ru_latin,family,Makarow,wikidata:Q48596347,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,family,Morosow,wikidata:Q12797037,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,family,Morozov,wikidata:Q12797037,CC0-1.0,plain,verbatim,Wikidata P407 Russian label en
+ru_latin,family,Nikitin,wikidata:Q21497019,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,family,Nikolajew,wikidata:Q7036369,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,family,Novikov,wikidata:Q23304099,CC0-1.0,plain,verbatim,Wikidata P407 Russian label en
+ru_latin,family,Nowikow,wikidata:Q23304099,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,family,Orlov,wikidata:Q10413286,CC0-1.0,plain,verbatim,Wikidata P407 Russian label en
+ru_latin,family,Orlow,wikidata:Q10413286,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,family,Pavlov,wikidata:Q10627079,CC0-1.0,plain,verbatim,Wikidata P407 Russian label en
+ru_latin,family,Pawlow,wikidata:Q10627079,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,family,Petrov,wikidata:Q2080805,CC0-1.0,plain,verbatim,Wikidata P407 Russian label en
+ru_latin,family,Petrow,wikidata:Q2080805,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,family,Petrow-Sokolow,wikidata:Q2080805+wikidata:Q12803129,CC0-1.0,hyphen,hyphen:Petrow+Sokolow,hyphen form built from two attested family names
+ru_latin,family,Poljakow,wikidata:Q16686959,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,family,Popov,wikidata:Q4372638,CC0-1.0,plain,verbatim,Wikidata P407 Russian label en
+ru_latin,family,Popow,wikidata:Q4372638,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,family,Romanov,wikidata:Q10854295,CC0-1.0,plain,verbatim,Wikidata P407 Russian label en
+ru_latin,family,Romanow,wikidata:Q10854295,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,family,Sacharow,wikidata:Q21507355,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,family,Semjonow,wikidata:Q21507644,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,family,Sergejew,wikidata:Q21449179,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,family,Sokolov,wikidata:Q12803129,CC0-1.0,plain,verbatim,Wikidata P407 Russian label en
+ru_latin,family,Sokolow,wikidata:Q12803129,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,family,Solowjow,wikidata:Q1299832,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,family,Sorokin,wikidata:Q49772420,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,family,Stepanow,wikidata:Q12803526,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,family,Vasilyev,wikidata:Q21488929,CC0-1.0,plain,verbatim,Wikidata P407 Russian label en
+ru_latin,family,Volkov,wikidata:Q2592583,CC0-1.0,plain,verbatim,Wikidata P407 Russian label en
+ru_latin,family,Wassiljew,wikidata:Q21488929,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,family,Wolkow,wikidata:Q2592583,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+ru_latin,family,Worobjow,wikidata:Q30106421,CC0-1.0,plain,verbatim,Wikidata P407 Russian label de
+vi,given,Bình,wikidata:Q124365756,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label en
+vi,given,Duy,wikidata:Q54943163,CC0-1.0,plain,verbatim,Wikidata P407 Vietnamese label en
+vi,given,Dũng,wikidata:Q104625920,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label en
+vi,given,Giang,wikidata:Q112079444,CC0-1.0,plain,verbatim,Wikidata P407 Vietnamese label de
+vi,given,Hoa,wikidata:Q112578646,CC0-1.0,plain,verbatim,Wikidata P407 Vietnamese label en
+vi,given,Hùng,wikidata:Q104626010,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label en
+vi,given,Hương,wikidata:Q112581009,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label de
+vi,given,Hải,wikidata:Q100604623,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label de
+vi,given,Hồng,wikidata:Q112609769,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label de
+vi,given,Khoa,wikidata:Q65104823,CC0-1.0,plain,verbatim,Wikidata P407 Vietnamese label en
+vi,given,Linh,wikidata:Q77114580,CC0-1.0,plain,verbatim,Wikidata P407 Vietnamese label en
+vi,given,Minh,wikidata:Q20000619,CC0-1.0,plain,verbatim,Wikidata P407 Vietnamese label de
+vi,given,Mỹ,wikidata:Q104626286,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label de
+vi,given,Nam,wikidata:Q108386995,CC0-1.0,plain,verbatim,Wikidata P407 Vietnamese label en
+vi,given,Nga,wikidata:Q112194412,CC0-1.0,plain,verbatim,Wikidata P407 Vietnamese label de
+vi,given,Ngọc,wikidata:Q104625759,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label de
+vi,given,Nhung,wikidata:Q47520029,CC0-1.0,plain,verbatim,Wikidata P407 Vietnamese label de
+vi,given,Phương,wikidata:Q112128223,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label de
+vi,given,Quang,wikidata:Q112115877,CC0-1.0,plain,verbatim,Wikidata P407 Vietnamese label en
+vi,given,Quân,wikidata:Q136658107,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label en
+vi,given,Sơn,wikidata:Q112660112,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label de
+vi,given,Thanh,wikidata:Q10695107,CC0-1.0,plain,verbatim,Wikidata P407 Vietnamese label de
+vi,given,Thu,wikidata:Q112569570,CC0-1.0,plain,verbatim,Wikidata P407 Vietnamese label de
+vi,given,Thị,wikidata:Q2654762,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label de
+vi,given,Thủy,wikidata:Q112652895,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label de
+vi,given,Trung,wikidata:Q112579654,CC0-1.0,plain,verbatim,Wikidata P407 Vietnamese label de
+vi,given,Tuyết,wikidata:Q116922884,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label de
+vi,given,Tuấn,wikidata:Q125367068,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label en
+vi,given,Tâm,wikidata:Q112597427,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label de
+vi,given,Tùng,wikidata:Q112578808,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label de
+vi,given,Vân,wikidata:Q1953091,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label de
+vi,given,Văn,wikidata:Q104596484,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label de
+vi,given,Xuân,wikidata:Q97164794,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label en
+vi,given,Yến,wikidata:Q124655346,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label en
+vi,given,Đức,wikidata:Q76885428,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label de
+vi,family,Bùi,wikidata:Q16275113,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label de
+vi,family,Cao,wikidata:Q16275156,CC0-1.0,plain,verbatim,Wikidata P407 Vietnamese label en
+vi,family,Dinh,wikidata:Q37531292,CC0-1.0,plain,verbatim,Wikidata P407 Vietnamese label en
+vi,family,Dương,wikidata:Q21509870,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label mul
+vi,family,Hoàng,wikidata:Q76151607,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label mul
+vi,family,Huỳnh,wikidata:Q112120280,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label mul
+vi,family,Hà,wikidata:Q86750089,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label de
+vi,family,Hàn,wikidata:Q112136781,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label en
+vi,family,Hồ,wikidata:Q16943349,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label de
+vi,family,Hứa,wikidata:Q130524360,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label en
+vi,family,Khương,wikidata:Q112666713,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label de
+vi,family,Kiều,wikidata:Q25345595,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label de
+vi,family,Lâm,wikidata:Q13220307,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label en
+vi,family,Lê,wikidata:Q15274454,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label de
+vi,family,Lý,wikidata:Q16931581,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label mul
+vi,family,Lưu,wikidata:Q17081266,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label de
+vi,family,Lương,wikidata:Q104596663,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label de
+vi,family,Lại,wikidata:Q115688337,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label de
+vi,family,Lục,wikidata:Q136593666,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label mul
+vi,family,Mai,wikidata:Q16932005,CC0-1.0,plain,verbatim,Wikidata P407 Vietnamese label de
+vi,family,Mạc,wikidata:Q16920823,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label de
+vi,family,Nguyen,wikidata:Q37305156,CC0-1.0,plain,verbatim,Wikidata P407 Vietnamese label mul
+vi,family,Nguyễn,wikidata:Q21494402,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label de
+vi,family,Ngô,wikidata:Q56540032,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label mul
+vi,family,Phan,wikidata:Q37571567,CC0-1.0,plain,verbatim,Wikidata P407 Vietnamese label de
+vi,family,Phạm,wikidata:Q100230960,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label de
+vi,family,Quách,wikidata:Q112568924,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label de
+vi,family,Thái,wikidata:Q112175501,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label de
+vi,family,Triệu,wikidata:Q16920338,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label en
+vi,family,Trương,wikidata:Q17041701,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label mul
+vi,family,Trần,wikidata:Q16282193,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label de
+vi,family,Trịnh,wikidata:Q21508119,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label de
+vi,family,Tô,wikidata:Q16920676,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label de
+vi,family,Tôn,wikidata:Q16900845,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label en
+vi,family,Tăng,wikidata:Q112660906,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label de
+vi,family,Tạ,wikidata:Q16866465,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label mul
+vi,family,Tống,wikidata:Q112653862,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label de
+vi,family,Vũ,wikidata:Q96625881,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label de
+vi,family,Vương,wikidata:Q7943675,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label en
+vi,family,Đoàn,wikidata:Q112143894,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label mul
+vi,family,Đào,wikidata:Q112127049,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label de
+vi,family,Đỗ,wikidata:Q16869589,CC0-1.0,diacritics,verbatim,Wikidata P407 Vietnamese label de
+it,given,Aldo,wikidata:Q2305904,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,given,Alessandro,wikidata:Q17501723,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,given,Alessia,wikidata:Q2489475,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,given,Andrea,wikidata:Q18177306,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,given,Angela,wikidata:Q4851436,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,given,Angelo,wikidata:Q18814789,CC0-1.0,plain,verbatim,Wikidata P407 Italian label mul
+it,given,Anna Maria,wikidata:Q566243,CC0-1.0,double_given,verbatim,Wikidata P407 Italian label en
+it,given,Antonio,wikidata:Q7141520,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,given,Beatrice,wikidata:Q734292,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,given,Carlo,wikidata:Q4205426,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,given,Carmela,wikidata:Q19798637,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,given,Caterina,wikidata:Q1050684,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,given,Chiara,wikidata:Q942786,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,given,Davide,wikidata:Q18039918,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,given,Domenico,wikidata:Q1765453,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,given,Federico,wikidata:Q17539144,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,given,Francesca,wikidata:Q2695945,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,given,Francesco,wikidata:Q2268455,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,given,Franco,wikidata:Q15303969,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,given,Gianluca,wikidata:Q1522479,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,given,Giorgio,wikidata:Q12900074,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,given,Giovanna,wikidata:Q3806969,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,given,Giovanni,wikidata:Q1158906,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,given,Giulia,wikidata:Q127733,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,given,Giuseppe,wikidata:Q15720844,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,given,Letizia,wikidata:Q20000137,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,given,Lorenzo,wikidata:Q4267021,CC0-1.0,plain,verbatim,Wikidata P407 Italian label mul
+it,given,Lucia,wikidata:Q1160640,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,given,Luciano,wikidata:Q7296213,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,given,Luigi,wikidata:Q4245067,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,given,Maria Grazia,wikidata:Q23068193,CC0-1.0,double_given,verbatim,Wikidata P407 Italian label en
+it,given,Mario,wikidata:Q3362622,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,given,Martina,wikidata:Q4963627,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,given,Matteo,wikidata:Q10880598,CC0-1.0,plain,verbatim,Wikidata P407 Italian label mul
+it,given,Michele,wikidata:Q12901049,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,given,Paolo,wikidata:Q15731774,CC0-1.0,plain,verbatim,Wikidata P407 Italian label mul
+it,given,Pierluigi,wikidata:Q3903075,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,given,Pietro,wikidata:Q15897583,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,given,Riccardo,wikidata:Q15720880,CC0-1.0,plain,verbatim,Wikidata P407 Italian label mul
+it,given,Roberto,wikidata:Q15905580,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,given,Rosa,wikidata:Q1640276,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,given,Salvatore,wikidata:Q610111,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,given,Sara,wikidata:Q833345,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,given,Sergio,wikidata:Q18061657,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,given,Simone,wikidata:Q602977,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,given,Stefano,wikidata:Q650375,CC0-1.0,plain,verbatim,Wikidata P407 Italian label mul
+it,given,Teresa,wikidata:Q2793617,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,given,Valentina,wikidata:Q13589249,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,given,Vincenzo,wikidata:Q16741113,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,family,Barbieri,wikidata:Q16531101,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,family,Bianchi,wikidata:Q912131,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,family,Bruno,wikidata:Q12786554,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,family,Caruso,wikidata:Q15123615,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,family,Colombo,wikidata:Q13553768,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,family,Conte,wikidata:Q16865732,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,family,Conti,wikidata:Q21448867,CC0-1.0,plain,verbatim,Wikidata P407 Italian label mul
+it,family,Coppola,wikidata:Q7704509,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,family,Costa,wikidata:Q2671589,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,family,D'Agostino,wikidata:Q55017858,CC0-1.0,plain,verbatim,Wikidata P407 Italian label mul
+it,family,D'Amico,wikidata:Q21507250,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,family,De Luca,wikidata:Q28886017,CC0-1.0,multipart,verbatim,Wikidata P407 Italian label de
+it,family,Esposito,wikidata:Q3733209,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,family,Farina,wikidata:Q16869896,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,family,Ferrara,wikidata:Q16869929,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,family,Ferrari,wikidata:Q1407594,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,family,Ferraro,wikidata:Q21493844,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,family,Fontana,wikidata:Q1435795,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,family,Galli,wikidata:Q19834191,CC0-1.0,plain,verbatim,Wikidata P407 Italian label mul
+it,family,Gallo,wikidata:Q16520772,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,family,Gentile,wikidata:Q21484680,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,family,Giordano,wikidata:Q15272936,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,family,Greco,wikidata:Q16870289,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,family,Leone,wikidata:Q17372425,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,family,Lo Bianco,wikidata:Q96273066,CC0-1.0,multipart,verbatim,Wikidata P407 Italian label en
+it,family,Lombardi,wikidata:Q16872423,CC0-1.0,plain,verbatim,Wikidata P407 Italian label mul
+it,family,Lombardo,wikidata:Q16573368,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,family,Longo,wikidata:Q21448760,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,family,Mancini,wikidata:Q21450745,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,family,Marchetti,wikidata:Q16575713,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,family,Marini,wikidata:Q21491363,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,family,Marino,wikidata:Q1854289,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,family,Martini,wikidata:Q16478446,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,family,Monti,wikidata:Q16877367,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,family,Moretti,wikidata:Q23039063,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,family,Parisi,wikidata:Q23935777,CC0-1.0,plain,verbatim,Wikidata P407 Italian label mul
+it,family,Pellegrini,wikidata:Q17335248,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,family,Ricci,wikidata:Q21493176,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,family,Rinaldi,wikidata:Q21448562,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,family,Rizzo,wikidata:Q21484686,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,family,Romano,wikidata:Q6111417,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,family,Rossi,wikidata:Q8140765,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,family,Russo,wikidata:Q2177260,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,family,Santoro,wikidata:Q28797468,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,family,Serra,wikidata:Q16882987,CC0-1.0,plain,verbatim,Wikidata P407 Italian label en
+it,family,Villa,wikidata:Q13553208,CC0-1.0,plain,verbatim,Wikidata P407 Italian label de
+it,family,Vitale,wikidata:Q18190892,CC0-1.0,plain,verbatim,Wikidata P407 Italian label mul
+fr,given,Alain,wikidata:Q2829505,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,given,Audrey,wikidata:Q2639295,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,given,Aurélie,wikidata:Q775244,CC0-1.0,diacritics,verbatim,Wikidata P407 French label en
+fr,given,Baptiste,wikidata:Q19927903,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,given,Brigitte,wikidata:Q18175370,CC0-1.0,plain,verbatim,Wikidata P407 French label de
+fr,given,Camille,wikidata:Q5160736,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,given,Catherine,wikidata:Q2218095,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,given,Chantal,osf:yd5qv#CH-FR,CC-BY-4.0,plain,verbatim,perception study group CH-FR
+fr,given,Charlotte,wikidata:Q264002,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,given,Corinne,wikidata:Q16275238,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,given,Cédric,wikidata:Q18142989,CC0-1.0,diacritics,verbatim,Wikidata P407 French label mul
+fr,given,Céline,wikidata:Q18147692,CC0-1.0,diacritics,verbatim,Wikidata P407 French label en
+fr,given,Dominique,wikidata:Q509951,CC0-1.0,plain,verbatim,Wikidata P407 French label de
+fr,given,Eric,wikidata:Q12788459,CC0-1.0,plain,verbatim,Wikidata P407 French label mul
+fr,given,Etienne,osf:yd5qv#CH-FR,CC-BY-4.0,plain,verbatim,perception study group CH-FR
+fr,given,Fabienne,wikidata:Q1390433,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,given,Françoise,osf:yd5qv#CH-FR,CC-BY-4.0,diacritics,verbatim,perception study group CH-FR
+fr,given,Frédéric,osf:yd5qv#CH-FR,CC-BY-4.0,diacritics,verbatim,perception study group CH-FR
+fr,given,Gaëlle,wikidata:Q173877,CC0-1.0,diacritics,verbatim,Wikidata P407 French label de
+fr,given,Gilles,wikidata:Q2700518,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,given,Guillaume,wikidata:Q18190448,CC0-1.0,plain,verbatim,Wikidata P407 French label de
+fr,given,Hervé,wikidata:Q18508906,CC0-1.0,diacritics,verbatim,Wikidata P407 French label de
+fr,given,Isabelle,wikidata:Q6078151,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,given,Jacques,wikidata:Q941049,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,given,Jean,osf:yd5qv#CH-FR,CC-BY-4.0,plain,verbatim,perception study group CH-FR
+fr,given,Jean-Luc,wikidata:Q1685008,CC0-1.0,hyphen,verbatim,Wikidata P407 French label de
+fr,given,Jean-Pierre,wikidata:Q6169840,CC0-1.0,hyphen,verbatim,Wikidata P407 French label de
+fr,given,Julien,wikidata:Q2780036,CC0-1.0,plain,verbatim,Wikidata P407 French label de
+fr,given,Kevin,osf:yd5qv#CH-FR,CC-BY-4.0,plain,verbatim,perception study group CH-FR
+fr,given,Manon,wikidata:Q2162995,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,given,Marcel,osf:yd5qv#CH-FR,CC-BY-4.0,plain,verbatim,perception study group CH-FR
+fr,given,Marie,osf:yd5qv#CH-FR,CC-BY-4.0,plain,verbatim,perception study group CH-FR
+fr,given,Martine,wikidata:Q18030918,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,given,Mathieu,wikidata:Q17484081,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,given,Michel,osf:yd5qv#CH-FR,CC-BY-4.0,plain,verbatim,perception study group CH-FR
+fr,given,Monique,osf:yd5qv#CH-FR,CC-BY-4.0,plain,verbatim,perception study group CH-FR
+fr,given,Mélanie,osf:yd5qv#CH-FR,CC-BY-4.0,diacritics,verbatim,perception study group CH-FR
+fr,given,Nathalie,wikidata:Q16279976,CC0-1.0,plain,verbatim,Wikidata P407 French label de
+fr,given,Nicolas,osf:yd5qv#CH-FR,CC-BY-4.0,plain,verbatim,perception study group CH-FR
+fr,given,Océane,wikidata:Q33136034,CC0-1.0,diacritics,verbatim,Wikidata P407 French label mul
+fr,given,Olivier,wikidata:Q16280379,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,given,Pascal,wikidata:Q256463,CC0-1.0,plain,verbatim,Wikidata P407 French label de
+fr,given,Philippe,osf:yd5qv#CH-FR,CC-BY-4.0,plain,verbatim,perception study group CH-FR
+fr,given,Pierre,wikidata:Q2093070,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,given,Sandrine,osf:yd5qv#CH-FR,CC-BY-4.0,plain,verbatim,perception study group CH-FR
+fr,given,Stéphane,wikidata:Q3501543,CC0-1.0,diacritics,verbatim,Wikidata P407 French label de
+fr,given,Sylvie,wikidata:Q18066679,CC0-1.0,plain,verbatim,Wikidata P407 French label de
+fr,given,Sébastien,wikidata:Q1300642,CC0-1.0,diacritics,verbatim,Wikidata P407 French label mul
+fr,given,Thierry,wikidata:Q18001848,CC0-1.0,plain,verbatim,Wikidata P407 French label de
+fr,given,Valentin,osf:yd5qv#CH-FR,CC-BY-4.0,plain,verbatim,perception study group CH-FR
+fr,given,Valérie,osf:yd5qv#CH-FR,CC-BY-4.0,diacritics,verbatim,perception study group CH-FR
+fr,given,Vanessa,osf:yd5qv#CH-FR,CC-BY-4.0,plain,verbatim,perception study group CH-FR
+fr,given,Virginie,wikidata:Q7934739,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,given,Véronique,wikidata:Q17496626,CC0-1.0,diacritics,verbatim,Wikidata P407 French label de
+fr,given,Yves,wikidata:Q1920728,CC0-1.0,plain,verbatim,Wikidata P407 French label de
+fr,given,Élodie,wikidata:Q254254,CC0-1.0,diacritics,verbatim,Wikidata P407 French label de
+fr,family,Bertrand,wikidata:Q12785806,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,family,Blanc,wikidata:Q11158094,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,family,Bonvin,osf:yd5qv#CH-FR,CC-BY-4.0,plain,verbatim,perception study group CH-FR
+fr,family,Boyer,wikidata:Q15789580,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,family,Brun,wikidata:Q21075626,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,family,Carpentier,wikidata:Q20890442,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,family,Chevalier,wikidata:Q13560945,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,family,Colin,wikidata:Q19014728,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,family,Deschamps,wikidata:Q764080,CC0-1.0,plain,verbatim,Wikidata P407 French label mul
+fr,family,Dubois,osf:yd5qv#CH-FR,CC-BY-4.0,plain,verbatim,perception study group CH-FR
+fr,family,Dufour,wikidata:Q415460,CC0-1.0,plain,verbatim,Wikidata P407 French label mul
+fr,family,Dupont,wikidata:Q18627472,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,family,Durand,wikidata:Q3041504,CC0-1.0,plain,verbatim,Wikidata P407 French label de
+fr,family,Favre,osf:yd5qv#CH-FR,CC-BY-4.0,plain,verbatim,perception study group CH-FR
+fr,family,Fleury,osf:yd5qv#CH-FR,CC-BY-4.0,plain,verbatim,perception study group CH-FR
+fr,family,Fontaine,wikidata:Q1394815,CC0-1.0,plain,verbatim,Wikidata P407 French label de
+fr,family,Fournier,osf:yd5qv#CH-FR,CC-BY-4.0,plain,verbatim,perception study group CH-FR
+fr,family,Garnier,wikidata:Q16638644,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,family,Gauthier,wikidata:Q19793323,CC0-1.0,plain,verbatim,Wikidata P407 French label de
+fr,family,Girard,wikidata:Q16870195,CC0-1.0,plain,verbatim,Wikidata P407 French label de
+fr,family,Hubert,wikidata:Q21494174,CC0-1.0,plain,verbatim,Wikidata P407 French label de
+fr,family,Lambert,wikidata:Q19776313,CC0-1.0,plain,verbatim,Wikidata P407 French label de
+fr,family,Le Goff,wikidata:Q24707465,CC0-1.0,multipart,verbatim,Wikidata P407 French label de
+fr,family,Le Roux,wikidata:Q23781093,CC0-1.0,multipart,verbatim,Wikidata P407 French label de
+fr,family,Leclerc,wikidata:Q749831,CC0-1.0,plain,verbatim,Wikidata P407 French label de
+fr,family,Leclercq,wikidata:Q21492452,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,family,Lefebvre,wikidata:Q23304038,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,family,Lefevre,wikidata:Q17616323,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,family,Legrand,wikidata:Q16872020,CC0-1.0,plain,verbatim,Wikidata P407 French label de
+fr,family,Lemoine,wikidata:Q21450643,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,family,Leroy,wikidata:Q20997179,CC0-1.0,plain,verbatim,Wikidata P407 French label mul
+fr,family,Marchand,wikidata:Q12795667,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,family,Masson,wikidata:Q11172443,CC0-1.0,plain,verbatim,Wikidata P407 French label mul
+fr,family,Mercier,wikidata:Q23995126,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,family,Moreau,wikidata:Q16877399,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,family,Morel,wikidata:Q21448891,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,family,Morin,wikidata:Q21449200,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,family,Noel,wikidata:Q16880488,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,family,Perrin,osf:yd5qv#CH-FR,CC-BY-4.0,plain,verbatim,perception study group CH-FR
+fr,family,Petit,wikidata:Q12798688,CC0-1.0,plain,verbatim,Wikidata P407 French label de
+fr,family,Picard,wikidata:Q16881199,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,family,Pittet,osf:yd5qv#CH-FR,CC-BY-4.0,plain,verbatim,perception study group CH-FR
+fr,family,Pochon,osf:yd5qv#CH-FR,CC-BY-4.0,plain,verbatim,perception study group CH-FR
+fr,family,Renard,wikidata:Q18043344,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,family,Rochat,osf:yd5qv#CH-FR,CC-BY-4.0,plain,verbatim,perception study group CH-FR
+fr,family,Rosset,osf:yd5qv#CH-FR,CC-BY-4.0,plain,verbatim,perception study group CH-FR
+fr,family,Rousseau,wikidata:Q16036532,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,family,Roussel,wikidata:Q20727059,CC0-1.0,plain,verbatim,Wikidata P407 French label en
+fr,family,Roux,wikidata:Q12800452,CC0-1.0,plain,verbatim,Wikidata P407 French label de

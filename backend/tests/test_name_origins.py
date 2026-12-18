@@ -10,6 +10,7 @@ Two positive controls stand beside every gate: the real table loads, and a
 copy of it with exactly one field spoiled does not.
 """
 
+import functools
 import importlib.util
 from collections import Counter
 from pathlib import Path
@@ -23,6 +24,7 @@ from tests.conftest import REPO_ROOT
 TABLE = REPO_ROOT / "ci" / "corpus" / "name_origins.csv"
 
 
+@functools.cache
 def names() -> ModuleType:
     """ci/corpus/names.py as a module, loaded inside the test (never at import, plan 02-12)."""
     spec = importlib.util.spec_from_file_location("ci_corpus_names", REPO_ROOT / "ci" / "corpus" / "names.py")
