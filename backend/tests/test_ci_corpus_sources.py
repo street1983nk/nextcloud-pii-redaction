@@ -7,6 +7,7 @@ fetched before those fields are there; the wording of every licence is quoted in
 allowlist, fixed size, fixed sha256, tmp plus os.replace, never into the tree.
 """
 
+import functools
 import hashlib
 import importlib.util
 import io
@@ -45,8 +46,9 @@ MANDATORY = (
 )
 
 
+@functools.cache
 def fp() -> ModuleType:
-    """ci/corpus/fetch_public.py as a module (conftest.ci_module only knows ci/<name>.py)."""
+    """ci/corpus/fetch_public.py as a module, loaded once (conftest.ci_module only knows ci/<name>.py)."""
     spec = importlib.util.spec_from_file_location("ci_corpus_fetch_public", SCRIPT)
     assert spec is not None
     assert spec.loader is not None
@@ -119,7 +121,7 @@ def _entry(name: str, data: bytes, host: str = "assets.publishing.service.gov.uk
         "doctype": "protokoll",
         "language": "en",
         "licence": "CC-BY-4.0",
-        "legal_basis": "test",
+        "legal_basis": "test basis, long enough to be a real sentence",
         "personal_data": "none",
         "derivative_may_be_published": True,
         "fetched": "2026-12-18",
@@ -134,7 +136,12 @@ def _table_file(tmp_path: Path, *entries: dict[str, Any]) -> Path:
         json.dumps(
             {
                 "licences": {
-                    "CC-BY-4.0": {"title": "t", "url": "u", "derivative_may_be_published": True, "derivative_basis": "b"},
+                    "CC-BY-4.0": {
+                        "title": "t",
+                        "url": "u",
+                        "derivative_may_be_published": True,
+                        "derivative_basis": "b",
+                    },
                     "CC-BY-ND-4.0": {
                         "title": "t",
                         "url": "u",
@@ -292,7 +299,9 @@ def test_a_derivative_flag_that_contradicts_the_licence_stops_the_run(
     assert opener.asked == []
 
 
-def test_a_host_field_that_does_not_match_the_url_stops_the_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_host_field_that_does_not_match_the_url_stops_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     module = fp()
     entry = _entry("a", b"bytes", host="www.gov.uk")
     monkeypatch.setattr(module, "SOURCES", _table_file(tmp_path, entry))
@@ -326,7 +335,9 @@ def test_two_entries_with_the_same_identity_stop_the_run(tmp_path: Path, monkeyp
         ("https://user@static.data.gouv.fr/x.pdf", False),
         ("https://user:pw@static.data.gouv.fr/x.pdf", False),
         ("https://static.data.gouv.fr.evil.example/x.pdf", False),
-        ("https://evilstatic.data.gouv.fr/x.pdf", False),
+        # A real subdomain of data.gouv.fr, so the suffix rule lets it through on purpose.
+        ("https://evilstatic.data.gouv.fr/x.pdf", True),
+        ("https://data.gouv.fr.evil.example/x.pdf", False),
         ("https://xdata.gouv.fr/x.pdf", False),
         ("https://www.gov.uk/x.pdf", False),
         ("https://eur-lex.europa.eu/x.pdf", False),
@@ -404,6 +415,7 @@ def test_positive_control_matching_files_land_with_a_run_manifest(
     assert manifest["files"][0] == {
         "id": "a",
         "name": "a.pdf",
+        "host": "static.data.gouv.fr",
         "url": first["url"],
         "bytes": len(one),
         "sha256": _sha(one),
@@ -411,7 +423,7 @@ def test_positive_control_matching_files_land_with_a_run_manifest(
         "doctype": "protokoll",
         "language": "en",
         "licence": "CC-BY-ND-4.0",
-        "legal_basis": "test",
+        "legal_basis": "test basis, long enough to be a real sentence",
         "personal_data": "none",
         "derivative_may_be_published": False,
         "fetched": "2026-12-18",
