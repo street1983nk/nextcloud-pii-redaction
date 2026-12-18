@@ -664,11 +664,23 @@ try {
         $stamp = [guid]::NewGuid().ToString('n')
         $outFile = Join-Path $env:TEMP ('zoo-child-' + $stamp + '-out.txt')
         $errFile = Join-Path $env:TEMP ('zoo-child-' + $stamp + '-err.txt')
+        # A class delivers whole or not at all: the child writes into its own build
+        # directory and only a class with status built has its files moved into $Out. The
+        # reason is measured and not feared: on 2026-12-18 a run over nine classes
+        # overwrote the frozen ci/zoo/files/stage_b_neutral.pdf, because that class
+        # exports its PDF before the DOCX save that hung, and the file had to be fetched
+        # back with git checkout. The parent creates the directory and the parent clears
+        # it away, never the child: a hard killed child can clean up nothing any more,
+        # and only the parent knows the result. The name is built from $key, which was
+        # checked against $order above, and from a GUID of our own, never from foreign
+        # input (T-OL6-01).
+        $stage = Join-Path $env:TEMP ('zoo-stage-' + $key + '-' + $stamp)
+        New-Item -ItemType Directory -Path $stage | Out-Null
         $arguments = @(
             '-NoProfile', '-ExecutionPolicy', 'Bypass',
             '-File', ('"' + $PSCommandPath + '"'),
             '-ChildClass', $key,
-            '-Out', ('"' + $Out + '"'),
+            '-Out', ('"' + $stage + '"'),
             '-Classes', ('"' + $Classes + '"')
         )
         $proc = Start-Process -FilePath $hostExe -ArgumentList $arguments -PassThru -WindowStyle Hidden `
@@ -715,6 +727,24 @@ try {
                 Stop-Process -Id $stray.Id -Force -ErrorAction SilentlyContinue
             }
         }
+        if ($record['status'] -eq 'built') {
+            # Moved is the CONTENT of the build directory and not the file entry of the
+            # record: neutral_stage_b names two files in one text field, and a class that
+            # writes two files in the future may not silently leave one of them behind.
+            try {
+                foreach ($item in @(Get-ChildItem -LiteralPath $stage -File)) {
+                    Move-Item -LiteralPath $item.FullName -Destination (Join-Path $Out $item.Name) -Force
+                }
+            }
+            catch {
+                # A half moved class is a finding, not a success.
+                $record['status'] = 'failed'
+                $record['reason'] = 'the built files could not be moved out of the build directory: ' +
+                    $_.Exception.Message
+            }
+        }
+        # Timeout or failure: nothing is moved and the directory goes, content and all.
+        Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
         $record['elapsed'] = [math]::Round($watch.Elapsed.TotalSeconds, 1)
         $record['tool'] = 'Microsoft Word'
         $record['version'] = $build
@@ -746,6 +776,10 @@ finally {
     }
     Get-ChildItem -LiteralPath $env:TEMP -Filter 'zoo-z*-source.png' -ErrorAction SilentlyContinue |
         Remove-Item -Force -ErrorAction SilentlyContinue
+    # A build directory left standing belongs to a class that was killed, and it holds
+    # the half written file that must never reach ci/zoo/files.
+    Get-ChildItem -LiteralPath $env:TEMP -Filter 'zoo-stage-*' -Directory -ErrorAction SilentlyContinue |
+        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 # The exit must happen after the finally block has run, so the code is set in the loop
