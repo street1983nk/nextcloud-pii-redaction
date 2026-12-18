@@ -135,7 +135,12 @@ def test_every_frozen_file_is_the_one_the_fragment_pins(key: str) -> None:
 
 def test_every_frozen_file_stays_under_the_size_budget() -> None:
     sizes = {record["file"]: (ZOO / record["file"]).stat().st_size for record in fragment()["entries"]}
-    sizes.update({name: (FILES / name).stat().st_size for name in NEUTRAL.values() if (FILES / name).is_file()})
+    # Every file the corpus gate of tests/test_ci_corpus.py excuses rides along here,
+    # so a held back file stands under the same limit as one with an entry. Without
+    # this line a pinned file could grow to any size and still pass both gates
+    # (checker of 2026-12-18 on plan quick-261218-smu).
+    excused = sorted({*NEUTRAL.values(), *NEUTRAL_PINS, *HELD_BACK_PINS})
+    sizes.update({name: (FILES / name).stat().st_size for name in excused if (FILES / name).is_file()})
     too_big = sorted(name for name, size in sizes.items() if size > MAX_FILE_BYTES)
 
     assert too_big == []
