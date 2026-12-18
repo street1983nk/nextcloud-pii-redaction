@@ -1,7 +1,8 @@
 name: Security scans
 
 # Same three scans as Findling: CodeQL over the Python, REUSE licensing lint, and
-# pip-audit over the locked runtime set.
+# pip-audit over the locked runtime set, and since 2026-12-18 over the full set
+# including the dev group as well (plan 04-01, owner decision of that day).
 #
 # The work of a phase lives on its phase branch for weeks before it reaches
 # main, and no pull request is open in between: without the phase branches
@@ -86,3 +87,23 @@ jobs:
 
       - name: Audit against the advisory databases
         run: uvx pip-audit --strict --disable-pip -r "${RUNNER_TEMP}/requirements-audit.txt"
+
+      # The runtime set above is what the image ships, and it was the only thing
+      # audited until 2026-12-18. Phase 4 put four packages that read PDFs and
+      # seal the holdout into the dev group (pypdf, pdfminer.six, rapidfuzz,
+      # cryptography, plan 04-01), and the export above drops the dev group by
+      # name, so none of them passed an advisory gate here. They run over real
+      # documents on the runner, and in phase 5 three of them move into the
+      # runtime, which is the point at which a gap here would stop being cheap.
+      # Owner decision of 2026-12-18, choice "Zweiter Audit-Schritt mit dev":
+      # the full set is audited as well. It is a second export because the
+      # runtime set must stay a statement of its own: a finding in a test tool
+      # has to be distinguishable from a finding in the shipped image.
+      - name: Export the locked set including the dev group
+        run: uv export --frozen --format requirements-txt --no-emit-project -o "${RUNNER_TEMP}/requirements-audit-dev.txt"
+
+      - name: Audit torch under its upstream version in the full set
+        run: sed -i -E 's/^torch==([0-9.]+)\+cpu /torch==\1 /' "${RUNNER_TEMP}/requirements-audit-dev.txt"
+
+      - name: Audit the full set against the advisory databases
+        run: uvx pip-audit --strict --disable-pip -r "${RUNNER_TEMP}/requirements-audit-dev.txt"
