@@ -1,0 +1,835 @@
+"""Every leak class of the zoo proves itself through its own channels (plan 04-07).
+
+Word writes other rsid values, another docId and new timestamps on every save,
+so byte equality is no proof (patterns 2 and 4 of 04-RESEARCH.md). The proof is:
+the marker is findable through exactly the channel its class names, and the same
+channel finds nothing in the file of the same build that carries no class.
+
+Two kinds of test live here, and the first is the reason for the second:
+
+    the channel tests   ci/zoo/proof.py against files this module builds in
+                        tmp_path from the primitives of ci/make_index_fixtures.py
+                        (phase 3, deliberately of another origin). Every channel
+                        has a hit test and a counter check, because a channel
+                        that always reports is no proof.
+    the entry tests     one test per entry of ci/zoo/classes.json, driven by the
+                        table and never by a list in this file. An entry whose
+                        producing plan has not delivered yet is skipped with a
+                        reason that -rs shows; no file is ever invented.
+
+The markers carry the canary PIIKANARIE7Q4XZ9, so an assert that printed one
+would put it into a public job log (T-04-04, pitfall 11). Every assert here
+carries a truth value on its line and names a marker only through fingerprint();
+leaky_zoo_asserts() holds that rule over this file as an AST gate with a self
+test. No import of pii_redaction_backend, pymupdf or pikepdf stands here either:
+tests/test_zoo_independence.py is the gate over that, and the intake limits are
+read from their source instead of imported.
+"""
+
+import ast
+import contextlib
+import functools
+import importlib.util
+import io
+import json
+import os
+import zipfile
+import zlib
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+import pytest
+
+from tests.conftest import REPO_ROOT, ci_module
+from tests.zoo_markers import classes, fingerprint, marker
+
+THIS_FILE = Path(__file__)
+ZOO = REPO_ROOT / "ci" / "zoo"
+PROOF = ZOO / "proof.py"
+FRAGMENTS = "manifest.*.json"
+# Where the files of stage A stand in CI; the fragments name them relative to it (plan 04-10).
+ZOO_ENV = "PII_ZOO"
+# The limits of the intake, read from the source and never imported (independence gate).
+LIMITS = REPO_ROOT / "backend" / "src" / "pii_redaction_backend" / "intake" / "limits.py"
+
+
+@functools.cache
+def proof() -> ModuleType:
+    """ci/zoo/proof.py as a module, loaded once per session."""
+    spec = importlib.util.spec_from_file_location("ci_zoo_proof", PROOF)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def builder() -> ModuleType:
+    """The fixture primitives of phase 3: raw PDF objects, ZIP packing, the stroke font."""
+    return ci_module("make_index_fixtures")
+
+
+def limit(name: str) -> int:
+    """One limit of intake/limits.py, read from its source: no product import stands here."""
+    values: dict[str, int] = {}
+    for node in ast.parse(LIMITS.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None:
+            with contextlib.suppress(ValueError, KeyError):
+                values[node.target.id] = eval_int(node.value, values)
+    return values[name]
+
+
+def eval_int(node: ast.expr, known: dict[str, int]) -> int:
+    """A constant of limits.py: a number, a known name or a product of both."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, int):
+        return node.value
+    if isinstance(node, ast.Name):
+        return known[node.id]
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mult):
+        return eval_int(node.left, known) * eval_int(node.right, known)
+    raise ValueError("limits.py holds a shape this reader does not know")
+
+
+# -- the rule over this file -----------------------------------------------------------------
+
+
+def _mentions_marker(node: ast.AST) -> bool:
+    """Whether an expression uses a marker other than through fingerprint()."""
+    if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "fingerprint":
+        return False
+    if isinstance(node, ast.Name) and node.id in ("marker", "markers", "classes", "CANARY"):
+        return True
+    return any(_mentions_marker(child) for child in ast.iter_child_nodes(node))
+
+
+def leaky_zoo_asserts(source: str) -> list[int]:
+    """Lines of asserts whose test or message could print a marker in the clear."""
+    return [
+        node.lineno
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Assert)
+        and (_mentions_marker(node.test) or (node.msg is not None and _mentions_marker(node.msg)))
+    ]
+
+
+def test_the_assert_gate_fires_on_a_plain_marker_and_passes_this_file() -> None:
+    forged = (
+        "def t(marker):\n    assert marker in data\n    assert ok, f'{marker}'\n"
+        "    assert ok, fingerprint(marker('a', 'b'))\n    assert classes()['k']['markers']\n"
+    )
+
+    fired = leaky_zoo_asserts(forged)
+    clean = leaky_zoo_asserts(THIS_FILE.read_text(encoding="utf-8"))
+
+    assert fired == [2, 3, 5]
+    assert clean == []
+
+
+def test_no_marker_of_the_table_stands_in_the_clear_in_this_module() -> None:
+    source = THIS_FILE.read_text(encoding="utf-8")
+    every = [value for entry in classes().values() for value in entry["markers"].values()]
+
+    here = sorted({fingerprint(value) for value in every if value in source})
+    # Positive control of the search: the table itself carries every one of them.
+    table = sorted({fingerprint(value) for value in every if value in (ZOO / "classes.json").read_text("utf-8")})
+
+    assert here == []
+    assert len(table) == len(set(every))
+
+
+# -- what the files of the channel tests are made of -------------------------------------------
+
+XML_HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+W_NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+
+
+def wrapped(text: str) -> str:
+    """One Word paragraph with the text in a single run."""
+    return f"{XML_HEAD}<w:document {W_NS}><w:body><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:body></w:document>"
+
+
+def split_runs(text: str) -> str:
+    """The same text, with a spell check mark between every two letters (pitfall 3)."""
+    runs = "".join(f'<w:r><w:t>{char}</w:t></w:r><w:proofErr w:type="spellStart"/>' for char in text)
+    return f"{XML_HEAD}<w:document {W_NS}><w:body><w:p>{runs}</w:p></w:body></w:document>"
+
+
+def zipped(parts: list[tuple[str, str | bytes]]) -> bytes:
+    return builder()._zip(parts)
+
+
+def chart_docx() -> bytes:
+    """A DOCX whose chart part and whose embedded workbook each carry one marker."""
+    workbook = zipped(
+        [
+            ("[Content_Types].xml", XML_HEAD + "<Types/>"),
+            (
+                "xl/sharedStrings.xml",
+                f"{XML_HEAD}<sst><si><t>{marker('docx_chart_cache', 'embedded_xlsx')}</t></si></sst>",
+            ),
+        ]
+    )
+    return zipped(
+        [
+            ("word/document.xml", wrapped("Vermerk ohne Marker")),
+            (
+                "word/charts/chart1.xml",
+                (
+                    f"{XML_HEAD}<c:chartSpace><c:pt><c:v>{marker('docx_chart_cache', 'chart_xml')}"
+                    "</c:v></c:pt></c:chartSpace>"
+                ),
+            ),
+            ("word/embeddings/Mappe1.xlsx", workbook),
+            # A part the channel of this class does not name: a marker here is no hit of it.
+            ("word/footer9.xml", wrapped(marker("docx_glossary", "glossary"))),
+        ]
+    )
+
+
+def neutral_docx() -> bytes:
+    """The counterpart of the same build: its marker stands in the body and nowhere else."""
+    return zipped(
+        [
+            ("word/document.xml", wrapped(f"Vermerk {marker('neutral_docx', 'body_text')}")),
+            ("word/charts/chart1.xml", f"{XML_HEAD}<c:chartSpace><c:pt><c:v>Umsatz</c:v></c:pt></c:chartSpace>"),
+        ]
+    )
+
+
+def textbox_docx() -> bytes:
+    """One marker whole and one torn into runs, both in word/document.xml."""
+    body = (
+        f"{XML_HEAD}<w:document {W_NS}><w:body><w:p><w:r>"
+        f"<w:t>{marker('docx_textbox_fallback', 'fallback')}</w:t></w:r></w:p>"
+        + "".join(
+            f'<w:p><w:r><w:t>{char}</w:t></w:r><w:proofErr w:type="spellStart"/></w:p>'
+            for char in marker("docx_textbox_fallback", "choice")
+        )
+        + "</w:body></w:document>"
+    )
+    return zipped([("word/document.xml", body)])
+
+
+def nested_docx(depth: int) -> bytes:
+    """A package whose embedded workbook carries the next one, depth times over."""
+    inner = zipped([("xl/sharedStrings.xml", f"{XML_HEAD}<sst/>")])
+    for _ in range(depth):
+        inner = zipped([("word/embeddings/Mappe1.xlsx", inner)])
+    return inner
+
+
+def fat_docx(tmp_path: Path, declared: int) -> bytes:
+    """A package with one member of declared bytes, written in blocks so nothing is held in memory."""
+    path = tmp_path / "fat.docx"
+    block = b"\x00" * (1024 * 1024)
+    with (
+        zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive,
+        archive.open("word/charts/chart1.xml", "w") as member,
+    ):
+        for _ in range(declared // len(block)):
+            member.write(block)
+    return path.read_bytes()
+
+
+def slipping_docx() -> bytes:
+    """A package that names a member outside itself (zip slip)."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("../word/charts/chart1.xml", wrapped("nothing"))
+    return buffer.getvalue()
+
+
+def conditional_odt() -> bytes:
+    """Both branches of a conditional text and a hidden paragraph, each with its own marker."""
+    content = (
+        f'{XML_HEAD}<office:document-content xmlns:office="urn:office" xmlns:text="urn:text"><office:body>'
+        f'<text:p><text:conditional-text text:string-value-if-true="'
+        f'{marker("odt_conditional_text", "condition_true")}" text:string-value-if-false="'
+        f'{marker("odt_conditional_text", "condition_false")}"/></text:p>'
+        f'<text:p text:style-name="Hidden">{marker("odt_conditional_text", "hidden_paragraph")}</text:p>'
+        "</office:body></office:document-content>"
+    )
+    return zipped(
+        [
+            ("mimetype", "application/vnd.oasis.opendocument.text"),
+            ("content.xml", content),
+            ("styles.xml", f"{XML_HEAD}<office:document-styles/>"),
+            ("meta.xml", f"{XML_HEAD}<office:document-meta/>"),
+        ]
+    )
+
+
+def meta_odt(thumbnail: bytes) -> bytes:
+    """The marker in meta.xml and a second one that stands in the preview image as pixels."""
+    meta = (
+        f'{XML_HEAD}<office:document-meta xmlns:office="urn:office" xmlns:meta="urn:meta" xmlns:dc="urn:dc">'
+        f"<office:meta><dc:creator>{marker('odt_meta_thumbnail', 'meta_creator')}</dc:creator></office:meta>"
+        "</office:document-meta>"
+    )
+    return zipped(
+        [
+            ("mimetype", "application/vnd.oasis.opendocument.text"),
+            ("content.xml", f"{XML_HEAD}<office:document-content/>"),
+            ("meta.xml", meta),
+            ("Thumbnails/thumbnail.png", thumbnail),
+        ]
+    )
+
+
+def neutral_odt() -> bytes:
+    return zipped(
+        [
+            ("mimetype", "application/vnd.oasis.opendocument.text"),
+            (
+                "content.xml",
+                (
+                    f'{XML_HEAD}<office:document-content xmlns:office="urn:office" xmlns:text="urn:text">'
+                    f"<office:body><text:p>{marker('neutral_odt', 'body_text')}</text:p></office:body>"
+                    "</office:document-content>"
+                ),
+            ),
+            ("styles.xml", f"{XML_HEAD}<office:document-styles/>"),
+            ("meta.xml", f"{XML_HEAD}<office:document-meta/>"),
+        ]
+    )
+
+
+def stroke_image(text: str) -> tuple[int, int, bytes]:
+    """Pixels of the text in the stroke font of phase 3: no font of the system is needed."""
+    return builder().block_pixels(text)
+
+
+def png_of(text: str) -> bytes:
+    width, height, pixels = stroke_image(text)
+    return builder()._png(width, height, pixels)
+
+
+def image_docx(png: bytes) -> bytes:
+    return zipped([("word/document.xml", wrapped("Bild")), ("word/media/image1.png", png)])
+
+
+# -- the PDF files of the channel tests ---------------------------------------------------------
+
+
+def mixed_pdf() -> bytes:
+    """One marker in an uncompressed content stream, a second in a compressed object stream."""
+    make = builder()
+    objstm = make._stream(
+        zlib.compress(b"Vermerk " + marker("pdf_struct_objstm", "stream_text").encode(), 9),
+        b"/Type /ObjStm /N 0 /First 0 /Filter /FlateDecode",
+    )
+    content = make.HEAD + make._text(72, 600, f"Vermerk {marker('pdf_struct_plain', 'stream_text')}")
+    return make._page_pdf(content, extra=(objstm,))
+
+
+def plain_pdf(text: str) -> bytes:
+    make = builder()
+    return make._page_pdf(make.HEAD + make._text(72, 600, text))
+
+
+def neutral_pdf() -> bytes:
+    return plain_pdf(f"Vermerk {marker('neutral_pdf', 'body_text')}")
+
+
+def encrypted_pdf() -> bytes:
+    """The same build, encrypted with an empty user password, as qpdf writes it (Z18)."""
+    from pypdf import PdfWriter
+
+    writer = PdfWriter(clone_from=io.BytesIO(plain_pdf(f"Vermerk {marker('pdf_struct_encrypted', 'stream_text')}")))
+    writer.encrypt("", algorithm="AES-256")
+    buffer = io.BytesIO()
+    writer.write(buffer)
+    return buffer.getvalue()
+
+
+def struct_pdf() -> bytes:
+    """A structure tree with an alternative text and a heading, a page label prefix and a named destination."""
+    make = builder()
+    return make._page_pdf(
+        make.HEAD + make._text(72, 600, "Abschnitt"),
+        catalog=(
+            b"/StructTreeRoot 6 0 R /PageLabels << /Nums [0 << /P "
+            + make._ansi(marker("pdf_page_labels", "page_label"))
+            + b" /S /D >>] >> /Names << /Dests 9 0 R >> "
+        ),
+        extra=(
+            b"<< /Type /StructTreeRoot /K [7 0 R] >>",
+            b"<< /Type /StructElem /S /Document /P 6 0 R /K [8 0 R] >>",
+            b"<< /Type /StructElem /S /Figure /P 7 0 R /Alt "
+            + make._ansi(marker("pdf_structtree", "alt_text"))
+            + b" /ActualText "
+            + make._ansi(marker("pdf_structtree", "heading"))
+            + b" /Pg 3 0 R >>",
+            b"<< /Names [" + make._ansi(marker("pdf_named_dests", "dest_name")) + b" [3 0 R /XYZ 0 800 0]] >>",
+        ),
+    )
+
+
+def overlay_pdf() -> bytes:
+    """A black bar over text whose marker is torn by a position jump: one extractor reads it, the other not."""
+    make = builder()
+    value = marker("pdf_overlay", "covered_text")
+    content = (
+        make.HEAD
+        + b"0 0 0 rg 70 594 300 20 re f\n"
+        + b"BT /F1 12 Tf 72 600 Td "
+        + make._ansi(value[:4])
+        + b" Tj 24 0 Td "
+        + make._ansi(value[4:])
+        + b" Tj ET\n"
+    )
+    return make._page_pdf(content)
+
+
+def glyph_pdf() -> bytes:
+    """A kerning jump inside the marker: both extractors put a space into it (spike 5.2)."""
+    make = builder()
+    value = marker("pdf_rare_glyphs", "glyph_run")
+    shown = b"[" + make._ansi(value[:4]) + b" -200 " + make._ansi(value[4:]) + b"] TJ"
+    return make._page_pdf(make.HEAD + b"BT /F1 12 Tf 72 600 Td " + shown + b" ET\n")
+
+
+def incremental_pdf() -> bytes:
+    """An incremental update replaces the body; only the state up to the first %%EOF carries the marker."""
+    make = builder()
+    old = make._page_pdf(make.HEAD + make._text(72, 600, f"Entwurf {marker('pdf_incremental', 'old_revision')}"))
+    previous = int(old[old.rindex(b"startxref") + len(b"startxref") :].split()[0])
+    out = bytearray(old)
+    offset = len(out)
+    out += b"5 0 obj\n" + make._stream(make.HEAD + make._text(72, 600, "Endfassung")) + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 1\n0000000000 65535 f \n5 1\n" + f"{offset:010d} 00000 n \n".encode()
+    out += b"trailer\n<< /Size 6 /Root 1 0 R /Prev " + str(previous).encode() + b" >>\n"
+    out += b"startxref\n" + str(xref).encode() + b"\n%%EOF\n"
+    return bytes(out)
+
+
+def rewritten(pdf: bytes) -> bytes:
+    """The same file written out in full: the second revision is gone (pitfall 10)."""
+    from pypdf import PdfWriter
+
+    buffer = io.BytesIO()
+    PdfWriter(clone_from=io.BytesIO(pdf)).write(buffer)
+    return buffer.getvalue()
+
+
+def image_pdf(text: str) -> bytes:
+    """A grey image XObject whose pixels spell the text, placed 1:1 at 300 dpi."""
+    make = builder()
+    width, height, pixels = stroke_image(text)
+    image = make._image_object(width, height, pixels, b"/DeviceGray")
+    return make._image_page(width, height, image, scale=make.PT_PER_PX_300)
+
+
+def jpeg_pdf() -> bytes:
+    """An image XObject with /DCTDecode: the channel hands the payload on, it decodes nothing."""
+    make = builder()
+    payload = b"\xff\xd8\xff\xe0\x00\x10JFIF" + bytes(range(64)) + b"\xff\xd9"
+    entries = (
+        b"/Type /XObject /Subtype /Image /Width 8 /Height 8 /ColorSpace /DeviceGray "
+        b"/BitsPerComponent 8 /Filter /DCTDecode"
+    )
+    image = b"<< " + entries + b" /Length " + str(len(payload)).encode() + b" >>\nstream\n" + payload + b"\nendstream"
+    return make._image_page(8, 8, image, scale=1.0)
+
+
+# -- zip_member_raw ----------------------------------------------------------------------------
+
+
+def test_zip_member_raw_finds_the_named_part_and_the_embedded_workbook() -> None:
+    result = proof().probe(classes()["docx_chart_cache"], chart_docx())
+
+    assert sorted(result.found) == ["chart_xml", "embedded_xlsx"]
+    assert result.where["chart_xml"] == "zip_member_raw:word/charts/chart1.xml"
+    assert result.where["embedded_xlsx"] == "zip_member_raw:word/embeddings/Mappe1.xlsx!xl/sharedStrings.xml"
+    assert sorted(result.missing) == []
+    assert result.refused == ()
+
+
+def test_zip_member_raw_does_not_count_a_marker_in_a_part_the_channel_does_not_name() -> None:
+    # word/footer9.xml of the same package carries the marker of the glossary class.
+    result = proof().probe(classes()["docx_glossary"], chart_docx())
+
+    assert sorted(result.found) == []
+    assert sorted(result.missing) == ["glossary"]
+
+
+def test_zip_member_raw_reports_a_marker_that_only_the_removed_marks_reveal() -> None:
+    result = proof().probe(classes()["docx_textbox_fallback"], textbox_docx())
+
+    assert sorted(result.found) == ["choice", "fallback"]
+    assert "split_runs" in result.flags
+
+
+def test_a_whole_marker_is_no_split_run() -> None:
+    # Positive control of the flag: the same channel on a package without torn runs.
+    result = proof().probe(classes()["neutral_docx"], neutral_docx())
+
+    assert sorted(result.found) == ["body_text"]
+    assert "split_runs" not in result.flags
+
+
+def test_zip_member_raw_stops_at_the_depth_limit_instead_of_unpacking_a_bomb() -> None:
+    module = proof()
+    deep = module.probe(classes()["docx_chart_cache"], nested_docx(module.MAX_DEPTH + 2))
+    shallow = module.probe(classes()["docx_chart_cache"], nested_docx(1))
+
+    assert any("depth" in reason for reason in deep.refused)
+    # Positive control: one level of nesting is read, so the refusal is the limit and not the recursion.
+    assert not any("depth" in reason for reason in shallow.refused)
+
+
+def test_zip_member_raw_refuses_a_member_over_the_size_limit_of_the_intake(tmp_path: Path) -> None:
+    module = proof()
+    assert limit("ZIP_MAX_MEMBER_BYTES") == module.MAX_MEMBER_BYTES
+
+    fat = module.probe(classes()["docx_chart_cache"], fat_docx(tmp_path, module.MAX_MEMBER_BYTES + 1024 * 1024))
+
+    assert any("size" in reason for reason in fat.refused)
+    assert sorted(fat.found) == []
+
+
+def test_zip_member_raw_refuses_a_member_name_that_leaves_the_package() -> None:
+    result = proof().probe(classes()["docx_chart_cache"], slipping_docx())
+
+    assert any("name" in reason for reason in result.refused)
+    assert sorted(result.found) == []
+
+
+def test_zip_member_raw_refuses_what_is_no_container_at_all() -> None:
+    result = proof().probe(classes()["docx_chart_cache"], b"%PDF-1.7\nnot a package\n%%EOF\n")
+
+    assert result.refused != ()
+    assert sorted(result.found) == []
+
+
+def test_the_channel_of_a_docx_class_finds_nothing_in_the_neutral_package() -> None:
+    chart = proof().probe(classes()["docx_chart_cache"], neutral_docx())
+    textbox = proof().probe(classes()["docx_textbox_fallback"], neutral_docx())
+
+    assert sorted(chart.found) == []
+    assert sorted(textbox.found) == []
+
+
+# -- odf_content_raw ---------------------------------------------------------------------------
+
+
+def test_odf_content_raw_finds_both_branches_and_the_hidden_paragraph() -> None:
+    result = proof().probe(classes()["odt_conditional_text"], conditional_odt())
+
+    assert sorted(result.found) == ["condition_false", "condition_true", "hidden_paragraph"]
+    assert set(result.where.values()) == {"odf_content_raw:content.xml"}
+
+
+def test_odf_content_raw_reads_meta_xml_as_well() -> None:
+    result = proof().probe(classes()["odt_meta_thumbnail"], meta_odt(png_of("MERKZEICHEN")))
+
+    assert "meta_creator" in result.found
+    assert result.where["meta_creator"] == "odf_content_raw:meta.xml"
+
+
+def test_the_channel_of_an_odt_class_finds_nothing_in_the_neutral_package() -> None:
+    conditional = proof().probe(classes()["odt_conditional_text"], neutral_odt())
+    neutral = proof().probe(classes()["neutral_odt"], neutral_odt())
+
+    assert sorted(conditional.found) == []
+    # Positive control: the counterpart really was built and really carries a canary.
+    assert sorted(neutral.found) == ["body_text"]
+
+
+# -- pdf_raw_stream ----------------------------------------------------------------------------
+
+
+def test_pdf_raw_stream_finds_the_marker_compressed_and_uncompressed_in_one_file() -> None:
+    blob = mixed_pdf()
+    plain = proof().probe(classes()["pdf_struct_plain"], blob)
+    objstm = proof().probe(classes()["pdf_struct_objstm"], blob)
+
+    assert sorted(plain.found) == ["stream_text"]
+    assert plain.where["stream_text"] == "pdf_raw_stream:raw"
+    assert sorted(objstm.found) == ["stream_text"]
+    assert objstm.where["stream_text"].startswith("pdf_raw_stream:stream ")
+
+
+def test_pdf_raw_stream_decrypts_an_empty_user_password_and_says_so() -> None:
+    blob = encrypted_pdf()
+    raw = proof().raw_hit(blob, marker("pdf_struct_encrypted", "stream_text"))
+    result = proof().probe(classes()["pdf_struct_encrypted"], blob)
+
+    # Positive control of the fixture: without decryption the bytes carry nothing.
+    assert raw == (False, False)
+    assert sorted(result.found) == ["stream_text"]
+    assert "decrypted" in result.flags
+
+
+def test_the_raw_stream_channel_finds_nothing_in_the_neutral_pdf() -> None:
+    blob = neutral_pdf()
+    plain = proof().probe(classes()["pdf_struct_plain"], blob)
+    encrypted = proof().probe(classes()["pdf_struct_encrypted"], blob)
+
+    assert sorted(plain.found) == []
+    assert sorted(encrypted.found) == []
+    assert "decrypted" not in encrypted.flags
+
+
+# -- pdf_structure -----------------------------------------------------------------------------
+
+
+def test_pdf_structure_reads_alt_text_heading_page_label_and_destination_name() -> None:
+    blob = struct_pdf()
+    channel = proof().CHANNELS["pdf_structure"]
+
+    tree = channel(classes()["pdf_structtree"]["proof"][0], blob, classes()["pdf_structtree"]["markers"])
+    label = channel(classes()["pdf_page_labels"]["proof"][0], blob, classes()["pdf_page_labels"]["markers"])
+    dest = channel(classes()["pdf_named_dests"]["proof"][0], blob, classes()["pdf_named_dests"]["markers"])
+
+    assert tree.where == {"alt_text": "pdf_structure:struct_alt", "heading": "pdf_structure:struct_text"}
+    assert label.where == {"page_label": "pdf_structure:page_labels"}
+    assert dest.where == {"dest_name": "pdf_structure:names_dests"}
+
+
+def test_pdf_structure_finds_nothing_in_a_file_without_a_structure_tree() -> None:
+    channel = proof().CHANNELS["pdf_structure"]
+
+    tree = channel(classes()["pdf_structtree"]["proof"][0], neutral_pdf(), classes()["pdf_structtree"]["markers"])
+    label = channel(classes()["pdf_page_labels"]["proof"][0], neutral_pdf(), classes()["pdf_page_labels"]["markers"])
+
+    assert tree.where == {}
+    assert label.where == {}
+
+
+# -- pdf_text_two ------------------------------------------------------------------------------
+
+
+def test_pdf_text_two_counts_a_hit_of_one_extractor_and_reports_the_difference() -> None:
+    result = proof().probe(classes()["pdf_overlay"], overlay_pdf())
+
+    assert sorted(result.found) == ["covered_text"]
+    assert result.where["covered_text"] == "pdf_text_two:pypdf"
+    assert "extractor_mismatch" in result.flags
+
+
+def test_pdf_text_two_agrees_on_a_plain_page_and_reports_no_difference() -> None:
+    # Positive control of the flag: the same channel where both extractors read the same.
+    result = proof().probe(classes()["neutral_pdf"], neutral_pdf())
+
+    assert result.where["body_text"] == "pdf_text_two:pdfminer+pypdf"
+    assert "extractor_mismatch" not in result.flags
+
+
+def test_pdf_text_two_finds_a_torn_marker_only_with_the_fuzzy_match() -> None:
+    blob = glyph_pdf()
+    entry = classes()["pdf_rare_glyphs"]
+    strict = dict(entry, proof=[dict(entry["proof"][0], fuzzy=False)])
+
+    loose = proof().probe(entry, blob)
+    exact = proof().probe(strict, blob)
+
+    assert sorted(loose.found) == ["glyph_run"]
+    assert "fuzzy" in loose.flags
+    # Pitfall 9: the exact match reports the file as clean, and that is the wrong answer.
+    assert sorted(exact.found) == []
+
+
+def test_pdf_text_two_finds_nothing_in_the_neutral_pdf() -> None:
+    overlay = proof().probe(classes()["pdf_overlay"], neutral_pdf())
+    glyphs = proof().probe(classes()["pdf_rare_glyphs"], neutral_pdf())
+
+    assert sorted(overlay.found) == []
+    assert sorted(glyphs.found) == []
+
+
+# -- pdf_revisions -----------------------------------------------------------------------------
+
+
+def test_pdf_revisions_counts_two_before_and_one_after_a_full_rewrite() -> None:
+    blob = incremental_pdf()
+
+    assert proof().revisions(blob) == 2
+    assert proof().revisions(rewritten(blob)) == 1
+
+
+def test_pdf_revisions_finds_a_marker_that_only_the_first_revision_carries() -> None:
+    blob = incremental_pdf()
+    module = proof()
+    tail = module.raw_hit(blob[len(module.first_revision(blob)) :], marker("pdf_incremental", "old_revision"))
+
+    result = module.probe(classes()["pdf_incremental"], blob)
+
+    assert sorted(result.found) == ["old_revision"]
+    assert result.where["old_revision"] == "pdf_revisions:first"
+    # Positive control of the fixture: the current state of the file carries nothing.
+    assert tail == (False, False)
+
+
+def test_pdf_revisions_finds_nothing_after_the_revision_was_written_away() -> None:
+    result = proof().probe(classes()["pdf_incremental"], rewritten(incremental_pdf()))
+
+    assert sorted(result.found) == []
+    assert sorted(result.missing) == ["old_revision"]
+
+
+# -- embedded_image_ocr ------------------------------------------------------------------------
+
+
+def test_the_image_of_a_package_member_is_pulled_out_and_its_marker_is_no_raw_hit() -> None:
+    module = proof()
+    value = marker("docx_cropped_image", "cropped_margin")
+    blob = image_docx(png_of(value))
+
+    images = module.images(blob, ["word/media/image1.png"])
+    raw = module.raw_hit(blob, value)
+    control = module.raw_hit(image_docx(wrapped(value).encode()), value)
+
+    assert [(image.name, image.kind) for image in images] == [("word/media/image1.png", "png")]
+    # The marker stands as pixels only: a raw search must not find it, and the search is not blind.
+    assert raw == (False, False)
+    assert control == (True, False)
+
+
+def test_an_image_xobject_is_pulled_out_of_the_pdf_without_rendering_the_page() -> None:
+    module = proof()
+    flate = module.images(image_pdf("MERKZEICHEN"), None)
+    jpeg = module.images(jpeg_pdf(), None)
+
+    assert [image.kind for image in flate] == ["png"]
+    assert flate[0].data.startswith(b"\x89PNG\r\n\x1a\n")
+    assert [image.kind for image in jpeg] == ["jpg"]
+    assert jpeg[0].data.startswith(b"\xff\xd8\xff")
+
+
+def test_a_missing_tesseract_is_a_refusal_and_never_a_silent_no_marker(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = proof()
+    monkeypatch.setattr(module, "TESSERACT", "tesseract-not-here-04-07")
+
+    result = module.probe(classes()["docx_cropped_image"], image_docx(png_of("MERKZEICHEN")))
+
+    assert any("tesseract" in reason for reason in result.refused)
+    assert sorted(result.found) == []
+
+
+def test_an_entry_without_an_image_says_so_instead_of_reporting_a_clean_file() -> None:
+    result = proof().probe(classes()["docx_cropped_image"], neutral_docx())
+
+    assert any("image" in reason for reason in result.refused)
+
+
+@pytest.mark.container
+def test_tesseract_reads_the_marker_out_of_the_pulled_image() -> None:
+    value = marker("docx_cropped_image", "cropped_margin")
+
+    result = proof().probe(classes()["docx_cropped_image"], image_docx(png_of(value)))
+
+    assert sorted(result.found) == ["cropped_margin"]
+    assert result.where["cropped_margin"] == "embedded_image_ocr:word/media/image1.png"
+
+
+@pytest.mark.container
+def test_tesseract_reads_no_marker_out_of_the_neutral_image() -> None:
+    result = proof().probe(classes()["docx_cropped_image"], image_docx(png_of("MERKZEICHEN")))
+
+    assert sorted(result.found) == []
+    assert result.refused == ()
+
+
+# -- the rules of probe itself -------------------------------------------------------------------
+
+
+def test_an_entry_whose_only_channel_is_the_raw_stream_of_a_qpdf_file_is_refused() -> None:
+    module = proof()
+    entry = classes()["pdf_struct_plain"]
+    single = dict(entry, proof=[channel for channel in entry["proof"] if channel["kind"] == "pdf_raw_stream"])
+
+    refused = module.probe(single, mixed_pdf())
+    # Positive control: the entry of the table names a second channel, so it is not refused.
+    allowed = module.probe(entry, mixed_pdf())
+
+    assert any("libqpdf" in reason for reason in refused.refused)
+    assert sorted(refused.found) == []
+    assert allowed.refused == ()
+
+
+def test_an_unknown_channel_is_refused_instead_of_silently_skipped() -> None:
+    entry = classes()["neutral_pdf"]
+    forged = dict(entry, proof=[{"kind": "pdf_magic", "slots": ["body_text"]}])
+
+    result = proof().probe(forged, neutral_pdf())
+
+    assert any("pdf_magic" in reason for reason in result.refused)
+    assert sorted(result.found) == []
+
+
+def test_every_channel_the_table_names_is_a_channel_of_the_module() -> None:
+    named = sorted({channel["kind"] for entry in classes().values() for channel in entry["proof"]})
+
+    assert named == sorted(proof().CHANNELS)
+
+
+def test_no_class_of_the_table_rests_on_a_libqpdf_channel_alone() -> None:
+    module = proof()
+
+    resting = sorted(key for key, entry in classes().items() if module.libqpdf_echo_only(entry))
+    # Positive control: an entry cut down to its raw stream channel is reported.
+    cut = dict(classes()["pdf_struct_plain"], proof=[{"kind": "pdf_raw_stream", "slots": ["stream_text"]}])
+
+    assert resting == []
+    assert module.libqpdf_echo_only(cut) is True
+
+
+def test_no_result_and_no_refusal_ever_carries_a_marker_in_the_clear() -> None:
+    module = proof()
+    every = [value for entry in classes().values() for value in entry["markers"].values()]
+    blobs = [chart_docx(), slipping_docx(), mixed_pdf(), overlay_pdf(), incremental_pdf()]
+
+    reports = [repr(module.probe(entry, blob)) for entry in classes().values() for blob in blobs]
+    leaked = sorted({fingerprint(value) for value in every for report in reports if value in report})
+    # Positive control of the search: it finds a value that is put into such a report.
+    planted = [value for value in every if value in f"{reports[0]} {every[0]}"]
+
+    assert leaked == []
+    assert len(planted) == 1
+
+
+# -- one test per entry of the table ---------------------------------------------------------------
+
+
+def delivered() -> dict[str, Path]:
+    """Every entry a producing plan has already written, taken from the manifest fragments."""
+    root = Path(os.environ.get(ZOO_ENV) or ZOO)
+    files: dict[str, Path] = {}
+    for fragment in sorted(ZOO.glob(FRAGMENTS)):
+        content: Any = json.loads(fragment.read_text(encoding="utf-8"))
+        for record in content.get("entries", []):
+            if isinstance(record.get("key"), str) and isinstance(record.get("file"), str):
+                files[record["key"]] = root / record["file"]
+    return files
+
+
+@pytest.mark.parametrize("key", sorted(classes()))
+def test_every_delivered_entry_proves_its_class_through_its_own_channels(key: str) -> None:
+    entry = classes()[key]
+    files = delivered()
+    if key not in files:
+        pytest.skip(f"{key}: plan {entry['plan']} has not built it yet")
+    path = files[key]
+    if not path.is_file():
+        pytest.fail(f"{key}: the fragment names {path.name} and it is not there")
+
+    result = proof().probe(entry, path.read_bytes())
+
+    assert sorted(result.missing) == []
+    assert result.refused == ()
+
+
+@pytest.mark.parametrize("key", sorted(key for key, entry in classes().items() if entry["counterpart"]))
+def test_the_channels_of_every_delivered_class_find_nothing_in_its_counterpart(key: str) -> None:
+    entry = classes()[key]
+    files = delivered()
+    counterpart = entry["counterpart"]
+    if counterpart not in files:
+        pytest.skip(f"{counterpart}: plan {classes()[counterpart]['plan']} has not built it yet")
+
+    result = proof().probe(entry, files[counterpart].read_bytes())
+
+    assert sorted(result.found) == []
