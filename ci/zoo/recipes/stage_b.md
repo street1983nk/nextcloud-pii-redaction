@@ -43,40 +43,88 @@ Manifestschluessel `neutral_pdf`, `neutral_docx` und `neutral_odt` gehoeren zu P
 Dateien dieser Stufe stehen nur im Test dieses Plans und sind dort mit sha256
 festgenagelt.
 
-## Der Abbruch dieses Laufs: Word speichert kein DOCX mehr
+## Der Abbruch dieses Laufs: die PSObject-Huelle von Join-Path
 
-Mitten in der Herstellung hat Word auf diesem Rechner aufgehoert, DOCX-Dateien zu
-speichern. Gemessen, nicht vermutet:
+Mitten in der Herstellung hat `SaveAs2` auf diesem Rechner aufgehoert zurueckzukehren.
+Die Ursache steht nicht am Dokument und nicht an Office, sondern an der Uebergabe des
+Pfades: Windows PowerShell 5.1 gibt das Ergebnis von `Join-Path` als PSObject um die
+Zeichenkette weiter, und ein COM-Aufruf, der diese Huelle als Pfad bekommt, kehrt nie
+zurueck. Gemessen am 2026-12-18 zwischen 16:49 und 17:59 auf Word-Build
+16.0.20625.20232, Windows 11 Pro 10.0.26200.
 
-| Messung | Ergebnis |
-|---|---|
-| `Documents.Add` plus reiner Text plus `SaveAs2` | gespeichert in unter einer Sekunde (08:17) |
-| dasselbe mit einem eingefuegten Bild (40 x 20 Pixel, weiss) | `SaveAs2` kehrt nicht zurueck, Abbruch nach 90 s |
-| dasselbe mit einem Textfeld, einem Inhaltssteuerelement oder SmartArt | `SaveAs2` kehrt nicht zurueck |
-| `ExportAsFixedFormat` derselben Dokumente nach PDF | funktioniert weiterhin, auch mit Bild |
-| derselbe Ablauf eine Stunde frueher (07:14 bis 07:28) | alle elf Dokumente wurden gespeichert |
+**Die Typmessung.** `(Join-Path $dir 'x.docx').GetType().FullName` ist `System.String`,
+und genau dasselbe Objekt antwortet auf `-is [psobject]` mit `True`. Die Huelle ist an
+`GetType()` nicht zu sehen; nur `-is [psobject]` zeigt sie.
 
-Ausgeschlossen durch Einzelmessung: haengende Zweitinstanzen (der Fehler tritt auch bei
-null laufenden Word-Prozessen auf), die Wiederherstellungsautomatik
-(`Options.SaveInterval = 0` aendert nichts), der aktive Drucker (Wechsel auf einen
-anderen Drucker aendert nichts), die geaenderten Word-Optionen (zurueckgesetzt, aendert
-nichts), eine Sperre auf `Normal.dotm` oder den `.acl`-Dateien (Zeitstempel aus 2025,
-unberuehrt), ein verstecktes Dialogfenster (Fensterliste des Prozesses enthaelt keines,
-auch nicht mit `Visible = $true`), der Office-Hilfsprozess `ai.exe` (beenden aendert
-nichts) und ein haengender Defender (Dienst und Signaturen in Ordnung).
+**Die Uebergabeformen.** Fuenf Formen, jede einzeln gemessen, die Word-Faelle in einem
+eigenen Prozess mit 30 s Grenze und einem Dokument, das ein Textfeld traegt:
 
-Wahrscheinlichste Ursache: in dieser Sitzung mussten haengende Word-Instanzen mehrfach
-hart beendet werden, und danach bleibt in Office eine Komponente in einem Zustand, den
-erst ein Neustart aufloest. Der Zustand gehoert zum Rechner, nicht zu diesem Skript:
-derselbe Erzeuger hat eine Stunde vorher jede Klasse geschrieben.
+| Uebergabeform | `-is [psobject]` | `SaveAs2` |
+|---|---|---|
+| `$doc.SaveAs2((Join-Path $Out $file), 16)` | True | kehrt nicht zurueck, Abbruch nach 30 s, keine Datei |
+| `$p = Join-Path $Out $file; $doc.SaveAs2($p, 16)` | True | kehrt nicht zurueck, Abbruch nach 30 s, keine Datei |
+| `$doc.SaveAs2([string] (Join-Path $Out $file), 16)` | False | gespeichert, 16163 Byte in 3,9 s |
+| `$p = $Out + '\datei.docx'; $doc.SaveAs2($p, 16)` | False | gespeichert, 16168 Byte in 5,1 s |
+| Pfad durch eine Funktion mit `[string] $Path` | False | gespeichert, 23083 Byte in 5,3 s |
+
+Daraus die Regel, die man leicht falsch merkt: **eine Zuweisung an eine Variable reicht
+nicht.** Zeile 2 der Tabelle ist der Beleg, sie haengt genauso wie Zeile 1. Nur eine
+Umwandlung (`[string]`, auch die am Parameterbinder) oder eine Verkettung entfernt die
+Huelle.
+
+**Warum die PDF-Haelfte durchlief.** `Export-Pdf` deklariert seit der ersten Fassung
+`[string] $Path`, also wandelt sein Parameterbinder um und Word bekommt eine blanke
+Zeichenkette. `SaveAs2` dagegen stand inline in jeder Klassenfunktion, mit dem rohen
+`Join-Path`-Ausdruck als Argument. Nicht das Dateiformat hat entschieden und nicht der
+Reichtum des Dokuments, sondern welcher der beiden Wege den Pfad trug.
+
+**Warum die fruehere Tabelle ein Artefakt war.** Dieses Rezept hat hier bis zum
+2026-12-18 eine Rangfolge behauptet, "reiner Text speichert, alles Reichere haengt", und
+als Ursache einen Office-Zustand nach harten Abbruechen vermutet. Beides ist widerlegt.
+Die Proben von damals unterschieden sich nicht nur im Dokument, sondern auch im Pfad:
+die Probe mit reinem Text uebergab einen zusammengesetzten Pfad, die Proben mit Bild,
+Textfeld und SmartArt einen rohen `Join-Path`-Ausdruck. Gemessen wurde also die
+Uebergabe und nicht der Inhalt. Der angebliche Office-Zustand erklaert ausserdem nicht,
+warum derselbe Rechner Minuten spaeter dasselbe reiche Dokument speichert, sobald nur
+der Pfad umgewandelt wird.
+
+Durch Einzelmessung ausgeschlossen und nie die Ursache gewesen: Neustart, Plattenplatz,
+Office-Schnellreparatur, Add-Ins, Wiederherstellungsautomatik, ein verstecktes
+Dialogfenster, haengende Zweitinstanzen, der aktive Drucker, eine Sperre auf
+`Normal.dotm`, der Hilfsprozess `ai.exe` und der Zielordner. Diese Liste gehoert ins
+Rezept, damit niemand sie noch einmal abarbeitet, nicht als Kandidatenliste.
+
+**Die Fallgrube fuer jedes kuenftige COM-Skript dieses Projekts.** Kein COM-Aufruf
+bekommt einen Pfadausdruck direkt. Jeder Pfad geht durch eine Funktion, deren Parameter
+`[string] $Path` deklariert ist; der Aufrufer darf `(Join-Path $Out $file)` ruhig
+weiterreichen, die Umwandlung passiert am Binder. Der Erzeuger hat dafuer die drei
+Huellen `Save-ZooDocx`, `Add-ZooPicture` und `Export-Pdf`, und sie stehen bewusst
+nebeneinander, damit ein Leser sie als Satz liest. Das Tor dazu ist
+`backend/tests/test_zoo_builder_com_paths.py`: es liest den Erzeuger als Text, laeuft
+also auch in CI auf Linux, und es traegt eine Positivkontrolle und eine Gegenkontrolle,
+statt dem eigenen Muster zu glauben. Was es **nicht** faengt, steht in seinem
+Kopfkommentar und muss gelesen haben, wer sich darauf verlaesst: nur die drei heute
+bekannten Methoden in dieser einen Datei, nur Text und keine Laufzeit, nichts ueber
+andere Skripte, nichts ueber Pfade, die als Eigenschaft gesetzt werden. Es ersetzt die
+Zeitgrenze je Klasse nicht: die faengt das Symptom jeder Ursache, dieses Tor faengt eine
+Ursache. Beide bleiben.
+
+**Bauordner je Klasse.** Eine Klasse liefert ab jetzt ganz oder gar nicht. Der Grund ist
+gemessen: der Lauf dieses Tages hat die eingefrorene `ci/zoo/files/stage_b_neutral.pdf`
+ueberschrieben, weil `neutral_stage_b` die PDF vor dem haengenden DOCX-Speichern
+exportiert, und die Datei musste mit `git checkout` zurueckgeholt werden. Das Kind baut
+jetzt in einen eigenen Ordner unter `%TEMP%`, und nur eine Klasse mit `status built`
+bekommt den Inhalt dieses Ordners nach `$Out` verschoben. Der Vater legt den Ordner an
+und raeumt ihn weg, nie das Kind: ein hart beendetes Kind kann nichts mehr aufraeumen,
+und nur der Vater kennt das Ergebnis.
 
 Folge fuer diesen Satz: ausgeliefert sind die beiden PDF-Klassen Z01 und Z04 und die
 Gegenkontrolle `stage_b_neutral.pdf`. Die acht DOCX-Klassen und
-`stage_b_neutral.docx` fehlen in `manifest.stage_b.json` und bleiben in
+`stage_b_neutral.docx` fehlen weiterhin in `manifest.stage_b.json` und bleiben in
 `check_manifest.py --strict` offen. Der Erzeuger ist vollstaendig und jede dieser
-Klassen ist mit genau diesen Schritten schon einmal gebaut und durch ihren Kanal
-belegt worden (die Messwerte stehen unten je Klasse); fuer die Auslieferung fehlt nur
-ein Lauf auf einem Rechner, dessen Word wieder speichert.
+Klassen ist mit genau diesen Schritten schon einmal gebaut und durch ihren Kanal belegt
+worden (die Messwerte stehen unten je Klasse); fuer die Auslieferung fehlt nur noch ein
+Lauf mit der korrigierten Uebergabe.
 
 ## Die Zeitgrenze je Klasse
 
