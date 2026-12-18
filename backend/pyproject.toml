@@ -62,6 +62,32 @@ dev = [
     "pytest==9.2.0",
     "pytest-asyncio==1.4.1.post1",
     "pytest-cov==7.1.0",
+    # Phase 4, the four measuring packages of the leak zoo and the eval harness.
+    # Owner cleared them on 18.12.2026 (plan 04-01, task 1, package gate) as
+    # "Grenze bleibt, aeltere Pins". His first table named pypdf 7.3.1,
+    # rapidfuzz 3.14.7 and cryptography 51.0.1; all three were published in
+    # December and are younger than exclude-newer below, so they were never
+    # resolvable (measured, 04-01-SUMMARY.md). Moving the cut-off instead would
+    # have carried 14 transitive packages along, uvicorn and httpx among them.
+    # None of the four belongs in [project.dependencies]: they measure the
+    # product, they are no part of it, and the pushed image must not carry them
+    # (tests/test_dependencies.py holds both ends). In phase 5 pypdf,
+    # pdfminer.six and rapidfuzz move into the runtime, where they become
+    # checker parts (CLAUDE.md stack); cryptography stays dev for good.
+    # pypdf: checker channel A on a redacted PDF, page text, Info, XMP,
+    # bookmarks, annotations, attachments and form values.
+    "pypdf==7.2.0",
+    # pdfminer.six: checker channel B, a second engine for the page text and for
+    # the reconstruction of the first revision.
+    "pdfminer.six==20260107",
+    # rapidfuzz: the fuzzy match of the leak checker (NFKD, wildcards for
+    # unreadable glyphs, one or two edits). The spike missed 7 of 88 leaks with
+    # an exact match alone (5.2).
+    "rapidfuzz==3.14.6",
+    # cryptography: the AESGCM seal of the holdout set, and nothing else (owner
+    # decision 18.12.2026, "cryptography, AESGCM"; age and gpg were weighed and
+    # dropped). Never a runtime dependency, never on a redaction path.
+    "cryptography==50.0.2",
 ]
 
 [build-system]

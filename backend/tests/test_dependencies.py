@@ -9,6 +9,9 @@
   file names that index for every torch entry: PyPI's torch pulls CUDA.
 - The container and linux markers are registered, and python.yml leaves the
   container tests out (they run in the test stage of the image).
+- The four measuring packages of phase 4 (pypdf, pdfminer.six, rapidfuzz,
+  cryptography) stand in the dev group at the versions the owner cleared on
+  18.12.2026, in no runtime dependency, and no module under src/ imports one.
 - The lock holds the owner's two-week rule: a fixed exclude-newer cut-off in
   [tool.uv], recorded in uv.lock, and no locked file uploaded after it.
 
@@ -16,9 +19,12 @@ Every rule is a *_findings function with a self test on a falsified probe, the
 pattern of tests/test_dockerfile.py.
 """
 
+import ast
 import datetime as dt
 import re
 import tomllib
+from collections.abc import Iterable
+from pathlib import Path
 
 from tests.conftest import BACKEND_ROOT, REPO_ROOT, repo_text
 
@@ -266,3 +272,161 @@ def test_the_audit_order_rule_fires() -> None:
     assert audit_order_findings(read_security_yml().replace(r"torch==\1 ", "")) == [
         "export, +cpu strip or strict audit missing"
     ]
+
+
+# -- the four measuring packages of phase 4 (plan 04-01, owner 18.12.2026) ------------------
+
+# Distribution name -> (import name, cleared version). The owner cleared these
+# four on 18.12.2026 as "Grenze bleibt, aeltere Pins": his first table named
+# pypdf 7.3.1, rapidfuzz 3.14.7 and cryptography 51.0.1, all published in
+# December and therefore younger than the cut-off below, so none of them was
+# ever resolvable (measured before anything was locked, see 04-01-SUMMARY.md).
+MEASURING_PACKAGES = {
+    "pypdf": ("pypdf", "7.2.0"),
+    "pdfminer.six": ("pdfminer", "20260107"),
+    "rapidfuzz": ("rapidfuzz", "3.14.6"),
+    "cryptography": ("cryptography", "50.0.2"),
+}
+# Owner rule 17.11.2026, held again on 18.12.2026: the cut-off is a fixed date,
+# and moving it is a reviewed step of its own, never the side effect of a new
+# pin. Moving it to 2026-12-09 would have carried 14 transitive packages along,
+# uvicorn, uvloop, httpx, regex and phonenumbers among them.
+CUTOFF = "2026-11-27T00:00:00Z"
+PRODUCT_SOURCE = BACKEND_ROOT / "src"
+FORBIDDEN_IMPORTS = frozenset(import_name for import_name, _ in MEASURING_PACKAGES.values())
+
+
+def canonical(name: str) -> str:
+    """The PEP 503 form of a distribution name: pdfminer.six and pdfminer-six are one package."""
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def pinned(deps: list[str]) -> dict[str, list[str]]:
+    """Canonical name -> every version the list pins it at."""
+    pins: dict[str, list[str]] = {}
+    for dep in deps:
+        match = re.fullmatch(r"([A-Za-z0-9_.-]+)(?:\[[^\]]*\])?==(\S+)", dep)
+        if match:
+            pins.setdefault(canonical(match.group(1)), []).append(match.group(2))
+    return pins
+
+
+def dev_group(pyproject: dict) -> list[str]:
+    return list(pyproject.get("dependency-groups", {}).get("dev", []))
+
+
+def measuring_findings(pyproject: dict) -> list[str]:
+    """Each of the four stands in the dev group at its cleared version and in no runtime dependency."""
+    dev = pinned(dev_group(pyproject))
+    runtime = pinned(dependencies(pyproject))
+    findings = []
+    for name, (_, version) in MEASURING_PACKAGES.items():
+        found = dev.get(canonical(name), [])
+        if found != [version]:
+            findings.append(f"{name}: expected =={version} in the dev group, found {found}")
+        if canonical(name) in runtime:
+            findings.append(f"{name} is a runtime dependency")
+    return findings
+
+
+def locked_versions(lock: str, name: str) -> list[str]:
+    """Every version uv.lock holds for one distribution."""
+    found = []
+    for block in lock.split("[[package]]")[1:]:
+        entry = re.search(r'^name = "([^"]+)"\nversion = "([^"]+)"', block, re.MULTILINE)
+        if entry is not None and canonical(entry.group(1)) == canonical(name):
+            found.append(entry.group(2))
+    return found
+
+
+def imported_names(source: str) -> set[str]:
+    """The top level module of every import of a file, both import forms.
+
+    An AST walk, not a text search: a name in a docstring, a comment or a string
+    is no import, and test_the_product_import_rule_fires holds that apart.
+    """
+    found: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            found.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            found.add(node.module.split(".")[0])
+    return found
+
+
+def product_import_findings(files: Iterable[Path]) -> list[str]:
+    """Every product module that imports one of the four measuring packages."""
+    findings = []
+    for path in sorted(files):
+        for name in sorted(imported_names(path.read_text(encoding="utf-8")) & FORBIDDEN_IMPORTS):
+            findings.append(f"{path.name} imports {name}")
+    return findings
+
+
+def _product_files() -> list[Path]:
+    files = sorted(PRODUCT_SOURCE.rglob("*.py"))
+    # Positive control of the walk: the package really was found.
+    assert len(files) > 10, len(files)
+    return files
+
+
+def test_the_measuring_packages_stand_in_the_dev_group_only() -> None:
+    assert measuring_findings(read_pyproject()) == []
+
+
+def test_the_dev_group_rule_fires() -> None:
+    pyproject = read_pyproject()
+    text = read_pyproject_text()
+    # The version of the owner's first table, the one that is younger than the cut-off.
+    wrong = tomllib.loads(text.replace('"pypdf==7.2.0"', '"pypdf==7.3.1"'))
+    assert measuring_findings(wrong) == ["pypdf: expected ==7.2.0 in the dev group, found ['7.3.1']"]
+    gone = tomllib.loads(text.replace('    "cryptography==50.0.2",\n', ""))
+    assert measuring_findings(gone) == ["cryptography: expected ==50.0.2 in the dev group, found []"]
+    # Slipped into the runtime, the way a careless move in phase 5 would leave it.
+    moved = dict(pyproject)
+    moved["project"] = dict(pyproject["project"])
+    moved["project"]["dependencies"] = [*dependencies(pyproject), "rapidfuzz==3.14.6"]
+    assert measuring_findings(moved) == ["rapidfuzz is a runtime dependency"]
+
+
+def test_the_lock_holds_the_cleared_versions_under_the_standing_cut_off() -> None:
+    pyproject, lock = read_pyproject(), read_lock()
+    assert pyproject["tool"]["uv"]["exclude-newer"] == CUTOFF
+    # The same gate as test_the_lock_holds_the_two_week_rule, named here as well:
+    # these four pins were chosen so that the cut-off did not have to move.
+    assert exclude_newer_findings(pyproject, lock) == []
+    assert {name: locked_versions(lock, name) for name in MEASURING_PACKAGES} == {
+        name: [version] for name, (_, version) in MEASURING_PACKAGES.items()
+    }
+
+
+def test_the_locked_version_rule_fires() -> None:
+    lock = read_lock()
+    assert locked_versions(lock, "pdfminer-six") == ["20260107"]
+    assert locked_versions(lock, "pdfminer.six") == ["20260107"]
+    assert locked_versions(lock, "there-is-no-such-package") == []
+
+
+def test_no_product_module_imports_a_measuring_package() -> None:
+    assert product_import_findings(_product_files()) == []
+
+
+def test_the_product_import_rule_fires(tmp_path: Path) -> None:
+    """Counter control: a real product module with two imports put in front of it."""
+    sample = _product_files()[0]
+    doctored = tmp_path / sample.name
+    doctored.write_text(
+        "import rapidfuzz\n"
+        "from cryptography.hazmat.primitives.ciphers.aead import AESGCM\n" + sample.read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    assert product_import_findings([doctored]) == [
+        f"{sample.name} imports cryptography",
+        f"{sample.name} imports rapidfuzz",
+    ]
+    # The same names in a docstring, a comment and a string are no import.
+    innocent = tmp_path / "innocent.py"
+    innocent.write_text(
+        '"""rapidfuzz measures, pypdf checks."""\n# import pdfminer\nWHAT = "cryptography"\n', encoding="utf-8"
+    )
+    assert product_import_findings([innocent]) == []
