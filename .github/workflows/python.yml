@@ -87,6 +87,24 @@ jobs:
       - name: Dockerfile lint
         run: uvx --from hadolint-py==2.15.1.3 hadolint Dockerfile
 
+      # Some leak classes of the zoo prove themselves by being read out of a
+      # picture, and that channel needs a real engine with German and English
+      # data. Neither this runner image nor a developer machine carries one, so
+      # until 2026-12-18 those channels refused everywhere outside the container
+      # and three plans of phase 4 had no way to prove their classes (04-11
+      # found it, 04-10 and 04-14 share it). Owner decision of that day, choice
+      # "Engine in den CI-Job aufnehmen": the engine is installed here, so the
+      # channel is provable in the ordinary suite and not only in a container
+      # run. The versions are not pinned here on purpose: this job proves that a
+      # channel reads, while the figures that a measurement rests on come from
+      # the container, where tesseract is pinned (backend/Dockerfile).
+      - name: Install the OCR engine, so the picture channels of the zoo can prove themselves
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-deu tesseract-ocr-eng tesseract-ocr-osd
+          tesseract --version | head -1
+          tesseract --list-langs
+
       # -rs names every skip with its reason; the coverage floor (fail_under in
       # pyproject.toml) rides along, so a feature without tests fails here.
       - name: Tests
