@@ -244,7 +244,7 @@ Plans:
 - [x] 04-05-PLAN.md: Oeffentliche Quellen des Testsatzes mit Lizenz und Rechtsgrund
 - [x] 04-06-PLAN.md: Tresor des Holdouts: versiegeln, oeffnen, festlegen, protokollieren
 - [x] 04-07-PLAN.md: Nachweiskanaele, ueber die jede Zoo-Datei ihre Klasse beweist
-- [ ] 04-08-PLAN.md: Schichtung und Bericht je Zelle
+- [x] 04-08-PLAN.md: Schichtung und Bericht je Zelle
 - [ ] 04-09-PLAN.md: Deutscher Teil des Testsatzes: Echtstruktur mit Kunstpersonen
 - [ ] 04-10-PLAN.md: Leckklassen aus LibreOffice und qpdf
 - [ ] 04-11-PLAN.md: Leckklassen, die kein freies Werkzeug schreibt (SmartArt, Datenbindung)
