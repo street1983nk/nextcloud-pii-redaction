@@ -99,7 +99,7 @@ def spans_over(count: int, *, level: str = "E1") -> tuple[Any, ...]:
 def rates(shape: list[tuple[int, int]], *, level: str = "E1") -> dict[str, Any]:
     """One rate per document, in the shape (k, n) the hand calculation names."""
     rate = metrics().Rate
-    return {f"d{index}": rate(k=k, n=n, level=level, unit="spans") for index, (k, n) in enumerate(shape)}
+    return {f"d{index}": rate(k=k, n=n, level=level, unit="chars", spans=1) for index, (k, n) in enumerate(shape)}
 
 
 # ---------------------------------------------------------------------------
@@ -148,7 +148,7 @@ def test_leak_rate_counts_the_uncovered_characters_of_the_gold_spans() -> None:
     # "Max Mustermann" is fourteen characters, one of them a space, so thirteen
     # count. Covered are the positions 0, 1, 2 ("Max"), so three of thirteen are
     # covered and ten leak: leak_rate is 10 of 13.
-    rate = metrics().leak_rate((span(),), {"d1": {0, 1, 2}}, level="E1")
+    rate = metrics().leak_rate((span(),), {"d1": {0, 1, 2}}, level="E1", control=passed())
     assert (rate.k, rate.n) == (10, 13)
     assert rate.level == "E1"
     assert math.isclose(rate.value or 0.0, 10 / 13)
@@ -158,14 +158,14 @@ def test_leak_rate_counts_no_space_in_either_direction() -> None:
     # The protected space U+00A0 is a space as well: it never counts, not even
     # when it is the only position the redaction covered.
     gold = span(text="Max\u00a0Mustermann")
-    rate = metrics().leak_rate((gold,), {"d1": {3}}, level="E1")
+    rate = metrics().leak_rate((gold,), {"d1": {3}}, level="E1", control=passed())
     assert (rate.k, rate.n) == (13, 13)  # thirteen letters, the covered position is the space
     # Counter control: the same coverage one position further covers a letter.
-    assert metrics().leak_rate((gold,), {"d1": {4}}, level="E1").k == 12
+    assert metrics().leak_rate((gold,), {"d1": {4}}, level="E1", control=passed()).k == 12
 
 
 def test_leak_rate_over_an_empty_gold_set_is_zero_of_zero_and_divides_nothing() -> None:
-    rate = metrics().leak_rate((), {}, level="E1")
+    rate = metrics().leak_rate((), {}, level="E1", control=passed())
     assert (rate.k, rate.n) == (0, 0)
     assert rate.value is None  # no percentage out of nothing
     assert rate.state == "zu_wenig"
@@ -173,7 +173,7 @@ def test_leak_rate_over_an_empty_gold_set_is_zero_of_zero_and_divides_nothing() 
 
 
 def test_leak_rate_over_a_fully_covered_span_is_zero_but_never_a_certain_zero() -> None:
-    rate = metrics().leak_rate((span(),), {"d1": set(range(14))}, level="E1")
+    rate = metrics().leak_rate((span(),), {"d1": set(range(14))}, level="E1", control=passed())
     assert (rate.k, rate.n) == (0, 13)
     assert rate.value == 0.0
     # T-04-07: zero out of thirteen characters is not "certainly zero".
@@ -183,17 +183,17 @@ def test_leak_rate_over_a_fully_covered_span_is_zero_but_never_a_certain_zero() 
 def test_a_rate_over_mixed_levels_is_a_value_error() -> None:
     mixed = (span(doc_id="d1", level="E1"), span(doc_id="d2", level="E2"))
     with pytest.raises(ValueError, match="E2"):
-        metrics().leak_rate(mixed, {}, level="E1")
+        metrics().leak_rate(mixed, {}, level="E1", control=passed())
     with pytest.raises(ValueError, match="E1"):
-        metrics().leak_rate(mixed, {}, level="E2")
+        metrics().leak_rate(mixed, {}, level="E2", control=passed())
     # Positive control: one level only, same spans, same coverage, no error.
     same = (span(doc_id="d1", level="E2"), span(doc_id="d2", level="E2"))
-    assert metrics().leak_rate(same, {}, level="E2").n == 26
+    assert metrics().leak_rate(same, {}, level="E2", control=passed()).n == 26
 
 
 def test_a_rate_only_knows_the_two_levels_of_the_contract() -> None:
     with pytest.raises(ValueError, match="E3"):
-        metrics().leak_rate((), {}, level="E3")
+        metrics().leak_rate((), {}, level="E3", control=passed())
 
 
 # ---------------------------------------------------------------------------
@@ -206,23 +206,23 @@ def test_doc_leak_share_counts_documents_not_characters() -> None:
     # d2 one single letter is not: one of three documents leaks.
     gold = spans_over(3)
     coverage = {"d0": set(range(14)), "d1": set(range(14)), "d2": set(range(13))}
-    share = metrics().doc_leak_share(gold, coverage, level="E1")
+    share = metrics().doc_leak_share(gold, coverage, level="E1", control=passed())
     assert (share.k, share.n) == (1, 3)
     assert share.unit == "docs"
     # Counter control: cover that last letter too and no document leaks any more.
     coverage["d2"] = set(range(14))
-    assert metrics().doc_leak_share(gold, coverage, level="E1").k == 0
+    assert metrics().doc_leak_share(gold, coverage, level="E1", control=passed()).k == 0
 
 
 def test_doc_leak_share_ignores_an_uncovered_space() -> None:
     # d0 misses only the space of "Max Mustermann", and that is no leak.
     gold = spans_over(1)
     covered = set(range(14)) - {3}
-    assert metrics().doc_leak_share(gold, {"d0": covered}, level="E1").k == 0
+    assert metrics().doc_leak_share(gold, {"d0": covered}, level="E1", control=passed()).k == 0
 
 
 def test_doc_leak_share_over_an_empty_gold_set_is_zero_of_zero() -> None:
-    share = metrics().doc_leak_share((), {}, level="E2")
+    share = metrics().doc_leak_share((), {}, level="E2", control=passed())
     assert (share.k, share.n) == (0, 0)
     assert share.value is None
 
@@ -267,13 +267,15 @@ def test_recall_exact_ignores_edge_spaces_and_a_closing_dot_but_not_a_hyphen_in_
     assert metrics().recall_exact(gold, {"d1": set(range(21))}, level="E1", control=passed()).k == 1
 
 
-def test_a_recall_without_a_passed_positive_control_is_no_number_at_all() -> None:
+def test_no_number_of_this_module_exists_without_a_passed_positive_control() -> None:
     gold = (span(),)
     coverage = {"d1": set(range(14))}
-    for function in (metrics().recall_overlap, metrics().recall_exact):
+    gates = (metrics().recall_overlap, metrics().recall_exact, metrics().leak_rate, metrics().doc_leak_share)
+    for function in gates:
         with pytest.raises(ValueError, match="positive control"):
             function(gold, coverage, level="E1", control=FailedControl())
-    # Positive control: the same call with a control that passed gives a number.
+    # Positive control: the same calls with a control that passed give a number.
+    assert metrics().leak_rate(gold, coverage, level="E1", control=passed()).k == 0
     assert metrics().recall_overlap(gold, coverage, level="E1", control=passed()).k == 1
 
 
@@ -356,10 +358,10 @@ def test_precision_refuses_a_find_of_another_level_and_a_zone_of_another_target(
 def test_wilson_over_zero_of_a_hundred_has_a_lower_bound_of_zero_and_a_real_upper_bound() -> None:
     low, high = metrics().wilson(0, 100)
     # Counted by hand with z = 1.96: d = 1 + 3.8416/100 = 1.038416,
-    # centre = (0 + 3.8416/200)/d = 0.0192080/1.038416 = 0.01849687,
-    # half = 1.96 * sqrt(0 + 3.8416/40000)/d = 0.0192080/1.038416 = 0.01849687.
+    # centre = (0 + 3.8416/200)/d = 0.0192080/1.038416 = 0.01849740,
+    # half = 1.96 * sqrt(0 + 3.8416/40000)/d = 0.0192080/1.038416 = 0.01849740.
     assert low == 0.0
-    assert math.isclose(high, 0.03699374, abs_tol=1e-8)
+    assert math.isclose(high, 0.03699481, abs_tol=1e-8)
     # T-04-07: the normal approximation would give (0.0, 0.0) here, and that is the lie.
     assert high > 0.03
 
@@ -371,9 +373,9 @@ def test_wilson_over_nothing_at_all_is_the_whole_range() -> None:
 def test_wilson_over_fifty_of_a_hundred_lies_symmetrically_around_one_half() -> None:
     low, high = metrics().wilson(50, 100)
     # half = 1.96 * sqrt(0.25/100 + 3.8416/40000)/1.038416
-    #      = 1.96 * sqrt(0.00259604)/1.038416 = 0.09986421/1.038416 = 0.09617060
-    assert math.isclose(low, 0.5 - 0.09617060, abs_tol=1e-8)
-    assert math.isclose(high, 0.5 + 0.09617060, abs_tol=1e-8)
+    #      = 1.96 * sqrt(0.00259604)/1.038416 = 0.09986449/1.038416 = 0.09617017
+    assert math.isclose(low, 0.5 - 0.09617017, abs_tol=1e-8)
+    assert math.isclose(high, 0.5 + 0.09617017, abs_tol=1e-8)
     assert math.isclose(low + high, 1.0, abs_tol=1e-12)
 
 
@@ -451,7 +453,7 @@ def test_bootstrap_over_no_document_is_the_whole_range_and_says_zu_wenig() -> No
 def test_bootstrap_refuses_mixed_levels_and_a_level_that_is_not_the_asked_one() -> None:
     with pytest.raises(ValueError, match="E2"):
         metrics().bootstrap_docs(rates([(1, 10)], level="E2"), level="E1", seed=1)
-    mixed = {**rates([(1, 10)], level="E1"), "dx": metrics().Rate(k=1, n=10, level="E2", unit="spans")}
+    mixed = {**rates([(1, 10)], level="E1"), "dx": metrics().Rate(k=1, n=10, level="E2", unit="chars", spans=1)}
     with pytest.raises(ValueError, match="E2"):
         metrics().bootstrap_docs(mixed, level="E1", seed=1)
 
@@ -471,19 +473,19 @@ def test_bootstrap_draws_what_it_was_told_to_draw() -> None:
 
 def test_a_cell_under_thirty_gold_spans_carries_no_percentage_but_the_state_zu_wenig() -> None:
     rate = metrics().Rate
-    assert rate(k=1, n=29, level="E1", unit="spans").state == "zu_wenig"
-    assert rate(k=1, n=30, level="E1", unit="spans").state == "belastbar"
-    assert rate(k=0, n=0, level="E1", unit="spans").state == "zu_wenig"
+    assert rate(k=1, n=29, level="E1", unit="spans", spans=29).state == "zu_wenig"
+    assert rate(k=1, n=30, level="E1", unit="spans", spans=30).state == "belastbar"
+    assert rate(k=0, n=0, level="E1", unit="spans", spans=0).state == "zu_wenig"
 
 
 def test_a_rate_refuses_a_count_above_the_sample_and_an_unknown_unit() -> None:
     rate = metrics().Rate
     with pytest.raises(ValueError, match="between 0 and n"):
-        rate(k=2, n=1, level="E1", unit="spans")
+        rate(k=2, n=1, level="E1", unit="spans", spans=1)
     with pytest.raises(ValueError, match="unit"):
-        rate(k=1, n=2, level="E1", unit="characters")
+        rate(k=1, n=2, level="E1", unit="characters", spans=2)
     with pytest.raises(ValueError, match="E3"):
-        rate(k=1, n=2, level="E3", unit="spans")
+        rate(k=1, n=2, level="E3", unit="spans", spans=2)
 
 
 def test_every_number_of_this_module_carries_its_level() -> None:
@@ -491,8 +493,8 @@ def test_every_number_of_this_module_carries_its_level() -> None:
     coverage = {"d1": set(range(14))}
     control = passed()
     numbers = (
-        metrics().leak_rate(gold, coverage, level="E2"),
-        metrics().doc_leak_share(gold, coverage, level="E2"),
+        metrics().leak_rate(gold, coverage, level="E2", control=passed()),
+        metrics().doc_leak_share(gold, coverage, level="E2", control=passed()),
         metrics().recall_overlap(gold, coverage, level="E2", control=control),
         metrics().recall_exact(gold, coverage, level="E2", control=control),
         metrics().precision((), (), (), level="E2"),

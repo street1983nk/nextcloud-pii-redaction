@@ -158,12 +158,27 @@ def test_normalise_meets_the_garbled_glyph_only_over_the_joker() -> None:
     assert clean.text == "Schuler"
     # Counter control: the exact comparison fails here, and that is the whole point of pitfall 9.
     assert garbled.text != clean.text
-    # Over the joker the two meet: one unreadable glyph, no deviation at all.
-    found = match().find_spans("Der Schu\u0012ler kam.", "Schüler")
+    # Over the joker the two meet: where the control character stands in the place of the
+    # umlaut it matches it, free of charge, and the match carries no deviation at all.
+    found = match().find_spans("Der Sch\u0012ler kam.", "Schüler")
     assert len(found) == 1
     assert found[0].deviations == 0
     assert found[0].jokers == 1
     assert not found[0].exact
+
+
+def test_two_garbled_glyphs_only_pass_because_a_joker_costs_nothing() -> None:
+    # "Müller" normalises to "Muller", six characters, so one deviation is allowed.
+    # Two glyphs read as a control character are two places, and without the joker
+    # rule they would be two deviations, one over the tolerance.
+    found = match().find_spans("Frau M\u0012ll\u0012r hat angerufen.", "Müller")
+    assert len(found) == 1
+    assert (found[0].deviations, found[0].jokers) == (0, 2)
+    # Counter control: two wrong letters are two real deviations and fall out.
+    assert match().find_spans("Frau Mxllxr hat angerufen.", "Müller") == ()
+    # With two deviations allowed the same two letters are found again, so it was
+    # the tolerance that decided and not the spelling.
+    assert len(match().find_spans("Frau Mxllxr hat angerufen.", "Müller", max_deviations=2)) == 1
 
 
 def test_the_joker_is_an_unreadable_glyph_never_a_letter_digit_punctuation_or_space() -> None:
