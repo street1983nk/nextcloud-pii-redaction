@@ -32,12 +32,13 @@ key-decisions:
   - "NeuRIS (rechtsinformationen.bund.de) fliegt aus der Tabelle: das Portal hat am 18.12.2026 keine Nutzungsbedingungs- und keine Lizenzseite"
   - "Bundestag und BuFI bleiben draussen, weil ci/fetch_corpus.py ihre Lizenz selbst als ungeklaert fuehrt"
   - "EUR-Lex bleibt draussen: Lizenz waere in Ordnung, der PDF-Abruf antwortete aber wiederholt HTTP 202 mit 0 Byte"
-  - "derivative_may_be_published folgt streng der Regel des Plans (nur DL-DE/Zero-2.0, CC0, CC BY); wo das Gesetz oder die Lizenz mehr erlauben wuerde, steht der Wortlaut in derivative_basis und die Frage geht an den Owner"
+  - "OWNER-ENTSCHEID 18.12.2026: derivative_may_be_published sagt, was die Lizenz wirklich erlaubt, je Lizenz am Wortlaut entschieden; die ursprueeng strengere Planregel (nur DL-DE/Zero-2.0, CC0, CC BY) ist damit abgeloest. 20 von 29 wahr statt 2 von 29"
   - "personal_data contains auch dann, wenn es ein Scan ohne Textebene ist und Personenbezug nicht ausgeschlossen werden kann"
 
 patterns-established:
   - "Jeder Personenbezug wird am Volltext belegt (personal_data_evidence mit Datum), nicht aus der Herkunft geraten"
   - "Die Allowlist lebt im Skript, nicht in der Datentabelle: eine manipulierte sources.json kann keinen Host hinzufuegen"
+  - "Eine Rechtsaussage im Manifest wird je Lizenz am Wortlaut entschieden und mit der Fundstelle belegt, nicht pauschal nach Quellenfamilie"
 
 requirements-completed: [REL-01]
 
@@ -72,7 +73,7 @@ completed: 2026-12-18
 | ratsvorlage | 4 | fr |
 | buergerbrief | 1 | de |
 
-Sprachen: 17 de, 6 en, 6 fr. Personenbezug: 15 `none`, 6 `officials_only`, 8 `contains`. Bearbeitung verbreitbar: 2 von 29 (beide CC BY 4.0).
+Sprachen: 17 de, 6 en, 6 fr. Personenbezug: 15 `none`, 6 `officials_only`, 8 `contains`. Bearbeitung verbreitbar nach dem Owner-Entscheid vom 18.12.2026: **20 von 29** wahr, 9 falsch (alle neun wegen der ND-Klausel).
 
 Groesse und sha256 jeder Datei wurden am 18.12.2026 selbst gestreamt und gehasht, nicht aus einem Portalfeld uebernommen; alle 29 URLs antworteten HTTP 200 ohne eine einzige Weiterleitung.
 
@@ -113,7 +114,7 @@ Lizenz je Datensatz maschinenlesbar aus der CKAN-Schnittstelle (`/api/3/action/p
 - `9824b4c3-...` und `c2a74950-...`:
   `http://dcat-ap.de/def/licenses/cc-by/4.0`, Titel **"Creative Commons Namensnennung - 4.0 International (CC BY 4.0)"**
 
-Die Lizenzverteilung des ganzen Portals wurde zur Einordnung mitgemessen (Facette `license_id`): 2520 cc-by-nd/4.0, 252 officialWork, 22 ccpdm/1.0, 17 cc-by/4.0, 2 cc-by-sa/4.0, 0 dl-zero-de/2.0. Die 17 CC-BY-Datensaetze sind die einzige Stelle im ganzen Satz, an der eine Bearbeitung verbreitet werden duerfte; zwei davon passen auf einen der sieben Dokumenttypen und sind deshalb drin.
+Die Lizenzverteilung des ganzen Portals wurde zur Einordnung mitgemessen (Facette `license_id`): 2520 cc-by-nd/4.0, 252 officialWork, 22 ccpdm/1.0, 17 cc-by/4.0, 2 cc-by-sa/4.0, 0 dl-zero-de/2.0. Das Portal ist also ganz ueberwiegend ND; von den 17 CC-BY-Datensaetzen passen zwei auf einen der sieben Dokumenttypen und sind deshalb drin.
 
 ND heisst: eine bearbeitete Fassung darf **nicht** verbreitet werden. Fuer die Bescheide, Vermerke und Protokolle kaeme ausserdem Paragraf 5 Absatz 2 UrhG mit dem Aenderungsverbot des Paragrafen 62 UrhG in Betracht. Beides steht im Feld `legal_basis`.
 
@@ -191,12 +192,32 @@ Wichtig daran: CC BY 4.0 gilt dort nur fuer redaktionelle Inhalte, Zusammenfassu
 - **Problem:** Der Plan schreibt `uv run python -c "import json,..."`. Projektregel (Owner 14.11.2026): Agenten benutzen nie `python -` oder `python -c`.
 - **Loesung:** Dieselben Zusicherungen stehen als echte Tests in `backend/tests/test_ci_corpus_sources.py` (mindestens 25 Dokumente, alle Pflichtfelder, alle sieben Dokumenttypen, alle drei Sprachen) und wurden zusaetzlich mit `jq` nachgezaehlt. Kein Einzeiler-Interpreteraufruf.
 
-### 2. [Entscheid, Owner-Frage] derivative_may_be_published ist strenger als Gesetz und Lizenz
+### 2. [Owner-Entscheid 18.12.2026] derivative_may_be_published folgt dem Lizenzwortlaut, nicht mehr der Planregel
 
-- **Gefunden bei:** Task 1
-- **Sachverhalt:** Nach der Regel des Plans ist das Feld nur bei DL-DE/Zero-2.0, CC0 und CC BY wahr. Bei drei Quellenfamilien erlaubt das Recht aber mehr: Paragraf 5 Absatz 1 UrhG (Gerichtsentscheidungen) kennt die Verweisung auf Paragraf 62 UrhG gerade **nicht**, die Open Government Licence v3.0 erlaubt ausdruecklich "adapt the Information", und die Licence Ouverte 2.0 erlaubt "Modifier" samt Weitergabe der geaenderten Fassung.
-- **Entscheidung:** Der Wahrheitswert folgt der Regel des Plans (also `false`), weil ein zu strenger Wert nichts kostet: Testkorpora gehen ohnehin nie ins Repository. Der Lizenzwortlaut steht je Lizenz im Feld `derivative_basis`, damit eine spaetere Owner-Entscheidung die Regel weiten kann, ohne dass noch einmal jede Quelle gelesen werden muss.
-- **Owner-Frage:** Soll das Feld bei Paragraf 5 Absatz 1 UrhG, OGL v3.0 und Licence Ouverte 2.0 auf `true` gesetzt werden? Dann waeren 21 statt 2 der 29 Quellen als bearbeitbar gefuehrt.
+- **Gefunden bei:** Task 1. Die Planregel sagte: wahr nur bei DL-DE/Zero-2.0, CC0 und CC BY. Danach waeren nur 2 von 29 Quellen als bearbeitbar gefuehrt worden, obwohl bei drei Lizenzfamilien die Lizenz die Bearbeitung ausdruecklich erlaubt. Die Frage ging deshalb an den Owner, statt sie stillschweigend so stehen zu lassen.
+- **Entscheid, im Wortlaut der gewaehlten Fassung:** "Das Feld sagt dann, was die Lizenz wirklich erlaubt, je Quelle mit dem Wortlaut daneben. Ein falsches Nein wuerde spaeter als 'das duerfen wir nicht' gelesen, obwohl es erlaubt ist. Kostet eine Korrekturrunde an Tabelle und Test."
+- **Warum die Planregel zu streng war:** Ein falsches Nein ist keine vorsichtige Seite, sondern eine falsche Rechtsaussage. Es haette in 04-09 und 04-16 als Verbot gewirkt, sich von Plan zu Plan fortgeschrieben, und spaeter haette niemand mehr unterschieden, ob ein Nein aus der Lizenz oder aus einer Faustregel stammt. Dass ein zu strenger Wert "nichts kostet", stimmt nur, solange niemand danach handelt; genau das ist aber der Zweck des Feldes.
+- **Umsetzung, je Lizenz einzeln am Wortlaut entschieden:**
+
+| Lizenz | Dateien | Flagge | Fundstelle, am 18.12.2026 gelesen |
+|---|---|---|---|
+| `official-work-de` (Paragraf 5 Abs. 1 UrhG) | 6 | **wahr** | Absatz 1: "Gesetze, Verordnungen, amtliche Erlasse und Bekanntmachungen sowie Entscheidungen und amtlich verfasste Leitsaetze zu Entscheidungen geniessen keinen urheberrechtlichen Schutz." Entscheidend ist der Gegensatz zu Absatz 2, der fuer andere amtliche Werke anfuegt: "mit der Einschraenkung, dass die Bestimmungen ueber Aenderungsverbot und Quellenangabe in Paragraf 62 Abs. 1 bis 3 und Paragraf 63 Abs. 1 und 2 entsprechend anzuwenden sind". Absatz 1 hat diesen Satz nicht. (gesetze-im-internet.de/urhg/__5.html) |
+| `CC-BY-4.0` | 2 | **wahr** | Lizenztext 2(a)(1)(B): Recht, "produce, reproduce, and Share Adapted Material". Kurzfassung: "Adapt - remix, transform, and build upon the material for any purpose, even commercially." |
+| `OGL-UK-3.0` | 6 | **wahr** | Unter "You are free to": "adapt the Information" und "exploit the Information commercially and non-commercially for example, by combining it with other Information, or by including it in your own product or application." |
+| `etalab-2.0` | 5 | **wahr** | "de l'adapter, la modifier, l'extraire et la transformer, notamment pour creer des Informations derivees" sowie "de la diffuser, la redistribuer, la publier et la transmettre". |
+| `etalab-1.0` | 1 | **wahr** | Aus dem Lizenz-PDF selbst: "Adapter, modifier, extraire et transformer a partir de l'Information, notamment pour creer des Informations derivees". |
+| `CC-BY-ND-4.0` | 9 | **falsch** | Lizenztext 2(a)(1)(B): Recht, "produce and reproduce, but **not Share**, Adapted Material". Kurzfassung: "If you remix, transform, or build upon the material, you may not distribute the modified material." Das ist ein echtes Nein. |
+
+- **Wo ein Zweifel blieb, steht er in der Tabelle** (neues Feld `derivative_note` je Dokument, nur dort, wo es einen Zusatzpunkt gibt):
+  - `de-ifg-02`: das Schreiben ist auch ein amtliches Werk nach Paragraf 5 Absatz 2 UrhG, das Aenderungsverbot des Paragrafen 62 koennte also neben der Lizenz stehen. Das Ministerium, das es verfasst hat, hat selbst CC BY 4.0 dafuer erteilt, und genau diese Einwilligung verlangt Paragraf 62. Deshalb wahr, und der Grund steht daneben; die Lizenzangabe des Dokuments nennt den Punkt ausdruecklich.
+  - `de-vermerk-04`: verfasst von einer Kanzlei, nicht von einer Behoerde, also greift Paragraf 5 UrhG gar nicht und die CC BY 4.0 des Portals ist die einzige Grundlage. Was CC BY nicht decken kann, ist Fremdmaterial im Dokument (Logo und Briefkopf der Kanzlei); eine Bearbeitung, die beides behaelt, braucht eine eigene Klaerung. Fuer den Testsatz faellt das nicht ins Gewicht, weil nur die Struktur uebernommen und der Briefkopf durch einen erfundenen ersetzt wird.
+- **Tests dazu** (die alte Planregel stand als Test fest und haette sonst die falsche Aussage festgeschrieben):
+  - Positivkontrolle `test_positive_control_the_flag_of_every_licence_matches_the_wording_of_that_licence`: die Erwartung je Lizenz steht im Test ausgeschrieben, aus dem gelesenen Wortlaut, nicht aus der Tabelle; eine neue Lizenz ohne eigene Lesung macht den Test rot.
+  - `test_every_licence_quotes_the_place_its_flag_rests_on`: je Lizenz muss `derivative_basis` die Fundstelle woertlich und mit Lesedatum nennen (sieben Faelle).
+  - `test_an_nd_clause_is_never_publishable_as_a_derivative`: jede ND-Quelle bleibt falsch, und die Tabelle muss solche Quellen ueberhaupt enthalten.
+  - `test_a_flag_that_is_true_in_spite_of_section_5_subsection_2_carries_the_reason_in_the_table`: wer trotz Paragraf 5 Absatz 2 wahr sagt, muss den Grund hinschreiben.
+  - **Gegenkontrolle** `test_counter_check_a_source_with_cc_by_nd_turned_to_true_ends_red`: nimmt die echte Tabelle, dreht eine echte CC-BY-ND-Quelle auf wahr und belegt, dass der Lauf das vor dem ersten Netzaufruf mit exit 2 verweigert und dabei Feld und id nennt.
+- **Der alte Test ist weg**, nicht nur umbenannt: `test_a_work_under_section_5_subsection_2_or_an_nd_clause_is_never_publishable_as_a_derivative` haette beim Urteil-Eintrag auf die Zeichenkette "subsection 2" im Satz "Section 62 UrhG is only ordered for subsection 2, not for subsection 1" angeschlagen, also genau beim Gegenteil seiner Aussage. Der Nachfolger prueft auf "section 5 subsection 2 UrhG" und damit auf die Behauptung statt auf ein Teilwort.
 
 ### 3. [Abweichung vom Umfang] Keine DOCX- oder ODT-Quelle in der Tabelle
 
@@ -244,7 +265,7 @@ Keine neue Angriffsflaeche ausserhalb des Bedrohungsregisters des Plans. T-04-11
 
 ## Offene Punkte fuer den Owner
 
-1. **derivative_may_be_published** (Abweichung 2): soll die Regel auf Paragraf 5 Absatz 1 UrhG, OGL v3.0 und Licence Ouverte 2.0 geweitet werden?
+1. **derivative_may_be_published ist entschieden und umgesetzt** (Abweichung 2), kein offener Punkt mehr. Fuer Plan 04-09 und 04-16 heisst das: neun der 29 Quellen (alle CC BY-ND) duerfen in bearbeiteter Fassung nicht verbreitet werden, die uebrigen 20 duerften es mit Quellenangabe. Ins Repository kommt trotzdem keine davon, das regelt die Projektregel und nicht dieses Feld.
 2. **NeuRIS** bleibt draussen. Falls das Portal spaeter Nutzungsbedingungen veroeffentlicht, ist es die bessere Dauerquelle fuer Bundesrecht als rechtsprechung-im-internet.de, das es ablosen soll.
 3. **Franzoesische Quellen sind ueberwiegend Scans.** Fuer den franzoesischen Teil des Testsatzes (Plan 04-12) heisst das: entweder ueber OCR gehen oder die Struktur aus den beiden Dokumenten mit Textebene nehmen.
 
