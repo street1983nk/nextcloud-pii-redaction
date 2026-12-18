@@ -830,6 +830,27 @@ def delivered() -> dict[str, Path]:
     return files
 
 
+def file_of(key: str, files: dict[str, Path]) -> Path:
+    """The file of a delivered entry, or a skip with a visible reason (plan 04-10).
+
+    A fragment names the file of its entry, and for stage B that file stands in
+    the repository: it has to be there. The files of stage A are rebuilt in every
+    CI run and stand in PII_ZOO of that run (ci/zoo/build_ci.py), never in the
+    tree, which is why ci/zoo/check_manifest.py tolerates a missing stage A file
+    as well. Without PII_ZOO there is nothing to read and nothing to blame; with
+    it a missing file is a fault like any other.
+    """
+    entry = classes()[key]
+    if key not in files:
+        pytest.skip(f"{key}: plan {entry['plan']} has not built it yet")
+    path = files[key]
+    if not path.is_file():
+        if entry["stage"] == "A" and not os.environ.get(ZOO_ENV):
+            pytest.skip(f"{key}: stage A is rebuilt in every run and this run has no {ZOO_ENV}")
+        pytest.fail(f"{key}: the fragment names {path.name} and it is not there")
+    return path
+
+
 def table_keys(*, with_counterpart: bool = False) -> list[str]:
     """The keys of the table for the parametrisation, read at import of this module.
 
@@ -849,12 +870,7 @@ def table_keys(*, with_counterpart: bool = False) -> list[str]:
 @pytest.mark.parametrize("key", table_keys())
 def test_every_delivered_entry_proves_its_class_through_its_own_channels(key: str) -> None:
     entry = classes()[key]
-    files = delivered()
-    if key not in files:
-        pytest.skip(f"{key}: plan {entry['plan']} has not built it yet")
-    path = files[key]
-    if not path.is_file():
-        pytest.fail(f"{key}: the fragment names {path.name} and it is not there")
+    path = file_of(key, delivered())
 
     result = proof().probe(entry, path.read_bytes())
 
@@ -865,11 +881,8 @@ def test_every_delivered_entry_proves_its_class_through_its_own_channels(key: st
 @pytest.mark.parametrize("key", table_keys(with_counterpart=True))
 def test_the_channels_of_every_delivered_class_find_nothing_in_its_counterpart(key: str) -> None:
     entry = classes()[key]
-    files = delivered()
-    counterpart = entry["counterpart"]
-    if counterpart not in files:
-        pytest.skip(f"{counterpart}: plan {classes()[counterpart]['plan']} has not built it yet")
+    path = file_of(entry["counterpart"], delivered())
 
-    result = proof().probe(entry, files[counterpart].read_bytes())
+    result = proof().probe(entry, path.read_bytes())
 
     assert sorted(result.found) == []
