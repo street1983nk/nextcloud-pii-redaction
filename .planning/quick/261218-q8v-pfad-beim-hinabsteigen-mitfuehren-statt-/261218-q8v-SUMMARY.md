@@ -255,7 +255,7 @@ Gesamtlauf nach der Aenderung: **3697 passed, 285 skipped, 6 failed** (die sechs
 
 ## Nicht gepusht
 
-Vier Commits liegen lokal auf `main`: 71e65a5, dba547a, 6843c06, f763bc7. `git push` wurde nicht
-ausgefuehrt.
+Fuenf Commits liegen lokal auf `main`: 71e65a5, dba547a, 6843c06, f763bc7 und 59a62ec (Plan und
+diese SUMMARY). `git push` wurde nicht ausgefuehrt.
 
 ## Self-Check: PASSED
