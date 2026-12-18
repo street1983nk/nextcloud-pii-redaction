@@ -1,0 +1,476 @@
+"""Stage A of the leak zoo is built new in every run and proves itself there (plan 04-10).
+
+Two halves, and the first is the reason for the second:
+
+    the rules over the builder   ci/zoo/build_ci.py against ci/zoo/classes.json:
+                                 every class the table gives to plan 04-10 has a
+                                 recipe, the normalisation lock refuses a
+                                 revision class before anything is built, the
+                                 committed manifest fragment is the one the
+                                 builder writes, and no canary value stands in
+                                 the builder or in a line it prints (T-04-04).
+                                 These run on every local test run.
+    the proof in the container   the files of the run under PII_ZOO: each one is
+                                 there, each one passes the class proof of
+                                 ci/zoo/proof.py at the file that was just
+                                 built (recipe fidelity, T-04-27), and the
+                                 channels of every class find nothing in the
+                                 counterpart of the same build. The measurement
+                                 lines name the two tools that decided the
+                                 result.
+
+The workflow rules of this plan are held here and not in tests/test_workflows.py,
+because that file belongs to the plans of phase 2; the shape of the rules is the
+one of index_fixture_problems() there, self tests included.
+"""
+
+import ast
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from types import ModuleType
+from typing import Any, Final
+
+import pytest
+
+from tests.conftest import REPO_ROOT, record_measurement
+from tests.test_container_ar_risks import _say, measure_line
+from tests.test_zoo_class_proof import ZOO_ENV, delivered, in_the_image
+from tests.zoo_markers import classes, fingerprint
+
+BUILDER = REPO_ROOT / "ci" / "zoo" / "build_ci.py"
+ZOO = REPO_ROOT / "ci" / "zoo"
+FRAGMENT = ZOO / "manifest.stage_a.json"
+RECIPE = ZOO / "recipes" / "stage_a.md"
+REPORT = "zoo-build.json"
+TOOL_VERSIONS = Path("/app/tool-versions.txt")
+PLAN = "04-10"
+GAP = "L-04"
+DASH = "-"
+
+
+def builder() -> ModuleType:
+    """ci/zoo/build_ci.py as a module; it finds proof.py beside itself."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("ci_zoo_build", BUILDER)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def table() -> dict[str, Any]:
+    """The class table as the builder reads it."""
+    return builder().table_of(ZOO / "classes.json")
+
+
+# The thirteen keys this plan builds, as a constant and not as a read of the class table: a
+# container test must not be parametrised from a repository file, because the collection of the
+# container run has to select exactly the same cases without ci/ in the image
+# (tests/test_collection_reads_no_files.py, plan 02-12). The constant is held against the table
+# by test_every_class_the_table_gives_to_this_plan_has_a_recipe below, so it cannot drift.
+STAGE_A_KEYS: Final = (
+    "neutral_docx",
+    "neutral_odt",
+    "neutral_pdf",
+    "odt_conditional_text",
+    "odt_meta_thumbnail",
+    "pdf_actualtext",
+    "pdf_overlay",
+    "pdf_rare_glyphs",
+    "pdf_shared_header_xobject",
+    "pdf_struct_encrypted",
+    "pdf_struct_linear",
+    "pdf_struct_objstm",
+    "pdf_struct_plain",
+)
+
+
+def plan_keys() -> list[str]:
+    """Every key the class table gives to this plan; read when a test runs, never at import."""
+    return sorted(key for key, entry in classes().items() if entry["plan"] == PLAN)
+
+
+# -- the rules over the builder ---------------------------------------------------------------
+
+
+def test_every_class_the_table_gives_to_this_plan_has_a_recipe() -> None:
+    module = builder()
+    recipes = sorted(set(module.RECIPES) | set(module.VARIANTS))
+
+    assert recipes == plan_keys()
+    assert list(STAGE_A_KEYS) == plan_keys()
+    assert module.keys_of(table()) == plan_keys()
+    # Nothing of another plan and nothing of stage B slips in.
+    assert all(classes()[key]["stage"] == "A" for key in recipes)
+
+
+def test_the_preflight_names_a_class_the_table_added_to_this_plan(tmp_path: Path) -> None:
+    """Positive control of the rule above: a table with one more entry of this plan refuses."""
+    module = builder()
+    content = json.loads((ZOO / "classes.json").read_text(encoding="utf-8"))
+    for item in content["entries"]:
+        if item["key"] == "pdf_structtree":
+            item["plan"] = PLAN
+    path = tmp_path / "classes.json"
+    path.write_text(json.dumps(content), encoding="utf-8")
+
+    with pytest.raises(module.Refused) as refusal:
+        module.preflight(module.table_of(path))
+
+    assert "pdf_structtree" in str(refusal.value)
+
+
+def test_the_normalisation_lock_refuses_every_revision_class() -> None:
+    """T-04-28: qpdf writes a file completely new, so a class made of a revision never reaches it."""
+    module = builder()
+    locked = sorted(key for key, entry in classes().items() if entry["normalise"] is not True)
+    refused = []
+    for key in locked:
+        with pytest.raises(module.Refused) as refusal:
+            module.guard_normalise(classes()[key])
+        refused.append(key)
+        assert key in str(refusal.value)
+    # Positive control: a class the table allows to be normalised passes the same lock.
+    module.guard_normalise(classes()["pdf_struct_plain"])
+
+    assert refused == locked
+    assert locked == ["pdf_acrobat_incremental", "pdf_incremental", "pdf_signature"]
+
+
+def test_the_builder_ends_with_two_and_builds_nothing_when_a_variant_is_locked(tmp_path: Path) -> None:
+    """The lock stands in the preflight, so it is reached before the first file exists."""
+    module = builder()
+    content = json.loads((ZOO / "classes.json").read_text(encoding="utf-8"))
+    for item in content["entries"]:
+        if item["key"] == "pdf_struct_objstm":
+            item["normalise"] = False
+    path = tmp_path / "classes.json"
+    path.write_text(json.dumps(content), encoding="utf-8")
+    out = tmp_path / "zoo"
+
+    def never(argv: list[str], timeout_s: float) -> str:  # the point is that it is never called
+        raise AssertionError("the builder ran a tool although the lock had to refuse first")
+
+    code = module.main(["--table", str(path), str(out)], never)
+
+    assert code == 2
+    assert not out.exists()
+
+
+def test_the_committed_fragment_is_the_one_the_builder_writes() -> None:
+    """The fragment is written by hand once, because the files of stage A are not in the tree."""
+    module = builder()
+
+    assert json.loads(FRAGMENT.read_text(encoding="utf-8")) == module.fragment(table())
+
+
+def test_the_fragment_carries_every_entry_of_this_plan_without_a_hash() -> None:
+    content = json.loads(FRAGMENT.read_text(encoding="utf-8"))
+    entries = {record["key"]: record for record in content["entries"]}
+
+    assert sorted(entries) == plan_keys()
+    assert all(record["rebuilt_each_run"] is True for record in entries.values())
+    assert all(record["sha256"] is None and record["bytes"] is None for record in entries.values())
+    assert all(record["file"] == f"files/{key}.{classes()[key]['format']}" for key, record in entries.items())
+    assert all(record["personal_data"].startswith("none") for record in entries.values())
+
+
+def test_the_recipe_describes_every_class_of_this_plan() -> None:
+    """A human has to be able to rebuild a class by hand: every key stands in the recipe."""
+    text = RECIPE.read_text(encoding="utf-8")
+
+    missing = [key for key in plan_keys() if key not in text]
+    # Positive control: a key that does not exist is not in the recipe either.
+    absent = "pdf_struct_sideways" in text
+
+    assert missing == []
+    assert not absent
+    assert "qpdf" in text
+    assert "LibreOffice" in text
+
+
+def test_no_canary_value_stands_in_the_builder_or_in_a_line_it_prints() -> None:
+    """T-04-04: the builder reads every marker out of the table and never carries one itself."""
+    module = builder()
+    source = BUILDER.read_text(encoding="utf-8")
+    values = [value for entry in classes().values() for value in entry["markers"].values()]
+    record = {
+        "file": "files/pdf_actualtext.pdf",
+        "bytes": 1,
+        "ms": 1,
+        "found": ["actual_text"],
+        "where": {"actual_text": "pdf_text_two:pypdf"},
+        "flags": [],
+        "result": "ok",
+    }
+    line = module.line_of("pdf_actualtext", record)
+
+    assert [value for value in values if value in source] == []
+    assert [value for value in values if value in line] == []
+    # Positive control of the search: the table itself carries every one of them.
+    assert [value for value in values if value in (ZOO / "classes.json").read_text(encoding="utf-8")] == values
+    assert "key=pdf_actualtext" in line
+
+
+def test_the_builder_imports_no_pdf_writer_of_its_own() -> None:
+    """Every file comes out of a foreign tool; the builder has no writer and no renderer."""
+    module = builder()
+    source = BUILDER.read_text(encoding="utf-8")
+    names = {
+        node.module.split(".")[0] if isinstance(node, ast.ImportFrom) and node.module else ""
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.ImportFrom)
+    } | {
+        alias.name.split(".")[0]
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Import)
+        for alias in node.names
+    }
+
+    assert "pymupdf" not in names
+    assert "fitz" not in names
+    assert "pikepdf" not in names
+    assert "reportlab" not in names
+    # The one module of its own it may use is the channel module beside it, and it is loaded
+    # from that file and never over sys.path, so the import gate above stays a plain search.
+    assert module.PROOF == "proof.py"
+    assert (ZOO / module.PROOF).is_file()
+    assert "probe(" in source
+
+
+# -- the rules over sandbox.yml ------------------------------------------------------------------
+
+SANDBOX = REPO_ROOT / ".github" / "workflows" / "sandbox.yml"
+ZOO_STEP = "      - name: Build the leak zoo, stage A"
+SERVER_STEP = "      - name: Start the server as PID 1 without a network"
+ZOO_RUN = "pii-sandbox:test -I /ci/zoo/build_ci.py /out"
+ZOO_CI_MOUNT = '-v "${GITHUB_WORKSPACE}/ci:/ci:ro"'
+ZOO_MOUNT = '-v "${PII_ZOO}:/zoo:ro"'
+ZOO_ENV_LINE = "-e PII_ZOO=/zoo"
+
+
+def zoo_step_problems(source: str) -> list[str]:
+    """The zoo of stage A: built in the test image before the server starts, mounted read only."""
+    found: list[str] = []
+    if ZOO_STEP not in source:
+        return ["no step builds the leak zoo"]
+    step = source.partition(ZOO_STEP)[2].partition("\n      - name: ")[0]
+    if ZOO_RUN not in step:
+        found.append("the step does not run build_ci.py in the test image")
+    if ZOO_CI_MOUNT not in step:
+        found.append("ci/ is not mounted read only into the build run")
+    if "--network none" not in step:
+        found.append("the build run has a network")
+    if "--user 10001:10001" not in step:
+        found.append("the build run is not the user of the server")
+    if "check_manifest.py" not in step:
+        found.append("the step does not hold the built files against the manifest fragment")
+    if source.index(ZOO_STEP) > source.index(SERVER_STEP):
+        found.append("the zoo is built after the server started")
+    server = source.partition(SERVER_STEP)[2].partition("\n      - name: ")[0]
+    if ZOO_MOUNT not in server:
+        found.append("sbx does not mount the zoo read only")
+    runs = [line for line in source.splitlines() if "docker exec" in line and line.rstrip().endswith("/app/tests")]
+    if not runs or any(ZOO_ENV_LINE not in line for line in runs):
+        found.append("the container run does not name PII_ZOO")
+    return found
+
+
+def test_the_zoo_is_built_and_mounted() -> None:
+    assert zoo_step_problems(SANDBOX.read_text(encoding="utf-8")) == []
+
+
+def test_self_the_zoo_rules_fire_without_the_step() -> None:
+    source = SANDBOX.read_text(encoding="utf-8")
+    head, _, rest = source.partition(ZOO_STEP)
+    without = head + "      - name: " + rest.partition("\n      - name: ")[2]
+
+    assert ZOO_STEP not in without
+    assert zoo_step_problems(without) == ["no step builds the leak zoo"]
+
+
+def test_self_the_zoo_rules_fire_on_each_part() -> None:
+    source = SANDBOX.read_text(encoding="utf-8")
+    head, step, rest = source.partition(ZOO_STEP)
+    body, separator, tail = rest.partition("\n      - name: ")
+
+    writable = source.replace(ZOO_CI_MOUNT, '-v "${GITHUB_WORKSPACE}/ci:/ci"')
+    unmounted = source.replace(ZOO_MOUNT, "")
+    unnamed = source.replace(ZOO_ENV_LINE + " ", "")
+    networked = head + step + body.replace("--network none", "--network bridge") + separator + tail
+    rooted = head + step + body.replace("--user 10001:10001", "--user 0:0") + separator + tail
+    unchecked = head + step + body.replace("check_manifest.py", "cat") + separator + tail
+
+    assert zoo_step_problems(writable) == ["ci/ is not mounted read only into the build run"]
+    assert zoo_step_problems(unmounted) == ["sbx does not mount the zoo read only"]
+    assert zoo_step_problems(unnamed) == ["the container run does not name PII_ZOO"]
+    assert zoo_step_problems(networked) == ["the build run has a network"]
+    assert zoo_step_problems(rooted) == ["the build run is not the user of the server"]
+    assert zoo_step_problems(unchecked) == ["the step does not hold the built files against the manifest fragment"]
+
+
+# -- the proof in the container ---------------------------------------------------------------------
+
+
+def zoo_root() -> Path:
+    """Where the files of this run stand; without PII_ZOO the container step did not run."""
+    named = os.environ.get(ZOO_ENV)
+    if not named:
+        pytest.fail(f"{ZOO_ENV} is not set: sandbox.yml has to build the zoo before the container tests (plan 04-10)")
+    return Path(named)
+
+
+def report() -> dict[str, Any]:
+    """What the build run wrote down beside the files."""
+    path = zoo_root() / REPORT
+    if not path.is_file():
+        pytest.fail(f"{REPORT} is not in the zoo of this run: the build step did not finish")
+    content: Any = json.loads(path.read_text(encoding="utf-8"))
+    return content
+
+
+def measured(key: str, fields: dict[str, Any]) -> str:
+    """One greppable line of this plan, in the house format of the AR measurements."""
+    return measure_line(GAP, {"key": key, **fields})
+
+
+@pytest.mark.container
+def test_l_04_zoo_stage_a_names_the_tools_it_was_built_with(capsys: pytest.CaptureFixture[str]) -> None:
+    """The two tools decide the result, so the run writes down which ones it measured with (T-04-27)."""
+    tools = report()["tools"]
+    image = TOOL_VERSIONS.read_text(encoding="utf-8").strip().splitlines() if TOOL_VERSIONS.is_file() else []
+    fields = {
+        "soffice": tools.get("soffice", DASH),
+        "qpdf": tools.get("qpdf", DASH),
+        "tesseract": tools.get("tesseract", DASH),
+        "image_tools": ",".join(part.strip().replace(" ", "_") for part in image) or DASH,
+        "entries": len(report()["entries"]),
+    }
+    line = measured("l_04_zoo_stage_a_tools", fields)
+    _say(capsys, line)
+    record_measurement("l_04_zoo_stage_a_tools", fields)
+
+    assert fields["soffice"] != DASH, line
+    assert fields["qpdf"] != DASH, line
+    assert fields["tesseract"] != DASH, line
+    # The image writes the versions of its two measuring tools itself (plan 04-01).
+    assert any("qpdf" in part for part in image), line
+
+
+@pytest.mark.parametrize("key", STAGE_A_KEYS)
+@pytest.mark.container
+def test_l_04_every_class_of_stage_a_proves_itself_at_the_file_of_this_run(
+    key: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Recipe fidelity: the proof runs against the file this run built, never against an old one."""
+    entry = classes()[key]
+    path = delivered()[key]
+    if not path.is_file():
+        pytest.fail(f"{key}: the build step wrote no {path.name}")
+    blob = path.read_bytes()
+    result = in_the_image().probe(entry, blob)
+    counterpart = entry["counterpart"]
+    other = in_the_image().probe(entry, delivered()[counterpart].read_bytes()) if counterpart else None
+    fields: dict[str, Any] = {
+        "file": path.name,
+        "bytes": len(blob),
+        "found": ",".join(sorted(result.found)) or DASH,
+        "where": ",".join(f"{slot}@{place}" for slot, place in sorted(result.where.items())) or DASH,
+        "flags": ",".join(sorted(result.flags)) or DASH,
+        "missing": ",".join(sorted(result.missing)) or DASH,
+        "counter": (",".join(sorted(other.found)) or "clean") if other is not None else DASH,
+        "marker": ",".join(fingerprint(value) for value in sorted(entry["markers"].values())),
+    }
+    line = measured(f"l_04_zoo_{key}", fields)
+    _say(capsys, line)
+    record_measurement(f"l_04_zoo_{key}", fields)
+
+    assert sorted(result.missing) == [], line
+    assert result.refused == (), line
+    assert sorted(result.found) == sorted(entry["markers"]), line
+    if other is not None:
+        assert sorted(other.found) == [], f"{line}: the channels of this class find something in the counterpart"
+
+
+@pytest.mark.container
+def test_l_04_every_class_of_this_plan_has_a_case_in_this_run() -> None:
+    """Without ci/ in the image the parametrisation above is empty and nothing would be proved.
+
+    The keys are read when this module is imported, and the test stage carries no
+    ci/ of its own (tests/conftest.py): sandbox.yml has to mount the folder, and
+    plan 04-18 is the one that does it. An empty parametrisation is silent, so
+    this case says it out loud instead.
+    """
+    in_the_image()
+    module = builder()
+
+    assert plan_keys() == sorted(set(module.RECIPES) | set(module.VARIANTS))
+    assert len(plan_keys()) == 13
+
+
+@pytest.mark.container
+def test_l_04_the_report_of_the_run_agrees_with_the_files(capsys: pytest.CaptureFixture[str]) -> None:
+    """Every entry the builder says it proved is in the zoo of this run with the size it wrote down."""
+    content = report()
+    root = zoo_root()
+    wrong: list[str] = []
+    for key, record in sorted(content["entries"].items()):
+        path = root / record["file"]
+        if not path.is_file():
+            wrong.append(f"{key}: missing")
+            continue
+        if path.stat().st_size != record["bytes"]:
+            wrong.append(f"{key}: size")
+        if record.get("result") != "ok":
+            wrong.append(f"{key}: {record.get('result')}")
+        if record.get("counter_check", []) != []:
+            wrong.append(f"{key}: counter check")
+    fields = {"entries": len(content["entries"]), "wrong": ",".join(wrong) or DASH, "ms": content.get("ms", 0)}
+    line = measured("l_04_zoo_stage_a_report", fields)
+    _say(capsys, line)
+    record_measurement("l_04_zoo_stage_a_report", fields)
+
+    assert wrong == [], line
+    assert sorted(content["entries"]) == plan_keys(), line
+
+
+@pytest.mark.container
+def test_l_04_the_structure_variants_are_proved_through_both_of_their_channels(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Pitfall 1: a class built with qpdf never rests on the raw stream pass of libqpdf alone."""
+    content = report()
+    module = builder()
+    thin: list[str] = []
+    fields: dict[str, Any] = {}
+    for key in sorted(module.VARIANTS):
+        record = content["entries"][key]
+        hits = record["channels"]
+        found = ",".join(f"{name}:{len(slots)}" for name, slots in sorted(hits.items()))
+        fields[key.removeprefix("pdf_struct_")] = found
+        if any(not slots for slots in hits.values()):
+            thin.append(key)
+    line = measured("l_04_zoo_struct_channels", fields)
+    _say(capsys, line)
+    record_measurement("l_04_zoo_struct_channels", fields)
+
+    assert thin == [], line
+
+
+@pytest.mark.container
+def test_l_04_the_zoo_of_this_run_holds_the_manifest_fragment() -> None:
+    """The fragment and the files of the run are checked against each other inside the container as well."""
+    done = subprocess.run(  # noqa: S603 - a fixed command, the paths come from this test
+        [sys.executable, str(ZOO / "check_manifest.py"), str(ZOO), "--files", str(zoo_root())],
+        capture_output=True,
+        check=False,
+        timeout=120,
+    )
+
+    assert done.returncode == 0, done.stderr.decode(errors="replace")
+    assert b"findings=0" in done.stdout

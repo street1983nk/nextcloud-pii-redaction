@@ -357,6 +357,41 @@ jobs:
           test -f "${fixtures}/odt_image.odt"
           echo "INDEX_FIXTURES=${fixtures}" >> "${GITHUB_ENV}"
 
+      # Stage A of the leak zoo (plan 04-10, LEAK-04): the half of the zoo that
+      # is not frozen but rebuilt. ci/zoo/build_ci.py writes the source of every
+      # document as flat ODF text and lets LibreOffice and qpdf of the test image
+      # write the files, then proves every class right behind the build with
+      # ci/zoo/proof.py; a class that does not prove itself ends the step with
+      # exit 2, and that is the recipe fidelity of pattern 4 (T-04-27). Byte
+      # equality is expressly not asked for, so the fragment carries no sha256
+      # and check_manifest.py is run with --files over the folder of this run.
+      # ci/ is mounted read only, the run has no network and is the user of the
+      # server; the files stay in RUNNER_TEMP, are mounted into sbx read only and
+      # are never uploaded. Every marker in them carries the canary, so
+      # ci/canary.sh finds one that leaks.
+      - name: Build the leak zoo, stage A
+        run: |
+          zoo="${RUNNER_TEMP}/leak-zoo"
+          sudo install -d -o 10001 -g 10001 -m 0755 "${zoo}"
+          docker run --rm --network none --user 10001:10001 --entrypoint /app/.venv/bin/python \
+            -v "${GITHUB_WORKSPACE}/ci:/ci:ro" -v "${zoo}:/out" \
+            pii-sandbox:test -I /ci/zoo/build_ci.py /out
+          test -f "${zoo}/zoo-build.json"
+          for name in pdf_actualtext.pdf pdf_shared_header_xobject.pdf pdf_rare_glyphs.pdf \
+            odt_conditional_text.odt odt_meta_thumbnail.odt pdf_overlay.pdf \
+            pdf_struct_plain.pdf pdf_struct_objstm.pdf pdf_struct_linear.pdf pdf_struct_encrypted.pdf \
+            neutral_pdf.pdf neutral_docx.docx neutral_odt.odt; do
+            test -f "${zoo}/files/${name}"
+          done
+          # Stage B stands in the repository and is built once by hand (plans 04-11, 04-15). The
+          # zoo of the run carries both halves, so one --files holds the whole manifest and the
+          # container tests find every entry of every fragment under PII_ZOO.
+          if [ -d ci/zoo/files ]; then
+            sudo cp -r ci/zoo/files/. "${zoo}/files/"
+          fi
+          python3 ci/zoo/check_manifest.py ci/zoo --files "${zoo}"
+          echo "PII_ZOO=${zoo}" >> "${GITHUB_ENV}"
+
       - name: Start the server as PID 1 without a network
         run: |
           docker run -d --name sbx --network none \
@@ -368,6 +403,7 @@ jobs:
             -v "${CORPUS}:/corpus:ro" \
             -v "${REAL_CORPUS}:/real-corpus:ro" -v "${REAL_DERIVED}:/real-derived:ro" \
             -v "${REAL_DIAG}:/real-diag:ro" -v "${INDEX_FIXTURES}:/index-fixtures:ro" \
+            -v "${PII_ZOO}:/zoo:ro" \
             pii-sandbox:test
           answer=""
           for _ in $(seq 60); do
@@ -388,7 +424,7 @@ jobs:
       # of its own below.
       - name: Run the container tests
         run: |
-          docker exec -e PII_IN_CONTAINER=1 -e PII_CANARY_SECRET="${CANARY_SECRET}" -e PII_CANARY_HP="${CANARY_HP}" -e PII_CANARY_KEY="${CANARY_KEY}" -e PII_MODELS=/models -e PII_CORPUS=/corpus -e PII_INDEX_FIXTURES=/index-fixtures -e PII_REAL_DIAG=/real-diag -e PII_REAL_CORPUS=/real-corpus -e PII_REAL_DERIVED=/real-derived sbx /app/.venv/bin/python -m pytest -q -rs -p no:cacheprovider -k "not memflood" -m container /app/tests
+          docker exec -e PII_IN_CONTAINER=1 -e PII_CANARY_SECRET="${CANARY_SECRET}" -e PII_CANARY_HP="${CANARY_HP}" -e PII_CANARY_KEY="${CANARY_KEY}" -e PII_MODELS=/models -e PII_CORPUS=/corpus -e PII_INDEX_FIXTURES=/index-fixtures -e PII_ZOO=/zoo -e PII_REAL_DIAG=/real-diag -e PII_REAL_CORPUS=/real-corpus -e PII_REAL_DERIVED=/real-derived sbx /app/.venv/bin/python -m pytest -q -rs -p no:cacheprovider -k "not memflood" -m container /app/tests
 
       # The capped container of plan 02-28 (L-02-12, AR-02-12, threats T-02-05,
       # T-02-59 and T-02-60). --memory and --memory-swap keep the OOM killer
