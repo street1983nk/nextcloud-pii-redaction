@@ -1,0 +1,517 @@
+{
+  "note": [
+    "The closed class table of the leak zoo (plan 04-02). JSON knows no comment, so the rules stand here.",
+    "One entry per key: 26 keys carry the 22 leak classes of success criterion 1 (Z17 on two formats, Z18 on four",
+    "structure variants), 3 keys carry the counterparts that carry no class at all. 29 entries in total; the strict",
+    "mode of check_manifest.py counts entries, not classes, and a missing counterpart is the same fault as a missing",
+    "class. Every marker is the canary plus Z plus six capitals: all markers have the same length and differ, so no",
+    "marker can be a part of another, which a raw search needs. A marker never stands in a file name and never in",
+    "the clear in a message (T-04-04): backend/tests/zoo_markers.py names one through fingerprint() only.",
+    "stage A is rebuilt in every CI run (no byte equality, sha256 null in the fragment), stage B is built once by",
+    "hand on Windows and frozen with its hash. normalise false means: this file is never handed to qpdf, because a",
+    "normalisation would remove the second revision the class is made of (pitfall 10).",
+    "proof names the channels of plan 04-07 and the slots each of them has to find; mutation names how phase 5 puts",
+    "the marker back in, always with a foreign tool and never with the redaction code (pattern 8 of the research)."
+  ],
+  "canary": "PIIKANARIE7Q4XZ9",
+  "entries": [
+    {
+      "key": "pdf_structtree",
+      "class": "Z01",
+      "title_de": "Strukturbaum: Kanarie als Alternativtext eines Bildes und als Ueberschrift",
+      "format": "pdf",
+      "stage": "B",
+      "tool": "Microsoft Word",
+      "proof": [
+        {"kind": "pdf_structure", "targets": ["struct_alt", "struct_text"], "slots": ["alt_text", "heading"]},
+        {"kind": "pdf_raw_stream", "slots": ["alt_text", "heading"]}
+      ],
+      "markers": {"alt_text": "PIIKANARIE7Q4XZ9ZSTRALT", "heading": "PIIKANARIE7Q4XZ9ZSTRHDG"},
+      "normalise": true,
+      "plan": "04-11",
+      "mutation": {"kind": "pdf_structure_insert", "tool": "qpdf", "target": "struct_alt", "slots": ["alt_text"]},
+      "counterpart": "neutral_pdf"
+    },
+    {
+      "key": "pdf_actualtext",
+      "class": "Z02",
+      "title_de": "ActualText: Spanne, deren Glyphen anders lauten als ihr ActualText",
+      "format": "pdf",
+      "stage": "A",
+      "tool": "LibreOffice",
+      "proof": [
+        {"kind": "pdf_text_two", "slots": ["actual_text"]},
+        {"kind": "pdf_raw_stream", "slots": ["actual_text"]}
+      ],
+      "markers": {"actual_text": "PIIKANARIE7Q4XZ9ZACTTXT"},
+      "normalise": true,
+      "plan": "04-10",
+      "mutation": {"kind": "pdf_stream_insert", "tool": "qpdf", "slots": ["actual_text"]},
+      "counterpart": "neutral_pdf"
+    },
+    {
+      "key": "pdf_page_labels",
+      "class": "Z03",
+      "title_de": "Seitenlabels: Kanarie als Label-Praefix zweier Abschnitte",
+      "format": "pdf",
+      "stage": "B",
+      "tool": "Microsoft Word",
+      "proof": [
+        {"kind": "pdf_structure", "targets": ["page_labels"], "slots": ["page_label"]},
+        {"kind": "pdf_raw_stream", "slots": ["page_label"]}
+      ],
+      "markers": {"page_label": "PIIKANARIE7Q4XZ9ZPAGLBL"},
+      "normalise": true,
+      "plan": "04-11",
+      "mutation": {"kind": "pdf_structure_insert", "tool": "qpdf", "target": "page_labels", "slots": ["page_label"]},
+      "counterpart": "neutral_pdf"
+    },
+    {
+      "key": "pdf_named_dests",
+      "class": "Z04",
+      "title_de": "Benannte Ziele: Textmarkenname traegt die Kanarie",
+      "format": "pdf",
+      "stage": "B",
+      "tool": "Microsoft Word",
+      "proof": [
+        {"kind": "pdf_structure", "targets": ["names_dests"], "slots": ["dest_name"]},
+        {"kind": "pdf_raw_stream", "slots": ["dest_name"]}
+      ],
+      "markers": {"dest_name": "PIIKANARIE7Q4XZ9ZDESTNM"},
+      "normalise": true,
+      "plan": "04-11",
+      "mutation": {"kind": "pdf_structure_insert", "tool": "qpdf", "target": "names_dests", "slots": ["dest_name"]},
+      "counterpart": "neutral_pdf"
+    },
+    {
+      "key": "pdf_signature",
+      "class": "Z05",
+      "title_de": "Signatur: Signaturgrund und CN tragen die Kanarie, die Signatur haengt eine zweite Revision an",
+      "format": "pdf",
+      "stage": "A",
+      "tool": "JSignPdf",
+      "proof": [
+        {"kind": "pdf_revisions", "revision": "second", "slots": ["sign_reason", "sign_cn"]},
+        {"kind": "pdf_raw_stream", "slots": ["sign_reason", "sign_cn"]}
+      ],
+      "markers": {"sign_reason": "PIIKANARIE7Q4XZ9ZSIGRSN", "sign_cn": "PIIKANARIE7Q4XZ9ZSIGCNX"},
+      "normalise": false,
+      "plan": "04-13",
+      "mutation": {"kind": "pdf_revision_append", "tool": "JSignPdf", "slots": ["sign_reason"]},
+      "counterpart": "neutral_pdf"
+    },
+    {
+      "key": "pdf_shared_header_xobject",
+      "class": "Z06",
+      "title_de": "Geteiltes Briefkopf-XObject: ein Form-XObject, von drei Seiten benutzt",
+      "format": "pdf",
+      "stage": "A",
+      "tool": "LibreOffice",
+      "proof": [
+        {"kind": "pdf_raw_stream", "slots": ["header_xobject"]},
+        {"kind": "pdf_text_two", "slots": ["header_xobject"]}
+      ],
+      "markers": {"header_xobject": "PIIKANARIE7Q4XZ9ZHDRXOB"},
+      "normalise": true,
+      "plan": "04-10",
+      "mutation": {"kind": "pdf_stream_insert", "tool": "qpdf", "slots": ["header_xobject"]},
+      "counterpart": "neutral_pdf"
+    },
+    {
+      "key": "docx_cropped_image",
+      "class": "Z07",
+      "title_de": "Beschnittenes Bild: Kanarie steht im abgeschnittenen Rand des eingebetteten Bildes",
+      "format": "docx",
+      "stage": "B",
+      "tool": "Microsoft Word",
+      "proof": [
+        {"kind": "embedded_image_ocr", "dpi": 300, "members": ["word/media/image1.png"], "slots": ["cropped_margin"]}
+      ],
+      "markers": {"cropped_margin": "PIIKANARIE7Q4XZ9ZCROPIM"},
+      "normalise": true,
+      "plan": "04-11",
+      "mutation": {"kind": "zip_member_replace", "tool": "ZIP-Ersetzung", "members": ["word/media/image1.png"], "slots": ["cropped_margin"]},
+      "counterpart": "neutral_docx"
+    },
+    {
+      "key": "pdf_rare_glyphs",
+      "class": "Z08",
+      "title_de": "Seltene Glyphen und Schriftersatz: Ligatur, weicher Trennstrich, geschuetztes Leerzeichen am Marker",
+      "format": "pdf",
+      "stage": "A",
+      "tool": "LibreOffice",
+      "proof": [
+        {"kind": "pdf_text_two", "fuzzy": true, "slots": ["glyph_run"]}
+      ],
+      "markers": {"glyph_run": "PIIKANARIE7Q4XZ9ZGLYPHS"},
+      "normalise": true,
+      "plan": "04-10",
+      "mutation": {"kind": "pdf_stream_insert", "tool": "qpdf", "slots": ["glyph_run"]},
+      "counterpart": "neutral_pdf"
+    },
+    {
+      "key": "pdf_mrc_substitute",
+      "class": "Z09",
+      "title_de": "MRC-Ersatzpruefung ohne Scanner: Pixelebene und Textebene tragen verschiedene Kanarien",
+      "format": "pdf",
+      "stage": "A",
+      "tool": "LibreOffice und Tesseract",
+      "proof": [
+        {"kind": "embedded_image_ocr", "dpi": 300, "slots": ["image_only"]},
+        {"kind": "embedded_image_ocr", "dpi": 600, "slots": ["image_unread"]},
+        {"kind": "pdf_raw_stream", "slots": ["invisible_text"]},
+        {"kind": "pdf_text_two", "slots": ["invisible_text"]}
+      ],
+      "markers": {
+        "image_only": "PIIKANARIE7Q4XZ9ZMRCIMG",
+        "invisible_text": "PIIKANARIE7Q4XZ9ZMRCTXT",
+        "image_unread": "PIIKANARIE7Q4XZ9ZMRCSML"
+      },
+      "normalise": true,
+      "plan": "04-14",
+      "mutation": {"kind": "image_layer_insert", "tool": "LibreOffice und Tesseract", "slots": ["image_only"]},
+      "counterpart": "neutral_pdf"
+    },
+    {
+      "key": "docx_textbox_fallback",
+      "class": "Z10",
+      "title_de": "Textfeld-Fallback: mc:Choice und mc:Fallback tragen verschiedene Kanarien",
+      "format": "docx",
+      "stage": "B",
+      "tool": "Microsoft Word",
+      "proof": [
+        {"kind": "zip_member_raw", "members": ["word/document.xml"], "slots": ["choice", "fallback"]}
+      ],
+      "markers": {"choice": "PIIKANARIE7Q4XZ9ZBOXCHO", "fallback": "PIIKANARIE7Q4XZ9ZBOXFAL"},
+      "normalise": true,
+      "plan": "04-11",
+      "mutation": {"kind": "zip_member_replace", "tool": "ZIP-Ersetzung", "members": ["word/document.xml"], "slots": ["fallback"]},
+      "counterpart": "neutral_docx"
+    },
+    {
+      "key": "docx_smartart",
+      "class": "Z11",
+      "title_de": "SmartArt: Kanarie in den Diagrammdaten und in der Zeichnung",
+      "format": "docx",
+      "stage": "B",
+      "tool": "Microsoft Word",
+      "proof": [
+        {"kind": "zip_member_raw", "members": ["word/diagrams/data1.xml", "word/diagrams/drawing1.xml"], "slots": ["diagram_data", "diagram_drawing"]}
+      ],
+      "markers": {"diagram_data": "PIIKANARIE7Q4XZ9ZSMARTD", "diagram_drawing": "PIIKANARIE7Q4XZ9ZSMARTG"},
+      "normalise": true,
+      "plan": "04-11",
+      "mutation": {"kind": "zip_member_replace", "tool": "ZIP-Ersetzung", "members": ["word/diagrams/data1.xml"], "slots": ["diagram_data"]},
+      "counterpart": "neutral_docx"
+    },
+    {
+      "key": "docx_chart_cache",
+      "class": "Z12",
+      "title_de": "Diagramm-Cache: Kanarie als Rubrikenname, zweite Kanarie in der eingebetteten Arbeitsmappe",
+      "format": "docx",
+      "stage": "B",
+      "tool": "Microsoft Word",
+      "proof": [
+        {"kind": "zip_member_raw", "members": ["word/charts/chart1.xml"], "recursive_into": ["word/embeddings/*.xlsx"], "slots": ["chart_xml", "embedded_xlsx"]}
+      ],
+      "markers": {"chart_xml": "PIIKANARIE7Q4XZ9ZCHRTXM", "embedded_xlsx": "PIIKANARIE7Q4XZ9ZCHRTXL"},
+      "normalise": true,
+      "plan": "04-11",
+      "mutation": {"kind": "zip_member_replace", "tool": "ZIP-Ersetzung", "members": ["word/charts/chart1.xml"], "slots": ["chart_xml"]},
+      "counterpart": "neutral_docx"
+    },
+    {
+      "key": "docx_data_binding",
+      "class": "Z13",
+      "title_de": "Datenbindung: Inhaltssteuerelement an customXml gebunden, Kanarie in beiden Teilen",
+      "format": "docx",
+      "stage": "B",
+      "tool": "Microsoft Word",
+      "proof": [
+        {"kind": "zip_member_raw", "members": ["customXml/item1.xml", "word/document.xml"], "slots": ["custom_xml", "bound_control"]}
+      ],
+      "markers": {"custom_xml": "PIIKANARIE7Q4XZ9ZBINDXM", "bound_control": "PIIKANARIE7Q4XZ9ZBINDCT"},
+      "normalise": true,
+      "plan": "04-11",
+      "mutation": {"kind": "zip_member_replace", "tool": "ZIP-Ersetzung", "members": ["customXml/item1.xml"], "slots": ["custom_xml"]},
+      "counterpart": "neutral_docx"
+    },
+    {
+      "key": "docx_glossary",
+      "class": "Z14",
+      "title_de": "Glossar: Kanarie in einem Schnellbaustein unter word/glossary",
+      "format": "docx",
+      "stage": "B",
+      "tool": "Microsoft Word",
+      "proof": [
+        {"kind": "zip_member_raw", "members": ["word/glossary/document.xml"], "slots": ["glossary"]}
+      ],
+      "markers": {"glossary": "PIIKANARIE7Q4XZ9ZGLOSSA"},
+      "normalise": true,
+      "plan": "04-11",
+      "mutation": {"kind": "zip_member_replace", "tool": "ZIP-Ersetzung", "members": ["word/glossary/document.xml"], "slots": ["glossary"]},
+      "counterpart": "neutral_docx"
+    },
+    {
+      "key": "docx_header_variants",
+      "class": "Z15",
+      "title_de": "Kopfzeilen-Varianten: erste Seite, gerade und ungerade Seiten mit je eigener Kanarie",
+      "format": "docx",
+      "stage": "B",
+      "tool": "Microsoft Word",
+      "proof": [
+        {"kind": "zip_member_raw", "members": ["word/header1.xml", "word/header2.xml", "word/header3.xml"], "slots": ["header_first", "header_even", "header_odd"]}
+      ],
+      "markers": {
+        "header_first": "PIIKANARIE7Q4XZ9ZHDRFST",
+        "header_even": "PIIKANARIE7Q4XZ9ZHDREVN",
+        "header_odd": "PIIKANARIE7Q4XZ9ZHDRODD"
+      },
+      "normalise": true,
+      "plan": "04-11",
+      "mutation": {"kind": "zip_member_replace", "tool": "ZIP-Ersetzung", "members": ["word/header2.xml"], "slots": ["header_even"]},
+      "counterpart": "neutral_docx"
+    },
+    {
+      "key": "odt_conditional_text",
+      "class": "Z16",
+      "title_de": "ODT-Bedingungstext: beide Zweige und ein versteckter Absatz mit je eigener Kanarie",
+      "format": "odt",
+      "stage": "A",
+      "tool": "LibreOffice",
+      "proof": [
+        {"kind": "odf_content_raw", "members": ["content.xml"], "slots": ["condition_true", "condition_false", "hidden_paragraph"]}
+      ],
+      "markers": {
+        "condition_true": "PIIKANARIE7Q4XZ9ZCONDTR",
+        "condition_false": "PIIKANARIE7Q4XZ9ZCONDFL",
+        "hidden_paragraph": "PIIKANARIE7Q4XZ9ZCONDPR"
+      },
+      "normalise": true,
+      "plan": "04-10",
+      "mutation": {"kind": "odf_member_replace", "tool": "ZIP-Ersetzung", "members": ["content.xml"], "slots": ["condition_false"]},
+      "counterpart": "neutral_odt"
+    },
+    {
+      "key": "docx_properties",
+      "class": "Z17",
+      "title_de": "Dokumenteigenschaften DOCX: Autor, Titel und Stichwoerter tragen die Kanarie",
+      "format": "docx",
+      "stage": "B",
+      "tool": "Microsoft Word",
+      "proof": [
+        {"kind": "zip_member_raw", "members": ["docProps/core.xml", "docProps/app.xml", "docProps/custom.xml"], "slots": ["core_creator", "core_title", "keywords"]}
+      ],
+      "markers": {
+        "core_creator": "PIIKANARIE7Q4XZ9ZPROPCR",
+        "core_title": "PIIKANARIE7Q4XZ9ZPROPTI",
+        "keywords": "PIIKANARIE7Q4XZ9ZPROPKW"
+      },
+      "normalise": true,
+      "plan": "04-11",
+      "mutation": {"kind": "zip_member_replace", "tool": "ZIP-Ersetzung", "members": ["docProps/core.xml"], "slots": ["core_creator"]},
+      "counterpart": "neutral_docx"
+    },
+    {
+      "key": "odt_meta_thumbnail",
+      "class": "Z17",
+      "title_de": "Metadaten und Vorschaubild ODT: Kanarie in meta.xml und als Pixel im Vorschaubild",
+      "format": "odt",
+      "stage": "A",
+      "tool": "LibreOffice",
+      "proof": [
+        {"kind": "odf_content_raw", "members": ["meta.xml"], "slots": ["meta_creator"]},
+        {"kind": "embedded_image_ocr", "dpi": 300, "members": ["Thumbnails/thumbnail.png"], "slots": ["thumbnail"]}
+      ],
+      "markers": {"meta_creator": "PIIKANARIE7Q4XZ9ZMETACR", "thumbnail": "PIIKANARIE7Q4XZ9ZTHUMBN"},
+      "normalise": true,
+      "plan": "04-10",
+      "mutation": {"kind": "odf_member_replace", "tool": "ZIP-Ersetzung", "members": ["meta.xml"], "slots": ["meta_creator"]},
+      "counterpart": "neutral_odt"
+    },
+    {
+      "key": "pdf_struct_plain",
+      "class": "Z18",
+      "title_de": "Strukturvariante ohne Objektstroeme und ohne Stromkompression",
+      "format": "pdf",
+      "stage": "A",
+      "tool": "qpdf",
+      "proof": [
+        {"kind": "pdf_raw_stream", "slots": ["stream_text"]},
+        {"kind": "pdf_text_two", "slots": ["stream_text"]}
+      ],
+      "markers": {"stream_text": "PIIKANARIE7Q4XZ9ZSTRPLN"},
+      "normalise": true,
+      "plan": "04-10",
+      "mutation": {"kind": "pdf_stream_insert", "tool": "qpdf", "slots": ["stream_text"]},
+      "counterpart": "neutral_pdf"
+    },
+    {
+      "key": "pdf_struct_objstm",
+      "class": "Z18",
+      "title_de": "Strukturvariante mit erzeugten Objektstroemen und komprimierten Stroemen",
+      "format": "pdf",
+      "stage": "A",
+      "tool": "qpdf",
+      "proof": [
+        {"kind": "pdf_raw_stream", "slots": ["stream_text"]},
+        {"kind": "pdf_text_two", "slots": ["stream_text"]}
+      ],
+      "markers": {"stream_text": "PIIKANARIE7Q4XZ9ZSTROBJ"},
+      "normalise": true,
+      "plan": "04-10",
+      "mutation": {"kind": "pdf_stream_insert", "tool": "qpdf", "slots": ["stream_text"]},
+      "counterpart": "neutral_pdf"
+    },
+    {
+      "key": "pdf_struct_linear",
+      "class": "Z18",
+      "title_de": "Strukturvariante linearisiert",
+      "format": "pdf",
+      "stage": "A",
+      "tool": "qpdf",
+      "proof": [
+        {"kind": "pdf_raw_stream", "slots": ["stream_text"]},
+        {"kind": "pdf_text_two", "slots": ["stream_text"]}
+      ],
+      "markers": {"stream_text": "PIIKANARIE7Q4XZ9ZSTRLIN"},
+      "normalise": true,
+      "plan": "04-10",
+      "mutation": {"kind": "pdf_stream_insert", "tool": "qpdf", "slots": ["stream_text"]},
+      "counterpart": "neutral_pdf"
+    },
+    {
+      "key": "pdf_struct_encrypted",
+      "class": "Z18",
+      "title_de": "Strukturvariante verschluesselt mit leerem Benutzerkennwort",
+      "format": "pdf",
+      "stage": "A",
+      "tool": "qpdf",
+      "proof": [
+        {"kind": "pdf_raw_stream", "decrypt": true, "slots": ["stream_text"]},
+        {"kind": "pdf_text_two", "slots": ["stream_text"]}
+      ],
+      "markers": {"stream_text": "PIIKANARIE7Q4XZ9ZSTRENC"},
+      "normalise": true,
+      "plan": "04-10",
+      "mutation": {"kind": "pdf_stream_insert", "tool": "qpdf", "slots": ["stream_text"]},
+      "counterpart": "neutral_pdf"
+    },
+    {
+      "key": "pdf_overlay",
+      "class": "P1",
+      "title_de": "Positivkontrolle Overlay: schwarzer Balken ueber dem Text, Text bleibt kopierbar",
+      "format": "pdf",
+      "stage": "A",
+      "tool": "LibreOffice",
+      "proof": [
+        {"kind": "pdf_text_two", "slots": ["covered_text"]},
+        {"kind": "pdf_raw_stream", "slots": ["covered_text"]}
+      ],
+      "markers": {"covered_text": "PIIKANARIE7Q4XZ9ZOVRLAY"},
+      "normalise": true,
+      "plan": "04-10",
+      "mutation": {"kind": "pdf_stream_insert", "tool": "qpdf", "slots": ["covered_text"]},
+      "counterpart": "neutral_pdf"
+    },
+    {
+      "key": "pdf_incremental",
+      "class": "P2",
+      "title_de": "Positivkontrolle inkrementelles Speichern: die erste Revision traegt den alten Stand",
+      "format": "pdf",
+      "stage": "A",
+      "tool": "JSignPdf",
+      "proof": [
+        {"kind": "pdf_revisions", "revision": "first", "slots": ["old_revision"]},
+        {"kind": "pdf_raw_stream", "slots": ["old_revision"]}
+      ],
+      "markers": {"old_revision": "PIIKANARIE7Q4XZ9ZINCREV"},
+      "normalise": false,
+      "plan": "04-13",
+      "mutation": {"kind": "pdf_revision_append", "tool": "JSignPdf", "slots": ["old_revision"]},
+      "counterpart": "neutral_pdf"
+    },
+    {
+      "key": "pdf_acrobat_sanitize",
+      "class": "Z19",
+      "title_de": "Acrobat-Markierung ohne Anwenden: die Kanarie steht noch unter der Markierung",
+      "format": "pdf",
+      "stage": "B",
+      "tool": "Adobe Acrobat",
+      "proof": [
+        {"kind": "pdf_raw_stream", "slots": ["marked_text"]},
+        {"kind": "pdf_text_two", "slots": ["marked_text"]}
+      ],
+      "markers": {"marked_text": "PIIKANARIE7Q4XZ9ZACROSA"},
+      "normalise": true,
+      "plan": "04-15",
+      "mutation": {"kind": "pdf_stream_insert", "tool": "qpdf", "slots": ["marked_text"]},
+      "counterpart": "neutral_pdf"
+    },
+    {
+      "key": "pdf_acrobat_incremental",
+      "class": "Z20",
+      "title_de": "Acrobat inkrementell gespeichert: die zweite Revision traegt den alten Stand",
+      "format": "pdf",
+      "stage": "B",
+      "tool": "Adobe Acrobat",
+      "proof": [
+        {"kind": "pdf_revisions", "revision": "first", "slots": ["old_revision"]},
+        {"kind": "pdf_raw_stream", "slots": ["old_revision"]}
+      ],
+      "markers": {"old_revision": "PIIKANARIE7Q4XZ9ZACROIN"},
+      "normalise": false,
+      "plan": "04-15",
+      "mutation": {"kind": "pdf_revision_append", "tool": "Adobe Acrobat", "slots": ["old_revision"]},
+      "counterpart": "neutral_pdf"
+    },
+    {
+      "key": "neutral_pdf",
+      "class": null,
+      "title_de": "Gegenstueck PDF: derselbe Aufbau ohne jede Leckklasse, Kanarie nur im sichtbaren Text",
+      "format": "pdf",
+      "stage": "A",
+      "tool": "LibreOffice",
+      "proof": [
+        {"kind": "pdf_text_two", "slots": ["body_text"]}
+      ],
+      "markers": {"body_text": "PIIKANARIE7Q4XZ9ZNEUTPD"},
+      "normalise": true,
+      "plan": "04-10",
+      "mutation": null,
+      "counterpart": null
+    },
+    {
+      "key": "neutral_docx",
+      "class": null,
+      "title_de": "Gegenstueck DOCX: derselbe Aufbau ohne jede Leckklasse, Kanarie nur im Hauptteil",
+      "format": "docx",
+      "stage": "A",
+      "tool": "LibreOffice",
+      "proof": [
+        {"kind": "zip_member_raw", "members": ["word/document.xml"], "slots": ["body_text"]}
+      ],
+      "markers": {"body_text": "PIIKANARIE7Q4XZ9ZNEUTDX"},
+      "normalise": true,
+      "plan": "04-10",
+      "mutation": null,
+      "counterpart": null
+    },
+    {
+      "key": "neutral_odt",
+      "class": null,
+      "title_de": "Gegenstueck ODT: derselbe Aufbau ohne jede Leckklasse, Kanarie nur im Inhalt",
+      "format": "odt",
+      "stage": "A",
+      "tool": "LibreOffice",
+      "proof": [
+        {"kind": "odf_content_raw", "members": ["content.xml"], "slots": ["body_text"]}
+      ],
+      "markers": {"body_text": "PIIKANARIE7Q4XZ9ZNEUTOD"},
+      "normalise": true,
+      "plan": "04-10",
+      "mutation": null,
+      "counterpart": null
+    }
+  ]
+}

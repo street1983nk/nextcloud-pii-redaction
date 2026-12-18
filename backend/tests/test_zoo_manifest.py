@@ -104,9 +104,7 @@ CRITERION_LINE = "Der Leck-Zoo enthält je Leckklasse"
 
 FORMATS = frozenset({"pdf", "docx", "odt"})
 STAGES = frozenset({"A", "B"})
-TOOLS = frozenset(
-    {"Microsoft Word", "LibreOffice", "LibreOffice und Tesseract", "JSignPdf", "qpdf", "Adobe Acrobat"}
-)
+TOOLS = frozenset({"Microsoft Word", "LibreOffice", "LibreOffice und Tesseract", "JSignPdf", "qpdf", "Adobe Acrobat"})
 # The channels of plan 04-07, and the parameters each of them needs.
 CHANNELS = {
     "zip_member_raw": ({"members"}, {"recursive_into"}),
@@ -127,9 +125,7 @@ MUTATIONS = {
     "pdf_revision_append": set(),
     "image_layer_insert": set(),
 }
-MUTATION_TOOLS = frozenset(
-    {"ZIP-Ersetzung", "qpdf", "JSignPdf", "Adobe Acrobat", "LibreOffice und Tesseract"}
-)
+MUTATION_TOOLS = frozenset({"ZIP-Ersetzung", "qpdf", "JSignPdf", "Adobe Acrobat", "LibreOffice und Tesseract"})
 PLAN = re.compile(r"^04-[0-9]{2}$")
 MARKER_SUFFIX = re.compile(r"^Z[A-Z0-9]{6}$")
 
