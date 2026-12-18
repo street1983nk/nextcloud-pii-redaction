@@ -43,6 +43,28 @@ Manifestschluessel `neutral_pdf`, `neutral_docx` und `neutral_odt` gehoeren zu P
 Dateien dieser Stufe stehen nur im Test dieses Plans und sind dort mit sha256
 festgenagelt.
 
+**Das Korpustor liest diesen Pin (seit 18.12.2026).** `backend/tests/test_ci_corpus.py`
+verbietet jedes eingecheckte Dokument ausser unter `ci/zoo/files/`, und dort muss jede
+Datei in einem Manifest stehen. Die drei eingefrorenen Dateien ohne Manifesteintrag
+(`stage_b_neutral.docx`, `stage_b_neutral.pdf`, `docx_cropped_image.docx`) kommen nur
+deshalb an diesem Tor vorbei, weil das Tor `NEUTRAL`, `NEUTRAL_PINS` und
+`HELD_BACK_PINS` aus `backend/tests/test_zoo_stage_b.py` mit `ast` aus dem Modultext
+liest, ohne es zu importieren. Entschuldigt ist nur ein Pin mit einem sha256 aus 64
+Hex-Kleinbuchstaben und einer Byte-Zahl groesser null, und nur unter genau diesem
+Pfad. Wer eine dieser Dateien einfriert, muss sie also pinnen; wer einen Pin streicht
+oder eine der drei Zuweisungen umbenennt, faerbt das Korpustor rot, statt die Datei
+still durchzulassen. Was das Tor dadurch **nicht** mehr faengt: eine neue Datei unter
+`ci/zoo/files/`, die derselbe Commit mitpinnt. Was es stattdessen faengt, bei jedem
+Lauf gemessen: `test_every_neutral_file_is_pinned_here_because_it_carries_no_manifest_entry`
+und `test_every_held_back_file_is_pinned_here_too` halten sha256 und Byte-Zahl fest,
+`test_every_frozen_file_stays_under_the_size_budget` haelt seit demselben Tag auch die
+zurueckgehaltenen Dateien unter 200 kB, und
+`test_every_held_back_file_still_has_the_reason_that_holds_it_back` misst den Grund der
+Zurueckhaltung nach, statt ihn zu erinnern. Beide Testdateien laufen im selben
+CI-Auftrag: der Schritt "Tests" des Auftrags `gates` in `.github/workflows/python.yml`
+ruft `uv run pytest -q -rs -m "not container"` ueber den ganzen Satz auf, also in einem
+Lauf.
+
 ## Der Abbruch dieses Laufs: die PSObject-Huelle von Join-Path
 
 Mitten in der Herstellung hat `SaveAs2` auf diesem Rechner aufgehoert zurueckzukehren.
@@ -314,7 +336,7 @@ als Nothing. Kein Handgriff in der Oberflaeche und kein nachgebautes XML.
   mit sha256 festgenagelt im Baum, ist aber **nicht** in `manifest.stage_b.json`
   eingetragen.
 - **Warum kein Eintrag, nachgemessen am 18.12.2026 nach dem Bau (nicht vermutet):** mit
-  einem Eintrag laufen genau zwei Faelle rot, beide an derselben Ursache. `probe` gibt
+  einem Eintrag laufen drei Faelle rot, zwei davon an derselben Ursache. `probe` gibt
   auf der fertigen Datei `missing = ['cropped_margin']` und
   `refused = ['tesseract is not available, so this channel gives no verdict']` zurueck.
   Rot werden dadurch
@@ -322,11 +344,24 @@ als Nothing. Kein Handgriff in der Oberflaeche und kein nachgebautes XML.
   an `assert sorted(result.missing) == []` (Zeile 877, danach stuende `refused == ()`
   an) und
   `tests/test_zoo_stage_b.py::test_every_frozen_class_proves_itself_through_its_own_channels[docx_cropped_image]`
-  an `assert sorted(result.missing) == []` (Zeile 209). Ohne den Eintrag ist der ganze
+  an `assert sorted(result.missing) == []` (Zeile 223, Stand 18.12.2026 nach dem Umbau
+  des Korpustors; die frueher hier genannte Zeile 209 war falsch zitiert). Dritter Fall,
+  aus der Zeile gelesen und nicht gemessen, weil ein Probeeintrag das Manifest aendern
+  wuerde: `test_every_held_back_file_still_has_the_reason_that_holds_it_back` schliesst
+  mit `assert key not in entries()` (Zeile 303), und genau diese Zusicherung faellt,
+  sobald der Schluessel im Fragment steht. Ohne den Eintrag ist der ganze
   Satz gruen. Die aeltere Lesart "Z07 ist nicht baubar" ist damit ueberholt: die Klasse
   ist gebaut, nur ihr Nachweis ist auf diesem Rechner nicht zu fuehren. Der Eintrag
   gehoert nachgezogen, sobald `tesseract-ocr` samt `tesseract-ocr-deu` in der Pruefstufe
   steht (Plan 04-18) oder der Eintragstest Verweigerungen als Containerfall behandelt.
+- **Am Korpustor:** Diese Datei liegt eingecheckt im Baum und hat keinen
+  Manifesteintrag, kommt an `backend/tests/test_ci_corpus.py` also nur ueber ihren Pin
+  in `HELD_BACK_PINS` vorbei (Abschnitt "Gegenkontrolle derselben Bauart", Entscheid vom
+  18.12.2026). Wer den Pin streicht, bevor der Eintrag nachgezogen ist, faerbt das
+  Korpustor rot; wer den Eintrag nachzieht, darf den Pin streichen, weil dann das
+  Manifest selbst die Datei nennt. Ihre Groesse haelt
+  `test_every_frozen_file_stays_under_the_size_budget` seit demselben Tag mit unter der
+  Grenze von 200 kB, damit eine entschuldigte Datei nicht unbemerkt wachsen kann.
 - **Ursache in der Wirklichkeit:** Zuschneiden in Word loescht keine Pixel. Wer eine
   Adresse aus einem Scan "wegschneidet", liefert sie im Paket vollstaendig mit.
 
