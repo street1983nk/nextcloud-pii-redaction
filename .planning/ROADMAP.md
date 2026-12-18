@@ -234,7 +234,33 @@ Plans:
   3. Der Harness berichtet Leckrate (Zeichen), Anteil Dokumente mit Leck, Recall je Kategorie, Format und Dokumenttyp sowie Recall nach Namensherkunft; ein Holdout-Teil stammt von anderer Hand und wird nur zum Gate geöffnet.
   4. Ein kleines lizenzfreies CI-Korpus liegt im Repo, große Korpora nur lokal mit sha256-Manifest.
 
-**Plans**: TBD
+**Plans**: 23 plans in 11 Wellen
+
+Plans:
+- [x] 04-01-PLAN.md: Werkzeuge und Pakete beschaffen (qpdf, JRE, vier Messpakete, Checkpoint)
+- [x] 04-02-PLAN.md: Vertrag des Leck-Zoos: Klassen, Kanarienwerte, Nachweiskanaele, Manifest
+- [ ] 04-03-PLAN.md: Kennzahlen des Harness: Leckrate, Dokumentanteil, Recall
+- [x] 04-04-PLAN.md: Namensgrundlage: acht Sprachraumgruppen mit belegter Herkunft
+- [x] 04-05-PLAN.md: Oeffentliche Quellen des Testsatzes mit Lizenz und Rechtsgrund
+- [ ] 04-06-PLAN.md: Tresor des Holdouts: versiegeln, oeffnen, festlegen, protokollieren
+- [ ] 04-07-PLAN.md: Nachweiskanaele, ueber die jede Zoo-Datei ihre Klasse beweist
+- [ ] 04-08-PLAN.md: Schichtung und Bericht je Zelle
+- [ ] 04-09-PLAN.md: Deutscher Teil des Testsatzes: Echtstruktur mit Kunstpersonen
+- [ ] 04-10-PLAN.md: Leckklassen aus LibreOffice und qpdf
+- [ ] 04-11-PLAN.md: Leckklassen, die kein freies Werkzeug schreibt (SmartArt, Datenbindung)
+- [ ] 04-12-PLAN.md: Englischer und franzoesischer Teil des Testsatzes (D-04-04)
+- [ ] 04-13-PLAN.md: Erfolgskriterium 2: die beiden Positivkontrollen des Spikes (Checkpoint)
+- [ ] 04-14-PLAN.md: MRC-Klasse ersatzweise pruefbar machen (kein Scanner, AR-04-01)
+- [ ] 04-15-PLAN.md: Leckklassen aus Acrobat, dem Werkzeug der Behoerden (Checkpoint)
+- [ ] 04-16-PLAN.md: Erfolgskriterium 4: kleines Korpus im Repo, grosse nur lokal
+- [ ] 04-17-PLAN.md: Fremdmodell-Lauf bauen und trocken belegen
+- [ ] 04-18-PLAN.md: Erster Push der Phase und Containerbelege auf beiden Architekturen (Checkpoint)
+- [ ] 04-19-PLAN.md: O-04-01 entscheiden, Holdout ziehen und versiegeln (Checkpoint)
+- [ ] 04-20-PLAN.md: Fremdmodell-Lauf durchfuehren, einfrieren, auswerten (Checkpoint)
+- [ ] 04-21-PLAN.md: Phasenabschluss: Vollstaendigkeit, Erfolgskriterien, Schichtung (Checkpoint)
+- [ ] 04-22-PLAN.md: Erfolgskriterium 3: Grundlauf des Harness ueber ein echtes Korpus
+- [ ] 04-23-PLAN.md: Zweites Push-Tor: Gate-Workflow, Holdout-Festlegung, Grundlauf (Checkpoint)
+
 **Research flag**: Keiner in der Recherche; Herkunft und Lizenz der Zoo-Dateien und des Holdouts (FAU/ALeKS-Goldstandard am 07.11. abgelehnt). OWNER 07.11.: EIGENER GOLDSTANDARD aus öffentlichen Dokumenten (Urteile, Ratsvorlagen; Lizenz je Quelle prüfen, amtliche Werke § 5 UrhG). Holdout "von anderer Hand" = ZWEI fremde Modelle (Owner 07.11.: Gemini 3.1 Pro und GPT-6.1-sol über API, NICHT Claude, weil der Erkenner mit Claude gebaut wird), unabhängig, ohne Erkenner-Ergebnisse; Übereinstimmung gilt, Widersprüche entscheidet der Owner; nur zum Gate geöffnet. Modell, Version und Prompt werden festgeschrieben (reproduzierbar). Zusätzlich Stichprobe je Kategorie und Namensherkunft und Abgleich gegen die Kanarienwerte des Leck-Zoos. Nur öffentliche Dokumente an die APIs. Kosten ca. 8 bis 11 $ je Durchlauf (Stand 07.11.). Nutzungsbedingungen GEPRÜFT 07.11.: Gemini API Terms ("You may not use the Services to develop models that compete with the Services") und OpenAI Services Agreement ("use Output to develop artificial intelligence models that compete with OpenAI's products and services" verboten; Output gehört uns; keine Nutzung der API-Daten zum Training). Im EWR gelten bei Gemini die Paid-Regeln auch für die kostenlose Quote (keine Produktverbesserung mit unseren Daten). Folge: Auszeichnungen NUR zur Messung (Holdout/Gate). Für V2-01 (eigenes Modell) keine Modell-Auszeichnungen als Trainingsdaten, sondern eigene/menschliche Auszeichnung oder vorher rechtliche Klärung.
 
 ### Phase 5: Unabhängiger Leck-Prüfer
