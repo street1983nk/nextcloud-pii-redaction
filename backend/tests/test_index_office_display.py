@@ -420,13 +420,30 @@ def test_white_from_a_character_style_counts(tmp_path: Path) -> None:
     assert white, "white from a style lost"
 
 
-def test_tiny_is_under_the_owner_threshold_and_one_point_is_not(tmp_path: Path) -> None:
+def test_tiny_counts_one_point_in_and_a_bigger_size_out(tmp_path: Path) -> None:
+    # Owner decision of 2026-12-18 (O-03-02): exactly 1 pt (w:sz 2 half points) is the smallest
+    # size Word offers and counts as tiny; the Gegenprobe above it (1.5 pt) gives no hint.
     make = builder()
     marker = MARKERS["docx_tiny"]
     _, display = _build(tmp_path, "half.docx", make._docx(make._para(marker, '<w:sz w:val="1"/>')))
     assert _count(display, "tiny_text") == 1
     _, display = _build(tmp_path, "one.docx", make._docx(make._para(marker, '<w:sz w:val="2"/>')))
+    assert _count(display, "tiny_text") == 1
+    _, display = _build(tmp_path, "three.docx", make._docx(make._para(marker, '<w:sz w:val="3"/>')))
     assert "tiny_text" not in _words(display)
+
+
+def test_odt_tiny_counts_one_point_in_and_a_hair_above_it_out(tmp_path: Path) -> None:
+    make = builder()
+    marker = MARKERS["odt_paragraph_style_none"]
+    for name, size, expected in (("one.odt", "1pt", 1), ("above.odt", "1.01pt", 0)):
+        automatic = (
+            '<style:style style:name="T1" style:family="text">'
+            f'<style:text-properties fo:font-size="{size}"/></style:style>'
+        )
+        body = f'<text:p><text:span text:style-name="T1">{marker}</text:span></text:p>'
+        _, display = _build(tmp_path, name, make._odt(body, automatic=automatic))
+        assert _count(display, "tiny_text") == expected, f"font size {size}"
 
 
 def test_tiny_from_doc_defaults_counts(tmp_path: Path) -> None:

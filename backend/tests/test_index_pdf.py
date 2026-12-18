@@ -200,6 +200,19 @@ def test_the_tiny_case_is_only_tiny(results: dict[str, pdf.PdfResult]) -> None:
     assert bits == {Visibility.TINY}
 
 
+def test_a_font_of_exactly_one_point_is_tiny_and_a_hair_above_it_is_not(builder: ModuleType) -> None:
+    # Owner decision of 2026-12-18 (O-03-02): Word allows 1 pt as its smallest size, so the
+    # threshold counts it in. Gegenprobe right above it: 1.01 pt stays without a hint.
+    exact = from_bytes(builder._simple("pdf_tiny", size=1.0))
+    above = from_bytes(builder._simple("pdf_tiny", size=1.01))
+    exact_bits = set(marker_vis(exact, "pdf_tiny"))
+    above_bits = set(marker_vis(above, "pdf_tiny"))
+    assert exact_bits == {Visibility.TINY}
+    assert HintType.TINY_TEXT in words(exact)
+    assert above_bits == {Visibility.VISIBLE}
+    assert HintType.TINY_TEXT not in words(above)
+
+
 def test_offpage_text_keeps_its_real_place_and_the_hint_is_clamped(results: dict[str, pdf.PdfResult]) -> None:
     result = results["pdf_offpage_negative"]
     boxes = [box for raw in hits(result, marker("pdf_offpage_negative")) for _, box, _, _ in chars_of(result, raw)]
