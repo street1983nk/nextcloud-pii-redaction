@@ -19,8 +19,12 @@ exceeds a cap ends the run with ValueError, never with a silent skip.
 
 The stream of a part is a depth-first walk in document order: attribute values
 of the text bearing attribute list, then .text, then the children, then each
-child's .tail. A character's anchor is (part, getpath of the element, slot,
-offset) with slot "text", "tail" or "@{ns}name"; synthetic characters (text:s,
+child's .tail. A character's anchor is (part, the path of the element, slot,
+offset) with slot "text", "tail" or "@{ns}name". The path is carried down while
+descending (_Walker._steps builds the paths of all children of a parent in one
+pass) and asked of lxml only for the root of a part and in the fallback for an
+unknown node kind; asking getpath() per element made lxml count the same-named
+siblings over and over (quick 261218-q8v); synthetic characters (text:s,
 text:tab, text:line-break, w:tab, w:br, w:cr and the line borders) have offset
 None (stored as -1) and point to their element. elements holds per character
 the position of an element in element_table(root) (document order, the order
@@ -42,6 +46,8 @@ from enum import IntEnum
 from pathlib import Path
 from typing import Any, Final, Literal
 
+from lxml import etree  # pyright: ignore[reportAttributeAccessIssue] - compiled module, no stubs pinned
+
 from pii_redaction_backend.index.model import Anchor, Hint, HintType
 from pii_redaction_backend.intake.limits import XML_MAX_PART_BYTES, ZIP_MAX_TOTAL_BYTES
 from pii_redaction_backend.intake.verdict import Rejected
@@ -57,6 +63,8 @@ SNIFF_BYTES: Final = 64
 # text:s c="n" beyond this gives this many spaces: whitespace only, it bounds the memory.
 MAX_SPACE_RUN: Final = 1024
 LINE: Final = "\n"
+# An element in the default namespace cannot be named in an lxml path; this is the step it gets.
+GENERIC_STEP: Final = "*"
 
 _BOMS: Final = (
     (b"\x00\x00\xfe\xff", "utf-32-be"),
@@ -262,6 +270,30 @@ def _office_namespace(name: str, *, bare: bool) -> bool:
     return name[1:].startswith(OFFICE_NAMESPACE_ROOTS)
 
 
+def _step_key(child: Any) -> str | None:
+    """The step libxml2 counts a child under, without its index; None for an unknown node kind.
+
+    The key is PREFIX plus local name, never the Clark name: libxml2 counts per prefix, so two
+    prefixes on one URI are counted apart (measured 18.12.2026). An element in the default
+    namespace cannot be named in a path at all and becomes the generic step. A comment and a
+    processing instruction are each counted on their own axis, the second per target; neither of
+    them shifts an element number. No element name can look like one of these steps, so the step
+    text itself is a safe key.
+    """
+    tag = child.tag
+    if isinstance(tag, str):
+        if not tag.startswith("{"):
+            return tag  # no namespace at all: its own key, apart from the default namespace
+        prefix = child.prefix
+        local = tag[1:].partition("}")[2]
+        return GENERIC_STEP if prefix is None else f"{prefix}:{local}"
+    if tag is etree.Comment:
+        return "comment()"
+    if tag is etree.ProcessingInstruction:
+        return f"processing-instruction('{child.target}')"
+    return None
+
+
 def element_table(root: Any) -> list[Any]:
     """Every node of a part in document order; XmlUnit.elements are positions in this list."""
     return list(root.iter())
@@ -398,15 +430,20 @@ class _Walker:
         self.drafts.append(draft)
         return draft
 
-    def walk(self, element: Any, draft: _Draft, split: bool) -> int:
-        """Walk one node into draft (or a new unit); returns its position in the element table."""
+    def walk(self, element: Any, draft: _Draft, split: bool, path: str) -> int:
+        """Walk one node into draft (or a new unit); returns its position in the element table.
+
+        The path comes from above and is never asked of lxml again: a parent builds the paths of
+        all its children in one pass (_steps) and hands each child its own, which is also the path
+        the tail anchor of that child gets. Asking getpath() per element made lxml count the
+        same-named siblings again and again (quick 261218-q8v).
+        """
         self.index += 1
         own = self.index
         name = _tag(element)
         if not split and name in SPLITS:
             draft = self.new_draft(SPLITS[name](element))
             split = True
-        path = self.tree.getpath(element)
         if not isinstance(element.tag, str):  # comment, processing instruction
             text = element.text or ""
             draft.add(text, lambda offset: Anchor(self.part, path, "text", offset), own)
@@ -418,17 +455,52 @@ class _Walker:
         self._attributes(element, name, path, draft, own)
         self._synthetic(element, name, element_anchor, draft, own)
         draft.add(element.text or "", lambda offset: Anchor(self.part, path, "text", offset), own)
-        for child in element:
-            self.walk(child, draft, split)
+        children = list(element)
+        for child, child_path in zip(children, self._steps(children, path), strict=True):
+            self.walk(child, draft, split, child_path)
             tail = child.tail or ""
             if tail:
-                child_path = self.tree.getpath(child)
                 draft.add(tail, lambda offset, p=child_path: Anchor(self.part, p, "tail", offset), own)
         if name in PARAGRAPHS:
             draft.synthetic(LINE, element_anchor, own)
         elif block:
             draft.border(element_anchor, own)
         return own
+
+    def _steps(self, children: list[Any], path: str) -> list[str]:
+        """The path of every child in ONE pass per parent, after the measured getpath rules.
+
+        Measured on 18.12.2026 against lxml 6.1.3 / libxml2 2.11.9 and held as literals by
+        tests/test_index_office_paths.py; a library change surfaces there, not here.
+        """
+        keys = [_step_key(child) for child in children]
+        counted: dict[str, int] = {}
+        for key in keys:
+            if key is not None:
+                counted[key] = counted.get(key, 0) + 1
+        # A `*` step is numbered among ALL element siblings, so the elements are counted apart.
+        elements = sum(1 for child in children if isinstance(child.tag, str))
+        seen: dict[str, int] = {}
+        place = 0
+        found: list[str] = []
+        for child, key in zip(children, keys, strict=True):
+            if isinstance(child.tag, str):
+                place += 1
+            if key is None:
+                # The one getpath left in the walk: a node kind we do not know. parse_part lets no
+                # entity and no DOCTYPE through (proven in test_index_office_paths.py), so nothing
+                # is expected here; the fallback keeps the old form for whatever may still come.
+                found.append(self.tree.getpath(child))
+                continue
+            seen[key] = seen.get(key, 0) + 1
+            if key == GENERIC_STEP:
+                step = GENERIC_STEP if elements == 1 else f"{GENERIC_STEP}[{place}]"
+            elif counted[key] == 1:
+                step = key
+            else:
+                step = f"{key}[{seen[key]}]"
+            found.append(f"{path}/{step}")
+        return found
 
     def _attributes(self, element: Any, name: str, path: str, draft: _Draft, own: int) -> None:
         for key, value in element.attrib.items():
@@ -543,9 +615,12 @@ def _units(fmt: str, trees: dict[str, Any]) -> list[XmlUnit]:
     for rank, (part, bucket, _sub) in enumerate(_part_order(fmt, trees)):
         root = trees[part]
         path_namespaces(root)
-        walker = _Walker(part, rank, root.getroottree(), drafts, counter)
+        tree = root.getroottree()
+        walker = _Walker(part, rank, tree, drafts, counter)
         draft = walker.new_draft(bucket)
-        walker.walk(root, draft, split=False)
+        # One getpath per PART, for the root only: that way the root form is lxml's own, `/*`
+        # in the default namespace included. Everything below it is carried down.
+        walker.walk(root, draft, split=False, path=tree.getpath(root))
     drafts.sort(key=lambda d: (d.bucket, d.rank, d.seq))
     return [XmlUnit(d.part, "".join(d.chars), d.anchors, d.elements) for d in drafts if d.chars]
 
