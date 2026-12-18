@@ -129,6 +129,25 @@ function Export-Pdf {
         $true, $true, $Bookmarks, $true, $true, $false)
 }
 
+# Windows PowerShell 5.1 hands the result of Join-Path on as a PSObject around the
+# string: GetType().FullName says System.String, but "-is [psobject]" is True, and a COM
+# method that gets that wrapper as a path never returns (measured 2026-12-18, see
+# recipes/stage_b.md). The conversion happens at the parameter binder of a wrapper, so
+# no COM call in this file takes a path expression directly; Export-Pdf below has been
+# built that way from the start and is the reason the PDF half kept working.
+
+function Save-ZooDocx {
+    <#  One document into a file; the binder converts the path, see the note above. #>
+    param($Document, [string] $Path)
+    $Document.SaveAs2($Path, $wdFormatXMLDocument)
+}
+
+function Add-ZooPicture {
+    <#  One picture into a range; the binder converts the path, see the note above. #>
+    param($Document, [string] $Path, $Range)
+    return $Document.InlineShapes.AddPicture($Path, $false, $true, $Range)
+}
+
 # -- one function per class key of the table ------------------------------------------
 
 function pdf_structtree {
@@ -145,7 +164,7 @@ function pdf_structtree {
         $doc.Content.InsertAfter('Body text of the zoo file Z01.')
         $tail = $doc.Content
         $tail.Collapse($wdCollapseEnd)
-        $shape = $doc.InlineShapes.AddPicture($picture, $false, $true, $tail)
+        $shape = Add-ZooPicture -Document $doc -Path $picture -Range $tail
         $shape.AlternativeText = $marker.alt_text
         $shape.Title = 'Zoo picture'
         $file = 'pdf_structtree.pdf'
@@ -237,10 +256,10 @@ function docx_cropped_image {
         $doc.Content.InsertAfter('Zoo file Z07: the picture below is cropped.')
         $tail = $doc.Content
         $tail.Collapse($wdCollapseEnd)
-        $shape = $doc.InlineShapes.AddPicture($picture, $false, $true, $tail)
+        $shape = Add-ZooPicture -Document $doc -Path $picture -Range $tail
         $shape.PictureFormat.CropBottom = $shape.Height * 0.45
         $file = 'docx_cropped_image.docx'
-        $doc.SaveAs2((Join-Path $Out $file), $wdFormatXMLDocument)
+        Save-ZooDocx -Document $doc -Path (Join-Path $Out $file)
     }
     finally {
         $doc.Close($wdDoNotSaveChanges)
@@ -268,7 +287,7 @@ function docx_textbox_fallback {
         $box.TextFrame.TextRange.Text = $marker.fallback
         $box.AlternativeText = $marker.choice
         $file = 'docx_textbox_fallback.docx'
-        $doc.SaveAs2((Join-Path $Out $file), $wdFormatXMLDocument)
+        Save-ZooDocx -Document $doc -Path (Join-Path $Out $file)
     }
     finally { $doc.Close($wdDoNotSaveChanges) }
     return @{
@@ -296,7 +315,7 @@ function docx_smartart {
         $nodes.Item(1).TextFrame2.TextRange.Text = $marker.diagram_data
         $nodes.Item(2).TextFrame2.TextRange.Text = $marker.diagram_drawing
         $file = 'docx_smartart.docx'
-        $doc.SaveAs2((Join-Path $Out $file), $wdFormatXMLDocument)
+        Save-ZooDocx -Document $doc -Path (Join-Path $Out $file)
     }
     finally { $doc.Close($wdDoNotSaveChanges) }
     return @{
@@ -327,7 +346,7 @@ function docx_chart_cache {
         $chart.Refresh()
         $book.Application.Quit()
         $file = 'docx_chart_cache.docx'
-        $doc.SaveAs2((Join-Path $Out $file), $wdFormatXMLDocument)
+        Save-ZooDocx -Document $doc -Path (Join-Path $Out $file)
     }
     finally { $doc.Close($wdDoNotSaveChanges) }
     return @{
@@ -358,7 +377,7 @@ function docx_data_binding {
         [void] $control.XMLMapping.SetMapping('/ns0:zoo[1]/ns0:leak[1]', "xmlns:ns0='urn:pii-zoo:z13'", $part)
         if (-not $control.XMLMapping.IsMapped) { throw 'the content control is not bound to the custom XML part' }
         $file = 'docx_data_binding.docx'
-        $doc.SaveAs2((Join-Path $Out $file), $wdFormatXMLDocument)
+        Save-ZooDocx -Document $doc -Path (Join-Path $Out $file)
     }
     finally { $doc.Close($wdDoNotSaveChanges) }
     return @{
@@ -386,7 +405,7 @@ function docx_glossary {
         [void] [System.__ComObject].InvokeMember(
             'SetPlaceholderText', 'InvokeMethod', $null, $control, @($nothing, $nothing, $marker.glossary))
         $file = 'docx_glossary.docx'
-        $doc.SaveAs2((Join-Path $Out $file), $wdFormatXMLDocument)
+        Save-ZooDocx -Document $doc -Path (Join-Path $Out $file)
     }
     finally { $doc.Close($wdDoNotSaveChanges) }
     return @{
@@ -422,7 +441,7 @@ function docx_header_variants {
         $pages = $doc.ComputeStatistics($wdStatisticPages)
         if ($pages -lt 3) { throw "the file needs three pages for three headers, it has $pages" }
         $file = 'docx_header_variants.docx'
-        $doc.SaveAs2((Join-Path $Out $file), $wdFormatXMLDocument)
+        Save-ZooDocx -Document $doc -Path (Join-Path $Out $file)
     }
     finally { $doc.Close($wdDoNotSaveChanges) }
     return @{
@@ -453,7 +472,7 @@ function docx_properties {
         $custom = $doc.CustomDocumentProperties
         [void] [System.__ComObject].InvokeMember('Add', 'InvokeMethod', $null, $custom, @('ZooClass', $false, 4, 'Z17'))
         $file = 'docx_properties.docx'
-        $doc.SaveAs2((Join-Path $Out $file), $wdFormatXMLDocument)
+        Save-ZooDocx -Document $doc -Path (Join-Path $Out $file)
     }
     finally { $doc.Close($wdDoNotSaveChanges) }
     return @{
@@ -484,7 +503,7 @@ function neutral_stage_b {
         # The PDF first: a counter check for the PDF classes must exist even when the
         # DOCX half cannot be written (see the note on the save hang in the recipe).
         Export-Pdf -Document $doc -Path (Join-Path $Out 'stage_b_neutral.pdf') -Bookmarks $wdExportCreateHeadingBookmarks
-        $doc.SaveAs2((Join-Path $Out 'stage_b_neutral.docx'), $wdFormatXMLDocument)
+        Save-ZooDocx -Document $doc -Path (Join-Path $Out 'stage_b_neutral.docx')
     }
     finally { $doc.Close($wdDoNotSaveChanges) }
     return @{
