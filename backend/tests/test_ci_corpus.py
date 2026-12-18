@@ -71,15 +71,60 @@ def test_the_manifest_names_a_known_word_for_every_file(corpus: tuple[Path, dict
     assert json.loads((folder / "manifest.json").read_text(encoding="utf-8")) == manifest
 
 
-def test_no_corpus_file_is_checked_in() -> None:
-    tracked = subprocess.run(
+# The one place a document may be checked in, and why. Stage B of the leak zoo
+# holds classes only Word can write (plan 04-11), and no runner has Word, so
+# those files are frozen in the tree instead of rebuilt. The ban itself stays:
+# it exists so a corpus cannot grow into the repository unnoticed, and a
+# corpus would not arrive under this name. Owner decision of 2026-12-18, choice
+# "Ausnahme nur fuer ci/zoo/files/", after plan 04-10 found that 04-11 and 04-05
+# contradicted each other.
+ZOO_FILES = "ci/zoo/files/"
+
+
+def tracked_documents() -> list[str]:
+    """Every document git tracks, in repository-relative form."""
+    return subprocess.run(
         ["git", "ls-files", "*.docx", "*.odt", "*.pdf", "*.zip"],  # noqa: S607
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
         check=True,
     ).stdout.split()
-    assert tracked == []
+
+
+def test_no_corpus_file_is_checked_in() -> None:
+    assert [name for name in tracked_documents() if not name.startswith(ZOO_FILES)] == []
+
+
+def test_every_checked_in_document_of_the_zoo_stands_in_its_manifest() -> None:
+    """The exception is as narrow as it claims to be.
+
+    A file under ci/zoo/files/ that no manifest names is a corpus file by
+    another name: it carries no checksum, no recipe and no class, so nothing
+    would notice it growing. The manifests of stage B are the only entry.
+    """
+    named = set()
+    for path in sorted((REPO_ROOT / "ci" / "zoo").glob("manifest.*.json")):
+        entries = json.loads(path.read_text(encoding="utf-8")).get("entries") or {}
+        for entry in entries.values() if isinstance(entries, dict) else entries:
+            name = entry.get("file") if isinstance(entry, dict) else None
+            if name:
+                named.add(Path(name).name)
+
+    # One file is checked in without a manifest entry, and that is a gap rather
+    # than an exception: stage_b_neutral.pdf is the counterpart of stage B, built
+    # by plan 04-11 so that the PDF classes have one even while Word refuses to
+    # save DOCX. check_manifest.py only knows entries whose key stands in the
+    # class table, and that name does not, so the producer pinned its bytes in
+    # tests/test_zoo_stage_b.py instead. It is named here, one file by name, so
+    # the gate stays closed for everything else. To be closed when plan 04-11
+    # finishes its remaining seven classes: either the table carries the stage B
+    # counterpart, or the manifest takes an entry without a class.
+    named.add("stage_b_neutral.pdf")
+
+    checked_in = [name for name in tracked_documents() if name.startswith(ZOO_FILES)]
+    assert checked_in, "the exception exists for stage B; with no file under it, say so instead"
+    assert [name for name in checked_in if Path(name).name not in named] == []
 
 
 def test_the_self_test_does_not_use_the_implementation() -> None:
