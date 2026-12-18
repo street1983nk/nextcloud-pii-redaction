@@ -34,9 +34,9 @@ Quellen: PROJECT.md, research/SUMMARY.md (mit Konfliktauflösung), Spike 06.11.2
 ### Dokumentmodell (DOC)
 
 - [ ] **DOC-01**: Ein einziger Positionsindex je Dokument trägt Anzeige, Suche, Erkennung und Schwärzung (PDF Zeichen-Boxen, DOCX/ODT Textstrom mit Quellanker über alle Teile)
-- [ ] **DOC-02**: Text wird normalisiert (Ligaturen, weiche Trennstriche, geschützte Leerzeichen, Nullbreite) und auf Originalpositionen zurückgeführt
-- [ ] **DOC-03**: Unsichtbare Inhalte (unsichtbarer oder weißer Text, ausgeschaltete Ebenen, außerhalb des Seitenbereichs, verborgener Text, nicht angezeigte Kopf- und Fußzeilen, Metadaten) werden erkannt und in der Prüfung als Hinweis gezeigt
-- [ ] **DOC-04**: Bilder in Text-PDFs werden per OCR in die Erkennung einbezogen; ebenso Bilder in DOCX/ODT über deren Vorschau-PDF (Owner-Erweiterung 16.12.2026)
+- [x] **DOC-02**: Text wird normalisiert (Ligaturen, weiche Trennstriche, geschützte Leerzeichen, Nullbreite) und auf Originalpositionen zurückgeführt
+- [x] **DOC-03**: Unsichtbare Inhalte (unsichtbarer oder weißer Text, ausgeschaltete Ebenen, außerhalb des Seitenbereichs, verborgener Text, nicht angezeigte Kopf- und Fußzeilen, Metadaten) werden erkannt und in der Prüfung als Hinweis gezeigt
+- [x] **DOC-04**: Bilder in Text-PDFs werden per OCR in die Erkennung einbezogen; ebenso Bilder in DOCX/ODT über deren Vorschau-PDF (Owner-Erweiterung 16.12.2026)
 
 ### Erkennung (DET)
 
@@ -186,10 +186,10 @@ Quellen: PROJECT.md, research/SUMMARY.md (mit Konfliktauflösung), Spike 06.11.2
 | SAFE-02 | Phase 2 | Complete (16.12.2026, 02-VERIFICATION.md) |
 | SAFE-03 | Phase 2 | Complete (16.12.2026, 02-VERIFICATION.md) |
 | SAFE-04 | Phase 2 | Complete (16.12.2026, 02-VERIFICATION.md) |
-| DOC-01 | Phase 3 | Pending |
-| DOC-02 | Phase 3 | Pending |
-| DOC-03 | Phase 3 | Pending |
-| DOC-04 | Phase 3 | Pending |
+| DOC-01 | Phase 3 | Teilweise (18.12.2026, 03-VERIFICATION.md): Index traegt Anzeige, Suche und Schwaerzung fuer Text-PDF belegt; die Stelle einer DOCX/ODT-Spanne im Vorschau-PDF ist nur eine Kandidatenliste, Zuordnung erst Phase 7 (AR-03-06, Owner-Entscheid 17.12.2026) |
+| DOC-02 | Phase 3 | Complete (18.12.2026, 03-VERIFICATION.md) |
+| DOC-03 | Phase 3 | Complete (18.12.2026, 03-VERIFICATION.md), zwei Owner-Fragen offen: hidden_layer neben invisible_text bei abgeschalteter Ebene, tiny_text bei genau 1 pt |
+| DOC-04 | Phase 3 | Complete (18.12.2026, 03-VERIFICATION.md) |
 | DET-01 | Phase 8 | Pending |
 | DET-02 | Phase 8 | Pending |
 | DET-03 | Phase 8 | Pending |

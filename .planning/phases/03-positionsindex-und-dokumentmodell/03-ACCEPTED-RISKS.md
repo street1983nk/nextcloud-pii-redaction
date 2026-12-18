@@ -265,3 +265,35 @@ Nicht in dieser Datei, weil im Lauf 49851687229 belegt statt offen: die Lesbarke
 - **Restwirkung:** Ändert sich am Ergebnis einer Wandlung etwas, das keiner der vier Teilfingerabdrücke sieht (denkbar wäre eine Verhaltensänderung des Abbilds ohne Paketversionswechsel, etwa eine neue Schriftdatei aus einem unveränderten Paket), dann misst die Suite bis zu sieben Tage lang auf den alten abgeleiteten Dateien. Die Image-Id selbst steht bewusst **nicht** im Schlüssel: sie entsteht bei jedem Neubau ohne Build-Cache neu und würde jeden Treffer verhindern; sie wird stattdessen protokolliert, damit ein Leser zwei Läufe vergleichen kann.
 - **Bedingung für Neubewertung:** Ein geplanter Volllauf, der mit frischer Wandlung ein anderes Ergebnis liefert als der Lauf davor mit Treffer. Dann wandert der fehlende Teil in den Fingerabdruck.
 - **Owner-Auftrag 17.12.2026: so bauen.** Wortlaut: "Bau einen Zwischenspeicher fuer das Ergebnis der Wandlung: Schluessel aus dem Hash der Quelldateien des Korpus UND dem Digest des Testabbilds (und allem anderen, was das Ergebnis beeinflusst, etwa der LibreOffice-Version). Ein Treffer darf nur dann gelten, wenn beides passt. Die Gefahr ist ein veralteter Treffer, der einen Wandlungsfehler verdeckt. Dagegen: einen regelmaessigen Volllauf OHNE Zwischenspeicher (geplanter Auslauf oder ein Schalter in workflow_dispatch), und im Protokoll eine Zeile, die sagt, ob gewandelt oder aus dem Speicher geholt wurde." Dazu der Rahmen desselben Tages: "Umfang nicht kuerzen, sondern wenn Aufgaben parallel gehen, machen". Kein Test und keine Korpusdatei wurde aus dem Lauf genommen.
+
+---
+
+## Offene Entscheide (Stand 18.12.2026, aus der Phasenprüfung 03-VERIFICATION.md)
+
+Die Phasenprüfung hat zwei Owner-Fragen gefunden, die in den SUMMARYs standen, aber nicht hier.
+Die Kopfzeile dieser Datei sagt, dass offene Entscheide den Phasenabschluss blockieren, deshalb
+stehen sie jetzt als eigene Punkte. Keiner von beiden hat einen Owner-Entscheid.
+
+### O-03-01: Text in einer abgeschalteten Ebene bekommt nur `invisible_text`, nicht `hidden_layer`
+
+- **Threat-ID(s):** T-03-19 (unsichtbarer Inhalt bleibt unbemerkt)
+- **Befund:** Steht Text mit Render-Modus 3 (unsichtbar) in einer Ebene, die ausgeschaltet ist, meldet
+  der Index nur `invisible_text`. Der Hinweis `hidden_layer` kommt nicht zusätzlich dazu. Der Prüfer
+  bekommt damit einen Grund genannt, nicht beide.
+- **Fundstelle:** `.planning/phases/03-positionsindex-und-dokumentmodell/deferred-items.md:13`; die Frage
+  war dort ausdrücklich für 03-17 und Phase 5 notiert und blieb unbeantwortet.
+- **Warum es zählt:** Phase 5 prüft, ob nach der Schwärzung noch etwas im Dokument steckt. Deckt sich
+  dort ein Fund auf eine Ebene, die der Hinweis nie genannt hat, fehlt dem Prüfer die Spur.
+- **Entscheidungsbedarf:** vor dem Start von Phase 5.
+- **Owner-Entscheid:** OFFEN.
+
+### O-03-02: Schriftgröße genau 1 pt löst keinen `tiny_text` aus
+
+- **Threat-ID(s):** T-03-19
+- **Befund:** Die Regel ist strikt (`size < TINY_PT`, `backend/src/pii_redaction_backend/index/pdf.py:126`,
+  `TINY_PT = 1.0` in `index/model.py:23`). Word lässt 1 pt als kleinste Schriftgröße zu. Genau diese
+  Größe erzeugt deshalb keinen Hinweis, obwohl sie am Bildschirm unlesbar ist.
+- **Fundstelle:** `03-07-SUMMARY.md:115` (Owner-Frage aus 03-07, Antwort F1 betraf nur "unter 1 pt").
+- **Entscheidungsbedarf:** vor Phase 8 (Erkennung) oder früher, wenn Phase 4 einen Leck-Zoo-Fall
+  mit 1 pt baut.
+- **Owner-Entscheid:** OFFEN.

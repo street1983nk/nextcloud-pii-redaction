@@ -219,7 +219,7 @@ Plans:
 - [x] 03-15-PLAN.md: Ende-zu-Ende-Lauf der Hinweise, Kanarienregel für den Index
 - [x] 03-16-PLAN.md: Playwright-Raster und Vertragstor
 - [x] 03-17-PLAN.md: Push, Messauswertung, Owner-Entscheide, RESIDUAL (Checkpoint)
-- [ ] 03-18-PLAN.md: Gemeinsame UI-Abnahme (Checkpoint)
+- [x] 03-18-PLAN.md: Gemeinsame UI-Abnahme (Checkpoint)
 **Research flag**: Abbildung DOCX/ODT-Fund auf Vorschau-Kästchen (Tabellen, Silbentrennung, Felder), Verfahren über Nachher-Rendering vorbereiten (Festlegung in Phase 7), Umgang mit unsichtbaren Inhalten.
 
 ### Phase 4: Testsatz, Leck-Zoo und Eval-Harness

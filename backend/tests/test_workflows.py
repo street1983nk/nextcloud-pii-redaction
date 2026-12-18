@@ -223,14 +223,33 @@ def scanned_files() -> list[Path]:
     )
 
 
+def read_text_or_none(path: Path) -> str | None:
+    """The text of a file, or None when it is not text at all.
+
+    A build leaves real documents under ci/out (a .docx of the corpus, a .pdf), and those bytes are
+    not UTF-8. They cannot carry a workflow line either, so the scan steps over them instead of
+    dying on the first one and judging nothing.
+    """
+    try:
+        return path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
 def test_no_workflow_or_script_writes_to_a_pull_request_or_the_certificate_request() -> None:
     files = scanned_files()
     assert len(files) >= 5, "the scan found almost nothing, so it would judge nothing"
 
     findings = []
+    read = 0
     for path in files:
-        findings += gh_write_findings(path.relative_to(REPO_ROOT).as_posix(), path.read_text(encoding="utf-8"))
+        source = read_text_or_none(path)
+        if source is None:
+            continue
+        read += 1
+        findings += gh_write_findings(path.relative_to(REPO_ROOT).as_posix(), source)
 
+    assert read >= 5, "every file was skipped as binary, so the scan judged nothing"
     assert findings == []
 
 
