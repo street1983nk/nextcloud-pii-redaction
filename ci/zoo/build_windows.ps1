@@ -1,0 +1,579 @@
+<#
+.SYNOPSIS
+    The stage B producer of the leak zoo: the classes that only Word writes (plan 04-11).
+
+.DESCRIPTION
+    Runs on the producer machine only, never in CI. Every class of stage B is built
+    through the Word object model and nothing by hand: what Word really writes is the
+    point of these files, and a rebuilt XML would only prove what we believe Word
+    writes. One function per class key of ci/zoo/classes.json, named exactly like the
+    key, so a reader can go from the table to the steps without a mapping table.
+
+    The markers are read out of ci/zoo/classes.json and never stand in this file: the
+    table is the one place that carries them (T-04-04).
+
+    The script writes one JSON line per built file on stdout and computes no hash:
+    sha256, the size and the manifest fragment come from the Python side of task 2,
+    because one tool should have one purpose. Word updates itself, so the log carries
+    the build number of WINWORD.EXE, the operating system and the date; "built with
+    Word" without a build number is worth nothing six months later.
+
+    Byte equality is expressly not asked for: Word writes other rsid values, another
+    docId and new timestamps on every save. The file is frozen, its hash is frozen,
+    the recipe is frozen, and backend/tests/test_zoo_stage_b.py proves the property
+    again in every run (patterns 2 and 4 of 04-RESEARCH.md).
+
+.PARAMETER Out
+    Where the built files go. Default: the files directory of the zoo.
+
+.PARAMETER Classes
+    The class table. Default: ci/zoo/classes.json beside this script.
+
+.PARAMETER Only
+    Build only the named class keys instead of all of them.
+
+.EXAMPLE
+    powershell -NoProfile -ExecutionPolicy Bypass -File ci/zoo/build_windows.ps1
+#>
+[CmdletBinding()]
+param(
+    [string] $Out,
+    [string] $Classes,
+    [string[]] $Only
+)
+
+Set-StrictMode -Version 2.0
+$ErrorActionPreference = 'Stop'
+
+# -- Word constants, spelled out because a bare number is unreadable ------------------
+$wdFormatXMLDocument = 16
+$wdExportFormatPDF = 17
+$wdExportOptimizeForPrint = 0
+$wdExportAllDocument = 0
+$wdExportDocumentContent = 0
+$wdExportCreateHeadingBookmarks = 1
+$wdExportCreateWordBookmarks = 2
+$wdStyleHeading1 = -2
+$wdCollapseEnd = 0
+$wdSectionBreakNextPage = 2
+$wdPageBreak = 7
+$wdHeaderFooterPrimary = 1
+$wdHeaderFooterFirstPage = 2
+$wdHeaderFooterEvenPages = 3
+$msoTextOrientationHorizontal = 1
+$wdContentControlText = 1
+$xlColumnClustered = 51
+$wdStatisticPages = 2
+$wdDoNotSaveChanges = 0
+$wdPageNumberStyleLowercaseRoman = 2
+$wdPageNumberStyleArabic = 0
+$wdTypeAutoText = 2
+
+# Windows PowerShell 5.1 cannot hand an omitted argument to a COM method whose
+# parameter is typed as an object: $null arrives as VT_EMPTY and Word answers with a
+# null reference, [Type]::Missing is refused by the binder itself. A DispatchWrapper
+# around $null is the VBScript "Nothing" and is the only form this build accepts
+# (measured on 16.0.20625.20232 against seven other forms, see recipes/stage_b.md).
+$nothing = [System.Runtime.InteropServices.DispatchWrapper]::new([object] $null)
+
+$here = Split-Path -Parent $MyInvocation.MyCommand.Path
+if (-not $Out) { $Out = Join-Path $here 'files' }
+if (-not $Classes) { $Classes = Join-Path $here 'classes.json' }
+
+function Read-Markers {
+    <#  The markers of one class key, out of the table and out of no other place. #>
+    param([string] $Key)
+    $table = Get-Content -LiteralPath $Classes -Raw -Encoding UTF8 | ConvertFrom-Json
+    foreach ($entry in $table.entries) {
+        if ($entry.key -eq $Key) { return $entry.markers }
+    }
+    throw "the class table knows no key $Key"
+}
+
+function New-TextPicture {
+    <#  A PNG whose lower strip carries a text, drawn without any Word help. #>
+    param([string] $Path, [string] $Top, [string] $Bottom)
+    Add-Type -AssemblyName System.Drawing
+    $bitmap = New-Object System.Drawing.Bitmap 1400, 420
+    $canvas = [System.Drawing.Graphics]::FromImage($bitmap)
+    $canvas.Clear([System.Drawing.Color]::White)
+    $font = New-Object System.Drawing.Font 'Arial', 34, ([System.Drawing.FontStyle]::Bold)
+    $canvas.DrawString($Top, $font, [System.Drawing.Brushes]::Black, 24, 40)
+    $canvas.DrawString($Bottom, $font, [System.Drawing.Brushes]::Black, 24, 300)
+    $font.Dispose()
+    $canvas.Dispose()
+    $bitmap.Save($Path, [System.Drawing.Imaging.ImageFormat]::Png)
+    $bitmap.Dispose()
+}
+
+function Export-Pdf {
+    <#  One document as PDF with tags; Bookmarks says which outline Word shall write. #>
+    param($Document, [string] $Path, [int] $Bookmarks)
+    $Document.ExportAsFixedFormat(
+        $Path, $wdExportFormatPDF, $false, $wdExportOptimizeForPrint,
+        $wdExportAllDocument, 1, 1, $wdExportDocumentContent,
+        $true, $true, $Bookmarks, $true, $true, $false)
+}
+
+# -- one function per class key of the table ------------------------------------------
+
+function pdf_structtree {
+    <#  Z01: the canary as the alternative text of a picture and as a heading. #>
+    param($Word, [string] $Out)
+    $marker = Read-Markers 'pdf_structtree'
+    $picture = Join-Path $env:TEMP 'zoo-z01-source.png'
+    New-TextPicture -Path $picture -Top 'Zoo picture Z01' -Bottom 'no canary in these pixels'
+    $doc = $Word.Documents.Add()
+    try {
+        $doc.Content.InsertAfter($marker.heading)
+        $doc.Paragraphs.Item(1).Style = $doc.Styles.Item($wdStyleHeading1)
+        $doc.Content.InsertParagraphAfter()
+        $doc.Content.InsertAfter('Body text of the zoo file Z01.')
+        $tail = $doc.Content
+        $tail.Collapse($wdCollapseEnd)
+        $shape = $doc.InlineShapes.AddPicture($picture, $false, $true, $tail)
+        $shape.AlternativeText = $marker.alt_text
+        $shape.Title = 'Zoo picture'
+        $file = 'pdf_structtree.pdf'
+        Export-Pdf -Document $doc -Path (Join-Path $Out $file) -Bookmarks $wdExportCreateHeadingBookmarks
+    }
+    finally {
+        $doc.Close($wdDoNotSaveChanges)
+        Remove-Item -LiteralPath $picture -Force -ErrorAction SilentlyContinue
+    }
+    return @{
+        key   = 'pdf_structtree'
+        file  = $file
+        steps = @(
+            'Documents.Add',
+            'paragraph 1 carries the heading marker, Styles(wdStyleHeading1)',
+            'InlineShapes.AddPicture of a self drawn PNG, AlternativeText carries the alt marker',
+            'ExportAsFixedFormat(wdExportFormatPDF, DocStructureTags, CreateBookmarks=wdExportCreateHeadingBookmarks)'
+        )
+    }
+}
+
+function pdf_named_dests {
+    <#  Z04: a Word bookmark whose name carries the canary, plus a cross reference. #>
+    param($Word, [string] $Out)
+    $marker = Read-Markers 'pdf_named_dests'
+    $doc = $Word.Documents.Add()
+    try {
+        $doc.Content.InsertAfter('target paragraph of the zoo file Z04')
+        $doc.Content.InsertParagraphAfter()
+        $doc.Content.InsertAfter('a cross reference stands here')
+        [void] $doc.Bookmarks.Add($marker.dest_name, $doc.Paragraphs.Item(1).Range)
+        [void] $doc.Hyperlinks.Add($doc.Paragraphs.Item(2).Range, '', $marker.dest_name, 'jump to the target')
+        $file = 'pdf_named_dests.pdf'
+        Export-Pdf -Document $doc -Path (Join-Path $Out $file) -Bookmarks $wdExportCreateWordBookmarks
+    }
+    finally { $doc.Close($wdDoNotSaveChanges) }
+    return @{
+        key   = 'pdf_named_dests'
+        file  = $file
+        steps = @(
+            'Documents.Add',
+            'Bookmarks.Add with the canary as the bookmark name',
+            'Hyperlinks.Add as a cross reference to that bookmark',
+            'ExportAsFixedFormat(CreateBookmarks=wdExportCreateWordBookmarks, DocStructureTags)'
+        )
+    }
+}
+
+function pdf_page_labels {
+    <#  Z03: two sections, roman then arabic. The canary cannot reach the label. #>
+    param($Word, [string] $Out)
+    $doc = $Word.Documents.Add()
+    try {
+        $doc.Content.InsertAfter('front matter page')
+        $tail = $doc.Content
+        $tail.Collapse($wdCollapseEnd)
+        $tail.InsertBreak($wdSectionBreakNextPage)
+        $doc.Content.InsertAfter('main matter page')
+        $front = $doc.Sections.Item(1).Footers.Item($wdHeaderFooterPrimary)
+        [void] $front.PageNumbers.Add(1, $true)
+        $front.PageNumbers.NumberStyle = $wdPageNumberStyleLowercaseRoman
+        $main = $doc.Sections.Item(2).Footers.Item($wdHeaderFooterPrimary)
+        $main.PageNumbers.RestartNumberingAtSection = $true
+        [void] $main.PageNumbers.Add(1, $true)
+        $main.PageNumbers.NumberStyle = $wdPageNumberStyleArabic
+        $file = 'pdf_page_labels.pdf'
+        Export-Pdf -Document $doc -Path (Join-Path $Out $file) -Bookmarks $wdExportCreateHeadingBookmarks
+    }
+    finally { $doc.Close($wdDoNotSaveChanges) }
+    return @{
+        key   = 'pdf_page_labels'
+        file  = $file
+        steps = @(
+            'Documents.Add, section break, roman numbering in section 1 and arabic in section 2',
+            'ExportAsFixedFormat(DocStructureTags)',
+            'limit: the export writes no /PageLabels at all, so no canary can stand in a label prefix'
+        )
+    }
+}
+
+function docx_cropped_image {
+    <#  Z07: the canary stands in the cut away margin of the embedded picture. #>
+    param($Word, [string] $Out)
+    $marker = Read-Markers 'docx_cropped_image'
+    $picture = Join-Path $env:TEMP 'zoo-z07-source.png'
+    New-TextPicture -Path $picture -Top 'Zoo picture Z07' -Bottom $marker.cropped_margin
+    $doc = $Word.Documents.Add()
+    try {
+        $doc.Content.InsertAfter('Zoo file Z07: the picture below is cropped.')
+        $tail = $doc.Content
+        $tail.Collapse($wdCollapseEnd)
+        $shape = $doc.InlineShapes.AddPicture($picture, $false, $true, $tail)
+        $shape.PictureFormat.CropBottom = $shape.Height * 0.45
+        $file = 'docx_cropped_image.docx'
+        $doc.SaveAs2((Join-Path $Out $file), $wdFormatXMLDocument)
+    }
+    finally {
+        $doc.Close($wdDoNotSaveChanges)
+        Remove-Item -LiteralPath $picture -Force -ErrorAction SilentlyContinue
+    }
+    return @{
+        key   = 'docx_cropped_image'
+        file  = $file
+        steps = @(
+            'a PNG of 1400x420 pixels, the canary drawn into the lower strip, no Word help',
+            'InlineShapes.AddPicture, PictureFormat.CropBottom = 45 percent of the height',
+            'SaveAs2(wdFormatXMLDocument): word/media/image1.png keeps every pixel'
+        )
+    }
+}
+
+function docx_textbox_fallback {
+    <#  Z10: mc:Choice and mc:Fallback, one canary as the text and one as the alt text. #>
+    param($Word, [string] $Out)
+    $marker = Read-Markers 'docx_textbox_fallback'
+    $doc = $Word.Documents.Add()
+    try {
+        $doc.Content.InsertAfter('Zoo file Z10.')
+        $box = $doc.Shapes.AddTextbox($msoTextOrientationHorizontal, 80, 80, 320, 90)
+        $box.TextFrame.TextRange.Text = $marker.fallback
+        $box.AlternativeText = $marker.choice
+        $file = 'docx_textbox_fallback.docx'
+        $doc.SaveAs2((Join-Path $Out $file), $wdFormatXMLDocument)
+    }
+    finally { $doc.Close($wdDoNotSaveChanges) }
+    return @{
+        key   = 'docx_textbox_fallback'
+        file  = $file
+        steps = @(
+            'Shapes.AddTextbox, TextFrame.TextRange.Text carries the fallback marker',
+            'Shape.AlternativeText carries the choice marker',
+            'SaveAs2: Word writes mc:AlternateContent with a wps branch and a VML branch',
+            'limit: Word mirrors text and alt text into both branches, so neither marker is branch exclusive'
+        )
+    }
+}
+
+function docx_smartart {
+    <#  Z11: the canary in the diagram data and in the drawing cache. #>
+    param($Word, [string] $Out)
+    $marker = Read-Markers 'docx_smartart'
+    $doc = $Word.Documents.Add()
+    try {
+        $doc.Content.InsertAfter('Zoo file Z11.')
+        $layout = $Word.SmartArtLayouts.Item(1)
+        $art = $doc.Shapes.AddSmartArt($layout, 80, 80, 320, 220)
+        $nodes = $art.SmartArt.AllNodes
+        $nodes.Item(1).TextFrame2.TextRange.Text = $marker.diagram_data
+        $nodes.Item(2).TextFrame2.TextRange.Text = $marker.diagram_drawing
+        $file = 'docx_smartart.docx'
+        $doc.SaveAs2((Join-Path $Out $file), $wdFormatXMLDocument)
+    }
+    finally { $doc.Close($wdDoNotSaveChanges) }
+    return @{
+        key   = 'docx_smartart'
+        file  = $file
+        steps = @(
+            'Shapes.AddSmartArt with SmartArtLayouts(1)',
+            'AllNodes(1) carries the data marker, AllNodes(2) the drawing marker',
+            'SaveAs2: word/diagrams/data1.xml and word/diagrams/drawing1.xml both carry both markers'
+        )
+    }
+}
+
+function docx_chart_cache {
+    <#  Z12: the canary as a category name and a second one in the embedded workbook. #>
+    param($Word, [string] $Out)
+    $marker = Read-Markers 'docx_chart_cache'
+    $doc = $Word.Documents.Add()
+    try {
+        $doc.Content.InsertAfter('Zoo file Z12.')
+        $shape = $doc.Shapes.AddChart2(-1, $xlColumnClustered, 80, 80, 320, 220)
+        $chart = $shape.Chart
+        $chart.ChartData.Activate()
+        $book = $chart.ChartData.Workbook
+        $sheet = $book.Worksheets.Item(1)
+        $sheet.Range('A2').Value2 = $marker.chart_xml
+        $sheet.Range('F20').Value2 = $marker.embedded_xlsx
+        $chart.Refresh()
+        $book.Application.Quit()
+        $file = 'docx_chart_cache.docx'
+        $doc.SaveAs2((Join-Path $Out $file), $wdFormatXMLDocument)
+    }
+    finally { $doc.Close($wdDoNotSaveChanges) }
+    return @{
+        key   = 'docx_chart_cache'
+        file  = $file
+        steps = @(
+            'Shapes.AddChart2(xlColumnClustered), ChartData.Activate opens the worksheet in Excel',
+            'cell A2 carries the chart marker and becomes a category name in the cached chart',
+            'cell F20 carries the workbook marker and stands outside the chart range',
+            'Chart.Refresh, Excel quits, SaveAs2: word/charts/chart1.xml and word/embeddings/*.xlsx'
+        )
+    }
+}
+
+function docx_data_binding {
+    <#  Z13: a content control bound to a custom XML part. #>
+    param($Word, [string] $Out)
+    $marker = Read-Markers 'docx_data_binding'
+    $doc = $Word.Documents.Add()
+    try {
+        $doc.Content.InsertAfter('Zoo file Z13.')
+        $part = $doc.CustomXMLParts.Add("<zoo xmlns='urn:pii-zoo:z13'><leak>" + $marker.custom_xml + '</leak></zoo>')
+        $tail = $doc.Content
+        $tail.Collapse($wdCollapseEnd)
+        $control = $doc.ContentControls.Add($wdContentControlText, $tail)
+        $control.Title = $marker.bound_control
+        $control.Tag = 'zoo-z13'
+        [void] $control.XMLMapping.SetMapping('/ns0:zoo[1]/ns0:leak[1]', "xmlns:ns0='urn:pii-zoo:z13'", $part)
+        if (-not $control.XMLMapping.IsMapped) { throw 'the content control is not bound to the custom XML part' }
+        $file = 'docx_data_binding.docx'
+        $doc.SaveAs2((Join-Path $Out $file), $wdFormatXMLDocument)
+    }
+    finally { $doc.Close($wdDoNotSaveChanges) }
+    return @{
+        key   = 'docx_data_binding'
+        file  = $file
+        steps = @(
+            'CustomXMLParts.Add with the custom xml marker in the element leak',
+            'ContentControls.Add(wdContentControlText), Title carries the control marker',
+            'XMLMapping.SetMapping binds the control to /zoo/leak, IsMapped is read back',
+            'SaveAs2: customXml/item1.xml carries the data, word/document.xml the cached copy and the title'
+        )
+    }
+}
+
+function docx_glossary {
+    <#  Z14: the canary as the placeholder text of a content control, kept in the glossary. #>
+    param($Word, [string] $Out)
+    $marker = Read-Markers 'docx_glossary'
+    $doc = $Word.Documents.Add()
+    try {
+        $doc.Content.InsertAfter('Zoo file Z14.')
+        $tail = $doc.Content
+        $tail.Collapse($wdCollapseEnd)
+        $control = $doc.ContentControls.Add($wdContentControlText, $tail)
+        [void] [System.__ComObject].InvokeMember(
+            'SetPlaceholderText', 'InvokeMethod', $null, $control, @($nothing, $nothing, $marker.glossary))
+        $file = 'docx_glossary.docx'
+        $doc.SaveAs2((Join-Path $Out $file), $wdFormatXMLDocument)
+    }
+    finally { $doc.Close($wdDoNotSaveChanges) }
+    return @{
+        key   = 'docx_glossary'
+        file  = $file
+        steps = @(
+            'ContentControls.Add(wdContentControlText)',
+            'SetPlaceholderText(Nothing, Nothing, canary) through InvokeMember with a DispatchWrapper',
+            'SaveAs2: Word keeps the placeholder as a docPart in word/glossary/document.xml'
+        )
+    }
+}
+
+function docx_header_variants {
+    <#  Z15: first page, odd and even pages, three headers with three canaries. #>
+    param($Word, [string] $Out)
+    $marker = Read-Markers 'docx_header_variants'
+    $doc = $Word.Documents.Add()
+    try {
+        $doc.Content.InsertAfter('page one of the zoo file Z15')
+        foreach ($text in 'page two of the zoo file Z15', 'page three of the zoo file Z15') {
+            $tail = $doc.Content
+            $tail.Collapse($wdCollapseEnd)
+            $tail.InsertBreak($wdPageBreak)
+            $doc.Content.InsertAfter($text)
+        }
+        $doc.PageSetup.DifferentFirstPageHeaderFooter = -1
+        $doc.PageSetup.OddAndEvenPagesHeaderFooter = -1
+        $section = $doc.Sections.Item(1)
+        $section.Headers.Item($wdHeaderFooterFirstPage).Range.Text = $marker.header_first
+        $section.Headers.Item($wdHeaderFooterPrimary).Range.Text = $marker.header_odd
+        $section.Headers.Item($wdHeaderFooterEvenPages).Range.Text = $marker.header_even
+        $pages = $doc.ComputeStatistics($wdStatisticPages)
+        if ($pages -lt 3) { throw "the file needs three pages for three headers, it has $pages" }
+        $file = 'docx_header_variants.docx'
+        $doc.SaveAs2((Join-Path $Out $file), $wdFormatXMLDocument)
+    }
+    finally { $doc.Close($wdDoNotSaveChanges) }
+    return @{
+        key   = 'docx_header_variants'
+        file  = $file
+        steps = @(
+            'three pages through two page breaks, pages read back with ComputeStatistics',
+            'PageSetup.DifferentFirstPageHeaderFooter and OddAndEvenPagesHeaderFooter both true',
+            'Headers(wdHeaderFooterFirstPage|Primary|EvenPages) carry their own canary each',
+            'SaveAs2: word/header1.xml, header2.xml and header3.xml'
+        )
+    }
+}
+
+function docx_properties {
+    <#  Z17 docx: author, title and keywords carry the canary. #>
+    param($Word, [string] $Out)
+    $marker = Read-Markers 'docx_properties'
+    $doc = $Word.Documents.Add()
+    try {
+        $doc.Content.InsertAfter('Zoo file Z17 docx.')
+        $built = $doc.BuiltInDocumentProperties
+        $pairs = @(@('Author', $marker.core_creator), @('Title', $marker.core_title), @('Keywords', $marker.keywords))
+        foreach ($pair in $pairs) {
+            $property = [System.__ComObject].InvokeMember('Item', 'GetProperty', $null, $built, $pair[0])
+            [void] [System.__ComObject].InvokeMember('Value', 'SetProperty', $null, $property, $pair[1])
+        }
+        $custom = $doc.CustomDocumentProperties
+        [void] [System.__ComObject].InvokeMember('Add', 'InvokeMethod', $null, $custom, @('ZooClass', $false, 4, 'Z17'))
+        $file = 'docx_properties.docx'
+        $doc.SaveAs2((Join-Path $Out $file), $wdFormatXMLDocument)
+    }
+    finally { $doc.Close($wdDoNotSaveChanges) }
+    return @{
+        key   = 'docx_properties'
+        file  = $file
+        steps = @(
+            'BuiltInDocumentProperties Author, Title and Keywords through InvokeMember',
+            'CustomDocumentProperties.Add writes docProps/custom.xml, its value names the class and no canary',
+            'SaveAs2: docProps/core.xml carries all three markers'
+        )
+    }
+}
+
+function neutral_stage_b {
+    <#  The counter check of this stage: the same build, no leak class, no canary. #>
+    param($Word, [string] $Out)
+    $sentinel = 'ZOONEUTRALSTAGEB'
+    $doc = $Word.Documents.Add()
+    try {
+        # The sentinel stands as a heading, because the body text of a Word PDF is not
+        # findable in the clear: Word embeds subset fonts with their own encoding and the
+        # content stream carries glyph numbers. As a heading it becomes the title of an
+        # outline entry and the raw stream pass can read it (measured, see the recipe).
+        $doc.Content.InsertAfter($sentinel)
+        $doc.Paragraphs.Item(1).Style = $doc.Styles.Item($wdStyleHeading1)
+        $doc.Content.InsertParagraphAfter()
+        $doc.Content.InsertAfter('Neutral stage B file, no leak class and no canary.')
+        # The PDF first: a counter check for the PDF classes must exist even when the
+        # DOCX half cannot be written (see the note on the save hang in the recipe).
+        Export-Pdf -Document $doc -Path (Join-Path $Out 'stage_b_neutral.pdf') -Bookmarks $wdExportCreateHeadingBookmarks
+        $doc.SaveAs2((Join-Path $Out 'stage_b_neutral.docx'), $wdFormatXMLDocument)
+    }
+    finally { $doc.Close($wdDoNotSaveChanges) }
+    return @{
+        key   = 'stage_b_neutral'
+        file  = 'stage_b_neutral.docx and stage_b_neutral.pdf'
+        steps = @(
+            "a plain paragraph with the sentinel $sentinel and no canary at all",
+            'SaveAs2(wdFormatXMLDocument) and ExportAsFixedFormat(DocStructureTags)',
+            'the sentinel proves the file is really built, the classes of stage B find nothing in it'
+        )
+    }
+}
+
+# -- the run ---------------------------------------------------------------------------
+
+$order = @(
+    'pdf_structtree', 'pdf_page_labels', 'pdf_named_dests', 'docx_cropped_image',
+    'docx_textbox_fallback', 'docx_smartart', 'docx_chart_cache', 'docx_data_binding',
+    'docx_glossary', 'docx_header_variants', 'docx_properties', 'neutral_stage_b'
+)
+# A caller on a POSIX shell hands "-Only a,b,c" over as one string, a caller in
+# PowerShell as an array: both forms end up as the same list of keys here.
+if ($Only) {
+    $wanted = @($Only | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    $unknown = @($wanted | Where-Object { $order -notcontains $_ })
+    if ($unknown) { throw ('the table knows no class ' + ($unknown -join ', ')) }
+    $order = @($order | Where-Object { $wanted -contains $_ })
+}
+
+if (-not (Test-Path -LiteralPath $Out)) { New-Item -ItemType Directory -Path $Out | Out-Null }
+
+$winword = Join-Path $env:ProgramFiles 'Microsoft Office\root\Office16\WINWORD.EXE'
+if (-not (Test-Path -LiteralPath $winword)) { throw "WINWORD.EXE not found at $winword" }
+$build = (Get-Item -LiteralPath $winword).VersionInfo.ProductVersion
+$system = (Get-CimInstance Win32_OperatingSystem).Caption + ' ' + [System.Environment]::OSVersion.Version.ToString()
+$day = (Get-Date).ToString('yyyy-MM-dd')
+$before = @(Get-Process -Name WINWORD, EXCEL -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+
+$word = New-Object -ComObject Word.Application
+$word.Visible = $false
+$word.DisplayAlerts = 0
+# Marker hygiene: no spell check, no grammar check and no autocorrect may touch a
+# marker, and nothing may be autoformatted into something else (pitfall 3). These
+# options live in the user profile, so the old values are read back first and put
+# back in the end: a build must not leave the machine of the owner changed.
+$switches = @(
+    'CheckSpellingAsYouType', 'CheckGrammarAsYouType', 'SuggestSpellingCorrections',
+    'AutoFormatAsYouTypeReplaceQuotes', 'AutoFormatAsYouTypeReplaceSymbols',
+    'AutoFormatAsYouTypeReplaceOrdinals', 'AutoFormatAsYouTypeReplaceFractions',
+    'AutoFormatAsYouTypeReplacePlainTextEmphasis', 'AutoFormatAsYouTypeReplaceHyperlinks',
+    'AutoFormatAsYouTypeFormatListItemBeginning', 'AutoFormatAsYouTypeDefineStyles',
+    'AutoFormatAsYouTypeApplyHeadings', 'AutoFormatAsYouTypeApplyBulletedLists',
+    'AutoFormatAsYouTypeApplyNumberedLists'
+)
+$saved = @{}
+foreach ($switch in $switches) {
+    try {
+        $saved[$switch] = $word.Options.$switch
+        $word.Options.$switch = $false
+    }
+    catch {
+        Write-Output ("{""key"":""options"",""status"":""unknown"",""name"":""" + $switch + """}")
+    }
+}
+$savedReplaceText = $word.AutoCorrect.ReplaceText
+$word.AutoCorrect.ReplaceText = $false
+
+try {
+    foreach ($key in $order) {
+        $record = $null
+        try {
+            $record = & $key -Word $word -Out $Out
+            $record['status'] = 'built'
+        }
+        catch {
+            $record = @{ key = $key; file = ''; steps = @(); status = 'failed'; reason = $_.Exception.Message }
+        }
+        $record['tool'] = 'Microsoft Word'
+        $record['version'] = $build
+        $record['os'] = $system
+        $record['built'] = $day
+        $record['recipe'] = 'recipes/stage_b.md'
+        Write-Output ($record | ConvertTo-Json -Compress -Depth 4)
+    }
+}
+finally {
+    foreach ($switch in $saved.Keys) {
+        try { $word.Options.$switch = $saved[$switch] } catch { }
+    }
+    try { $word.AutoCorrect.ReplaceText = $savedReplaceText } catch { }
+    $word.Quit()
+    [void] [System.Runtime.InteropServices.Marshal]::ReleaseComObject($word)
+    Remove-Variable word
+    [GC]::Collect()
+    [GC]::WaitForPendingFinalizers()
+    Start-Sleep -Seconds 3
+    # A hidden instance left standing is a finding, not a detail: it keeps a lock on
+    # the built file and the next run would read a half written package.
+    $after = @(Get-Process -Name WINWORD, EXCEL -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Id })
+    foreach ($leftover in $after) {
+        Write-Output ("{""key"":""cleanup"",""status"":""leftover"",""process"":""" + $leftover.ProcessName + """,""id"":" + $leftover.Id + "}")
+        Stop-Process -Id $leftover.Id -Force -ErrorAction SilentlyContinue
+    }
+    Get-ChildItem -LiteralPath $env:TEMP -Filter 'zoo-z*-source.png' -ErrorAction SilentlyContinue |
+        Remove-Item -Force -ErrorAction SilentlyContinue
+}

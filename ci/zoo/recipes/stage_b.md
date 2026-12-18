@@ -1,0 +1,304 @@
+# Rezepte der Stufe B: die Klassen, die nur Word schreibt
+
+Erzeuger: `ci/zoo/build_windows.ps1` (Plan 04-11). Jede Klasse hat unten Werkzeug,
+Schritte, Nachweiskanal, Grenzen und die Ursache in der Wirklichkeit. Die Marker
+stehen ausschliesslich in `ci/zoo/classes.json`; weder dieses Rezept noch der
+Erzeuger nennt einen Kanarienwert (T-04-04).
+
+## Warum Build-Nummer, Betriebssystem und Datum zu jeder Datei gehoeren
+
+Microsoft 365 aktualisiert sich selbst. "Mit Word erzeugt" ist ohne Build-Nummer in
+sechs Monaten eine wertlose Angabe: niemand kann dann noch sagen, welche Fassung
+welches XML geschrieben hat, und ein veraendertes Verhalten faellt nicht auf, sondern
+sieht aus wie ein Fehler im Pruefer. Jeder Eintrag in `manifest.stage_b.json` traegt
+deshalb `origin.version` (ProductVersion von `WINWORD.EXE`), `origin.os`,
+`origin.built` und `origin.recipe`, dazu `sha256` und `bytes`.
+
+Dieser Satz Dateien wurde einmalig erzeugt:
+
+| Angabe | Wert |
+|---|---|
+| Werkzeug | Microsoft Word, Build **16.0.20625.20232** |
+| Betriebssystem | Microsoft Windows 11 Pro 10.0.26200.0 |
+| Datum | 2026-12-18 |
+| Erzeuger | `ci/zoo/build_windows.ps1` (Windows PowerShell 5.1, COM) |
+
+## Keine Byte-Gleichheit, sondern Klassennachweis
+
+Word schreibt bei jedem Speichern andere `rsid`-Werte, eine andere `docId` und neue
+Zeitstempel. Eine byteweise Wiederholung ist ausgeschlossen und wird auch nicht
+verlangt. Versionierung heisst hier: die Datei liegt fest, ihr Hash liegt fest, das
+Rezept liegt fest, und `backend/tests/test_zoo_stage_b.py` beweist bei jedem Lauf
+erneut die Eigenschaft, fuer die die Datei da ist.
+
+## Gegenkontrolle derselben Bauart
+
+`files/stage_b_neutral.docx` und `files/stage_b_neutral.pdf` entstehen im selben Lauf,
+mit demselben Word, ohne jede Leckklasse und ohne jeden Kanarienwert. Sie tragen
+stattdessen die Textmarke `ZOONEUTRALSTAGEB` im sichtbaren Text: damit belegt die
+Gegenkontrolle zugleich, dass die Datei wirklich gebaut ist und wirklich gelesen
+wird, statt nur "nichts gefunden" zu melden (Owner-Regel, kein Happy Path). Die
+Manifestschluessel `neutral_pdf`, `neutral_docx` und `neutral_odt` gehoeren zu Plan
+04-10 (LibreOffice, Stufe A) und werden hier bewusst **nicht** belegt; die beiden
+Dateien dieser Stufe stehen nur im Test dieses Plans und sind dort mit sha256
+festgenagelt.
+
+## Der Abbruch dieses Laufs: Word speichert kein DOCX mehr
+
+Mitten in der Herstellung hat Word auf diesem Rechner aufgehoert, DOCX-Dateien zu
+speichern. Gemessen, nicht vermutet:
+
+| Messung | Ergebnis |
+|---|---|
+| `Documents.Add` plus reiner Text plus `SaveAs2` | gespeichert in unter einer Sekunde (08:17) |
+| dasselbe mit einem eingefuegten Bild (40 x 20 Pixel, weiss) | `SaveAs2` kehrt nicht zurueck, Abbruch nach 90 s |
+| dasselbe mit einem Textfeld, einem Inhaltssteuerelement oder SmartArt | `SaveAs2` kehrt nicht zurueck |
+| `ExportAsFixedFormat` derselben Dokumente nach PDF | funktioniert weiterhin, auch mit Bild |
+| derselbe Ablauf eine Stunde frueher (07:14 bis 07:28) | alle elf Dokumente wurden gespeichert |
+
+Ausgeschlossen durch Einzelmessung: haengende Zweitinstanzen (der Fehler tritt auch bei
+null laufenden Word-Prozessen auf), die Wiederherstellungsautomatik
+(`Options.SaveInterval = 0` aendert nichts), der aktive Drucker (Wechsel auf einen
+anderen Drucker aendert nichts), die geaenderten Word-Optionen (zurueckgesetzt, aendert
+nichts), eine Sperre auf `Normal.dotm` oder den `.acl`-Dateien (Zeitstempel aus 2025,
+unberuehrt), ein verstecktes Dialogfenster (Fensterliste des Prozesses enthaelt keines,
+auch nicht mit `Visible = $true`), der Office-Hilfsprozess `ai.exe` (beenden aendert
+nichts) und ein haengender Defender (Dienst und Signaturen in Ordnung).
+
+Wahrscheinlichste Ursache: in dieser Sitzung mussten haengende Word-Instanzen mehrfach
+hart beendet werden, und danach bleibt in Office eine Komponente in einem Zustand, den
+erst ein Neustart aufloest. Der Zustand gehoert zum Rechner, nicht zu diesem Skript:
+derselbe Erzeuger hat eine Stunde vorher jede Klasse geschrieben.
+
+Folge fuer diesen Satz: ausgeliefert sind die beiden PDF-Klassen Z01 und Z04 und die
+Gegenkontrolle `stage_b_neutral.pdf`. Die acht DOCX-Klassen und
+`stage_b_neutral.docx` fehlen in `manifest.stage_b.json` und bleiben in
+`check_manifest.py --strict` offen. Der Erzeuger ist vollstaendig und jede dieser
+Klassen ist mit genau diesen Schritten schon einmal gebaut und durch ihren Kanal
+belegt worden (die Messwerte stehen unten je Klasse); fuer die Auslieferung fehlt nur
+ein Lauf auf einem Rechner, dessen Word wieder speichert.
+
+## Markerhygiene
+
+Vor dem ersten Dokument schaltet der Erzeuger Rechtschreibpruefung, Grammatikpruefung
+und AutoFormat-waehrend-der-Eingabe aus und setzt `AutoCorrect.ReplaceText` auf
+falsch. Diese Schalter liegen im Benutzerprofil, deshalb liest der Erzeuger die alten
+Werte vorher aus und stellt sie am Ende wieder her. Die Marker enthalten weder
+Leerzeichen noch Trennstellen; zerlegt Word sie dennoch ueber Laufgrenzen, meldet
+`probe` das als `split_runs`, und die Datei bleibt gueltig (Fallgrube 3).
+
+## Eine Eigenart von Windows PowerShell 5.1, die dieses Rezept erklaeren muss
+
+`ContentControl.SetPlaceholderText(BuildingBlock, Range, Text)` hat drei optionale
+Parameter vom Typ Objekt. Windows PowerShell 5.1 kann einen ausgelassenen Parameter
+dieser Art nicht uebergeben. Gemessen am Build 16.0.20625.20232 wurden acht Formen:
+
+| Form | Antwort |
+|---|---|
+| `$cc.SetPlaceholderText($null, $null, $text)` | Nullverweis aus Word |
+| `$cc.SetPlaceholderText([Reflection.Missing]::Value, ...)` | PowerShell lehnt die Umwandlung ab |
+| `$cc.SetPlaceholderText([DBNull]::Value, ...)` | PowerShell lehnt die Umwandlung ab |
+| `InvokeMember` mit `Missing`, mit `$null`, mit Namen `Text`, mit `OptionalParamBinding` | jeweils `DISP_E_TYPEMISMATCH` |
+| `$cc.SetPlaceholderText($bausteinObjekt)` | PowerShell kann `__ComObject` nicht als Objekt uebergeben |
+| VBScript `cc.SetPlaceholderText , , text` | `Typenkonflikt` |
+| VBScript `cc.SetPlaceholderText Nothing, Nothing, text` | **funktioniert** |
+| PowerShell `InvokeMember` mit `DispatchWrapper($null)` als Nothing | **funktioniert** |
+
+Der Erzeuger benutzt deshalb `[System.Runtime.InteropServices.DispatchWrapper]::new([object]$null)`
+als Nothing. Kein Handgriff in der Oberflaeche und kein nachgebautes XML.
+
+---
+
+## Z01 `pdf_structtree`: Strukturbaum
+
+- **Werkzeug:** Word, `ExportAsFixedFormat` mit `DocStructureTags`.
+- **Schritte:** Absatz 1 traegt den Marker `heading` und bekommt `Styles(wdStyleHeading1)`;
+  ein selbst gezeichnetes PNG wird als `InlineShape` eingefuegt, sein
+  `AlternativeText` traegt den Marker `alt_text`; Export als PDF mit
+  `CreateBookmarks = wdExportCreateHeadingBookmarks` und `DocStructureTags = true`.
+- **Nachweis:** `pdf_structure` findet `alt_text` unter `struct_alt` (Word schreibt
+  Titel und Beschreibung des Bildes zusammen in `/Alt`); `pdf_raw_stream` findet
+  `heading` im Rohbestand, weil Word die Ueberschrift als `/Title` des Lesezeichens
+  schreibt.
+- **Grenze, gemessen:** der Fliesstext einer Word-PDF ist **nicht** im Klartext
+  auffindbar. Word bettet Teilschriften mit eigener Kodierung ein, der Inhaltsstrom
+  traegt Glyphennummern (`<0001000200020003>` statt Buchstaben). Ohne die
+  Ueberschriften-Lesezeichen bleibt der Marker `heading` in beiden Kanaelen dieser
+  Klasse unauffindbar (erster Lauf mit `CreateBookmarks = 0`: `missing ['heading']`).
+  `/ActualText`, `/T` und `/E` schreibt dieser Build fuer Ueberschriften nicht.
+- **Ursache in der Wirklichkeit:** Alternativtexte und die Lesezeichenstruktur einer
+  getaggten PDF ueberleben jede Schwaerzung, die nur den sichtbaren Text anfasst.
+
+## Z03 `pdf_page_labels`: Seitenlabels
+
+- **Werkzeug:** Word, zwei Abschnitte mit roemischer und arabischer Nummerierung.
+- **Schritte:** Abschnittswechsel, `Footers(wdHeaderFooterPrimary).PageNumbers.Add`,
+  `NumberStyle = wdPageNumberStyleLowercaseRoman` im ersten und
+  `wdPageNumberStyleArabic` im zweiten Abschnitt, Export als getaggte PDF.
+- **Grenze, gemessen und entscheidend:** dieser Word-Build schreibt **ueberhaupt kein**
+  `/PageLabels` in die PDF. Der Katalog der erzeugten Datei traegt nur `/Lang`,
+  `/MarkInfo`, `/Metadata`, `/Pages`, `/StructTreeRoot`, `/Type` und
+  `/ViewerPreferences`. Die von pypdf gemeldeten Labels `['1', '2']` sind der
+  rechnerische Ersatz der Bibliothek, kein Inhalt der Datei. Ein Label-Praefix mit
+  freiem Text kennt die Oberflaeche von Word ohnehin nicht: waehlbar sind nur
+  Zahlenformate und eine Kapitelnummer.
+- **Folge:** die Klasse wird **nicht** erfunden. Sie bleibt in
+  `manifest.stage_b.json` offen und geht als Befund in das Risikoregister
+  (Plan 04-21). Den Marker als Fliesstext einzufuegen, damit der Rohkanal ihn findet,
+  waere ein Scheinnachweis und ist unterlassen. Geeignete Werkzeuge waeren Adobe
+  Acrobat (Plan 04-15) oder qpdf (Stufe A).
+
+## Z04 `pdf_named_dests`: benannte Ziele
+
+- **Werkzeug:** Word, Textmarke und Querverweis, Export mit
+  `CreateBookmarks = wdExportCreateWordBookmarks`.
+- **Schritte:** `Bookmarks.Add` mit dem Marker als Textmarkenname,
+  `Hyperlinks.Add` als Querverweis darauf, Export als getaggte PDF.
+- **Nachweis:** `pdf_raw_stream` findet `dest_name` im Klartext, als
+  `17 0 obj <</Title(...)/Parent 16 0 R/Dest[ 3 0 R/XYZ ...]>>`.
+- **Grenze, gemessen:** Word schreibt **keinen Namensbaum**. Es entsteht `/Outlines`
+  mit direkten Zielen, nicht `/Names` mit `/Dests`. Der Kanal `pdf_structure` mit
+  dem Ziel `names_dests` findet deshalb nichts (pypdf `named_destinations` ist leer),
+  und der Nachweis laeuft ueber den zweiten Kanal der Klasse. Das ist ein Befund fuer
+  Phase 5: wer benannte Ziele nur im Namensbaum sucht, uebersieht die Word-Variante
+  vollstaendig.
+- **Ursache in der Wirklichkeit:** Textmarkennamen tragen in Behoerdenvorlagen oft
+  Aktenzeichen oder Namen, und sie landen unveraendert in der PDF.
+
+## Z07 `docx_cropped_image`: beschnittenes Bild
+
+- **Werkzeug:** Word, `InlineShapes.AddPicture` und `PictureFormat.CropBottom`.
+- **Schritte:** ein PNG von 1400 x 420 Pixeln wird mit `System.Drawing` gezeichnet,
+  der Marker steht im unteren Streifen; Word fuegt es ein und schneidet 45 Prozent der
+  Hoehe unten ab. `word/media/image1.png` enthaelt danach jedes Pixel, auch das
+  abgeschnittene.
+- **Nachweis:** `embedded_image_ocr` auf `word/media/image1.png`.
+- **Grenze dieses Rechners und der CI:** Tesseract liegt hier unter
+  `C:\Program Files\Tesseract-OCR` (5.4.0), steht nicht im Suchpfad und hat nur
+  `eng` und `osd`, nicht `deu`. Der Kanal verlangt `deu+eng` und verweigert deshalb
+  das Urteil. Das Abbild von `ubuntu-24.04` auf GitHub bringt Tesseract gar nicht mit
+  (am 18.12.2026 im Readme des Runner-Abbilds geprueft). Die Datei liegt gebaut und
+  mit sha256 festgenagelt im Baum, ist aber **nicht** in `manifest.stage_b.json`
+  eingetragen: ein Eintrag wuerde
+  `tests/test_zoo_class_proof.py::test_every_delivered_entry_proves_its_class_through_its_own_channels`
+  rot machen, weil dieser Test `refused == ()` verlangt. Der Eintrag gehoert
+  nachgezogen, sobald `tesseract-ocr` samt `tesseract-ocr-deu` in der Pruefstufe
+  steht (Plan 04-18) oder der Eintragstest Verweigerungen als Containerfall behandelt.
+- **Ursache in der Wirklichkeit:** Zuschneiden in Word loescht keine Pixel. Wer eine
+  Adresse aus einem Scan "wegschneidet", liefert sie im Paket vollstaendig mit.
+
+## Z10 `docx_textbox_fallback`: Textfeld-Fallback
+
+- **Werkzeug:** Word, `Shapes.AddTextbox`.
+- **Schritte:** der Text des Feldes traegt den Marker `fallback`, der
+  `AlternativeText` der Form traegt den Marker `choice`.
+- **Nachweis:** `zip_member_raw` auf `word/document.xml`.
+- **Grenze, gemessen:** Word spiegelt beides in **beide** Zweige von
+  `mc:AlternateContent`: der `mc:Choice`-Zweig (wps) und der `mc:Fallback`-Zweig
+  (VML, `v:shape ... alt="..."`) tragen jeweils Text und Alternativtext. Zwei
+  zweigexklusive Kanarien sind ueber COM nicht erreichbar; der Plan verlangt
+  "verschiedene Kanarien", und verschieden sind sie, nur nicht trennbar nach Zweig.
+  Im Fallback steht zusaetzlich `o:gfxdata`, eine base64-kodierte Kopie der Form:
+  dort findet eine Rohsuche nichts, was ein eigener Befund fuer Phase 5 ist.
+- **Zweite Grenze, die dieses Laufs:** nicht ausgeliefert, weil Word das Speichern
+  eingestellt hat (siehe "Der Abbruch dieses Laufs"); der Nachweis oben stammt von der
+  um 07:15 gebauten Datei, `probe` fand `choice` und `fallback` in `word/document.xml`.
+- **Ursache in der Wirklichkeit:** ein Schwaerzer, der nur den modernen Zweig
+  bearbeitet, laesst die Kopie im Fallback stehen, und alte Leser zeigen genau die.
+
+## Z11 `docx_smartart`: SmartArt
+
+- **Werkzeug:** Word, `Shapes.AddSmartArt`.
+- **Schritte:** `SmartArtLayouts(1)`, Knoten 1 traegt den Marker `diagram_data`,
+  Knoten 2 den Marker `diagram_drawing`.
+- **Nachweis:** `zip_member_raw` auf `word/diagrams/data1.xml` und
+  `word/diagrams/drawing1.xml`.
+- **Gemessen:** beide Teile tragen beide Marker, weil Word den Knotentext in den
+  Zeichnungszwischenspeicher spiegelt. Die Datei bringt ausserdem `layout1.xml`,
+  `quickStyle1.xml` und `colors1.xml` mit (Messung an einer um 07:14 gebauten Datei,
+  `probe` fand `diagram_data` und `diagram_drawing` in `data1.xml`).
+- **Grenze dieses Laufs:** nicht ausgeliefert, weil Word das Speichern eingestellt hat
+  (siehe "Der Abbruch dieses Laufs").
+- **Ursache in der Wirklichkeit:** Organigramme tragen Namen, und der Text steckt
+  zweimal im Paket, nie im Hauptteil.
+
+## Z12 `docx_chart_cache`: Diagramm-Cache
+
+- **Werkzeug:** Word und Excel, `Shapes.AddChart2`.
+- **Schritte:** `AddChart2(-1, xlColumnClustered, ...)`, `ChartData.Activate` oeffnet
+  die Arbeitsmappe in Excel; Zelle A2 traegt den Marker `chart_xml` und wird zum
+  Rubrikennamen im Zwischenspeicher des Diagramms, Zelle F20 traegt den Marker
+  `embedded_xlsx` und liegt ausserhalb des Diagrammbereichs; `Chart.Refresh`, Excel
+  beendet sich, `SaveAs2`.
+- **Nachweis:** `zip_member_raw` auf `word/charts/chart1.xml`, rekursiv in
+  `word/embeddings/*.xlsx`. Gemessen: `chart_xml` steht in `chart1.xml`,
+  `embedded_xlsx` in `word/embeddings/Microsoft_Excel_Worksheet.xlsx!xl/sharedStrings.xml`.
+- **Grenze dieses Laufs:** nicht ausgeliefert, weil Word das Speichern eingestellt hat
+  (siehe "Der Abbruch dieses Laufs"); der Nachweis oben stammt von der um 07:14
+  gebauten Datei.
+- **Ursache in der Wirklichkeit:** das Diagramm zeigt nur die Rubriken, die
+  eingebettete Arbeitsmappe traegt die ganze Tabelle, oft mit Rohdaten.
+
+## Z13 `docx_data_binding`: Datenbindung
+
+- **Werkzeug:** Word, `CustomXMLParts.Add` und `ContentControl.XMLMapping`.
+- **Schritte:** ein eigener XML-Teil mit dem Marker `custom_xml`, ein
+  Inhaltssteuerelement (`wdContentControlText`), dessen `Title` den Marker
+  `bound_control` traegt, `XMLMapping.SetMapping` auf `/zoo/leak`; `IsMapped` wird
+  zurueckgelesen und ein nicht gebundenes Element ist ein Abbruch.
+- **Nachweis:** `zip_member_raw` auf `customXml/item1.xml` und `word/document.xml`.
+  Gemessen: der gebundene Wert steht in beiden Teilen, der Titel nur im Hauptteil.
+- **Grenze dieses Laufs:** nicht ausgeliefert, weil Word das Speichern eingestellt hat
+  (siehe "Der Abbruch dieses Laufs"); der Nachweis oben stammt von der um 07:15
+  gebauten Datei.
+- **Ursache in der Wirklichkeit:** wer nur den Hauptteil schwaerzt, laesst die
+  gebundenen Daten stehen; beim naechsten Oeffnen traegt Word sie wieder ein.
+
+## Z14 `docx_glossary`: Glossar
+
+- **Werkzeug:** Word, `ContentControl.SetPlaceholderText`.
+- **Schritte:** Inhaltssteuerelement anlegen, Platzhaltertext auf den Marker setzen
+  (siehe die Tabelle der Aufrufformen oben).
+- **Nachweis:** `zip_member_raw` auf `word/glossary/document.xml`. Gemessen: der
+  Platzhalter steht dort als `w:docPart` mit `w:docPartBody`.
+- **Grenze dieses Laufs:** nicht ausgeliefert, weil Word das Speichern eingestellt hat
+  (siehe "Der Abbruch dieses Laufs"); der Nachweis oben stammt von der um 07:28
+  gebauten Datei.
+- **Verworfener Weg:** ein Baustein ueber eine Vorlage (`Template.BuildingBlockEntries.Add`)
+  landet zwar in der `.dotx`, aber `SaveAs2` nach `.docx` laesst den Glossarteil
+  fallen (gemessen). `BuildingBlock.Value` auf dem Standardplatzhalter weist Word mit
+  "PlaceholderText ist eine schreibgeschuetzte Eigenschaft" ab.
+- **Ursache in der Wirklichkeit:** Schnellbausteine und Platzhalter wandern mit
+  Behoerdenvorlagen von Dokument zu Dokument und stehen in keiner Ansicht.
+
+## Z15 `docx_header_variants`: Kopfzeilen-Varianten
+
+- **Werkzeug:** Word, `PageSetup` und `Section.Headers`.
+- **Schritte:** drei Seiten ueber zwei Seitenumbrueche (die Seitenzahl wird mit
+  `ComputeStatistics(wdStatisticPages)` zurueckgelesen),
+  `DifferentFirstPageHeaderFooter` und `OddAndEvenPagesHeaderFooter` beide wahr, die
+  drei Kopfzeilen tragen je einen eigenen Marker.
+- **Nachweis:** `zip_member_raw` auf `word/header1.xml` bis `header3.xml`. Gemessen:
+  `header1.xml` traegt die gerade Seite, `header2.xml` die ungerade,
+  `header3.xml` die erste; die Nummerierung folgt der Reihenfolge des Schreibens, nicht
+  der Bedeutung, deshalb nennt der Vertrag alle drei Teile und keiner einzeln.
+- **Grenze dieses Laufs:** nicht ausgeliefert, weil Word das Speichern eingestellt hat
+  (siehe "Der Abbruch dieses Laufs"); der Nachweis oben stammt von der um 07:15
+  gebauten Datei.
+- **Ursache in der Wirklichkeit:** nur eine der drei Kopfzeilen ist auf Seite 1
+  sichtbar; die beiden anderen stehen trotzdem im Paket.
+
+## Z17 `docx_properties`: Dokumenteigenschaften
+
+- **Werkzeug:** Word, `BuiltInDocumentProperties` und `CustomDocumentProperties`.
+- **Schritte:** Autor, Titel und Stichwoerter tragen je einen Marker (ueber
+  `InvokeMember`, weil PowerShell die indizierte Eigenschaft `Item` sonst nicht
+  setzen kann); eine eigene Eigenschaft `ZooClass` mit dem Wert `Z17` erzwingt
+  `docProps/custom.xml`, traegt aber selbst keinen Kanarienwert.
+- **Nachweis:** `zip_member_raw` auf `docProps/core.xml`, `app.xml` und `custom.xml`.
+  Gemessen: alle drei Marker stehen in `core.xml`.
+- **Grenze dieses Laufs:** nicht ausgeliefert, weil Word das Speichern eingestellt hat
+  (siehe "Der Abbruch dieses Laufs"); der Nachweis oben stammt von der um 07:28
+  gebauten Datei.
+- **Ursache in der Wirklichkeit:** der Autor eines Vermerks ist die haeufigste
+  Nebenwirkung einer Herausgabe, und keine Druckansicht zeigt ihn.
