@@ -43,11 +43,23 @@ def unpinned(source: str) -> list[str]:
 
 
 TEST_STAGES = ("build-test", "test")
+TEST_STAGE_START = re.compile(r"^FROM \S+ AS (?:" + "|".join(TEST_STAGES) + r")$", re.MULTILINE)
 
 
 def stage_block(source: str, name: str) -> str:
     """The text of one stage, from its FROM line to the next FROM."""
     return source.split(f" AS {name}\n", 1)[1].split("\nFROM ", 1)[0]
+
+
+def shipped_source(source: str) -> str:
+    """Everything above the first test stage: the part a registry ever sees.
+
+    The line number of the FROM instructions is the boundary here, so a rule
+    about the pushed image cannot be satisfied by a package that only the test
+    stage installs, and the other way round (T-04-02).
+    """
+    found = TEST_STAGE_START.search(source)
+    return source if found is None else source[: found.start()]
 
 
 def stage_findings(source: str) -> list[str]:
@@ -162,11 +174,15 @@ def test_every_base_image_is_pinned_by_digest() -> None:
     assert unpinned(read_dockerfile()) == []
 
 
-def test_the_runtime_runs_as_a_fixed_non_root_user() -> None:
-    runtime = read_dockerfile().split(" AS runtime", 1)[1]
-    users = re.findall(r"^USER (\S+)", runtime, re.MULTILINE)
+def stage_users(source: str, name: str) -> list[str]:
+    return re.findall(r"^USER (\S+)", stage_block(source, name), re.MULTILINE)
 
-    assert users == ["10001:10001"]
+
+def test_the_runtime_runs_as_a_fixed_non_root_user() -> None:
+    assert stage_users(read_dockerfile(), "runtime") == ["10001:10001"]
+    # The test stage goes to root for the one install layer of phase 4 and comes
+    # straight back, so the container suite runs as the server does.
+    assert stage_users(read_dockerfile(), "test") == ["0:0", "10001:10001"]
 
 
 def test_health_check_entrypoint_and_app_module() -> None:
@@ -232,7 +248,20 @@ def libreoffice_findings(dockerfile: str) -> list[str]:
 
 
 def test_libreoffice_and_the_fonts_are_installed_without_java() -> None:
-    assert libreoffice_findings(read_dockerfile()) == []
+    # The shipped part only: since plan 04-01 the test stage carries a headless
+    # JRE for the signature check, and default-jre is a substring of its name.
+    assert libreoffice_findings(shipped_source(read_dockerfile())) == []
+
+
+def test_the_java_rule_fires_on_the_shipped_part_only() -> None:
+    source = read_dockerfile()
+    assert "default-jre-headless" in stage_block(source, "test")
+    runtime_java = source.replace(
+        "    && apt-get install -y --no-install-recommends ca-certificates curl libseccomp2 \\\n",
+        "    && apt-get install -y --no-install-recommends ca-certificates curl libseccomp2 default-jre-headless \\\n",
+    )
+    assert runtime_java != source
+    assert libreoffice_findings(shipped_source(runtime_java)) == ["default-jre in the image"]
 
 
 def test_the_libreoffice_rule_fires() -> None:
@@ -487,3 +516,100 @@ def test_the_lo_layer_pattern_finds_padded_step_numbers() -> None:
     # The pattern of run 49567409866, one space only, missed the padded line.
     single_space = lo_layer_pattern(workflow.replace("runtime +[0-9]", "runtime [0-9]"))
     assert [bool(single_space.search(line)) for line in LO_VERTEX_LINES] == [False, True]
+
+
+# -- qpdf and the Java runtime, test stage only (plan 04-01, T-04-02) -----------------------
+
+TEST_TOOL_PACKAGES = ("qpdf", "default-jre-headless")
+TOOL_VERSIONS_FILE = "/app/tool-versions.txt"
+# What the install layer must hold besides the two packages, each with its reason.
+TOOL_VERSION_NEEDS = {
+    f"{{ qpdf --version; java -version 2>&1; }} > {TOOL_VERSIONS_FILE}": "the same layer writes both versions down",
+    f"test -s {TOOL_VERSIONS_FILE}": "the build fails when neither tool answered",
+}
+
+
+def installs(run: str, package: str) -> bool:
+    """Does this RUN line hand the package name to apt-get install?
+
+    The name must stand as a whole word, so default-jre-headless does not count
+    as the forbidden default-jre and the version probe behind the install does
+    not count as a second installation.
+    """
+    return re.search(rf"apt-get install[^\n]*\s{re.escape(package)}(?:\s|$)", run) is not None
+
+
+def tool_findings(source: str) -> list[str]:
+    """qpdf and the JRE: one install line, in the test stage, nowhere in the shipped part."""
+    runs = run_lines(source)
+    holding = [run for run in runs if installs(run, "qpdf")]
+    if len(holding) != 1:
+        findings = [f"{len(holding)} RUN lines install qpdf"]
+    else:
+        run = holding[0]
+        findings = [f"{name} missing from the install line" for name in TEST_TOOL_PACKAGES if not installs(run, name)]
+        if "--no-install-recommends" not in run:
+            findings.append("recommends are installed")
+        findings += [f"missing: {need} ({why})" for need, why in TOOL_VERSION_NEEDS.items() if need not in run]
+    shipped = run_lines(shipped_source(source))
+    findings += [
+        f"{name} in the shipped image" for name in TEST_TOOL_PACKAGES if any(installs(run, name) for run in shipped)
+    ]
+    if " AS test\n" in source:
+        block = stage_block(source, "test")
+        users = re.findall(r"^USER (\S+)", block, re.MULTILINE)
+        if users[-1:] != ["10001:10001"]:
+            findings.append(f"the test stage ends as {users[-1:] or ['the inherited user']}")
+        if "USER 10001:10001" in block and block.find("apt-get install") > block.rfind("USER 10001:10001"):
+            findings.append("the test stage installs after it drops root")
+    return findings
+
+
+def test_qpdf_and_a_java_runtime_are_in_the_test_stage_only() -> None:
+    assert tool_findings(read_dockerfile()) == []
+
+
+def test_the_tool_rule_fires() -> None:
+    source = read_dockerfile()
+    install = "    && apt-get install -y --no-install-recommends qpdf default-jre-headless \\\n"
+    assert install in source
+    # The install line moved up into the runtime stage: both must be named.
+    moved = source.replace(install, "    && apt-get install -y --no-install-recommends qpdf \\\n").replace(
+        "RUN groupadd --gid 10001 exapp \\\n",
+        "RUN apt-get update \\\n"
+        "    && apt-get install -y --no-install-recommends default-jre-headless \\\n"
+        "    && rm -rf /var/lib/apt/lists/*\n"
+        "RUN groupadd --gid 10001 exapp \\\n",
+    )
+    assert tool_findings(moved) == [
+        "default-jre-headless missing from the install line",
+        "default-jre-headless in the shipped image",
+    ]
+    # No version written: the image would only claim what it measured with.
+    wrote = f"{{ qpdf --version; java -version 2>&1; }} > {TOOL_VERSIONS_FILE}"
+    assert tool_findings(source.replace(f" > {TOOL_VERSIONS_FILE}", " > /dev/null")) == [
+        f"missing: {wrote} (the same layer writes both versions down)"
+    ]
+    assert tool_findings(source.replace(f"    && test -s {TOOL_VERSIONS_FILE}\n", "")) == [
+        f"missing: test -s {TOOL_VERSIONS_FILE} (the build fails when neither tool answered)"
+    ]
+    # Root never given back, the way a careless edit would leave it.
+    assert tool_findings(
+        source.replace(
+            "    && test -s /app/tool-versions.txt\nUSER 10001:10001\n", "    && test -s /app/tool-versions.txt\n"
+        )
+    ) == ["the test stage ends as ['0:0']"]
+    # The install layer behind the user switch: the files would belong to root.
+    late = (
+        "FROM runtime AS test\n"
+        "USER 10001:10001\n"
+        "USER 0:0\n"
+        "RUN apt-get install -y --no-install-recommends qpdf default-jre-headless "
+        f"&& {{ qpdf --version; java -version 2>&1; }} > {TOOL_VERSIONS_FILE} && test -s {TOOL_VERSIONS_FILE}\n"
+    )
+    assert tool_findings(late) == [
+        "the test stage ends as ['0:0']",
+        "the test stage installs after it drops root",
+    ]
+    assert tool_findings(source.replace("--no-install-recommends qpdf", "qpdf")) == ["recommends are installed"]
+    assert tool_findings("FROM runtime AS test\nUSER 10001:10001\n") == ["0 RUN lines install qpdf"]

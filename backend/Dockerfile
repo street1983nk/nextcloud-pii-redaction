@@ -168,6 +168,27 @@ FROM build AS build-test
 RUN uv sync --frozen --no-editable
 
 FROM runtime AS test
+# Two measuring tools of phase 4, and only here (T-04-02): qpdf writes the
+# structure variants of the leak zoo (object streams, linearised, encrypted),
+# the headless Java runtime runs the PDF signature check of the same test set.
+# Neither is on a product path, so both would only widen the attack surface of
+# the pushed image; tests/test_dockerfile.py holds them out of every shipped
+# stage, and docker.yml builds target runtime.
+# The install needs root (uid 0 numeric, DL3066), which the stage gives back
+# right after it: the container suite runs as 10001 like the server does.
+USER 0:0
+# Unpinned for the reason given in the frpc stage, and neither version decides a
+# redaction result. Instead of claiming the versions, the same layer writes them
+# into the image, so every container run can read what it measured with.
+# java -version goes to stderr, hence the redirect.
+# hadolint ignore=DL3008
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends qpdf default-jre-headless \
+    && rm -rf /var/lib/apt/lists/* \
+    && { qpdf --version; java -version 2>&1; } > /app/tool-versions.txt \
+    && chmod 0444 /app/tool-versions.txt \
+    && test -s /app/tool-versions.txt
+USER 10001:10001
 COPY --from=build-test --chown=10001:10001 /app/.venv /app/.venv
 COPY --chown=10001:10001 pyproject.toml /app/pyproject.toml
 COPY --chown=10001:10001 tests /app/tests
