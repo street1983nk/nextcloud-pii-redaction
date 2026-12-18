@@ -109,3 +109,20 @@ This document evolves at phase transitions and milestone boundaries.
 
 ---
 *Last updated: 2026-11-07 after initialization*
+
+
+## Owner-Entscheid 18.12.2026: kein Zwischenrelease
+
+Auf die Frage, ob ein frueherer Stand mit den Phasen 6, 9 und 10 als Zwischenrelease herausgehen
+soll, also Schwaerzung von Text-PDF ohne DOCX, ohne Scans und ohne Pseudonymisierung: **nein.**
+Wortlaut des Owners: "Kein zwischen Release, wir arbeiten einfach weiter fleissig und konzentriert
+dran."
+
+Damit geht die App erst heraus, wenn der volle Umfang der 15 Phasen steht. Kein Teilumfang, keine
+abgespeckte erste Fassung, und keine Phase wird vorgezogen, um frueher etwas Vorzeigbares zu haben.
+Die Reihenfolge der Roadmap bleibt, wie sie ist.
+
+Grundlage der Frage war eine Schaetzung desselben Tages, gemessen am eigenen Takt der Phasen 1 bis 4
+(4,5 bis 8 Plaene je Arbeitstag, seriell eher 3 bis 5) und hochgerechnet auf die noch offenen rund
+230 bis 260 Plaene: bei taeglicher Arbeit Ende Maerz bis Anfang Mai 2027, wobei zehn der fuenfzehn
+Phasen noch ungeplant sind und jede Planungsrunde den Umfang bisher eher vergroessert hat.
