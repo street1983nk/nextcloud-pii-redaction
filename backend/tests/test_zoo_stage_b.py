@@ -1,0 +1,294 @@
+"""The frozen stage B files of the leak zoo prove their class on every run (plan 04-11).
+
+Stage B is what only Microsoft Word writes. Those files are built once on the
+producer machine through the Word object model (ci/zoo/build_windows.ps1), frozen
+in ci/zoo/files/ and pinned with sha256 in ci/zoo/manifest.stage_b.json. Byte
+equality is expressly not asked for and cannot be had: Word writes other rsid
+values, another docId and new timestamps on every save. The proof is this module:
+
+    the pinning     every entry is the file it names, byte count and sha256 as
+                    they stand after the checkout (T-04-32)
+    the protocol    every entry names the Word build, the operating system, the
+                    day and the recipe, because "built with Word" without a build
+                    number is worth nothing six months later (T-04-30)
+    the class       every entry proves its slots through exactly the channels its
+                    class names in ci/zoo/classes.json
+    the counter     the same channels find nothing in the neutral file of the same
+                    build, and that neutral file is proved to be really built and
+                    really read through the same machinery, so an empty result is
+                    never an empty file (Owner rule, no happy path)
+
+The markers carry the canary, so an assert that printed one would put it into a
+public job log (T-04-04). Every assert carries a truth value on its line and names
+a marker only through fingerprint(); the AST gate of plan 04-07 holds that rule
+over this file too. No product import stands here (tests/test_zoo_independence.py
+is the gate), and ci/zoo/proof.py is loaded as a file, not as a package.
+"""
+
+import hashlib
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tests.conftest import REPO_ROOT
+from tests.test_zoo_class_proof import leaky_zoo_asserts, proof
+from tests.zoo_markers import classes, fingerprint
+
+THIS_FILE = Path(__file__)
+ZOO = REPO_ROOT / "ci" / "zoo"
+FILES = ZOO / "files"
+FRAGMENT = ZOO / "manifest.stage_b.json"
+RECIPE = ZOO / "recipes" / "stage_b.md"
+BUILDER = ZOO / "build_windows.ps1"
+
+# The counter check of this stage, built in the same run, carrying no canary at all.
+NEUTRAL = {"pdf": "stage_b_neutral.pdf", "docx": "stage_b_neutral.docx"}
+# The sentinel of those two files: it is no marker, so it may stand here in the clear.
+SENTINEL = "ZOONEUTRALSTAGEB"
+# sha256 and size of the neutral files, pinned here because they carry no manifest entry:
+# the keys neutral_pdf and neutral_docx belong to plan 04-10 (LibreOffice, stage A).
+# The DOCX half is still missing: Word on the producer machine stopped writing any DOCX
+# that carries more than plain text in the middle of the producer run (recipe, "Der Abbruch
+# dieses Laufs"). It is named here instead of being silently left out.
+NEUTRAL_PINS: dict[str, tuple[str, int]] = {
+    "stage_b_neutral.pdf": ("113f542832397f8159ed85b9fbe971b748dcf74589227ae51ab7feaf6d3e8824", 27425),
+}
+MISSING_NEUTRAL = ("stage_b_neutral.docx",)
+# What plan 04-11 was given to build, and what became of it. A class that Word cannot
+# write is named here instead of being invented; the recipe carries the measurement.
+PLAN_KEYS = (
+    "pdf_structtree",
+    "pdf_page_labels",
+    "pdf_named_dests",
+    "docx_cropped_image",
+    "docx_textbox_fallback",
+    "docx_smartart",
+    "docx_chart_cache",
+    "docx_data_binding",
+    "docx_glossary",
+    "docx_header_variants",
+    "docx_properties",
+)
+# Every file of the zoo stays under 200 kB and the whole frozen set under 2 MB.
+MAX_FILE_BYTES = 200 * 1024
+MAX_TOTAL_BYTES = 2 * 1024 * 1024
+
+
+def fragment() -> dict[str, Any]:
+    """The manifest fragment of this plan, or a failure that names the file."""
+    if not FRAGMENT.is_file():
+        pytest.fail(f"{FRAGMENT.name} is missing; plan 04-11 writes it")
+    content: dict[str, Any] = json.loads(FRAGMENT.read_text(encoding="utf-8"))
+    return content
+
+
+def entries() -> dict[str, dict[str, Any]]:
+    return {record["key"]: record for record in fragment()["entries"]}
+
+
+def entry_keys() -> list[str]:
+    """The keys of the fragment, read at import for the parametrisation.
+
+    The test stage of the image carries tests/ and nothing beside it, and pytest
+    imports every module before -m deselects (plan 02-12). A fragment that is not
+    in the image is therefore an empty parametrisation and never an import error;
+    that it is there in the repository is held by the tests that read it.
+    """
+    try:
+        content: dict[str, Any] = json.loads(FRAGMENT.read_text(encoding="utf-8"))
+    except OSError:
+        return []
+    return sorted(str(record["key"]) for record in content.get("entries", []))
+
+
+def digest(path: Path) -> tuple[str, int]:
+    data = path.read_bytes()
+    return hashlib.sha256(data).hexdigest(), len(data)
+
+
+# -- the pinning ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("key", entry_keys())
+def test_every_frozen_file_is_the_one_the_fragment_pins(key: str) -> None:
+    record = entries()[key]
+    path = ZOO / record["file"]
+    if not path.is_file():
+        pytest.fail(f"{key}: the fragment names {record['file']} and it is not there")
+
+    found_hash, found_size = digest(path)
+
+    assert found_size == record["bytes"]
+    assert found_hash == record["sha256"]
+
+
+def test_every_frozen_file_stays_under_the_size_budget() -> None:
+    sizes = {record["file"]: (ZOO / record["file"]).stat().st_size for record in fragment()["entries"]}
+    sizes.update({name: (FILES / name).stat().st_size for name in NEUTRAL.values() if (FILES / name).is_file()})
+    too_big = sorted(name for name, size in sizes.items() if size > MAX_FILE_BYTES)
+
+    assert too_big == []
+    assert sum(sizes.values()) <= MAX_TOTAL_BYTES
+
+
+def test_no_file_name_of_this_stage_carries_a_marker() -> None:
+    every = [value for entry in classes().values() for value in entry["markers"].values()]
+    names = [record["file"] for record in fragment()["entries"]] + sorted(NEUTRAL.values())
+
+    leaking = sorted({fingerprint(value) for value in every for name in names if value in name})
+    # Positive control of the search: it finds a value that is put into such a name.
+    planted = [value for value in every if value in f"files/{every[0]}.docx"]
+
+    assert leaking == []
+    assert len(planted) == 1
+
+
+# -- the protocol --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("key", entry_keys())
+def test_every_entry_names_the_build_the_system_the_day_and_the_recipe(key: str) -> None:
+    origin = entries()[key]["origin"]
+
+    assert origin["tool"] == "Microsoft Word"
+    assert origin["version"].startswith("16.0.")
+    assert "Windows" in origin["os"]
+    assert origin["built"].startswith("2026-")
+    assert origin["recipe"] == "recipes/stage_b.md"
+
+
+def test_the_recipe_names_the_build_number_of_every_entry() -> None:
+    text = RECIPE.read_text(encoding="utf-8")
+    builds = sorted({record["origin"]["version"] for record in fragment()["entries"]})
+    missing = sorted(build for build in builds if build not in text)
+
+    assert builds != []
+    assert missing == []
+
+
+def test_the_recipe_accounts_for_every_class_of_this_plan() -> None:
+    text = RECIPE.read_text(encoding="utf-8")
+    source = BUILDER.read_text(encoding="utf-8")
+    unnamed = sorted(key for key in PLAN_KEYS if key not in text)
+    unbuilt = sorted(key for key in PLAN_KEYS if f"function {key} " not in source)
+
+    assert unnamed == []
+    assert unbuilt == []
+
+
+def test_the_recipe_names_a_limit_for_every_class_the_fragment_does_not_carry() -> None:
+    text = RECIPE.read_text(encoding="utf-8")
+    open_keys = sorted(key for key in PLAN_KEYS if key not in entries())
+    # A class without an entry has to carry a measured limit in its recipe, never silence.
+    without_limit = sorted(key for key in open_keys if "Grenze" not in _section(text, key))
+
+    assert without_limit == []
+
+
+def _section(text: str, key: str) -> str:
+    """The part of the recipe that belongs to one class key."""
+    start = text.find("`" + key + "`")
+    if start < 0:
+        return ""
+    end = text.find("\n## ", start)
+    return text[start:] if end < 0 else text[start:end]
+
+
+# -- the class and its counter check ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("key", entry_keys())
+def test_every_frozen_class_proves_itself_through_its_own_channels(key: str) -> None:
+    entry = classes()[key]
+    blob = (ZOO / entries()[key]["file"]).read_bytes()
+
+    result = proof().probe(entry, blob)
+
+    assert sorted(result.missing) == []
+    assert result.refused == ()
+    assert sorted(result.found) == sorted(entry["markers"])
+
+
+@pytest.mark.parametrize("key", entry_keys())
+def test_the_channels_of_every_frozen_class_find_nothing_in_the_neutral_file(key: str) -> None:
+    entry = classes()[key]
+    name = NEUTRAL[str(entry["format"])]
+    path = FILES / name
+    if not path.is_file():
+        pytest.fail(f"{name} is missing, and {key} is delivered: the counter check cannot be run")
+
+    result = proof().probe(entry, path.read_bytes())
+
+    assert sorted(result.found) == []
+
+
+@pytest.mark.parametrize(("fmt", "name"), sorted(NEUTRAL.items()))
+def test_the_neutral_file_of_this_stage_is_really_built_and_really_read(fmt: str, name: str) -> None:
+    """The counter check needs a file that answers, not a file that is absent or empty."""
+    path = FILES / name
+    if not path.is_file():
+        if name in MISSING_NEUTRAL:
+            pytest.skip(f"{name}: the producer run of plan 04-11 was halted, see the recipe and the summary")
+        pytest.fail(f"{name} is missing; build_windows.ps1 builds it in the same run")
+    blob = path.read_bytes()
+    spec: dict[str, Any] = (
+        {"kind": "zip_member_raw", "members": ["word/document.xml"], "slots": ["sentinel"]}
+        if fmt == "docx"
+        else {"kind": "pdf_raw_stream", "slots": ["sentinel"]}
+    )
+    probe_entry = {"tool": "Microsoft Word", "proof": [spec], "markers": {"sentinel": SENTINEL}}
+
+    result = proof().probe(probe_entry, blob)
+
+    assert sorted(result.found) == ["sentinel"]
+    assert result.refused == ()
+
+
+@pytest.mark.parametrize("name", sorted(NEUTRAL_PINS))
+def test_every_neutral_file_is_pinned_here_because_it_carries_no_manifest_entry(name: str) -> None:
+    path = FILES / name
+    if not path.is_file():
+        pytest.fail(f"{name} is pinned in this module and not in the tree")
+    wanted_hash, wanted_size = NEUTRAL_PINS[name]
+
+    found_hash, found_size = digest(path)
+
+    assert found_size == wanted_size
+    assert found_hash == wanted_hash
+
+
+# -- the hygiene of this module itself ---------------------------------------------------------
+
+
+def test_no_marker_of_the_table_stands_in_the_clear_in_this_module() -> None:
+    source = THIS_FILE.read_text(encoding="utf-8")
+    every = [value for entry in classes().values() for value in entry["markers"].values()]
+
+    here = sorted({fingerprint(value) for value in every if value in source})
+    # Positive control of the search: the table itself carries every one of them.
+    table = sorted({fingerprint(value) for value in every if value in (ZOO / "classes.json").read_text("utf-8")})
+
+    assert here == []
+    assert len(table) == len(set(every))
+
+
+def test_the_assert_gate_of_the_zoo_passes_this_file() -> None:
+    forged = "def t(marker):\n    assert marker in data\n    assert ok, fingerprint(marker)\n"
+
+    fired = leaky_zoo_asserts(forged)
+    clean = leaky_zoo_asserts(THIS_FILE.read_text(encoding="utf-8"))
+
+    assert fired == [2]
+    assert clean == []
+
+
+def test_the_producer_names_no_marker_and_reads_the_table_instead() -> None:
+    source = BUILDER.read_text(encoding="utf-8")
+    every = [value for entry in classes().values() for value in entry["markers"].values()]
+
+    leaking = sorted({fingerprint(value) for value in every if value in source})
+
+    assert leaking == []
+    assert "Read-Markers" in source
