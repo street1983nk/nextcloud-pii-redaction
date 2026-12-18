@@ -16,6 +16,7 @@ import unicodedata
 import zipfile
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import pymupdf
 import pytest
@@ -96,35 +97,208 @@ def test_no_corpus_file_is_checked_in() -> None:
     assert [name for name in tracked_documents() if not name.startswith(ZOO_FILES)] == []
 
 
-def test_every_checked_in_document_of_the_zoo_stands_in_its_manifest() -> None:
-    """The exception is as narrow as it claims to be.
+# The exceptions of the gate below are read out of the pin module, never copied
+# into this file. PIN_NAMES are the three module level dicts it is read for:
+# NEUTRAL names the two files the counter check of stage B really probes,
+# NEUTRAL_PINS and HELD_BACK_PINS carry sha256 and byte count of every frozen file
+# that has no manifest entry.
+PIN_MODULE = "test_zoo_stage_b.py"
+PIN_NAMES = ("NEUTRAL", "NEUTRAL_PINS", "HELD_BACK_PINS")
+PINNED_SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
-    A file under ci/zoo/files/ that no manifest names is a corpus file by
-    another name: it carries no checksum, no recipe and no class, so nothing
-    would notice it growing. The manifests of stage B are the only entry.
+
+def pins_from_source(source: str, where: str) -> dict[str, dict[str, Any]]:
+    """The three pin dicts of a module text, read with ast and never imported.
+
+    Nothing of the pin module is executed: this file may not pull the product in
+    over an import chain (test_the_self_test_does_not_use_the_implementation), and
+    a read also cannot be fooled by a module that computes its pins at import time.
+    A name that is missing, assigned twice, not a literal or not a dict is a loud
+    failure that names this module and the name, and it excuses nothing.
     """
-    named = set()
+    found: dict[str, list[ast.expr]] = {name: [] for name in PIN_NAMES}
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.AnnAssign):
+            pairs = [(node.target, node.value)]
+        elif isinstance(node, ast.Assign):
+            pairs = [(target, node.value) for target in node.targets]
+        else:
+            continue
+        for target, value in pairs:
+            if isinstance(target, ast.Name) and target.id in found and value is not None:
+                found[target.id].append(value)
+
+    pins: dict[str, dict[str, Any]] = {}
+    for name in PIN_NAMES:
+        nodes = found[name]
+        if len(nodes) != 1:
+            pytest.fail(f"{where}: {name} needs exactly one module level assignment, found {len(nodes)}")
+        try:
+            value = ast.literal_eval(nodes[0])
+        except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError) as error:
+            pytest.fail(f"{where}: {name} is no literal this gate can read without importing it: {error!r}")
+        if not isinstance(value, dict):
+            pytest.fail(f"{where}: {name} is not a dict but a {type(value).__name__}")
+        read: dict[str, Any] = {str(key): item for key, item in value.items()}
+        pins[name] = read
+    return pins
+
+
+def pinned_zoo_files() -> dict[str, dict[str, Any]]:
+    """The pins of the stage B module, the one source of every exception of the gate."""
+    return pins_from_source(Path(__file__).with_name(PIN_MODULE).read_text(encoding="utf-8"), PIN_MODULE)
+
+
+def excused_zoo_files(pins: dict[str, dict[str, Any]]) -> tuple[set[str], list[str]]:
+    """The repository paths a pin excuses, and every pin that excuses nothing.
+
+    Only a lowercase 64 character sha256 together with a positive byte count
+    excuses, because only such a pin really freezes the file. An empty, a short,
+    an uppercase or a non hex hash, and a size of zero, excuse nothing.
+    """
+    excused: set[str] = set()
+    forged: list[str] = []
+    for which in ("NEUTRAL_PINS", "HELD_BACK_PINS"):
+        for name, pin in pins[which].items():
+            frozen = (
+                isinstance(pin, tuple | list)
+                and len(pin) == 2
+                and isinstance(pin[0], str)
+                and PINNED_SHA256.match(pin[0]) is not None
+                and isinstance(pin[1], int)
+                and not isinstance(pin[1], bool)
+                and pin[1] > 0
+            )
+            if frozen:
+                excused.add(ZOO_FILES + str(name))
+            else:
+                forged.append(f"{which}[{name}]")
+    return excused, sorted(forged)
+
+
+def unexplained(checked_in: list[str], pins: dict[str, dict[str, Any]]) -> list[str]:
+    """The whole gate in one function, so a control measures the gate and not a filter.
+
+    It reads the manifests itself and forms the exceptions out of the pin dicts it
+    is handed, so a widened exception set, a forged pin or a manifest that suddenly
+    names everything changes what it returns. The comparison runs on the full
+    repository path: a second file of an excused base name in a subfolder is not
+    excused by the name of the first.
+    """
+    named: set[str] = set()
     for path in sorted((REPO_ROOT / "ci" / "zoo").glob("manifest.*.json")):
         entries = json.loads(path.read_text(encoding="utf-8")).get("entries") or {}
         for entry in entries.values() if isinstance(entries, dict) else entries:
             name = entry.get("file") if isinstance(entry, dict) else None
             if name:
-                named.add(Path(name).name)
+                named.add(f"ci/zoo/{Path(name).as_posix()}")
+    excused, _ = excused_zoo_files(pins)
+    allowed = named | excused
+    return sorted(name for name in checked_in if name not in allowed)
 
-    # One file is checked in without a manifest entry, and that is a gap rather
-    # than an exception: stage_b_neutral.pdf is the counterpart of stage B, built
-    # by plan 04-11 so that the PDF classes have one even while Word refuses to
-    # save DOCX. check_manifest.py only knows entries whose key stands in the
-    # class table, and that name does not, so the producer pinned its bytes in
-    # tests/test_zoo_stage_b.py instead. It is named here, one file by name, so
-    # the gate stays closed for everything else. To be closed when plan 04-11
-    # finishes its remaining seven classes: either the table carries the stage B
-    # counterpart, or the manifest takes an entry without a class.
-    named.add("stage_b_neutral.pdf")
 
+def test_every_checked_in_document_of_the_zoo_stands_in_its_manifest() -> None:
+    """The exception is as narrow as it claims to be.
+
+    A file under ci/zoo/files/ that no manifest names is a corpus file by
+    another name: it carries no checksum, no recipe and no class, so nothing
+    would notice it growing. The manifests of stage B are the first entry, and
+    since the owner decision of 2026-12-18, choice (c), a pin in
+    tests/test_zoo_stage_b.py is the second: three frozen files of stage B have no
+    manifest entry, because check_manifest.py only knows keys of the closed class
+    table and two of those names do not stand in it, while the third is held back
+    on purpose. Those names are read out of the pin module here, not written down
+    a second time, so there is one source for one truth and a struck pin reddens
+    this gate instead of quietly widening it.
+
+    What this gate no longer catches: a new file under ci/zoo/files/ that the same
+    commit pins. A reader has to read two files now to see how narrow it is.
+
+    What catches it instead, measured on every run of the same CI job (the gates
+    job of .github/workflows/python.yml runs the whole suite in one step, so these
+    tests always run together):
+      test_every_neutral_file_is_pinned_here_because_it_carries_no_manifest_entry
+      and test_every_held_back_file_is_pinned_here_too freeze sha256 and byte count
+      of every excused file, so a corpus cannot grow under an excused name;
+      test_every_frozen_file_stays_under_the_size_budget holds every exception
+      under 200 kB; test_every_held_back_file_still_has_the_reason_that_holds_it_back
+      measures the refusal that holds a file back instead of recalling it from a
+      note; and test_the_recipe_names_a_limit_for_every_class_the_fragment_does_not_carry
+      demands a measured limit in the recipe for every class without an entry.
+    """
+    pins = pinned_zoo_files()
+    excused, forged = excused_zoo_files(pins)
     checked_in = [name for name in tracked_documents() if name.startswith(ZOO_FILES)]
+
     assert checked_in, "the exception exists for stage B; with no file under it, say so instead"
-    assert [name for name in checked_in if Path(name).name not in named] == []
+    assert forged == [], "a pin without a real sha256 and a positive size excuses nothing"
+    # A neutral exception is always one of the names the counter check really probes.
+    assert set(pins["NEUTRAL"].values()) == set(pins["NEUTRAL_PINS"])
+    # No dead right: every exception is really checked in under ci/zoo/files/.
+    assert sorted(name for name in excused if name not in checked_in) == []
+    assert unexplained(checked_in, pins) == []
+
+
+def test_an_unexplained_file_of_the_zoo_still_fails_this_gate() -> None:
+    """Positive control of the gate above, taking the same function as the real case."""
+    pins = pinned_zoo_files()
+    real = [name for name in tracked_documents() if name.startswith(ZOO_FILES)]
+    probe = ZOO_FILES + "unexplained_probe.docx"
+    # An excused base name in a subfolder is a different file and stays unexplained.
+    deep = ZOO_FILES + "sub/" + sorted(pins["NEUTRAL_PINS"])[0]
+
+    assert unexplained(real, pins) == []
+    assert unexplained([*real, probe], pins) == [probe]
+    assert unexplained([*real, deep], pins) == [deep]
+
+
+def test_a_forged_pin_of_the_zoo_excuses_nothing() -> None:
+    """The form of a pin excuses, not its presence: a forged pin reddens the gate."""
+    pins = pinned_zoo_files()
+    real = [name for name in tracked_documents() if name.startswith(ZOO_FILES)]
+    held = dict(pins["HELD_BACK_PINS"])
+    name = sorted(held)[0]
+    forgeries: list[Any] = [
+        ("", 0),
+        ("", 27425),
+        ("0" * 63, 27425),
+        ("0" * 65, 27425),
+        ("0" * 64, 0),
+        ("0" * 64, -1),
+        ("A" * 64, 27425),
+        ("z" * 64, 27425),
+        ("0" * 64,),
+        None,
+    ]
+
+    for forgery in forgeries:
+        forged_pins = {**pins, "HELD_BACK_PINS": {**held, name: forgery}}
+        excused, complaints = excused_zoo_files(forged_pins)
+
+        assert complaints == [f"HELD_BACK_PINS[{name}]"], forgery
+        assert ZOO_FILES + name not in excused, forgery
+        assert unexplained(real, forged_pins) == [ZOO_FILES + name], forgery
+
+
+def test_a_pin_module_this_gate_cannot_read_fails_loudly_and_excuses_nothing() -> None:
+    """A renamed, doubled or computed pin dict is a failure that names module and name."""
+    good = 'NEUTRAL = {"pdf": "a.pdf"}\nNEUTRAL_PINS = {"a.pdf": ("ab", 1)}\nHELD_BACK_PINS = {}\n'
+
+    assert pins_from_source(good, "forged.py")["NEUTRAL"] == {"pdf": "a.pdf"}
+
+    cases = [
+        ("NEUTRAL = {}\nNEUTRAL_PINS = {}\n", "HELD_BACK_PINS needs exactly one module level assignment, found 0"),
+        (good + "HELD_BACK_PINS = {}\n", "HELD_BACK_PINS needs exactly one module level assignment, found 2"),
+        ('NEUTRAL = {}\nNEUTRAL_PINS = dict(a=("b", 1))\nHELD_BACK_PINS = {}\n', "NEUTRAL_PINS is no literal"),
+        ("NEUTRAL = {}\nNEUTRAL_PINS = {k: k for k in ()}\nHELD_BACK_PINS = {}\n", "NEUTRAL_PINS is no literal"),
+        ("NEUTRAL = {}\nNEUTRAL_PINS = [1]\nHELD_BACK_PINS = {}\n", "NEUTRAL_PINS is not a dict but a list"),
+    ]
+    for source, said in cases:
+        with pytest.raises(pytest.fail.Exception) as caught:
+            pins_from_source(source, "forged.py")
+
+        assert said in str(caught.value), source
+        assert "forged.py" in str(caught.value), source
 
 
 def test_the_self_test_does_not_use_the_implementation() -> None:
