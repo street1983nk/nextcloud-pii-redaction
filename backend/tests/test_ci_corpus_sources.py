@@ -194,10 +194,86 @@ def test_the_derivative_flag_follows_the_licence_and_both_kinds_are_in_the_table
     assert flags == {True, False}, "the table has to tell both kinds apart before a derivative exists"
 
 
-def test_a_work_under_section_5_subsection_2_or_an_nd_clause_is_never_publishable_as_a_derivative() -> None:
-    for doc in documents():
-        if "subsection 2" in doc.legal_basis or doc.licence.endswith("ND-4.0"):
-            assert doc.derivative_may_be_published is False, doc.id
+def test_positive_control_the_flag_of_every_licence_matches_the_wording_of_that_licence() -> None:
+    """Owner decision 18.12.2026: the field says what the licence really allows, per licence, on its wording.
+
+    The expectation is written out here, from the wording that was read on
+    18.12.2026, so the test holds the licences and not the table against itself:
+    section 5 subsection 1 UrhG ("geniessen keinen urheberrechtlichen Schutz",
+    and unlike subsection 2 no reference to section 62), CC BY 4.0 ("produce,
+    reproduce, and Share Adapted Material"), OGL v3.0 ("adapt the Information")
+    and Licence Ouverte 1.0 and 2.0 ("adapter, modifier ... creer des
+    Informations derivees") allow a changed version; CC BY-ND 4.0 forbids it
+    ("produce and reproduce, but not Share, Adapted Material").
+    """
+    expected = {
+        "official-work-de": True,
+        "CC-BY-4.0": True,
+        "OGL-UK-3.0": True,
+        "etalab-2.0": True,
+        "etalab-1.0": True,
+        "CC-BY-ND-4.0": False,
+    }
+    licences = table()["licences"]
+    assert set(licences) == set(expected), "a new licence needs its own reading of the wording"
+    for name, allowed in expected.items():
+        assert licences[name]["derivative_may_be_published"] is allowed, name
+
+
+@pytest.mark.parametrize(
+    ("licence", "quote"),
+    [
+        ("official-work-de", "geniessen keinen urheberrechtlichen Schutz"),
+        ("official-work-de", "Paragraf 62 Abs. 1 bis 3"),
+        ("CC-BY-4.0", "produce, reproduce, and Share Adapted Material"),
+        ("CC-BY-ND-4.0", "produce and reproduce, but not Share, Adapted Material"),
+        ("OGL-UK-3.0", "adapt the Information"),
+        ("etalab-2.0", "Informations derivees"),
+        ("etalab-1.0", "Informations derivees"),
+    ],
+)
+def test_every_licence_quotes_the_place_its_flag_rests_on(licence: str, quote: str) -> None:
+    basis = table()["licences"][licence]["derivative_basis"]
+    assert quote in basis, licence
+    assert "2026-12-18" in basis, licence
+
+
+def test_an_nd_clause_is_never_publishable_as_a_derivative() -> None:
+    """What stays false is what the licence really forbids, and that is every ND clause."""
+    nd = [doc for doc in documents() if doc.licence.endswith("ND-4.0")]
+    assert nd, "the table has to keep documents with an ND clause, they are the hard case"
+    for doc in nd:
+        assert doc.derivative_may_be_published is False, doc.id
+
+
+def test_a_flag_that_is_true_in_spite_of_section_5_subsection_2_carries_the_reason_in_the_table() -> None:
+    """Only a licence of the publisher itself can lift the prohibition of change; the reason has to be written down."""
+    for entry in table()["documents"]:
+        # The phrase of a basis that really claims subsection 2, not the one that rules it out for subsection 1.
+        claims_subsection_2 = "section 5 subsection 2 urhg" in entry["legal_basis"].lower()
+        if claims_subsection_2 and entry["derivative_may_be_published"]:
+            assert len(entry.get("derivative_note", "")) > 40, entry["id"]
+
+
+def test_counter_check_a_source_with_cc_by_nd_turned_to_true_ends_red(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The real table, with one real ND document flipped to true: the run has to refuse it before any request."""
+    module = fp()
+    changed = table()
+    flipped = next(entry for entry in changed["documents"] if entry["licence"] == "CC-BY-ND-4.0")
+    flipped["derivative_may_be_published"] = True
+    target = tmp_path / "sources.json"
+    target.write_text(json.dumps(changed), encoding="utf-8")
+    monkeypatch.setattr(module, "SOURCES", target)
+    opener = FakeOpener({})
+
+    assert module.main([str(tmp_path / "out")], opener) == 2
+
+    assert opener.asked == []
+    err = capsys.readouterr().err
+    assert "derivative_may_be_published" in err
+    assert flipped["id"] in err
 
 
 def test_every_identity_is_unique_and_safe_as_a_file_name() -> None:

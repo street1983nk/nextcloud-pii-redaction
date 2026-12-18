@@ -6,10 +6,15 @@ What may be in the test set is decided by the licence, not by what happens to be
 downloadable. ci/corpus/sources.json therefore names for every file a licence, a
 legal basis, a personal data class and whether a changed version may be
 distributed at all; without those thirteen fields nothing is fetched, and the
-check runs before the first request. Section 5 subsection 2 UrhG orders section
-62 UrhG for other official works, and CC BY-ND says the same: for those files
-derivative_may_be_published is false, and the changed version stays out of the
-repository and out of every artifact (pitfall 6 of the phase research).
+check runs before the first request. derivative_may_be_published says what the
+licence really allows, decided per licence on its wording (owner decision
+2026-12-18); the wording it rests on is quoted in the licences block of the
+table, and where a doubt remains the flag stays false and the doubt is written
+down. It is false where a changed version is really forbidden: every ND clause,
+and a work whose only basis is section 5 subsection 2 UrhG, which orders the
+prohibition of change of section 62 UrhG. For those files the changed version
+stays out of the repository and out of every artifact (pitfall 6 of the phase
+research). A flag that does not match its licence ends the run with exit 2.
 
 Test corpora never go into the repository (CLAUDE.md). The default target is a
 folder NEXT TO the repository, and a target inside the repository is refused, so

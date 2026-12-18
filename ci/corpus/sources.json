@@ -2,45 +2,45 @@
  "about": "Public authority documents the test set of phase 4 takes its real structure from. Every entry was fetched, sized and hashed on 2026-12-18; the licence of every entry was read on the same day and quoted in 04-05-SUMMARY.md. A source without a licence that can be shown is not in this table (see rejected_sources).",
  "rules": {
   "no_repository": "The files themselves never enter the repository. ci/corpus/fetch_public.py writes them outside the tree (default ../pii-corpus next to the repository) and nothing copies them back.",
-  "derivative": "derivative_may_be_published is true only for DL-DE/Zero-2.0, CC0 and CC BY (decision of plan 04-05). It is false for every work under section 5 subsection 2 UrhG (section 62 UrhG, no change allowed) and for every ND clause. derivative_basis holds what the licence itself says, so a later owner decision can widen the rule without reading every source again.",
+  "derivative": "derivative_may_be_published says what the licence of the source really allows, decided per licence on its wording, not per source family (owner decision 2026-12-18, plan 04-05 first had the stricter rule DL-DE/Zero-2.0, CC0 and CC BY only). The wording it rests on is quoted in licences.<id>.derivative_basis, so the statement can be checked without reading the licence again. Where a doubt remains the flag stays false and the doubt is written down. It is false wherever the licence really forbids a changed version, that is for every ND clause and for a work whose only basis is section 5 subsection 2 UrhG.",
   "personal_data": "none = nothing person related is readable (redacted, or institutions only). officials_only = name or direct contact of an office holder acting in that function. contains = another identifiable person appears, or a scan without a text layer where person related data cannot be ruled out. Documents with contains never go to the two foreign models (plan 04-17)."
  },
  "licences": {
   "official-work-de": {
    "title": "Amtliches Werk, section 5 subsection 1 UrhG",
-   "url": "https://www.rechtsprechung-im-internet.de/jportal/portal/page/bsjrsprod.psml?cmsuri=%2Ftechnik%2Fde%2Fhilfe_1%2Fbsjrshinweise.jsp",
-   "derivative_may_be_published": false,
-   "derivative_basis": "Court decisions under section 5 subsection 1 UrhG have no copyright and no section 62 reference, so the law would allow a changed version. The table keeps false because the rule above names only DL-DE/Zero-2.0, CC0 and CC BY."
+   "url": "https://www.gesetze-im-internet.de/urhg/__5.html",
+   "derivative_may_be_published": true,
+   "derivative_basis": "Section 5 subsection 1 UrhG, read on 2026-12-18: 'Gesetze, Verordnungen, amtliche Erlasse und Bekanntmachungen sowie Entscheidungen und amtlich verfasste Leitsaetze zu Entscheidungen geniessen keinen urheberrechtlichen Schutz.' The decisive point is the contrast to subsection 2, which for other official works adds 'mit der Einschraenkung, dass die Bestimmungen ueber Aenderungsverbot und Quellenangabe in Paragraf 62 Abs. 1 bis 3 und Paragraf 63 Abs. 1 und 2 entsprechend anzuwenden sind'. Subsection 1 has no such sentence, so a court decision carries no copyright and no prohibition of change, and a changed version may be distributed. Quellenangabe is kept anyway because every entry names its source. What stays untouched by section 5 is the database right of the portal, which is why only six single decisions were fetched and no bulk download was made; the right of the database does not reach the single decision a derivative is built from."
   },
   "CC-BY-ND-4.0": {
    "title": "Creative Commons Namensnennung - - Keine Bearbeitung 4.0 International (CC BY-ND 4.0)",
-   "url": "https://creativecommons.org/licenses/by-nd/4.0/deed.de",
+   "url": "https://creativecommons.org/licenses/by-nd/4.0/legalcode.en",
    "derivative_may_be_published": false,
-   "derivative_basis": "ND clause: a changed version may not be distributed at all."
+   "derivative_basis": "Legal code section 2(a)(1)(B), read on 2026-12-18: the licence grants the right to 'produce and reproduce, but not Share, Adapted Material'. The deed says the same in one sentence: 'If you remix, transform, or build upon the material, you may not distribute the modified material.' This is a real no, not a careful one."
   },
   "CC-BY-4.0": {
    "title": "Creative Commons Namensnennung - 4.0 International (CC BY 4.0)",
-   "url": "https://creativecommons.org/licenses/by/4.0/deed.de",
+   "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
    "derivative_may_be_published": true,
-   "derivative_basis": "CC BY 4.0 allows a changed version when the source is named and the change is indicated."
+   "derivative_basis": "Legal code section 2(a)(1)(B), read on 2026-12-18: the licence grants the right to 'produce, reproduce, and Share Adapted Material'. The deed: 'Adapt - remix, transform, and build upon the material for any purpose, even commercially.' Conditions are attribution and an indication of the change."
   },
   "OGL-UK-3.0": {
    "title": "Open Government Licence v3.0",
    "url": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
-   "derivative_may_be_published": false,
-   "derivative_basis": "OGL v3.0 does allow to adapt the Information, but the licence is not one of the three the rule above names, so the table keeps false until the owner decides otherwise."
+   "derivative_may_be_published": true,
+   "derivative_basis": "Licence text, read on 2026-12-18, under 'You are free to': 'adapt the Information' and 'exploit the Information commercially and non-commercially for example, by combining it with other Information, or by including it in your own product or application.' Condition is attribution of the source."
   },
   "etalab-2.0": {
    "title": "Licence Ouverte / Open Licence version 2.0",
-   "url": "https://www.etalab.gouv.fr/licence-ouverte-open-licence",
-   "derivative_may_be_published": false,
-   "derivative_basis": "Licence Ouverte 2.0 does allow to modify and to distribute the result, but the licence is not one of the three the rule above names, so the table keeps false until the owner decides otherwise."
+   "url": "https://github.com/etalab/Licence-Ouverte/blob/master/LO.md",
+   "derivative_may_be_published": true,
+   "derivative_basis": "Licence text, read on 2026-12-18: the Reutilisation covers 'de l'adapter, la modifier, l'extraire et la transformer, notamment pour creer des Informations derivees' and 'de la diffuser, la redistribuer, la publier et la transmettre, de l'exploiter a titre commercial'. So the changed version may be distributed; condition is Paternite, the naming of the source and of the date."
   },
   "etalab-1.0": {
    "title": "Licence Ouverte / Open Licence",
    "url": "https://www.etalab.gouv.fr/wp-content/uploads/2014/05/Licence_Ouverte.pdf",
-   "derivative_may_be_published": false,
-   "derivative_basis": "Same as etalab-2.0."
+   "derivative_may_be_published": true,
+   "derivative_basis": "Licence text, read on 2026-12-18 out of the PDF itself: 'Adapter, modifier, extraire et transformer a partir de l'Information, notamment pour creer des Informations derivees', next to the right to spread and to publish. Same condition as version 2.0."
   }
  },
  "rejected_sources": [
@@ -83,7 +83,7 @@
    "legal_basis": "section 5 subsection 1 UrhG: decision of a court (BVerwG 9 B 3/09). Section 62 UrhG is only ordered for subsection 2, not for subsection 1.",
    "personal_data": "none",
    "personal_data_evidence": "Full text read on 2026-12-18: parties appear as Klaeger and Beklagte, no name, no address, no e-mail, no telephone number of a person.",
-   "derivative_may_be_published": false,
+   "derivative_may_be_published": true,
    "fetched": "2026-12-18"
   },
   {
@@ -99,7 +99,7 @@
    "legal_basis": "section 5 subsection 1 UrhG: decision of a court (BGH IX ZB 72/08).",
    "personal_data": "none",
    "personal_data_evidence": "Full text read on 2026-12-18: Schuldnerin and weiterer Beteiligter zu 2 instead of names, no contact data.",
-   "derivative_may_be_published": false,
+   "derivative_may_be_published": true,
    "fetched": "2026-12-18"
   },
   {
@@ -115,7 +115,7 @@
    "legal_basis": "section 5 subsection 1 UrhG: decision of a court (BAG 2 AZR 50/09).",
    "personal_data": "none",
    "personal_data_evidence": "Full text read on 2026-12-18: Klaeger, Beklagte, Personalrat, no name of a natural person.",
-   "derivative_may_be_published": false,
+   "derivative_may_be_published": true,
    "fetched": "2026-12-18"
   },
   {
@@ -131,7 +131,7 @@
    "legal_basis": "section 5 subsection 1 UrhG: decision of a court (BVerfG 2 BvR 923/24).",
    "personal_data": "none",
    "personal_data_evidence": "Full text read on 2026-12-18: no name, no contact data.",
-   "derivative_may_be_published": false,
+   "derivative_may_be_published": true,
    "fetched": "2026-12-18"
   },
   {
@@ -147,7 +147,7 @@
    "legal_basis": "section 5 subsection 1 UrhG: decision of a court (BSG B 2 U 3/24 B).",
    "personal_data": "none",
    "personal_data_evidence": "Full text read on 2026-12-18: no name, no contact data.",
-   "derivative_may_be_published": false,
+   "derivative_may_be_published": true,
    "fetched": "2026-12-18"
   },
   {
@@ -163,7 +163,7 @@
    "legal_basis": "section 5 subsection 1 UrhG: decision of a court (BFH II R 54/07).",
    "personal_data": "none",
    "personal_data_evidence": "Full text read on 2026-12-18: no name, no contact data.",
-   "derivative_may_be_published": false,
+   "derivative_may_be_published": true,
    "fetched": "2026-12-18"
   },
   {
@@ -224,9 +224,10 @@
    "doctype": "ifg_antwort",
    "language": "de",
    "licence": "CC-BY-4.0",
-   "legal_basis": "Licence of the data set in the CKAN interface of the transparency portal of Schleswig-Holstein (license_id http://dcat-ap.de/def/licenses/cc-by/4.0, license_title Creative Commons Namensnennung - 4.0 International (CC BY 4.0)).",
+   "legal_basis": "Licence of the data set in the CKAN interface of the transparency portal of Schleswig-Holstein (license_id http://dcat-ap.de/def/licenses/cc-by/4.0, license_title Creative Commons Namensnennung - 4.0 International (CC BY 4.0)). Section 5 subsection 2 UrhG could apply to the letter next to the licence; why the flag is true all the same stands in derivative_note.",
    "personal_data": "none",
    "personal_data_evidence": "Full text read on 2026-12-18: 22 redaction marks, every personal name and address is XXXXXX; only the functional mailbox digitalisierung@melund.landsh.de remains.",
+   "derivative_note": "The letter is also an official work that was published in the official interest, so section 5 subsection 2 UrhG with its prohibition of change could apply next to the licence. The ministry that wrote it granted CC BY 4.0 for it itself, and that grant is exactly the consent section 62 UrhG asks for, so the flag is true and not careful. Attribution and an indication of the change stay owed.",
    "derivative_may_be_published": true,
    "fetched": "2026-12-18"
   },
@@ -307,6 +308,7 @@
    "legal_basis": "Licence of the data set in the CKAN interface of the transparency portal of Schleswig-Holstein (license_id http://dcat-ap.de/def/licenses/cc-by/4.0).",
    "personal_data": "contains",
    "personal_data_evidence": "Full text read on 2026-12-18: the letterhead of the law firm names four partners (Prof. Dr. Paul Klimpel, Dr. Till Kreutzer, Jan Schallaboeck, Prof. Dr. Maximilian von Graf), a bank account with IBAN DE75 1007 0024 0758 0111 00, a tax number and assistenz@irights-law.de. Despite the file name only the client side is anonymised.",
+   "derivative_note": "The text was written by a law firm, not by an authority, so section 5 UrhG does not apply at all and the CC BY 4.0 of the portal is the only basis. What CC BY 4.0 cannot cover is third party material inside the document, the logo and the letterhead of the firm; a derivative that keeps them needs its own clearing. For the test set that does not matter, because only the structure is taken over and the letterhead is replaced by an invented one.",
    "derivative_may_be_published": true,
    "fetched": "2026-12-18"
   },
@@ -355,7 +357,7 @@
    "legal_basis": "Licence statement on the publication page https://www.gov.uk/government/publications/subject-access-requests, read on 2026-12-18: All content is available under the Open Government Licence v3.0, except where otherwise stated. The page states nothing otherwise.",
    "personal_data": "none",
    "personal_data_evidence": "Full text read on 2026-12-18: no personal name; only the functional mailbox walesofficefoi@walesoffice.gsi.gov.uk and the department number 020 7210 0840.",
-   "derivative_may_be_published": false,
+   "derivative_may_be_published": true,
    "fetched": "2026-12-18"
   },
   {
@@ -371,7 +373,7 @@
    "legal_basis": "Licence statement on the publication page https://www.gov.uk/government/publications/response-to-an-foi-asking-for-emails-letters-and-minutes, read on 2026-12-18: All content is available under the Open Government Licence v3.0, except where otherwise stated.",
    "personal_data": "officials_only",
    "personal_data_evidence": "Full text read on 2026-12-18: signed by Sarah Shevlin, Disclosures Officer, Civil Nuclear Constabulary, with the functional mailbox FOI@cnc.pnn.police.uk; no other person.",
-   "derivative_may_be_published": false,
+   "derivative_may_be_published": true,
    "fetched": "2026-12-18"
   },
   {
@@ -387,7 +389,7 @@
    "legal_basis": "Licence statement on the publication page https://www.gov.uk/government/publications/slc-board-meeting-minutes-2019, read on 2026-12-18: All content is available under the Open Government Licence v3.0, except where otherwise stated.",
    "personal_data": "officials_only",
    "personal_data_evidence": "Full text read on 2026-12-18: the lists Present, In Attendance and Apologies name board members and officials in their function (Chris Brodie, Paula Sussex, Mary Curnock Cook and others); no private person.",
-   "derivative_may_be_published": false,
+   "derivative_may_be_published": true,
    "fetched": "2026-12-18"
   },
   {
@@ -403,7 +405,7 @@
    "legal_basis": "Licence statement on the publication page https://www.gov.uk/government/publications/slc-board-meeting-minutes-2019, read on 2026-12-18.",
    "personal_data": "officials_only",
    "personal_data_evidence": "Full text read on 2026-12-18: same kind of attendance lists of board members and officials; no private person.",
-   "derivative_may_be_published": false,
+   "derivative_may_be_published": true,
    "fetched": "2026-12-18"
   },
   {
@@ -419,7 +421,7 @@
    "legal_basis": "Licence statement on the publication page https://www.gov.uk/government/publications/teacher-misconduct-panel-outcome-mr-daniel-kedge, read on 2026-12-18.",
    "personal_data": "contains",
    "personal_data_evidence": "Full text read on 2026-12-18: the prohibition order names the teacher (Mr Daniel Kedge) and further natural persons (Mr Ben Schofield, Mr Dara Islam, Mr Gamel Byles, Ms Calla Randall, Dr Louise Wallace) and holds 28 redaction marks for pupils.",
-   "derivative_may_be_published": false,
+   "derivative_may_be_published": true,
    "fetched": "2026-12-18"
   },
   {
@@ -435,7 +437,7 @@
    "legal_basis": "Licence statement on the publication page https://www.gov.uk/government/publications/local-government-reorganisation-minded-to-decision-letters-to-council-leaders-10-december-2026, read on 2026-12-18.",
    "personal_data": "officials_only",
    "personal_data_evidence": "Full text read on 2026-12-18: addressed to Leaders, signed by Jim McMahon OBE MP, Minister for Local Government; the only address is the functional mailbox LGRcallforevidence@communities.gov.uk.",
-   "derivative_may_be_published": false,
+   "derivative_may_be_published": true,
    "fetched": "2026-12-18"
   },
   {
@@ -451,7 +453,7 @@
    "legal_basis": "Licence of the data set in the interface of data.gouv.fr (https://www.data.gouv.fr/api/1/datasets/conseil-municipal-compte-rendu/, field license: fr-lo), read on 2026-12-18.",
    "personal_data": "contains",
    "personal_data_evidence": "Full text read on 2026-12-18 (73421 characters): besides the councillors (Madame MAUDRY, Monsieur Franck NANGUY, Monsieur Laurent BODIN and others) further named persons and ten telephone patterns appear, so it is not an officials only document.",
-   "derivative_may_be_published": false,
+   "derivative_may_be_published": true,
    "fetched": "2026-12-18"
   },
   {
@@ -467,7 +469,7 @@
    "legal_basis": "Licence of the data set in the interface of data.gouv.fr (field license: lov2), read on 2026-12-18.",
    "personal_data": "contains",
    "personal_data_evidence": "Checked on 2026-12-18: the file is a scan without any text layer (0 characters), so person related content cannot be ruled out. Classified on the protecting side.",
-   "derivative_may_be_published": false,
+   "derivative_may_be_published": true,
    "fetched": "2026-12-18"
   },
   {
@@ -483,7 +485,7 @@
    "legal_basis": "Licence of the data set in the interface of data.gouv.fr (field license: lov2), read on 2026-12-18.",
    "personal_data": "contains",
    "personal_data_evidence": "Checked on 2026-12-18: scan without a text layer (0 characters), person related content cannot be ruled out.",
-   "derivative_may_be_published": false,
+   "derivative_may_be_published": true,
    "fetched": "2026-12-18"
   },
   {
@@ -499,7 +501,7 @@
    "legal_basis": "Licence of the data set in the interface of data.gouv.fr (https://www.data.gouv.fr/api/1/datasets/deliberations-2024-du-conseil-municipal-de-la-ville-de-soissons/, field license: lov2), read on 2026-12-18.",
    "personal_data": "contains",
    "personal_data_evidence": "Checked on 2026-12-18: the text layer holds only the digital stamp of the legality check (380 characters), the body of the decision is an image, so person related content cannot be ruled out.",
-   "derivative_may_be_published": false,
+   "derivative_may_be_published": true,
    "fetched": "2026-12-18"
   },
   {
@@ -515,7 +517,7 @@
    "legal_basis": "Licence of the data set in the interface of data.gouv.fr (field license: lov2), read on 2026-12-18.",
    "personal_data": "contains",
    "personal_data_evidence": "Checked on 2026-12-18: text layer only the stamp of the legality check (190 characters), body is an image.",
-   "derivative_may_be_published": false,
+   "derivative_may_be_published": true,
    "fetched": "2026-12-18"
   },
   {
@@ -531,7 +533,7 @@
    "legal_basis": "Licence of the data set in the interface of data.gouv.fr (field license: lov2), read on 2026-12-18.",
    "personal_data": "contains",
    "personal_data_evidence": "Checked on 2026-12-18: text layer only the stamp of the legality check (188 characters), body is an image.",
-   "derivative_may_be_published": false,
+   "derivative_may_be_published": true,
    "fetched": "2026-12-18"
   }
  ]
