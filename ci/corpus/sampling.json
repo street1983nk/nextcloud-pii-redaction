@@ -1,0 +1,123 @@
+{
+ "about": "The stratification of the test set of phase 4, written down before the first document is built (plan 04-08, answer to assumption A-04-01). Every number here carries its reason in the same object, so the number cannot travel on without it. ci/corpus/fetch_public.py delivers the real structures, ci/corpus/name_origins.csv the name ground, ci/eval/metrics.py the closed lists this file is bound to, and ci/eval/report.py reads the target occupancy out of here.",
+ "decided_on": "2026-12-18",
+ "decisions": {
+  "D-04-03": "400 documents, 120 of them in the sealed holdout (owner, 2026-12-17).",
+  "D-04-04": "All three languages are filled, not only prepared (owner, 2026-12-17).",
+  "A-04-01": "The 400 are the total and are stratified by language, not 400 per language. Confirmed by the planner of plan 04-08 with the arithmetic below, not proposed."
+ },
+
+ "total": 400,
+ "per_language": {
+  "de": 240,
+  "en": 80,
+  "fr": 80
+ },
+
+ "languages": ["de", "en", "fr"],
+ "formats": ["pdf_text", "pdf_scan", "docx", "odt"],
+ "doctypes": ["bescheid", "ifg_antwort", "urteil", "ratsvorlage", "protokoll", "vermerk", "buergerbrief"],
+ "name_origins": ["de", "tr", "ar_latin", "pl", "ru_latin", "vi", "it", "fr"],
+
+ "strata": {
+  "development": ["language", "format", "doctype", "name_origin"],
+  "development_counted": ["language", "format", "doctype"],
+  "development_minimum_only": ["name_origin"],
+  "holdout": ["language", "format"],
+  "holdout_balance_only": ["doctype", "name_origin"],
+  "recall_axis": ["category"]
+ },
+
+ "development": {
+  "total": 280,
+  "per_language": {
+   "de": 168,
+   "en": 56,
+   "fr": 56
+  },
+  "cells": {
+   "axes": ["language", "format", "doctype"],
+   "cells_per_language": 28,
+   "documents_per_cell": {
+    "de": 6,
+    "en": 2,
+    "fr": 2
+   }
+  },
+  "gold_spans_expected": {
+   "de": 2520,
+   "en": 840,
+   "fr": 840
+  }
+ },
+
+ "holdout": {
+  "total": 120,
+  "quota": 0.3,
+  "per_language": {
+   "de": 72,
+   "en": 24,
+   "fr": 24
+  },
+  "cells": {
+   "axes": ["language", "format"],
+   "cells_per_language": 4,
+   "documents_per_cell": {
+    "de": 18,
+    "en": 6,
+    "fr": 6
+   }
+  },
+  "gold_spans_expected": {
+   "de": 1080,
+   "en": 360,
+   "fr": 360
+  }
+ },
+
+ "min_spans_per_cell": 30,
+ "min_gold_persons_per_origin": 30,
+ "min_spans_per_document": 15,
+ "seed": 20261218,
+
+ "reasons": {
+  "total": "D-04-03 of the owner: 400 documents instead of the 200 the research proposed, so that a rare category still carries a cell that can be read.",
+  "per_language": "A-04-01: the 400 are the total. 240 de, 80 en, 80 fr keeps the main language at the level the measurement of phase 8 needs and still fills en and fr for real (D-04-04). 400 per language would be 1200 documents; the bottleneck is not the arithmetic but the making of each document (real structure, inserted artificial persons, gold by construction), and three times that stretches phase 4 far enough to block phase 6 without making a single cell carry more.",
+  "min_spans_per_document": "A document of this test set carries 15 to 40 gold spans by the experience of the spike. Every projection below is calculated with 15, the lower end, so the projection errs against us and never for us.",
+  "development": "The measurement runs on the development part, never on the whole set: 120 of the 400 are sealed and are not available to a running measurement, so whoever calculates with 240 de plans with sealed documents. 168 de, 56 en, 56 fr. The split was corrected to 168/56/56 during planning because an earlier one did not add up.",
+  "development.cells": "The counted grid of the development part is language times format times doctype, 4 times 7 equals 28 cells per language, and it divides without a rest: 28 times 6 equals 168 de, 28 times 2 equals 56 en and 56 fr. 280 documents in 84 cells altogether.",
+  "development.cells.documents_per_cell": "de 6 documents per cell times at least 15 spans is at least 90 gold spans, well over the threshold of 30. en and fr carry 2 documents per cell, so at least 30 spans: that is exactly the threshold and not one span more. A cell of a foreign language therefore turns into zu_wenig as soon as a single document of it stays under 15 spans. The generator of plan 04-09 has to hold 15 as a floor per document, and the report states the actual occupancy of every cell anyway, so a cell that falls under it is named and never smoothed over.",
+  "development_minimum_only": "name_origin is a property of a gold span, not of a document: one document carries artificial persons of several groups at once. A target count per document would therefore be wrong arithmetic in the first place, and a full cross of language times format times doctype times name_origin would be 224 cells per language against 168 de documents. The axis is kept as a minimum instead: at least 30 gold spans and at least 30 distinct artificial persons per group and language. The projection: 2520 de spans over 8 groups is about 315, 840 en or fr spans over 8 groups is about 105, both over the threshold.",
+  "development.gold_spans_expected": "168 times 15 equals 2520 de, 56 times 15 equals 840 en and fr. Per doctype about 360 de and 120 en or fr, per format about 630 de and 210 en or fr, per name origin about 315 de and 105 en or fr. The smallest cross cell doctype times name_origin (56 cells) lies at about 45 for de and at about 15 for en and fr: the foreign language cross cell is reported as zu_wenig on purpose. DET-10 asks for measured leak rates per language, not for a complete cross table, and the marginals carry that.",
+  "holdout": "D-04-03 names 120 sealed documents. Drawn proportionally, so the quota of 0.3 holds for every language: 240 times 0.3 equals 72, 80 times 0.3 equals 24.",
+  "holdout.cells": "The axes of the holdout are coarser than those of the development part on purpose, and this is the point the planning had to correct: 24 documents cannot occupy 28 cells (4 formats times 7 doctypes). A check per fine cell would be impossible to fulfil and would either blow up the holdout or soften the test. Drawn and checked is language times format alone: 12 cells, de 18 per cell, en and fr 6 per cell, and that divides without a rest as well. 24 documents times 15 are about 360 gold spans per foreign language, enough for a leak rate with a Wilson interval per language and per format (90 spans per cell), too little for a cross table.",
+  "holdout_balance_only": "doctype and name_origin are carried while drawing as a balancing feature only: as even as possible, a deviation is allowed and is not an error. A number out of such a cell was never controlled for occupancy, so the report shows it as zu_wenig and never as a gap. Plan 04-19 draws by these rules, plan 04-16 weighs the manifest against them.",
+  "min_spans_per_cell": "Pattern 5 of the research: a cell is readable from 30 gold spans on, under that it carries the state zu_wenig instead of a percentage (threat T-04-07). The same number stands in ci/eval/metrics.py as MIN_SPANS, and a test holds the two against each other.",
+  "min_gold_persons_per_origin": "A group whose 30 spans come from three persons measures the three persons, not the group. The occupancy of ci/corpus/name_origins.csv carries it: de 158, tr 118, fr 105, ru_latin 99, ar_latin 96, it 96, pl 96, vi 77 name parts, and the persons of plan 04-09 are composed out of them.",
+  "seed": "The draw depends on this seed alone, so the same split comes out on every machine. Plans 04-09, 04-12 and 04-19 read it from here and nowhere else.",
+  "formats": "pdf_text and pdf_scan are counted apart because a scan runs through OCR and is a different measurement; the four formats are the ones of ci/eval/metrics.py FORMATS.",
+  "doctypes": "The seven document types of the source table ci/corpus/sources.json, identical to ci/eval/metrics.py DOCTYPES.",
+  "name_origins": "The eight language areas of ci/corpus/name_origins.csv, identical to ci/eval/metrics.py ORIGINS and in the order it reports them.",
+  "recall_axis": "The categories of the spike (PERSON, STREET, PLZ, CITY, IBAN, TAX_ID and the rest) are the axis of the recall table, never a document axis: a category is a property of a gold span."
+ },
+
+ "structure_source_coverage": {
+  "about": "What ci/corpus/sources.json really carries as a real structure, counted on 2026-12-18. This is NOT a target and it does not change a number above; it stands here because the stratification asks for all 7 doctypes in all 3 languages and the public source table does not carry them. Plan 04-09 writes the missing structures itself (the phase rule allows only self written material or DL-DE/Zero anyway), and for those cells the claim of a real structure rests on the self written one and is weaker. Named here instead of smoothed over.",
+  "documents_per_language": {
+   "de": 17,
+   "en": 6,
+   "fr": 6
+  },
+  "doctypes_present": {
+   "de": ["bescheid", "buergerbrief", "ifg_antwort", "protokoll", "urteil", "vermerk"],
+   "en": ["bescheid", "ifg_antwort", "protokoll"],
+   "fr": ["protokoll", "ratsvorlage"]
+  },
+  "doctypes_missing": {
+   "de": ["ratsvorlage"],
+   "en": ["buergerbrief", "ratsvorlage", "urteil", "vermerk"],
+   "fr": ["bescheid", "buergerbrief", "ifg_antwort", "urteil", "vermerk"]
+  },
+  "note_on_formats": "The format field of ci/corpus/sources.json names how the source was downloaded (pdf, zip), not the format of a test set document (pdf_text, pdf_scan, docx, odt). The two axes carry the same word and mean different things; the conversion is the work of plans 04-09 to 04-12."
+ }
+}
