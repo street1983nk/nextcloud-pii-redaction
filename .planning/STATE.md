@@ -4,9 +4,9 @@ milestone: v1.0
 current_phase: 4
 current_phase_name: Testsatz, Leck-Zoo und Eval-Harness
 status: executing
-stopped_at: "Quick 261219-9aj fertig, nicht gepusht: Owner-Freigabe zum Push auf main steht aus, der Beleg der zweiten Haelfte faellt erst im naechsten Lauf von Python gates"
+stopped_at: "Quick 261219-9aj abgeschlossen und GEPUSHT (79f7958 auf origin/main und origin/phase-04), Python gates 50454766647 gruen mit 3795 passed und 0 failed; naechster Plan 04-09, Welle 4 steht mit 04-09, 04-13, 04-14, 04-15 bereit und wird seriell gefahren"
 last_updated: "2026-12-19T06:18:58.168Z"
-last_activity: "2026-12-19: Quick 261219-9aj hat die zweite rote Ampel auf main geschlossen (Lauf 50449309977): Deckenhoehe des XML-Parsers gemessen statt gepinnt, Haltegrund der Zoo-Klasse Z07 je Umgebung statt je Rechner und von aussen gemessen; Vollsuite 3733 passed, 116 skipped, 0 failed ohne jede Abwahl, vier Tore gruen; NICHT GEPUSHT. Davor Quick 261219-7j5 (Stufe A 14 von 14 Klassen)"
+last_activity: "2026-12-19: Quick 261219-9aj hat die zweite rote Ampel auf main geschlossen (Lauf 50449309977): Deckenhoehe des XML-Parsers gemessen statt gepinnt, Haltegrund der Zoo-Klasse Z07 je Umgebung statt je Rechner und von aussen gemessen; Vollsuite 3733 passed, 116 skipped, 0 failed ohne jede Abwahl, vier Tore gruen; GEPUSHT als 79f7958 und im CI belegt (Lauf 50454766647, tesseract 5.3.4 mit deu, der Eintragstest lief und stand nicht in der Skip-Liste). Davor Quick 261219-7j5 (Stufe A 14 von 14 Klassen)"
 state_head: 08bfab3f23c7280a85a184d0327e6a21cf2dba06
 progress:
   total_phases: 15
