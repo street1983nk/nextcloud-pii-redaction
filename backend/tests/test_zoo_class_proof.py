@@ -41,13 +41,16 @@ from typing import Any
 
 import pytest
 
-from tests.conftest import REPO_ROOT, ci_module
+from tests.conftest import CI_ROOT, REPO_ROOT, ci_module
 from tests.zoo_markers import classes, fingerprint, marker
 
 THIS_FILE = Path(__file__)
-ZOO = REPO_ROOT / "ci" / "zoo"
+# ci/ through the place sandbox.yml names, never through the repository root:
+# in the image there is no repository root, and a path below it is right by
+# accident only (see CI_ROOT in tests/conftest.py).
+ZOO = CI_ROOT / "zoo"
 PROOF = ZOO / "proof.py"
-BUILDER = REPO_ROOT / "ci" / "make_index_fixtures.py"
+BUILDER = CI_ROOT / "make_index_fixtures.py"
 FRAGMENTS = "manifest.*.json"
 # Where the files of stage A stand in CI; the fragments name them relative to it (plan 04-10).
 ZOO_ENV = "PII_ZOO"
@@ -773,12 +776,13 @@ def in_the_image() -> ModuleType:
     """The channel module inside the test image; it fails loudly when nothing mounted ci/.
 
     The test stage of the image carries no ci/ of its own (see tests/conftest.py).
-    sandbox.yml has to mount the folder for the two OCR cases, and plan 04-18 is
-    the one that does it; until then this says so by name instead of skipping.
+    sandbox.yml has to mount the folder for the two OCR cases and name the place
+    in PII_CI; quick task 261219-d41 pulled that mount of plan 04-18 forward. A
+    folder that is missing all the same says so by name instead of skipping.
     """
     missing = [path.name for path in (PROOF, BUILDER) if not path.is_file()]
     if missing:
-        pytest.fail(f"{', '.join(missing)} is not in this image: sandbox.yml has to mount ci/ (plan 04-18)")
+        pytest.fail(f"{', '.join(missing)} is not in this image: sandbox.yml has to mount ci/ into sbx")
     return proof()
 
 

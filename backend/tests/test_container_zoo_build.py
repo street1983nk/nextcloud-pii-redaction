@@ -35,13 +35,15 @@ from typing import Any, Final
 
 import pytest
 
-from tests.conftest import REPO_ROOT, record_measurement
+from tests.conftest import CI_ROOT, REPO_ROOT, record_measurement
 from tests.test_container_ar_risks import _say, measure_line
 from tests.test_zoo_class_proof import ZOO_ENV, delivered, in_the_image
 from tests.zoo_markers import classes, fingerprint
 
-BUILDER = REPO_ROOT / "ci" / "zoo" / "build_ci.py"
-ZOO = REPO_ROOT / "ci" / "zoo"
+# ci/ through the place sandbox.yml names; in the image there is no repository
+# root to hang it on (see CI_ROOT in tests/conftest.py).
+BUILDER = CI_ROOT / "zoo" / "build_ci.py"
+ZOO = CI_ROOT / "zoo"
 FRAGMENT = ZOO / "manifest.stage_a.json"
 RECIPE = ZOO / "recipes" / "stage_a.md"
 REPORT = "zoo-build.json"
@@ -274,6 +276,10 @@ ZOO_RUN = "pii-sandbox:test -I /ci/zoo/build_ci.py /out"
 ZOO_CI_MOUNT = '-v "${GITHUB_WORKSPACE}/ci:/ci:ro"'
 ZOO_MOUNT = '-v "${PII_ZOO}:/zoo:ro"'
 ZOO_ENV_LINE = "-e PII_ZOO=/zoo"
+# sbx runs the container tests, and they read the class table and the channel
+# module out of ci/: the folder is mounted there too and the place is named, so
+# no reader has to guess a path (run 50454766629, 19 cases on /ci/zoo/classes.json).
+CI_ENV_LINE = "-e PII_CI=/ci"
 
 
 def zoo_step_problems(source: str) -> list[str]:
@@ -297,9 +303,13 @@ def zoo_step_problems(source: str) -> list[str]:
     server = source.partition(SERVER_STEP)[2].partition("\n      - name: ")[0]
     if ZOO_MOUNT not in server:
         found.append("sbx does not mount the zoo read only")
+    if ZOO_CI_MOUNT not in server:
+        found.append("sbx does not mount ci/ read only")
     runs = [line for line in source.splitlines() if "docker exec" in line and line.rstrip().endswith("/app/tests")]
     if not runs or any(ZOO_ENV_LINE not in line for line in runs):
         found.append("the container run does not name PII_ZOO")
+    if not runs or any(CI_ENV_LINE not in line for line in runs):
+        found.append("the container run does not name PII_CI")
     return found
 
 
@@ -321,16 +331,34 @@ def test_self_the_zoo_rules_fire_on_each_part() -> None:
     head, step, rest = source.partition(ZOO_STEP)
     body, separator, tail = rest.partition("\n      - name: ")
 
+    server_head, server_step, server_rest = source.partition(SERVER_STEP)
+    server_body, server_separator, server_tail = server_rest.partition("\n      - name: ")
+
+    # The same string stands in the build step and in the server step now, so this
+    # mutation hits both and the expectation carries both complaints.
     writable = source.replace(ZOO_CI_MOUNT, '-v "${GITHUB_WORKSPACE}/ci:/ci"')
+    server_writable = (
+        server_head
+        + server_step
+        + server_body.replace(ZOO_CI_MOUNT, '-v "${GITHUB_WORKSPACE}/ci:/ci"')
+        + server_separator
+        + server_tail
+    )
     unmounted = source.replace(ZOO_MOUNT, "")
     unnamed = source.replace(ZOO_ENV_LINE + " ", "")
+    unnamed_ci = source.replace(CI_ENV_LINE + " ", "")
     networked = head + step + body.replace("--network none", "--network bridge") + separator + tail
     rooted = head + step + body.replace("--user 10001:10001", "--user 0:0") + separator + tail
     unchecked = head + step + body.replace("check_manifest.py", "cat") + separator + tail
 
-    assert zoo_step_problems(writable) == ["ci/ is not mounted read only into the build run"]
+    assert zoo_step_problems(writable) == [
+        "ci/ is not mounted read only into the build run",
+        "sbx does not mount ci/ read only",
+    ]
+    assert zoo_step_problems(server_writable) == ["sbx does not mount ci/ read only"]
     assert zoo_step_problems(unmounted) == ["sbx does not mount the zoo read only"]
     assert zoo_step_problems(unnamed) == ["the container run does not name PII_ZOO"]
+    assert zoo_step_problems(unnamed_ci) == ["the container run does not name PII_CI"]
     assert zoo_step_problems(networked) == ["the build run has a network"]
     assert zoo_step_problems(rooted) == ["the build run is not the user of the server"]
     assert zoo_step_problems(unchecked) == ["the step does not hold the built files against the manifest fragment"]
@@ -437,8 +465,9 @@ def test_l_04_every_class_of_this_plan_has_a_case_in_this_run() -> None:
 
     The keys are read when this module is imported, and the test stage carries no
     ci/ of its own (tests/conftest.py): sandbox.yml has to mount the folder, and
-    plan 04-18 is the one that does it. An empty parametrisation is silent, so
-    this case says it out loud instead.
+    quick task 261219-d41 pulled that mount of plan 04-18 forward and named the
+    place in PII_CI. An empty parametrisation is silent, so this case says it
+    out loud instead.
     """
     in_the_image()
     module = builder()

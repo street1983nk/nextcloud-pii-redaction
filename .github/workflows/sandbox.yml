@@ -394,6 +394,13 @@ jobs:
 
       - name: Start the server as PID 1 without a network
         run: |
+          # sbx is where the container tests run, and the tests of the leak zoo read
+          # the class table ci/zoo/classes.json, the manifest fragments and the channel
+          # module ci/zoo/proof.py out of ci/. The test stage of the image carries none
+          # of them (backend/Dockerfile copies tests/ and pyproject.toml), so the folder
+          # gets there as this mount and the run below names the place in PII_CI; no
+          # reader guesses a path any more. The mount is read only, the container has no
+          # network, it dies with the job, and nothing on a product path reads /ci.
           docker run -d --name sbx --network none \
             -e APP_ID=pii_redaction_backend -e APP_SECRET="${CANARY_SECRET}" -e APP_PORT=10035 \
             -e APP_HOST=0.0.0.0 -e APP_VERSION=0.0.0 -e NEXTCLOUD_URL=http://127.0.0.1:8080 \
@@ -404,6 +411,7 @@ jobs:
             -v "${REAL_CORPUS}:/real-corpus:ro" -v "${REAL_DERIVED}:/real-derived:ro" \
             -v "${REAL_DIAG}:/real-diag:ro" -v "${INDEX_FIXTURES}:/index-fixtures:ro" \
             -v "${PII_ZOO}:/zoo:ro" \
+            -v "${GITHUB_WORKSPACE}/ci:/ci:ro" \
             pii-sandbox:test
           answer=""
           for _ in $(seq 60); do
@@ -424,7 +432,7 @@ jobs:
       # of its own below.
       - name: Run the container tests
         run: |
-          docker exec -e PII_IN_CONTAINER=1 -e PII_CANARY_SECRET="${CANARY_SECRET}" -e PII_CANARY_HP="${CANARY_HP}" -e PII_CANARY_KEY="${CANARY_KEY}" -e PII_MODELS=/models -e PII_CORPUS=/corpus -e PII_INDEX_FIXTURES=/index-fixtures -e PII_ZOO=/zoo -e PII_REAL_DIAG=/real-diag -e PII_REAL_CORPUS=/real-corpus -e PII_REAL_DERIVED=/real-derived sbx /app/.venv/bin/python -m pytest -q -rs -p no:cacheprovider -k "not memflood" -m container /app/tests
+          docker exec -e PII_IN_CONTAINER=1 -e PII_CANARY_SECRET="${CANARY_SECRET}" -e PII_CANARY_HP="${CANARY_HP}" -e PII_CANARY_KEY="${CANARY_KEY}" -e PII_MODELS=/models -e PII_CORPUS=/corpus -e PII_INDEX_FIXTURES=/index-fixtures -e PII_ZOO=/zoo -e PII_CI=/ci -e PII_REAL_DIAG=/real-diag -e PII_REAL_CORPUS=/real-corpus -e PII_REAL_DERIVED=/real-derived sbx /app/.venv/bin/python -m pytest -q -rs -p no:cacheprovider -k "not memflood" -m container /app/tests
 
       # The capped container of plan 02-28 (L-02-12, AR-02-12, threats T-02-05,
       # T-02-59 and T-02-60). --memory and --memory-swap keep the OOM killer

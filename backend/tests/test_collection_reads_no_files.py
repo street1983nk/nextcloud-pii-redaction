@@ -10,6 +10,15 @@ The check rebuilds that layout in a temporary folder, the image's /app with
 nothing beside it, and collects there exactly as sandbox.yml does. A different
 pattern from the fix (conftest.repo_text/ci_module): it does not look at how a
 module reads, only whether the collection survives without the files.
+
+The second rule here comes from the other direction and belongs to the same
+question (quick task 261219-d41). Surviving the collection is not enough: a
+module that reads ci/ when it runs in the container has to take the folder from
+the place sandbox.yml names (PII_CI, conftest.CI_ROOT) and never from the
+repository root, because in the image parents[2] of these files is "/" and a
+path below it is right by accident only. The gate is not the mount in the
+workflow, which is the pattern of the fix: it is the source of the four modules
+the container run imports.
 """
 
 import re
@@ -28,6 +37,19 @@ SCRIPT = (REPO_ROOT / "ci" / "make_corpus.py").read_text(encoding="utf-8")
 def test_uses_the_script() -> None:
     assert SCRIPT
 """
+
+# The modules the container run imports and that read ci/ when they run: the
+# collection of the image loads every one of them (plan 02-12). Their ci paths
+# all come from conftest.CI_ROOT, which sandbox.yml names in PII_CI.
+CONTAINER_CI_READERS = ("conftest.py", "zoo_markers.py", "test_zoo_class_proof.py", "test_container_zoo_build.py")
+# Joined from two pieces at import, so this module never reports its own gate
+# line and the forged source above stays the one place where it stands whole.
+CI_FROM_ROOT = "".join(("REPO_ROOT /", ' "ci"'))
+
+
+def accidental_ci_paths(source: str) -> list[int]:
+    """The line numbers that build a ci path from the repository root instead of taking the named place."""
+    return [number for number, line in enumerate(source.splitlines(), start=1) if CI_FROM_ROOT in line]
 
 
 def _image_layout(root: Path) -> Path:
@@ -70,6 +92,20 @@ def test_the_container_collection_needs_no_file_outside_the_image(tmp_path: Path
     full = _collect(BACKEND_ROOT, "-m", "container")
     assert full.returncode == 0, full.stdout[-3000:]
     assert _selected(result.stdout) == _selected(full.stdout) > 0
+
+
+def test_no_module_of_the_container_run_builds_its_ci_path_from_the_repository_root() -> None:
+    """In the image parents[2] of these four modules is "/", so a path below it is right by accident."""
+    found = {
+        name: accidental_ci_paths((BACKEND_ROOT / "tests" / name).read_text(encoding="utf-8"))
+        for name in CONTAINER_CI_READERS
+    }
+
+    assert found == dict.fromkeys(CONTAINER_CI_READERS, [])
+    # Positive control on a forged source: the search does find the pattern where
+    # it stands on purpose, and it stays quiet on the way through the named place.
+    assert accidental_ci_paths(BAD_MODULE) == [3]
+    assert accidental_ci_paths('from tests.conftest import CI_ROOT\n\nSCRIPT = CI_ROOT / "make_corpus.py"\n') == []
 
 
 def test_positive_control_a_module_level_read_breaks_the_collection(tmp_path: Path) -> None:

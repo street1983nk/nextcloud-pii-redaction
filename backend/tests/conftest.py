@@ -20,6 +20,19 @@ from pii_redaction_backend import APP_ID
 # the repository root holds what both halves share (workflows, docs, READMEs).
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = Path(__file__).resolve().parents[2]
+# Where ci/ stands for a test that reads it. The test stage of the image copies
+# tests/ and pyproject.toml and nothing else (backend/Dockerfile), so there is no
+# repository root in it at all: parents[2] of /app/tests/conftest.py is "/", and
+# every reader built from it looks under /ci, which nothing put there. Run
+# 50454766629 failed 19 cases that way, all of them on /ci/zoo/classes.json.
+# sandbox.yml therefore mounts the folder into the container and names it in this
+# variable, the house pattern of PII_CORPUS, PII_INDEX_FIXTURES and PII_ZOO.
+# Locally the variable is unset and the folder beside the tree is the right one;
+# this is the one place that builds that path, every reader goes through CI_ROOT
+# (tests/test_collection_reads_no_files.py holds that rule).
+CI_ENV = "PII_CI"
+CI_FOLDER = "ci"
+CI_ROOT = Path(os.environ[CI_ENV]) if os.environ.get(CI_ENV) else REPO_ROOT / CI_FOLDER
 SECRET = "test-secret-not-real"  # noqa: S105 - a test value, never a real secret
 VERSION = "0.1.0"
 
@@ -136,7 +149,7 @@ def repo_text(path: Path) -> str:
 @functools.cache
 def ci_module(name: str) -> ModuleType:
     """ci/<name>.py as a module, loaded once per session."""
-    spec = importlib.util.spec_from_file_location(f"ci_{name}", REPO_ROOT / "ci" / f"{name}.py")
+    spec = importlib.util.spec_from_file_location(f"ci_{name}", CI_ROOT / f"{name}.py")
     assert spec is not None
     assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -159,7 +172,7 @@ def client() -> Iterator[TestClient]:
 @pytest.fixture(scope="session")
 def corpus(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, dict[str, dict[str, object]]]:
     """ci/make_corpus.py once per session: the folder and its manifest."""
-    spec = importlib.util.spec_from_file_location("ci_make_corpus", REPO_ROOT / "ci" / "make_corpus.py")
+    spec = importlib.util.spec_from_file_location("ci_make_corpus", CI_ROOT / "make_corpus.py")
     assert spec is not None
     assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
