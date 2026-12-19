@@ -1,0 +1,63 @@
+{
+ "note": [
+  "The MRC substitute of the leak zoo (plan 04-14): built new in every CI run by",
+  "ci/zoo/build_mrc.py, so there is no sha256 and no byte count. There is no scanner",
+  "(D-04-01), so this one class is proved by substitute and its proof is weaker than",
+  "that of every other class of the zoo; what it cannot do stands in",
+  "ci/zoo/recipes/z09_mrc.md and in the register entry AR-04-01. build_mrc.fragment()",
+  "writes this shape, and a test holds both equal."
+ ],
+ "entries": [
+  {
+   "key": "pdf_mrc_substitute",
+   "file": "files/pdf_mrc_substitute.pdf",
+   "sha256": null,
+   "bytes": null,
+   "rebuilt_each_run": true,
+   "markers": {
+    "image_only": "PIIKANARIE7Q4XZ9ZMRCIMG",
+    "invisible_text": "PIIKANARIE7Q4XZ9ZMRCTXT",
+    "image_unread": "PIIKANARIE7Q4XZ9ZMRCSML"
+   },
+   "proof": [
+    {
+     "kind": "embedded_image_ocr",
+     "dpi": 300,
+     "slots": [
+      "image_only"
+     ]
+    },
+    {
+     "kind": "embedded_image_ocr",
+     "dpi": 600,
+     "slots": [
+      "image_unread"
+     ]
+    },
+    {
+     "kind": "pdf_raw_stream",
+     "slots": [
+      "invisible_text"
+     ]
+    },
+    {
+     "kind": "pdf_text_two",
+     "slots": [
+      "invisible_text"
+     ]
+    }
+   ],
+   "normalise": true,
+   "origin": {
+    "stage": "A",
+    "tool": "LibreOffice und Tesseract",
+    "version": "unpinned, measured per run (zoo-build-mrc.json)",
+    "os": "Debian trixie of the test image, amd64 and arm64; first measured on Windows 11",
+    "built": "2026-12-19 and again in every CI run",
+    "recipe": "ci/zoo/recipes/z09_mrc.md"
+   },
+   "licence": "CC0-1.0, written for this test set",
+   "personal_data": "none, every name, number and address is invented"
+  }
+ ]
+}
