@@ -609,6 +609,49 @@ def test_pdf_structure_finds_nothing_in_a_file_without_a_structure_tree() -> Non
     assert label.where == {}
 
 
+def test_page_label_prefixes_reads_the_declared_prefix_and_never_the_computed_form() -> None:
+    """The declared prefix stands in /PageLabels /P; pypdf computes a second, different form.
+
+    Exact equality is the oracle and a substring test would not be one: at the
+    same file the computed form of pypdf is the prefix with the page number
+    appended, so "the marker stands in one of the prefixes" would take the
+    computed form as proof of the declared one. The two readings differ by
+    exactly one character, which is why only equality separates them.
+    """
+    from pypdf import PdfReader
+
+    wanted = [marker("pdf_page_labels", "page_label")]
+    declared = proof().page_label_prefixes(struct_pdf())
+    computed = [str(label) for label in PdfReader(io.BytesIO(struct_pdf())).page_labels]
+    declared_without = proof().page_label_prefixes(neutral_pdf())
+    computed_without = [str(label) for label in PdfReader(io.BytesIO(neutral_pdf())).page_labels]
+
+    assert declared == wanted
+    # The sibling: the computed form carries the page number, so it is not the declared one.
+    assert computed == [wanted[0] + "1"]
+    assert computed != declared
+    # A file without /PageLabels: nothing is declared there, and pypdf still computes a number.
+    assert declared_without == []
+    assert computed_without == ["1"]
+
+
+def test_the_parent_chain_of_the_structure_tree_stays_cut_after_the_label_repair() -> None:
+    """Positive control of the skip parameter: /P is the parent chain in the structure tree.
+
+    page_label_prefixes() has to read /P, the two structure targets must not: at
+    struct_pdf() every /StructElem points back at its parent through /P, so a
+    reading that followed it would walk the tree a second time from the top. The
+    skipped keys became a parameter for exactly that reason instead of falling
+    away, and these are the two values of the build before the repair.
+    """
+    texts = proof().structure_texts(struct_pdf())
+    alt = [marker("pdf_structtree", "alt_text")]
+    heading = [marker("pdf_structtree", "heading")]
+
+    assert texts["struct_alt"] == alt
+    assert texts["struct_text"] == heading
+
+
 # -- pdf_text_two ------------------------------------------------------------------------------
 
 
