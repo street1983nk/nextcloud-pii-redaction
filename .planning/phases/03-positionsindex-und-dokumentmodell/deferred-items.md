@@ -80,15 +80,36 @@
     der Lastfaktor, den der Befund selbst nennt. Der rote Schritt war deshalb mit 5,36 s gegen die
     Grenze von 5,0 s knapper als erwartet, aber in zwei Laeufen reproduzierbar rot.
     OFFENE LUECKEN:
-    - AR-q8v-01 (vorbestehend, NICHT von diesem Quick verursacht): zwei Praefixe auf EINER URI
-      machen den getpath-Pfad falsch aufloesbar. libxml2 zaehlt den Schritt je PRAEFIX, XPath waehlt
-      je NAMENSRAUM-URI; bei `<a:root xmlns:a="U" xmlns:a2="U"><a:x n="1"/><a2:x n="2"/><a:x n="3"/>`
-      schreibt lxml fuer das dritte Kind `/a:root/a:x[2]`, und dieser Pfad loest auf das ZWEITE auf.
-      Da `Anchor.path` ein Produktdatum ist (store.py interniert ihn und gibt ihn unveraendert
-      zurueck), wuerde in einem solchen Teil die Schwaerzung am falschen Element schneiden. Die 46
-      Fixtures und die neun Zoo-DOCX tragen keinen solchen Alias (gemessen: 0 Faelle), der
-      Haertefall 1 sieben. Fall des Angriffs, nicht des Alltags; festgehalten in
-      `test_two_prefixes_on_one_uri_make_a_getpath_path_point_elsewhere`.
+    - AR-q8v-01 (vorbestehend, NICHT von diesem Quick verursacht): BEHOBEN am 19.12.2026 durch
+      Quick 261219-4j6. Befund unveraendert: zwei Praefixe auf EINER URI machen den getpath-Pfad
+      falsch aufloesbar. libxml2 zaehlt den Schritt je PRAEFIX, XPath waehlt je NAMENSRAUM-URI; bei
+      `<a:root xmlns:a="U" xmlns:a2="U"><a:x n="1"/><a2:x n="2"/><a:x n="3"/>` schreibt lxml fuer
+      das dritte Kind `/a:root/a:x[2]`, und dieser Pfad loest auf das ZWEITE auf. Die 46 Fixtures
+      und die neun Zoo-DOCX tragen keinen solchen Alias (gemessen: 0 Faelle), der Haertefall 1
+      sieben. Fall des Angriffs, nicht des Alltags.
+      KORREKTUR AM BEFUND: der Satz "wuerde in einem solchen Teil die Schwaerzung am falschen
+      Element schneiden" stand als Tatsache da, gemessen ist aber ein BEDINGTER Satz. Er gilt nur
+      fuer einen Verbraucher, der einen Pfadstring gegen einen Baum aufloest, und am 19.12.2026
+      gab es keinen: kein `.xpath(`, `iterfind(`, `findall(` oder `etree.XPath` im Produktcode, die
+      `.find(`-Treffer in `index/candidates.py:140`, `index/normalize.py:120` und
+      `workers/soffice.py:265` sind Zeichenkettensuchen, und `Index.anchor()` hatte im Produktcode
+      keinen Aufrufer.
+      BEHEBUNG (Owner-Entscheid 19.12.2026, "bestes Produkt fuer die Nutzer, unabhaengig vom
+      Aufwand"): `Anchor.path: str` wurde ERSETZT durch `Anchor.element: int`, die Nummer des
+      Elements in `element_table(root)`. Niemand muss je wieder eine Zeichenkette gegen einen Baum
+      aufloesen; der lesbare Pfad bleibt als Etikett ueber `office.path_of()` aus dem offenen Baum
+      ableitbar. Vier Ganzzahlen je Zeichen bleiben vier, der Index waechst um kein Byte (gemessen,
+      Spalten byteweise gleich, nur der Kopf wird kleiner). Belegt durch den zweiten Teil von
+      `test_two_prefixes_on_one_uri_make_a_getpath_path_point_elsewhere` (vorher rot), das
+      Quellgate `test_no_product_code_resolves_an_anchor_path` und die Gegenprobe
+      `tests/probes/anchor_parity.py` (58 Dateien, 123 Einheiten, 20959 Anker, 0 Abweichungen).
+      Die ganze Messung steht in
+      `.planning/quick/261219-4j6-praefix-alias-auf-einer-uri-laesst-anker/FINDINGS.md`.
+      OFFEN GEBLIEBEN daraus: der mitgefuehrte `path` und `_Walker._steps` haben mit dem Ersatz
+      ihren letzten Verbraucher verloren (nur noch die Rueckfallstelle fuer eine unbekannte
+      Knotenart erzeugt ueberhaupt einen String, und auch den liest niemand). Beide stehen
+      absichtlich noch da, weil ihr Entfernen eine eigene Aenderung mit eigener Messung ist
+      (Laufzeit des Walks, Rueckfallstelle); vorgemerkt fuer die naechste Arbeit an `office.py`.
     - Die echten DOCX und ODT des Korpus liefen NICHT mit: `ci/fetch_corpus.py` und
       `ci/convert_corpus.py` legen nichts im Repo ab, und lokal liegt kein Korpusordner. Die Sonde
       nimmt ihn ueber `--corpus <dir>` entgegen und nennt das Fehlen als Luecke.

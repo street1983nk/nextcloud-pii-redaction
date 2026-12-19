@@ -636,14 +636,27 @@ def test_every_anchor_of_a_hard_case_holds(case: str, hard_cases: Path) -> None:
 
 
 def test_two_prefixes_on_one_uri_make_a_getpath_path_point_elsewhere(tmp_path: Path) -> None:
-    """FOUND 18.12.2026, pre-existing and not caused by this quick (AR-q8v-01).
+    """AR-q8v-01, found 18.12.2026, settled by quick 261219-4j6. Two parts, both measured.
 
-    libxml2 numbers a step per PREFIX, XPath selects per NAMESPACE URI. With two prefixes on one
-    URI the two disagree: the path lxml writes for the third child resolves to the second one.
-    `Anchor.path` is a product datum (store.py interns it and hands it back unchanged), so in such
-    a part the redaction would cut at the wrong element. The nine zoo DOCX and the 46 fixtures
-    carry no alias at all (measured: aliased_miss 0), so this is a case of attack, not of everyday
-    documents, but it is not fixed by this plan and it is not silenced either.
+    FIRST PART, the lxml property: libxml2 numbers a step per PREFIX, XPath selects per NAMESPACE
+    URI. With two prefixes on one URI the two disagree, and the path lxml writes for the third
+    child resolves, canonical form and a single hit, to the SECOND one. Nothing of this is ours
+    and nothing of it changes; it is pinned here so a library change surfaces.
+
+    SECOND PART, why it is without consequence: the anchor names the element by its NUMBER in the
+    element table, so the character of n="3" points at the third child itself. A number cannot be
+    resolved wrongly because nothing resolves it.
+
+    What the earlier version of this docstring claimed as a fact was a CONDITION: "in such a part
+    the redaction would cut at the wrong element" holds only for a consumer that resolves a path
+    string against a tree, and measured on 19.12.2026 there was none (no `.xpath(`, `.iterfind(`,
+    `.findall(` or `etree.XPath` anywhere in the product; the `.find(` hits in index/candidates.py,
+    index/normalize.py and workers/soffice.py are string searches; `Index.anchor()` had no caller
+    in the product at all). Since this quick nobody has to resolve one either, and
+    test_no_product_code_resolves_an_anchor_path holds that end as the second line of defence.
+    The nine zoo DOCX and the 46 fixtures carry no alias at all (measured: aliased_miss 0), hard
+    case 1 carries seven: a case of attack, not of everyday documents. The whole measurement
+    stands in .planning/quick/261219-4j6-.../FINDINGS.md.
     """
     xml = '<a:root xmlns:a="U" xmlns:a2="U"><a:x n="1"/><a2:x n="2"/><a:x n="3"/></a:root>'
     root = parse_part(xml.encode())
