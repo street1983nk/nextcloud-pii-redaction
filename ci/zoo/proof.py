@@ -77,6 +77,7 @@ __all__ = [
     "images",
     "libqpdf_echo_only",
     "normalise",
+    "page_label_prefixes",
     "probe",
     "raw_hit",
     "revisions",
@@ -411,8 +412,17 @@ def pdf_raw_stream(spec: Mapping[str, Any], blob: bytes, markers: Mapping[str, s
 # -- what pypdf reads out of the structure ---------------------------------------------------
 
 
-def _strings(node: Any, keys: tuple[str, ...], seen: set[int], depth: int = 0) -> Iterator[str]:
-    """Every string under one of the keys, anywhere in the structure tree."""
+# The parent chain of a structure element: /P points back at the element above and /Pg at its
+# page, so a walk that followed them would read the whole tree a second time from the top. This
+# is the default of _strings() and not a rule of the function, because /P is at the same time the
+# one key a page label prefix stands under (page_label_prefixes below hands an empty skip).
+PARENT_KEYS: Final = ("/P", "/Pg")
+
+
+def _strings(
+    node: Any, keys: tuple[str, ...], seen: set[int], depth: int = 0, skip: tuple[str, ...] = PARENT_KEYS
+) -> Iterator[str]:
+    """Every string under one of the keys, anywhere in the tree, the skipped keys left out."""
     if depth > 64:
         return
     if hasattr(node, "get_object"):
@@ -422,15 +432,46 @@ def _strings(node: Any, keys: tuple[str, ...], seen: set[int], depth: int = 0) -
     seen.add(id(node))
     if isinstance(node, dict):
         for key, value in node.items():
-            if key in ("/P", "/Pg"):
+            if key in skip:
                 continue
             if key in keys and isinstance(value, str):
                 yield value
             else:
-                yield from _strings(value, keys, seen, depth + 1)
+                yield from _strings(value, keys, seen, depth + 1, skip)
     elif isinstance(node, list):
         for item in node:
-            yield from _strings(item, keys, seen, depth + 1)
+            yield from _strings(item, keys, seen, depth + 1, skip)
+
+
+def page_label_prefixes(blob: bytes) -> list[str]:
+    """The label prefixes that stand as a string in the /PageLabels number tree of the file.
+
+    This is the declared form and the only one that says what the class Z03
+    claims, namely that the prefix is written in the file. reader.page_labels is
+    deliberately not asked here: that is the computed replacement of the library,
+    which pypdf also hands out for a file whose catalog carries no /PageLabels at
+    all (measured on 19.12.2026: '1' for a file without one). The two differ by
+    the page number pypdf appends, so only exact equality separates them, and the
+    prefix gate of ci/zoo/build_ci.py counts the hits of this reading alone.
+
+    Fail closed like structure_texts(): a reader that breaks on a prepared file
+    yields an empty list, never a guess.
+    """
+    from pypdf import PdfReader
+
+    try:
+        reader = PdfReader(BytesIO(blob))
+        if reader.is_encrypted:
+            reader.decrypt("")
+        labels = _get(reader.trailer["/Root"], "/PageLabels")
+    except Exception:  # a prepared file may break the parser in any way
+        return []
+    if labels is None:
+        return []
+    try:
+        return list(_strings(labels, ("/P",), set(), skip=()))
+    except Exception:  # a prepared number tree may be anything at all
+        return []
 
 
 def structure_texts(blob: bytes) -> dict[str, list[str]]:
@@ -449,10 +490,13 @@ def structure_texts(blob: bytes) -> dict[str, list[str]]:
     if tree is not None:
         out["struct_alt"] = list(_strings(tree, ("/Alt",), set()))
         out["struct_text"] = list(_strings(tree, ("/ActualText", "/T", "/E"), set()))
-    labels = _get(root, "/PageLabels")
-    if labels is not None:
-        out["page_labels"] = list(_strings(labels, ("/P",), set()))
-    # The page labels of a prepared file may be anything, the computed form is a second reading only.
+    # Two readings, and their order is the statement: first the declared prefixes, the strings
+    # that really stand in the /PageLabels number tree of this file, then the computed form of
+    # pypdf, which the library hands out for a file without any /PageLabels as well. Only the
+    # declared reading proves what the class Z03 says, so the prefix gate of ci/zoo/build_ci.py
+    # counts page_label_prefixes() and never this joined target; the computed form stays here
+    # because a prepared file may put the marker into either of them.
+    out["page_labels"] = page_label_prefixes(blob)
     with contextlib.suppress(Exception):
         out["page_labels"].extend(str(label) for label in reader.page_labels)
     try:
@@ -471,7 +515,13 @@ def _get(root: Any, key: str) -> Any:
 
 
 def pdf_structure(spec: Mapping[str, Any], blob: bytes, markers: Mapping[str, str]) -> Finding:
-    """pypdf: the structure tree and its alternative texts, page labels, the name tree."""
+    """pypdf: the structure tree and its alternative texts, page labels, the name tree.
+
+    The target page_labels carries two readings, the declared prefixes of the
+    number tree first and the computed form of pypdf behind them, so a hit in
+    this channel alone does not say which of the two the marker stood in. The
+    prefix gate of the builder asks page_label_prefixes() for that.
+    """
     finding = Finding()
     texts = structure_texts(blob)
     targets = tuple(spec.get("targets") or texts)
