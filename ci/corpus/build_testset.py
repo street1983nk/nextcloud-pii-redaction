@@ -952,10 +952,18 @@ def vocabulary(language: str = LANGUAGE) -> frozenset[str]:
 
 
 def _without_inserted(text: str, inserted: Iterable[str]) -> str:
-    """Der Text ohne die eingesetzten Werte; was bleibt, ist Vorlagentext."""
+    """Der Text ohne die eingesetzten Werte; was bleibt, ist Vorlagentext.
+
+    Nur an Wortgrenzen. Ein schlichtes replace schneidet einen kurzen Wert auch
+    mitten aus einem Vorlagenwort heraus: gemessen am 19.12.2026 am polnischen
+    Nachnamen Lis, der aus "List of annexes" ein " t of annexes" machte, worauf
+    das Wortschatz-Tor das Bruchstueck "t" als fremdes Wort meldete und den Lauf
+    abbrach. Der Wert selbst wird weiter vollstaendig entfernt, laengster zuerst,
+    damit ein Nachname nicht aus dem vollen Namen herausgeschnitten wird.
+    """
     rest = text
     for value in sorted({value for value in inserted if value}, key=len, reverse=True):
-        rest = rest.replace(value, " ")
+        rest = re.sub(rf"(?<!\w){re.escape(value)}(?!\w)", " ", rest)
     return rest
 
 
