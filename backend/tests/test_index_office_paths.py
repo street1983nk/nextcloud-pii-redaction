@@ -84,12 +84,19 @@ HARD_DEFAULT_NS = "hard_default_ns.docx"
 HARD_CASES = (HARD_SIBLINGS, HARD_DEEP, HARD_DEFAULT_NS)
 # Hard case 1: how many same-named siblings sit on each of the three nesting levels.
 SIBLINGS = 200
-# Hard case 2: nesting depth. MEASURED 18.12.2026: the one parser (huge_tree=False) refuses more
-# than PARSER_DEPTH nested elements as "damaged", so the plan's "around 500 levels" is not reachable
-# through parse_part at all. The case runs at the ceiling instead, and the ceiling itself is pinned
-# below; together they show that walk() can never recurse deeper than the parser allows (T-q8v-05).
+# Hard case 2: nesting depth. The one parser (huge_tree=False) refuses deeper nesting as "damaged",
+# so the plan's "around 500 levels" is not reachable through parse_part at all; the case runs below
+# the ceiling instead. The ceiling is NOT a number of this repository: it belongs to the libxml2 the
+# lxml WHEEL carries, so it travels with the platform and is measured on every run by
+# _measured_ceiling() instead of being pinned here. The two numbers below are MEASUREMENTS WITH A
+# DATE AND AN ENVIRONMENT, not pins, and nothing reads them:
+#   19.12.2026, this machine (Windows wheel, lxml 6.1.3, LIBXML_VERSION 2.11.9): 256 nested levels
+#       parse and 257 are refused as damaged.
+#   19.12.2026, runner ubuntu-24.04 (run 50449309977): at most 255, because the positive control at
+#       256 was refused there; that Linux wheel therefore carries another libxml2.
+# DEPTH stays below both ceilings, which is what the measuring test asserts for the ceiling it
+# finds: walk() can never recurse deeper than the parser allows (T-q8v-05).
 DEPTH = 250
-PARSER_DEPTH = 256
 # Hard case 3: same-named children under a root that itself lies in the default namespace.
 DEFAULT_NS_CHILDREN = 150
 # The alias source of AR-q8v-01, word for word the one the lxml property below is measured on.
@@ -292,6 +299,62 @@ def _hard_default_ns_part() -> str:
         f"{children}<branch>{nested}</branch>Branch;<only/>Only;"
         "</root>"
     )
+
+
+# The bracket of the ceiling search below, never a ceiling itself: the lower one is a width that
+# every parser has to take (a refusal there is a broken environment, not a measurement), the upper
+# one ends the doubling, so a parser that refuses nothing cannot turn the search into a hang.
+CEILING_SEARCH_START = 8
+CEILING_SEARCH_MAX = 4096
+
+
+def _nested_part(levels: int) -> bytes:
+    """A part with exactly `levels` elements nested under the root, a letter in the middle."""
+    opened = "".join(f'<a:n{n % 7} d="{n}">' for n in range(levels))
+    closed = "".join(f"</a:n{n % 7}>" for n in reversed(range(levels)))
+    part = f'<?xml version="1.0" encoding="UTF-8"?><a:root xmlns:a="urn:hard:a">{opened}K{closed}</a:root>'
+    return part.encode()
+
+
+def _takes(levels: int) -> bool:
+    """Whether the product door parse_part takes that many nested levels.
+
+    Only the verdict "damaged" counts as the ceiling. Any other refusal is a
+    different finding and must never pass for a depth, so it leaves here as an
+    AssertionError that names the width and the verdict.
+    """
+    try:
+        root = parse_part(_nested_part(levels))
+    except Rejected as refused:
+        if refused.verdict == "damaged":
+            return False
+        raise AssertionError(f"{levels} nested levels were refused as {refused.verdict}, not as damaged") from None
+    return root is not None
+
+
+def _measured_ceiling() -> int:
+    """The deepest nesting parse_part still takes, measured on this very run.
+
+    Doubling finds a width that is refused, then bisection narrows the bracket
+    down to one level. Every probe goes through parse_part, so what is measured
+    is the product door and not lxml behind it.
+    """
+    if not _takes(CEILING_SEARCH_START):
+        pytest.fail(f"this parser already refuses {CEILING_SEARCH_START} nested levels")
+    takes = CEILING_SEARCH_START
+    refuses = takes * 2
+    while _takes(refuses):
+        takes = refuses
+        refuses *= 2
+        if refuses > CEILING_SEARCH_MAX:
+            pytest.fail(f"nothing is refused up to {CEILING_SEARCH_MAX} nested levels, so huge_tree is not off")
+    while refuses - takes > 1:
+        middle = (takes + refuses) // 2
+        if _takes(middle):
+            takes = middle
+        else:
+            refuses = middle
+    return takes
 
 
 def _hard_deep_part() -> str:
