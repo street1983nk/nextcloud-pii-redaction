@@ -110,6 +110,21 @@ HERE: Final = Path(__file__).resolve().parent
 NAMES_MODULE: Final = "names"
 
 _MARK: Final = "Mn"
+#: Buchstaben, die NFKD stehen laesst, weil ihr Strich oder Haken zum Zeichen gehoert.
+ASCII_FOLDS: Final = {
+    "Đ": "D",
+    "Ð": "D",
+    "Ø": "O",
+    "Ł": "L",
+    "Þ": "T",
+    "Æ": "A",
+    "Œ": "O",
+    "Ħ": "H",
+    "Ŧ": "T",
+    "Ɖ": "D",
+    "Ɨ": "I",
+    "Ʉ": "U",
+}
 #: Eine Strasse als zusammengesetztes Wort mit kleingeschriebenem Grundwort.
 _STREET_WORD: Final = re.compile(
     r"\b([A-Z\u00c4\u00d6\u00dc][a-z\u00e4\u00f6\u00fc\u00df]{2,}"
@@ -253,6 +268,25 @@ def fold(value: str) -> str:
     """Die Vergleichsform eines Namens: ohne Akzente, ohne Grossschreibung, scharfes s als ss."""
     plain = unicodedata.normalize("NFKD", value)
     return "".join(char for char in plain if unicodedata.category(char) != _MARK).casefold()
+
+
+def ascii_initial(value: str) -> str:
+    """Der Anfangsbuchstabe eines Namens als ASCII-Grossbuchstabe.
+
+    Die Versicherungsnummer kennt an ihrem neunten Platz nur A bis Z, und NFKD
+    loest nicht jeden Buchstaben auf: ein durchgestrichenes D (U+0110) bleibt nach
+    der Zerlegung stehen, weil der Strich keine kombinierende Marke ist, sondern
+    Teil des Zeichens. Gemessen am 19.12.2026 an einem vietnamesischen Nachnamen
+    aus der Namenstabelle, der genau damit beginnt. Die Behoerde schreibt an
+    dieser Stelle den Grundbuchstaben; ASCII_FOLDS nennt ihn je Zeichen.
+    """
+    for char in fold(value).upper():
+        if char.isascii() and char.isalpha():
+            return char
+        mapped = ASCII_FOLDS.get(char)
+        if mapped is not None:
+            return mapped
+    raise Refused(f"aus {value!r} laesst sich kein ASCII-Anfangsbuchstabe gewinnen")
 
 
 # -- die Namenstabelle --------------------------------------------------------------------------
@@ -493,6 +527,10 @@ def email(who: Person, seed: int) -> str:
     """Eine Anschrift im Netz, aus der Kunstperson gebaut und im .example-Raum."""
     local = f"{fold(who.given)}.{fold(who.family)}"
     plain = re.sub(r"[^a-z0-9.]+", "-", local).strip("-.")
+    if not plain:
+        # Ein Name, von dem nach der ASCII-Waesche nichts uebrig bleibt, bekommt
+        # eine Kennung statt einer leeren Anschrift; eine leere waere keine Anschrift.
+        plain = f"{ascii_initial(who.given).lower()}.{ascii_initial(who.family).lower()}{_number(seed, 'mail', 3)}"
     return f"{plain}@{domain(seed)}"
 
 
