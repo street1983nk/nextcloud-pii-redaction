@@ -689,6 +689,21 @@ def label_options(value: str) -> tuple[str, ...]:
     return ("--set-page-labels", f"1:r/1/{value}", f"2:D/1/{value}", "--")
 
 
+# What stands in place of the prefix once the options are written down anywhere.
+PREFIX_MASK: Final = "<prefix>"
+
+
+def masked_options(options: Sequence[str], value: str) -> list[str]:
+    """The same options with every occurrence of the canary replaced by PREFIX_MASK.
+
+    Z03 is the only class of stage A whose qpdf option CARRIES the marker, so
+    unlike the four structure variants its option list must not be written into
+    the report as it stands (T-04-04). The shape stays readable, the value does
+    not travel: 1:r/1/<prefix> instead of 1:r/1/<the canary>.
+    """
+    return [part.replace(value, PREFIX_MASK) for part in options]
+
+
 # -- running the foreign tools ---------------------------------------------------------------
 
 Runner = Callable[[Sequence[str], float], str]
@@ -1091,9 +1106,10 @@ def build_labels(table: Mapping[str, Any], outdir: Path, work: Path, run: Runner
             "bytes": len(blob),
             **prove(entry, blob),
             "channels": channel_hits,
-            # Numbers and options only, never a prefix value (T-04-04).
+            # Numbers and options only, never a prefix value (T-04-04): the option of this
+            # class carries the marker, so it goes into the report masked.
             "notes": {
-                "options": list(options),
+                "options": masked_options(options, value),
                 "pages": pages,
                 "label_prefixes": len(prefixes),
                 "declared_prefix_hits": declared,

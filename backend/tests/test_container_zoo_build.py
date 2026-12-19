@@ -218,6 +218,27 @@ def test_no_canary_value_stands_in_the_builder_or_in_a_line_it_prints() -> None:
     assert "key=pdf_actualtext" in line
 
 
+def test_no_canary_value_reaches_the_options_the_report_writes() -> None:
+    """T-04-04, second half: the gate above reads the source and the printed line, and a value
+    that travels only through the written record passes both. Z03 is the one class of stage A
+    whose qpdf option CARRIES the marker, so that record is where it would leak.
+    """
+    module = builder()
+    value = str(classes()["pdf_page_labels"]["markers"]["page_label"])
+    options = module.label_options(value)
+
+    written = json.dumps(module.masked_options(options, value))
+
+    assert value not in written
+    assert module.PREFIX_MASK in written
+    # Positive control of the search: unmasked, the same options carry the value twice, so the
+    # check above would fail on the old record and this one is not vacuous.
+    assert sum(value in part for part in options) == 2
+    # The shape has to survive the masking, otherwise the report loses what it is for.
+    assert written.count(module.PREFIX_MASK) == 2
+    assert "--set-page-labels" in written
+
+
 def test_the_builder_imports_no_pdf_writer_of_its_own() -> None:
     """Every file comes out of a foreign tool; the builder has no writer and no renderer."""
     module = builder()
