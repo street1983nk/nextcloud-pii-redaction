@@ -1,0 +1,38 @@
+# Aufgeschrieben, nicht behoben (Phase 4)
+
+Befunde, die ausserhalb des Umfangs des gerade laufenden Plans lagen. Jeder ist
+gemessen und mit der Stelle benannt; keiner wurde behoben, damit kein Plan seinen
+Umfang ausweitet.
+
+## Aus Plan 04-12 (19.12.2026)
+
+**1. Vier weitere Module beenden unter Windows keine Prozessgruppe.**
+`ci/convert_corpus.py:164`, `ci/zoo/build_ci.py`, `ci/zoo/build_mrc.py` und
+`ci/zoo/proof.py` tragen dieselbe Fassung von `kill_group`, die unter Windows
+frueh zurueckspringt und damit nichts beendet. Eine ueberschrittene Zeitgrenze
+beendet dort also keinen Prozess, und der Lauf wartet anschliessend unbegrenzt
+auf sein Ende. In `ci/corpus/build_testset.py` ist das in Plan 04-12 behoben
+(taskkill /T /F plus begrenztes Nachwarten, Rueckgabe `timeout_unkilled`); die
+vier anderen Module gehoeren zu den Plaenen 04-01, 04-10, 04-11 und 04-14 und
+wurden deshalb nicht angefasst. Im Bild (Linux) greift `killpg` und der Fehler
+tritt dort nicht auf, er betrifft nur Laeufe auf diesem Rechner.
+
+**2. `_source_of` liest den Quelltext je Dokument neu.**
+Befund 4 aus Plan 04-09, weiterhin offen. In Plan 04-12 ist er fuer Franzoesisch
+kaum spuerbar (51 von 60 Dokumenten ruhen auf einer selbstverfassten Struktur,
+fuer die `_source_of` sofort eine leere Zeichenkette liefert), fuer Englisch
+dagegen voll wirksam: 36 von 80 Dokumenten lesen je eine englische Quell-PDF von
+111 bis 368 kB erneut durch pdfminer. Ein Zwischenspeicher wuerde das beheben,
+weitet aber den Umfang aus.
+
+**3. Die Mindestbesetzung an verschiedenen Kunstpersonen je Herkunftsgruppe ist
+je Sprache knapp.** `ci/corpus/sampling.json` verlangt 30 verschiedene
+Kunstpersonen je Gruppe UND Sprache. Gemessen am 19.12.2026 ueber `gold.jsonl`:
+Deutsch 113 bis 152, Englisch 39 bis 60, Franzoesisch 24 bis 53, also eine Gruppe
+unter der Zahl (vi mit 24). Ursache ist die Rechnung der Schichtung selbst: 80
+Dokumente mal 3 Personenstellen sind 240 Ziehungen auf 8 Gruppen, also rund 30 je
+Gruppe, und Ziehungen ohne Ausschluss treffen sich. Die Namenstabelle ist NICHT
+zu duenn (kleinster Vorrat vi mit 35 Vornamen mal 42 Nachnamen gleich 1470
+Paaren), eine Ergaenzung der Tabelle wuerde also nichts aendern. Zu entscheiden
+waere entweder eine andere Zahl in `sampling.json` oder mehr Personenstellen je
+Dokument; beides gehoert nicht in diesen Plan.
