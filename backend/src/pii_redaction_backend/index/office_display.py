@@ -131,11 +131,14 @@ type Props = dict[str, Any]
 
 @dataclass(frozen=True, slots=True)
 class DisplayResult:
-    """Visibility bits per unit and character, the display hints and the number of style cycles."""
+    """Visibility bits per character, the display hints, the style cycles and the element counts."""
 
     bits: list[array]
     hints: list[Hint]
     style_cycles: int = 0
+    # The size of the element table per part, from the tables this pass builds anyway: the writer
+    # needs it for the upper bound of every anchor number and no part is walked a third time.
+    elements: dict[str, int] = field(default_factory=dict)
 
 
 def _on(element: Any, name: str = "w:val") -> bool:
@@ -704,4 +707,9 @@ def resolve_visibility(result: OfficeResult) -> DisplayResult:
     for unit in result.units:
         part_bits = Visibility.NOT_DISPLAYED_PART if normalized_name(unit.part) in not_displayed else 0
         bits.append(_unit_bits(unit, tables[unit.part], resolvers.get(unit.part), int(part_bits), tally))
-    return DisplayResult(bits=bits, hints=tally.hints(), style_cycles=cycles)
+    return DisplayResult(
+        bits=bits,
+        hints=tally.hints(),
+        style_cycles=cycles,
+        elements={part: len(table) for part, table in tables.items()},
+    )

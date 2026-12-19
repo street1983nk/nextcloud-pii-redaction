@@ -103,7 +103,7 @@ def _build_office(source: Path, fmt: Any, preview: Path, directory: Path) -> _Bu
                     uid,
                     UnitKind.XML,
                     None,
-                    writer.part_code(xml.part),
+                    writer.part_code(xml.part, elements=display.elements[xml.part]),
                     xml.chars,
                     boxes=None,
                     origins=[Origin.XML] * size,

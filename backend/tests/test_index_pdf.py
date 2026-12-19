@@ -84,7 +84,7 @@ def index_of(result: pdf.PdfResult) -> Index:
         pages=tuple(result.pages),
         units=tuple(result.units),
         parts=(),
-        paths=(),
+        elements=(),
         slots=(),
     )
 

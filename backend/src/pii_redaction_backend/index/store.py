@@ -11,14 +11,21 @@ folder, no second place for document text.
 
 Layout of the folder (folder 0700, files 0600, written with O_EXCL):
 
-- header.json: format, source, engine, pages, units, parts, paths, slots.
+- header.json: version, format, source, engine, pages, units, parts, elements,
+  slots. version is the number of the index format and is checked FIRST, before
+  any key: an index of another format version is refused by name instead of
+  through an unknown key or a column length. elements holds, parallel to parts,
+  the number of nodes in the element table of that part, and the element number
+  of every anchor of the part is checked against it.
   Every unit entry holds id, kind, page, part and its number of characters.
 - per unit u<id>.chr (array 'I', codepoints, so the text stands as UTF-32LE),
   u<id>.box (array 'f', four per character, NaN for characters without a box
   such as line borders), u<id>.org (array 'B', index into ORIGINS), u<id>.vis
   (array 'H', Visibility bits), u<id>.wrd (array 'I', word number within the
   unit), and for XML units u<id>.anc (array 'i', four per character: part,
-  path, slot code and offset or -1).
+  element number, slot code and offset or -1). The element number replaced the
+  path string of format version 1 (quick 261219-4j6): the width stayed four
+  whole numbers, so the index grew by no byte.
 
 All columns are little-endian, so amd64 and arm64 read the same bytes. The
 header is written last, through a temporary file in the same folder and
@@ -56,6 +63,12 @@ from pii_redaction_backend.index.normalize import Stream, join_units
 # child leaves nothing behind and the job ends index_failed (measured on the EMF
 # bomb in office:binary-data, 8289672 characters in one XML unit).
 MAX_INDEX_BYTES: Final = 256 * 1024 * 1024
+# The number of the index format. Version 1 was the format whose anchors named the element
+# through a path string and whose header carried the list `paths`; version 2 names it through its
+# number in the element table (quick 261219-4j6). There is no migration and none is needed: no
+# index of a real job exists yet, the index lives exactly as long as its job (D-03-03), and an
+# index of another version is refused fail-closed.
+INDEX_FORMAT_VERSION: Final = 2
 HEADER_FILE: Final = "header.json"
 HEADER_TMP: Final = "header.json.tmp"
 FORMATS: Final = frozenset(("pdf", "docx", "odt"))
@@ -69,7 +82,9 @@ _DIR_MODE: Final = 0o700
 _FILE_MODE: Final = 0o600
 _WRITE_FLAGS: Final = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
 _READ_FLAGS: Final = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
-_HEADER_KEYS: Final = frozenset(("format", "source", "engine", "pages", "units", "parts", "paths", "slots"))
+_HEADER_KEYS: Final = frozenset(
+    ("version", "format", "source", "engine", "pages", "units", "parts", "elements", "slots")
+)
 _UNIT_KEYS: Final = frozenset(("id", "kind", "page", "part", "chars"))
 _PAGE_KEYS: Final = frozenset(("n", "width_pt", "height_pt", "rotation", "matrix"))
 _BOX_SIDES: Final = 4
@@ -198,8 +213,16 @@ def new_unit(
 class _Lists:
     pages: frozenset[int]
     parts: int
-    paths: int
+    # One element count per part, in the order of the part list: the upper bound of the element
+    # number of every anchor of that part.
+    elements: tuple[int, ...]
     slots: int
+
+    def __post_init__(self) -> None:
+        # Writer and reader both build their lists here, so the one place holds the step: an
+        # element count per part, never fewer and never more.
+        if len(self.elements) != self.parts:
+            raise _error("header elements and parts are out of step")
 
 
 def _check_lengths(unit: Unit) -> None:
@@ -221,9 +244,16 @@ def _check_boxes(values: array) -> None:
 
 
 def _check_anchors(values: array, lists: _Lists) -> None:
+    """Part number FIRST, then the element number against the element count OF THAT PART.
+
+    The order is the check: reading lists.elements[part] with an unchecked part number would be an
+    IndexError instead of a refusal. Outside means fail-closed, never a correction.
+    """
     for at in range(0, len(values), _ANCHOR_FIELDS):
-        part, path, slot, offset = values[at : at + _ANCHOR_FIELDS]
-        if not (0 <= part < lists.parts and 0 <= path < lists.paths and 0 <= slot < lists.slots and offset >= -1):
+        part, element, slot, offset = values[at : at + _ANCHOR_FIELDS]
+        if not 0 <= part < lists.parts:
+            raise _error("anchor outside the lists")
+        if not (0 <= element < lists.elements[part] and 0 <= slot < lists.slots and offset >= -1):
             raise _error("anchor outside the lists")
 
 
@@ -352,11 +382,11 @@ class _Header:
     pages: tuple[PageInfo, ...]
     entries: tuple[tuple[int, UnitKind, int | None, int | None, int], ...]
     parts: tuple[str, ...]
-    paths: tuple[str, ...]
+    elements: tuple[int, ...]
     slots: tuple[str, ...]
 
     def lists(self) -> _Lists:
-        return _Lists(frozenset(p.n for p in self.pages), len(self.parts), len(self.paths), len(self.slots))
+        return _Lists(frozenset(p.n for p in self.pages), len(self.parts), self.elements, len(self.slots))
 
     def files(self) -> list[tuple[int, _Column, str, int]]:
         return [
@@ -382,6 +412,27 @@ def _strings(value: object, what: str) -> tuple[str, ...]:
     if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
         raise _error(f"{what} is no list of strings")
     return tuple(value)
+
+
+def _counts(value: object, what: str) -> tuple[int, ...]:
+    """A list of whole numbers >= 0; a bool is no whole number here (_is_int)."""
+    if not isinstance(value, list) or not all(_is_int(item) and item >= 0 for item in value):
+        raise _error(f"{what} is no list of counts")
+    return tuple(value)
+
+
+def _check_version(raw: object) -> None:
+    """The format version, out of the UNCHECKED object and before any key check.
+
+    _keys demands an equal key set, so an index of version 1 (with `paths`, without `version`)
+    would be refused there with "header key outside the list", that is: before a version check
+    behind it could ever speak. A version check behind _keys would be decoration; this one is the
+    first thing that happens after the json is read.
+    """
+    if not isinstance(raw, dict):
+        return  # _keys below names it: the header is no object
+    if raw.get("version") != INDEX_FORMAT_VERSION or not _is_int(raw.get("version")):
+        raise _error("index format version")
 
 
 def _parse_page(value: object) -> PageInfo:
@@ -420,6 +471,7 @@ def _parse_header(data: bytes) -> _Header:
         raw = json.loads(data.decode("ascii"), parse_constant=_refuse_constant)
     except (UnicodeDecodeError, json.JSONDecodeError):
         raise _error("header is no json") from None
+    _check_version(raw)
     header = _keys(raw, _HEADER_KEYS, "header")
     if header["format"] not in FORMATS:
         raise _error("format outside the list")
@@ -436,6 +488,10 @@ def _parse_header(data: bytes) -> _Header:
     entries = tuple(_parse_entry(entry) for entry in header["units"])
     if len({e[0] for e in entries}) != len(entries):
         raise _error("unit id twice")
+    parts = _strings(header["parts"], "header parts")
+    elements = _counts(header["elements"], "header elements")
+    if len(elements) != len(parts):
+        raise _error("header elements and parts are out of step")
     return _Header(
         raw=header,
         fmt=header["format"],
@@ -443,8 +499,8 @@ def _parse_header(data: bytes) -> _Header:
         engine=dict(engine),
         pages=pages,
         entries=entries,
-        parts=_strings(header["parts"], "header parts"),
-        paths=_strings(header["paths"], "header paths"),
+        parts=parts,
+        elements=elements,
         slots=_strings(header["slots"], "header slots"),
     )
 
@@ -482,7 +538,7 @@ class Index:
     pages: tuple[PageInfo, ...]
     units: tuple[Unit, ...]
     parts: tuple[str, ...]
-    paths: tuple[str, ...]
+    elements: tuple[int, ...]
     slots: tuple[str, ...]
     starts: tuple[int, ...] = field(init=False, compare=False)
 
@@ -515,8 +571,8 @@ class Index:
         """The source of an XML character, None for units without anchors."""
         if unit.anchor is None:
             return None
-        part, path, slot, offset = unit.anchor[local * _ANCHOR_FIELDS : (local + 1) * _ANCHOR_FIELDS]
-        return Anchor(self.parts[part], self.paths[path], self.slots[slot], None if offset < 0 else offset)
+        part, element, slot, offset = unit.anchor[local * _ANCHOR_FIELDS : (local + 1) * _ANCHOR_FIELDS]
+        return Anchor(self.parts[part], element, self.slots[slot], None if offset < 0 else offset)
 
 
 def load(directory: Path) -> Index:
@@ -550,7 +606,7 @@ def load(directory: Path) -> Index:
         pages=header.pages,
         units=tuple(units),
         parts=header.parts,
-        paths=header.paths,
+        elements=header.elements,
         slots=header.slots,
     )
 
@@ -565,17 +621,18 @@ class IndexWriter:
             raise _error("page number twice")
         self._directory = directory
         self._header: dict[str, Any] = {
+            "version": INDEX_FORMAT_VERSION,
             "format": fmt,
             "source": "original",
             "engine": dict(engine),
             "pages": [_page_dict(page) for page in pages],
             "units": [],
             "parts": [],
-            "paths": [],
+            "elements": [],
             "slots": [],
         }
         self._pages = frozenset(p.n for p in pages)
-        self._interned: dict[str, dict[str, int]] = {"parts": {}, "paths": {}, "slots": {}}
+        self._interned: dict[str, dict[str, int]] = {"parts": {}, "slots": {}}
         self._ids: set[int] = set()
         self._bytes = 0
         os.mkdir(directory, _DIR_MODE)
@@ -596,18 +653,43 @@ class IndexWriter:
             self._header[key].append(value)
         return table[value]
 
-    def part_code(self, name: str) -> int:
-        """The number of a part in the header list, the same number its anchors carry."""
-        return self._intern("parts", name)
+    def part_code(self, name: str, *, elements: int) -> int:
+        """The number of a part in the header list, with the size of its element table.
+
+        Name and count are announced together, so the header lists parts and elements stay in
+        step; a part announced a second time with another count is a refusal, never the newer
+        number. The count is the upper bound every anchor of this part is checked against.
+        """
+        if not _is_int(elements) or elements < 0:
+            raise _error("part element count out of range")
+        known = self._interned["parts"].get(name)
+        if known is not None:
+            if self._header["elements"][known] != elements:
+                raise _error("part element count differs from the announced one")
+            return known
+        code = self._intern("parts", name)
+        self._header["elements"].append(elements)
+        return code
 
     def anchor_codes(self, anchors: Sequence[Anchor]) -> array:
-        """The anchor column of an XML unit; part, path and slot go into the header lists."""
+        """The anchor column of an XML unit; part and slot go into the header lists.
+
+        A part that part_code did not announce is REFUSED instead of interned: interning it here
+        would add a part without an element count and put the header lists out of step.
+        """
         codes = array("i")
         for anchor in anchors:
+            part = self._interned["parts"].get(anchor.part)
+            if part is None:
+                raise _error("anchor part was not announced")
+            # The write side checks itself against the announced size instead of trusting the
+            # walk: a number outside it would name another element after every restart.
+            if not _is_int(anchor.element) or not 0 <= anchor.element < self._header["elements"][part]:
+                raise _error("anchor element outside the element table of its part")
             codes.extend(
                 (
-                    self._intern("parts", anchor.part),
-                    self._intern("paths", anchor.path),
+                    part,
+                    anchor.element,
                     self._intern("slots", anchor.slot),
                     -1 if anchor.offset is None else anchor.offset,
                 )
@@ -615,7 +697,12 @@ class IndexWriter:
         return codes
 
     def _lists(self) -> _Lists:
-        return _Lists(self._pages, len(self._header["parts"]), len(self._header["paths"]), len(self._header["slots"]))
+        return _Lists(
+            self._pages,
+            len(self._header["parts"]),
+            tuple(self._header["elements"]),
+            len(self._header["slots"]),
+        )
 
     def add_unit(self, unit: Unit) -> None:
         """Check the unit and the size cap, then write its columns."""

@@ -45,12 +45,19 @@ def _page_unit(uid: int, text: str, page: int = 1, kind: UnitKind = UnitKind.PAG
     )
 
 
+# The element tables of the two parts of the written index; the anchors below lie inside them.
+MAIN_ELEMENTS = 9
+SECOND_ELEMENTS = 2
+FIRST_ANCHOR = Anchor("word/document.xml", MAIN_ELEMENTS - 1, "text", 0)
+SECOND_ANCHOR = Anchor("p", 0, "@a", None)
+
+
 def _write(directory: Path) -> Path:
     with IndexWriter(directory, fmt="pdf", engine=ENGINE, pages=PAGES) as writer:
         writer.add_unit(_page_unit(0, "Ab x\nCd"))
-        codes = writer.anchor_codes(
-            [Anchor("word/document.xml", "/w:document/w:body/w:p[1]/w:r/w:t", "text", 0), Anchor("p", "/q", "@a", None)]
-        )
+        writer.part_code("word/document.xml", elements=MAIN_ELEMENTS)
+        writer.part_code("p", elements=SECOND_ELEMENTS)
+        codes = writer.anchor_codes([FIRST_ANCHOR, SECOND_ANCHOR])
         writer.add_unit(
             new_unit(
                 1,
@@ -106,20 +113,130 @@ def test_round_trip_over_all_columns(written: Path) -> None:
     assert second.page is None
     assert second.part == 0
     assert all(math.isnan(v) for v in second.box)
-    assert index.anchor(second, 0) == Anchor("word/document.xml", "/w:document/w:body/w:p[1]/w:r/w:t", "text", 0)
-    assert index.anchor(second, 1) == Anchor("p", "/q", "@a", None)
+    assert index.anchor(second, 0) == FIRST_ANCHOR
+    assert index.anchor(second, 1) == SECOND_ANCHOR
     assert index.anchor(first, 0) is None
+    # The number goes in and the very same number comes back out.
+    returned = index.anchor(second, 0)
+    assert returned is not None
+    assert returned.element == MAIN_ELEMENTS - 1
 
 
 def test_header_names_units_in_order_with_their_char_count(written: Path) -> None:
     header = _header(written)
-    assert set(header) == {"format", "source", "engine", "pages", "units", "parts", "paths", "slots"}
+    # The new truth of the key set, still an EQUALITY and no subset: `paths` is gone, `elements`
+    # (one number per part) and `version` are in.
+    assert set(header) == {"format", "source", "engine", "version", "pages", "units", "parts", "elements", "slots"}
     assert header["units"] == [
         {"id": 0, "kind": "page", "page": 1, "part": None, "chars": 7},
         {"id": 1, "kind": "xml", "page": None, "part": 0, "chars": 2},
     ]
     assert header["parts"] == ["word/document.xml", "p"]
+    assert header["elements"] == [MAIN_ELEMENTS, SECOND_ELEMENTS]
     assert header["slots"] == ["text", "@a"]
+    assert header["version"] == store.INDEX_FORMAT_VERSION
+
+
+def test_the_anchor_column_stays_four_numbers_per_character(written: Path) -> None:
+    """Four whole numbers per character, measured on the bytes on disk: the index grows by none."""
+    assert (written / "u1.anc").stat().st_size == 2 * 4 * 4
+
+
+def _old_format_header(directory: Path) -> dict:
+    """A header the way the PREVIOUS format wrote it: with `paths`, without `version`.
+
+    Not a synthetic object that merely lacks a key: every other key, value and order is the one of
+    the old writer, and `paths` carries the path strings the old anchors interned.
+    """
+    header = _header(directory)
+    header.pop("version")
+    header.pop("elements")
+    header["paths"] = ["/w:document/w:body/w:p[1]/w:r/w:t", "/q"]
+    return header
+
+
+def test_load_refuses_an_index_of_the_previous_format_at_the_version(written: Path) -> None:
+    _put_header(written, _old_format_header(written))
+    with pytest.raises(ValueError, match="index format version") as caught:
+        load(written)
+    # Named at the version, not through an unknown key and not through a column length.
+    assert "key" not in str(caught.value)
+    assert "column" not in str(caught.value)
+
+
+@pytest.mark.parametrize("version", [1, 3, 0, -1, True, "2", None, 2.0])
+def test_load_refuses_a_version_that_is_not_the_whole_number_two(written: Path, version: object) -> None:
+    header = _header(written)
+    header["version"] = version
+    _put_header(written, header)
+    with pytest.raises(ValueError, match="index format version"):
+        load(written)
+
+
+def test_the_positive_control_of_the_version_goes_through(written: Path) -> None:
+    """The same header with the valid version and the new keys loads; the refusal is the version."""
+    header = _header(written)
+    assert header["version"] == 2
+    _put_header(written, header)
+    assert len(load(written).units) == 2
+
+
+def test_load_refuses_an_element_number_outside_the_element_count_of_its_part(written: Path) -> None:
+    path = written / "u1.anc"
+    values = array("i", path.read_bytes())
+    # Positive control at the upper edge first: the last valid number goes through.
+    values[1] = MAIN_ELEMENTS - 1
+    path.write_bytes(values.tobytes())
+    assert len(load(written).units) == 2
+    values[1] = MAIN_ELEMENTS
+    path.write_bytes(values.tobytes())
+    _refused(written, "anchor")
+
+
+def test_load_refuses_a_part_number_outside_the_part_list_before_it_reads_the_elements(written: Path) -> None:
+    """The part number FIRST: otherwise the element count of that part would be an IndexError."""
+    path = written / "u1.anc"
+    values = array("i", path.read_bytes())
+    values[0] = 2
+    path.write_bytes(values.tobytes())
+    with pytest.raises(ValueError, match="anchor"):
+        load(written)
+
+
+@pytest.mark.parametrize(
+    "elements",
+    [
+        [MAIN_ELEMENTS],
+        [MAIN_ELEMENTS, SECOND_ELEMENTS, 3],
+        [MAIN_ELEMENTS, "2"],
+        [MAIN_ELEMENTS, -1],
+        [MAIN_ELEMENTS, True],
+    ],
+)
+def test_load_refuses_an_element_list_out_of_step_with_the_parts(written: Path, elements: object) -> None:
+    header = _header(written)
+    header["elements"] = elements
+    _put_header(written, header)
+    _refused(written, "elements")
+
+
+def test_the_writer_refuses_an_anchor_of_a_part_that_was_never_announced(tmp_path: Path) -> None:
+    with IndexWriter(tmp_path / "index", fmt="pdf", engine=ENGINE, pages=PAGES) as writer:
+        with pytest.raises(ValueError, match="anchor part"):
+            writer.anchor_codes([Anchor("word/unknown.xml", 0, "text", 0)])
+        # Positive control: announced with its element count, the same anchor goes through.
+        writer.part_code("word/unknown.xml", elements=1)
+        assert len(writer.anchor_codes([Anchor("word/unknown.xml", 0, "text", 0)])) == 4
+        writer.add_unit(_page_unit(0, "Ab"))
+
+
+def test_the_writer_refuses_a_part_announced_twice_with_different_element_counts(tmp_path: Path) -> None:
+    with IndexWriter(tmp_path / "index", fmt="pdf", engine=ENGINE, pages=PAGES) as writer:
+        assert writer.part_code("word/document.xml", elements=4) == 0
+        assert writer.part_code("word/document.xml", elements=4) == 0
+        with pytest.raises(ValueError, match="part element count"):
+            writer.part_code("word/document.xml", elements=5)
+        writer.add_unit(_page_unit(0, "Ab"))
 
 
 def test_written_files_are_the_header_and_the_columns(written: Path) -> None:

@@ -531,7 +531,9 @@ def _runs(spans: list[range], test: Callable[[int], bool]) -> Iterable[range]:
 
 
 def _page_hints(unit: Unit, info: PageInfo, spans: list[range]) -> list[Hint]:
-    index = Index(fmt="pdf", source="original", engine={}, pages=(info,), units=(unit,), parts=(), paths=(), slots=())
+    index = Index(
+        fmt="pdf", source="original", engine={}, pages=(info,), units=(unit,), parts=(), elements=(), slots=()
+    )
     hints: list[Hint] = []
     for word, test in PAGE_HINTS:
         for run in _runs(spans, lambda char, test=test: test(unit.vis[char], unit.origin[char])):

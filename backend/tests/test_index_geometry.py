@@ -78,7 +78,7 @@ def _index(*units: Unit, pages: Sequence[PageInfo] = (_page(),)) -> Index:
         pages=tuple(pages),
         units=tuple(units),
         parts=("word/document.xml",),
-        paths=("/w:document",),
+        elements=(5,),
         slots=("text",),
     )
 
