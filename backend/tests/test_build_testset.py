@@ -20,13 +20,15 @@ Nothing here reads a repository file at import time (plan 02-12).
 
 import ast
 import functools
+import hashlib
 import importlib.util
 import json
 import os
 import re
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
-from typing import Any
+from typing import Any, Final
 
 import pytest
 
@@ -432,3 +434,437 @@ def test_synth_draws_without_the_random_module() -> None:
     names = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
     assert "random" not in names
     assert "blake2b" in source
+
+
+# -- the generator: the text tree, the gates and the two foreign tools --------------------------
+
+
+def test_the_job_plan_meets_the_target_occupancy_of_the_stratification() -> None:
+    """240 German documents, 168 of them in the development part, every cell as sampling.json says."""
+    module = builder()
+    plan = module.jobs()
+    assert len(plan) == sampling()["per_language"]["de"]
+    assert len({job.doc_id for job in plan}) == len(plan)
+    assert sum(1 for job in plan if job.part == "development") == sampling()["development"]["per_language"]["de"]
+    assert sum(1 for job in plan if job.part == "holdout") == sampling()["holdout"]["per_language"]["de"]
+    for fmt in sampling()["formats"]:
+        assert sum(1 for job in plan if job.fmt == fmt) == 60, fmt
+    counted = {job.cell for job in plan}
+    # 28 counted cells of the development part plus the four coarse cells of the holdout.
+    assert len(counted) == 28 + 4
+    assert sorted(set(module.target_occupancy().values())) == [6, 18]
+
+
+def test_the_text_tree_carries_gold_in_the_header_the_footnote_and_the_attachment_list() -> None:
+    """T-04-25: a construction gold that forgets the header or the footnote is incomplete."""
+    module = builder()
+    made = _draft(module)
+    offset = 0
+    carried: dict[str, int] = {}
+    for block in made.blocks:
+        inside = sum(1 for mark in made.gold if offset <= mark.start < offset + len(block.text))
+        carried[block.kind] = carried.get(block.kind, 0) + inside
+        offset += len(block.text) + 1
+    for kind in ("header", "footnote", "attachment", "table", "address"):
+        assert carried.get(kind, 0) >= 1, (kind, carried)
+
+
+def test_every_document_carries_at_least_the_floor_of_gold_spans_of_the_stratification() -> None:
+    """A development cell of a foreign language sits exactly on the threshold (finding 1 of 04-08)."""
+    module = builder()
+    floor = sampling()["min_spans_per_document"]
+    for job in module.jobs()[:12]:
+        made = _draft(module, job)
+        assert len(made.gold) >= floor, (job.doc_id, len(made.gold))
+
+
+def test_every_trap_kind_of_the_plan_stands_in_every_document() -> None:
+    module = builder()
+    made = _draft(module)
+    assert {mark.trap for mark in made.zones} == set(synth().TRAP_KINDS)
+    assert {mark.target for mark in made.zones} <= set(metrics().TARGETS[:-1])
+
+
+def test_every_gold_span_of_a_document_is_a_valid_metrics_span() -> None:
+    """metrics.Span checks the form of every field; a wrong category never leaves this gate."""
+    module = builder()
+    made = _draft(module)
+    spans = module.spans_of(made)
+    assert len(spans) == len(made.gold)
+    assert {span.category for span in spans} <= set(module.CATEGORIES)
+    for span in spans:
+        assert made.text[span.start : span.end] == span.text, span.category
+
+
+def test_the_vocabulary_gate_names_a_word_that_stands_in_no_template() -> None:
+    """Counter control of T-04-23: a sentence out of a source cannot pass the gate."""
+    module = builder()
+    foreign = module.foreign_words("Der Vorgang betrifft Sönke Hinrichsen aus Flintbek.", [])
+    assert "Hinrichsen" in foreign
+    assert "Flintbek" in foreign
+    # And the other way round: a template sentence with its inserted values passes.
+    made = _draft(module)
+    inserted = [piece.insert.text for block in made.blocks for piece in block.pieces if piece.insert is not None]
+    assert module.foreign_words(made.text, inserted) == ()
+
+
+def test_the_vocabulary_gate_is_built_from_the_templates_and_not_from_the_output() -> None:
+    """A vocabulary built out of the produced text would let every smuggled word allow itself."""
+    module = builder()
+    words = module.vocabulary()
+    assert "vorgang" in words
+    assert "hinrichsen" not in words
+    assert len(words) > 100, len(words)
+
+
+def test_the_verbatim_share_is_measured_and_not_assumed() -> None:
+    module = builder()
+    sentence = "Die Unterlagen wurden vollständig vorgelegt und in der Akte verzeichnet."
+    assert module.verbatim_share(sentence, "egal was hier steht") == 0.0
+    # Positive control: the same sentence inside the source really is counted.
+    assert module.verbatim_share(sentence, f"Vorher. {sentence} Nachher.") == 1.0
+
+
+def test_a_scan_page_carries_the_header_and_keeps_a_footnote_with_its_paragraph() -> None:
+    """Measured on 19.12.2026: the PNG export of LibreOffice writes page one and nothing else."""
+    module = builder()
+    made = _draft(module)
+    pages = module.pages_of(made.blocks, per_page=4)
+    assert len(pages) > 1
+    for page in pages:
+        assert page[0].kind == "header"
+    for page in pages:
+        kinds = [block.kind for block in page]
+        if "footnote" in kinds:
+            assert kinds.index("footnote") > 1, kinds
+
+
+def test_the_rtf_escape_protects_braces_and_spells_every_umlaut() -> None:
+    module = builder()
+    assert module.rtf_escape("a{b}c\\d") == "a\\{b\\}c\\\\d"
+    assert module.rtf_escape("Straße") == "Stra\\u223?e"
+    assert "\\u214?" in module.rtf_escape("Özdemir")
+
+
+def test_the_generator_refuses_a_target_inside_the_repository() -> None:
+    """T-04-24: a processed document never lands in the tree."""
+    module = builder()
+    with pytest.raises(module.Refused, match="Baum"):
+        module.outside_repository(REPO_ROOT / "ci" / "corpus")
+    outside = module.outside_repository(REPO_ROOT.parent / "pii-testset")
+    assert REPO_ROOT not in outside.parents
+
+
+def test_a_profile_that_cannot_be_removed_ends_the_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """T-04-26: the LibreOffice profile can carry traces of the inserted people."""
+    module = builder()
+    profile = tmp_path / "profile"
+    profile.mkdir()
+    module._drop_profile(profile)
+    assert not profile.exists()
+
+    # Counter control: a removal that silently does nothing has to end the run.
+    stayed = tmp_path / "stayed"
+    stayed.mkdir()
+    monkeypatch.setattr(module.shutil, "rmtree", lambda *_args, **_kwargs: None)
+    with pytest.raises(module.Refused, match="Profil"):
+        module._drop_profile(stayed)
+
+
+def test_the_positive_control_fails_when_one_gold_span_is_missing() -> None:
+    """A document whose gold cannot be found again is void, not something to patch up."""
+    module = builder()
+    made = _draft(module)
+    assert module.control(made, made.text) == (True, len(made.gold), ())
+    without = made.text.replace(made.gold[0].text, "")
+    ok, found, missing = module.control(made, without)
+    assert not ok
+    assert found < len(made.gold)
+    # The report names the category of what is missing and never its value.
+    assert made.gold[0].category in missing
+    assert made.gold[0].text not in " ".join(missing)
+
+
+def test_the_structure_of_a_source_counts_its_shape_and_never_keeps_its_wording() -> None:
+    module = builder()
+    text = (
+        "Erster Absatz mit genug Zeichen fuer die Zaehlung.\n\nZweiter Absatz, ebenfalls lang genug dafuer.\n\nAnlage 1"
+    )
+    shape = module.structure_of("de-test-01", text)
+    assert shape.paragraphs == 2
+    assert shape.has_attachments
+    assert shape.origin == "real"
+    # No field of the structure carries a sentence of the source.
+    assert "Absatz" not in json.dumps(shape.__dict__ if hasattr(shape, "__dict__") else shape.source_id)
+
+
+def test_a_doctype_without_a_public_source_is_marked_as_self_written() -> None:
+    """Finding 3 of 04-08: the German source table has no ratsvorlage."""
+    module = builder()
+    shape = module.self_written_structure("ratsvorlage")
+    assert shape.origin == "self_written"
+    assert shape.source_id.startswith("self-written-")
+    missing = sampling()["structure_source_coverage"]["doctypes_missing"]["de"]
+    assert "ratsvorlage" in missing
+
+
+def _draft(module: ModuleType, job: Any = None) -> Any:
+    """One draft without touching a file: the first job of the plan unless another is named."""
+    chosen = job or module.jobs()[0]
+    shape = module.self_written_structure(chosen.doctype)
+    return module.draft(chosen.doc_id, chosen.doctype, chosen.fmt, chosen.part, shape, frozenset())
+
+
+# -- the gates around the test set (task 3) ------------------------------------------------------
+
+HEX64: Final = re.compile(r"\A[0-9a-f]{64}\Z")
+DOC_ID: Final = re.compile(r"\Ade-(dev|hol)-(pdf_text|pdf_scan|docx|odt)-[a-z_]+-\d{2}\Z")
+SOURCE_ID: Final = re.compile(r"\A(de-[a-z0-9-]+|self-written-de-[a-z_]+)\Z")
+#: The endings a processed document of this generator carries; none of them may be in the tree.
+DERIVED_SUFFIXES: Final = (".pdf", ".docx", ".odt")
+
+
+def manifest_findings(row: Mapping[str, Any]) -> list[str]:
+    """Everything in a manifest line that is not a number, a flag or a word of a closed list.
+
+    A gold value can only reach the manifest as a string that no rule here allows,
+    or under a key that no rule here knows. The gate therefore works from the line
+    backwards and never from the writer of the line.
+    """
+    module = builder()
+    found: list[str] = []
+    rules: dict[str, Any] = {
+        "name": lambda value: isinstance(value, str) and value.startswith(str(row.get("doc_id"))),
+        "doc_id": lambda value: isinstance(value, str) and DOC_ID.match(value) is not None,
+        "sha256": lambda value: isinstance(value, str) and HEX64.match(value) is not None,
+        "bytes": lambda value: isinstance(value, int) and value > 0,
+        "part": lambda value: value in module.PARTS,
+        "language": lambda value: value == "de",
+        "format": lambda value: value in metrics().FORMATS,
+        "doctype": lambda value: value in metrics().DOCTYPES,
+        "source_id": lambda value: isinstance(value, str) and SOURCE_ID.match(value) is not None,
+        "structure_source": lambda value: value in ("real", "self_written"),
+        "derivative_may_be_published": lambda value: isinstance(value, bool),
+        "verbatim_share": lambda value: isinstance(value, (int, float)) and not isinstance(value, bool),
+        "personal_data": lambda value: value in ("none", "officials_only"),
+        "public": lambda value: isinstance(value, bool),
+        "gold_spans": lambda value: isinstance(value, int) and value > 0,
+        "gold_counts": lambda value: _counts_ok(value, module.CATEGORIES),
+        "origin_counts": lambda value: _counts_ok(value, metrics().ORIGINS),
+        "trap_counts": lambda value: _counts_ok(value, synth().TRAP_KINDS),
+        "attempts": lambda value: isinstance(value, int) and value > 0,
+    }
+    for key, value in row.items():
+        rule = rules.get(key)
+        if rule is None:
+            found.append(f"unknown key {key}")
+        elif not rule(value):
+            found.append(f"value of {key} does not hold its rule")
+    found += [f"missing key {key}" for key in rules if key not in row]
+    return found
+
+
+def _counts_ok(value: Any, allowed: Sequence[str]) -> bool:
+    if not isinstance(value, dict):
+        return False
+    return all(key in allowed and isinstance(count, int) and count > 0 for key, count in value.items())
+
+
+def _tree_files() -> list[Path]:
+    """Every file of the repository, without the folders that carry no source of this project."""
+    skipped = {".git", "node_modules", ".venv", "__pycache__", ".pytest_cache", ".ruff_cache"}
+    found: list[Path] = []
+    for path in REPO_ROOT.rglob("*"):
+        if any(part in skipped for part in path.parts):
+            continue
+        if path.is_file():
+            found.append(path)
+    return found
+
+
+def test_no_file_of_the_generator_lies_anywhere_in_the_tree() -> None:
+    """T-04-24: a processed document never lands in the repository, and ci/corpus holds none."""
+    names = {row["name"] for row in manifest()["files"]}
+    assert names
+    walked = _tree_files()
+    # Positive control of the walk: it really did see the generator and its manifest.
+    assert any(path.name == "build_testset.py" for path in walked)
+    assert sorted(path.name for path in walked if path.name in names) == []
+    corpus = REPO_ROOT / "ci" / "corpus"
+    held = sorted(path.name for path in corpus.rglob("*") if path.suffix in DERIVED_SUFFIXES)
+    assert held == []
+
+
+def test_the_search_for_a_processed_document_does_find_one(tmp_path: Path) -> None:
+    """Counter control of the walk above: it has to see a file that really is there."""
+    planted = tmp_path / next(iter(sorted(row["name"] for row in manifest()["files"])))
+    planted.write_bytes(b"not a real document")
+    names = {row["name"] for row in manifest()["files"]}
+    assert [path.name for path in tmp_path.rglob("*") if path.name in names] == [planted.name]
+
+
+def test_the_gold_standard_is_not_in_the_tree() -> None:
+    assert [str(path) for path in REPO_ROOT.rglob("gold.jsonl")] == []
+
+
+def test_every_manifest_line_holds_the_closed_shape_and_carries_no_gold_text() -> None:
+    for row in manifest()["files"]:
+        assert manifest_findings(row) == [], row.get("doc_id")
+
+
+def test_a_manifest_line_with_a_gold_text_turns_the_gate_red() -> None:
+    """Counter control: a smuggled value and a smuggled key both have to be named."""
+    row = dict(manifest()["files"][0])
+    assert manifest_findings({**row, "gold_text": "Mueller-Luedenscheidt"}) == ["unknown key gold_text"]
+    assert manifest_findings({**row, "source_id": "Mareike Juergensen"}) != []
+    assert manifest_findings({**row, "gold_counts": {"PERSON": 1, "Mareike": 1}}) != []
+    broken = dict(row)
+    del broken["public"]
+    assert "missing key public" in manifest_findings(broken)
+
+
+def test_no_document_carries_person_related_data_and_public_follows_its_rule() -> None:
+    """The derivation of the plan, recalculated line by line instead of trusted."""
+    module = builder()
+    for row in manifest()["files"]:
+        assert row["personal_data"] != "contains", row["doc_id"]
+        wanted = module._public(row["personal_data"], row["verbatim_share"], row["derivative_may_be_published"])
+        assert row["public"] == wanted, row["doc_id"]
+
+
+def test_a_line_with_a_forbidden_derivative_and_a_public_flag_turns_the_rule_red() -> None:
+    """Counter control of the derivation: contains is never public, whatever else a line says."""
+    module = builder()
+    assert not module._public("contains", 0.0, True)
+    assert not module._public("contains", 0.0, False)
+    assert module._public("none", 0.0, False)
+    assert module._public("officials_only", 0.42, True)
+    assert not module._public("none", 0.42, False)
+
+
+def test_every_line_carries_the_derivative_flag_of_its_own_source() -> None:
+    """Task 3 item 4: the legal state of the source stands in the line of the derived file."""
+    flags = {entry["id"]: entry["derivative_may_be_published"] for entry in sources()["documents"]}
+    for row in manifest()["files"]:
+        wanted = flags.get(row["source_id"], True)
+        assert row["derivative_may_be_published"] == wanted, row["doc_id"]
+
+
+def test_the_actual_occupancy_equals_the_target_occupancy_of_every_cell() -> None:
+    module = builder()
+    rows = manifest()["files"]
+    is_now: dict[str, int] = {}
+    for row in rows:
+        cell = f"{row['part']}/{row['format']}"
+        if row["part"] != "holdout":
+            cell = f"{cell}/{row['doctype']}"
+        is_now[cell] = is_now.get(cell, 0) + 1
+    assert is_now == module.target_occupancy()
+    assert len(rows) == sampling()["per_language"]["de"]
+
+
+def test_every_document_of_the_manifest_holds_the_floor_of_gold_spans() -> None:
+    floor = sampling()["min_spans_per_document"]
+    thin = [row["doc_id"] for row in manifest()["files"] if row["gold_spans"] < floor]
+    assert thin == []
+
+
+def test_every_name_origin_carries_its_minimum_of_gold_spans() -> None:
+    """The axis name_origin carries a minimum occupancy, never a document count (04-08)."""
+    wanted = sampling()["min_spans_per_cell"]
+    found: dict[str, int] = {}
+    for row in manifest()["files"]:
+        for origin, count in row["origin_counts"].items():
+            found[origin] = found.get(origin, 0) + count
+    assert sorted(found) == sorted(metrics().ORIGINS)
+    thin = {origin: count for origin, count in found.items() if count < wanted}
+    assert thin == {}
+
+
+def test_every_trap_kind_is_counted_in_every_line() -> None:
+    for row in manifest()["files"]:
+        assert set(row["trap_counts"]) == set(synth().TRAP_KINDS), row["doc_id"]
+
+
+def test_the_files_outside_the_tree_match_their_recorded_size_and_hash() -> None:
+    """The measurement against the real files; it needs the test set and skips without it.
+
+    The hash of a document is the hash of the build that wrote this manifest, not a
+    fingerprint that any rebuild reproduces: LibreOffice stamps a creation time into
+    every file it writes (measured on 19.12.2026 over two full builds, 0 of 240 files
+    came out byte equal while every counted field of the manifest came out the same).
+    A rebuild therefore rewrites the manifest, and a failure here means exactly that:
+    the folder and the manifest come from two different builds.
+    """
+    folder = _testset_dir() / "documents"
+    checked = 0
+    for row in manifest()["files"]:
+        path = folder / row["name"]
+        assert path.is_file(), row["name"]
+        data = path.read_bytes()
+        same = len(data) == row["bytes"] and hashlib.sha256(data).hexdigest() == row["sha256"]
+        assert same, f"{row['name']} comes from another build; run ci/corpus/build_testset.py again"
+        checked += 1
+    assert checked == len(manifest()["files"])
+
+
+def test_the_gold_standard_beside_the_documents_names_every_document_of_the_manifest() -> None:
+    gold = _testset_dir() / "gold.jsonl"
+    if not gold.is_file():
+        pytest.skip("the gold standard lies beside the documents and is not here")
+    lines = [json.loads(line) for line in gold.read_text(encoding="utf-8").splitlines() if line]
+    spans = [line for line in lines if line["type"] == "gold"]
+    zones = [line for line in lines if line["type"] == "zone"]
+    assert {line["doc_id"] for line in spans} == {row["doc_id"] for row in manifest()["files"]}
+    assert len(spans) == sum(row["gold_spans"] for row in manifest()["files"])
+    assert len(zones) == sum(sum(row["trap_counts"].values()) for row in manifest()["files"])
+    # The minimum of distinct artificial people per origin group (sampling.json).
+    people: dict[str, set[str]] = {}
+    for line in spans:
+        if line["category"] == "PERSON":
+            people.setdefault(line["origin"], set()).add(line["text"])
+    wanted = sampling()["min_gold_persons_per_origin"]
+    thin = {origin: len(held) for origin, held in people.items() if len(held) < wanted}
+    assert thin == {}
+
+
+def _testset_dir() -> Path:
+    named = os.environ.get("PII_TESTSET_DIR")
+    folder = Path(named) if named else REPO_ROOT.parent / "pii-testset"
+    if not (folder / "documents").is_dir():
+        pytest.skip("the test set lies outside the tree and is not here (ci/corpus/build_testset.py writes it)")
+    return folder
+
+
+def test_synth_the_ascii_initial_survives_a_letter_that_nfkd_leaves_standing() -> None:
+    """Measured on 19.12.2026: a Vietnamese family name begins with U+0110 and broke the run."""
+    module = synth()
+    assert module.ascii_initial("Đặng") == "D"
+    assert module.ascii_initial("Łukasz") == "L"
+    assert module.ascii_initial("Özdemir") == "O"
+    assert module.ascii_initial("Weißenfels") == "W"
+    with pytest.raises(module.Refused, match="ASCII"):
+        module.ascii_initial("...")
+
+
+def test_synth_every_person_of_the_table_yields_an_insurance_number() -> None:
+    """The counter control of the bug above: every single name of the table, not a sample."""
+    module = synth()
+    for row in module.name_table():
+        letter = module.ascii_initial(row.value)
+        assert letter.isascii(), row.value
+        assert letter.isalpha(), row.value
+        number = module.social_number(7, letter)
+        assert module.social_number_valid(number), (row.value, number)
+
+
+def test_synth_no_email_of_the_table_comes_out_without_a_local_part() -> None:
+    module = synth()
+    table = module.name_table()
+    given = [row for row in table if row.kind == "given"]
+    family = [row for row in table if row.kind == "family"]
+    for at, row in enumerate(family):
+        who = module.Person(given=given[at % len(given)].value, family=row.value, origin=row.group, salutation="Frau")
+        mail = module.email(who, at)
+        assert mail.split("@")[0], who
+        assert mail.endswith(".example"), mail
