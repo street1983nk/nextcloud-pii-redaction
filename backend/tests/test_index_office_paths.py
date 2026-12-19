@@ -813,16 +813,25 @@ def test_a_marker_is_named_through_its_fingerprint_only() -> None:
 
 
 def test_the_parser_caps_the_nesting_before_the_recursion_can(hard_cases: Path) -> None:
-    """The depth walk() can ever see is the parser ceiling, measured here with its control."""
-    deeper = "".join(f"<a:n{n % 7}>" for n in range(PARSER_DEPTH + 1))
-    closing = "".join(f"</a:n{n % 7}>" for n in reversed(range(PARSER_DEPTH + 1)))
-    over = f'<?xml version="1.0"?><a:root xmlns:a="urn:hard:a">{deeper}K{closing}</a:root>'
+    """The depth walk() can ever see is the parser ceiling: MEASURED here, never believed.
+
+    The ceiling belongs to the libxml2 the lxml WHEEL carries, so it travels with
+    the platform and no number can be pinned for it (see the comment at DEPTH).
+    It is therefore measured on every run and both halves are asserted at the
+    measured number: at the ceiling a part parses, exactly one level above
+    parse_part refuses with the verdict damaged. That the measured ceiling lies
+    above DEPTH is what keeps walk() from ever recursing deeper than the parser
+    allows (T-q8v-05).
+    """
+    ceiling = _measured_ceiling()
+
     with pytest.raises(Rejected) as caught:
-        parse_part(over.encode())
+        parse_part(_nested_part(ceiling + 1))
     assert caught.value.verdict == "damaged"
-    # Positive control: one level less goes through, so the refusal above is the depth and not the shape.
-    allowed = over.replace(f"<a:n{PARSER_DEPTH % 7}>K</a:n{PARSER_DEPTH % 7}>", "K", 1)
-    assert parse_part(allowed.encode()) is not None
+    # Positive control: the very same shape one level less goes through, so the
+    # refusal above is the depth and not the form.
+    assert parse_part(_nested_part(ceiling)) is not None
+    assert ceiling > DEPTH, f"the hard case nests {DEPTH} levels and the measured ceiling is {ceiling}"
 
 
 def test_the_deep_hard_case_is_read_without_a_recursion_error(hard_cases: Path) -> None:
