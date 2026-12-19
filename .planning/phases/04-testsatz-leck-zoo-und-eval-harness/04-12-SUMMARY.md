@@ -59,7 +59,7 @@ actuals:
   tasks: 2
   commits: 4
 plan_head_before: 92f427efcb3ffb57fb79a42aa7fcbaf36acb931e
-plan_head_after: 5cdc11caf76e5a64b7307843df6392850d272d1e
+plan_head_after: 768ba45f650fcc94def7747869bbaf1c3d4afb6e
 ---
 
 # Phase 4 Plan 12: Englischer und franzoesischer Teil des Testsatzes Summary
