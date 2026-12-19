@@ -234,9 +234,10 @@ Plans:
   3. Der Harness berichtet Leckrate (Zeichen), Anteil Dokumente mit Leck, Recall je Kategorie, Format und Dokumenttyp sowie Recall nach Namensherkunft; ein Holdout-Teil stammt von anderer Hand und wird nur zum Gate geöffnet.
   4. Ein kleines lizenzfreies CI-Korpus liegt im Repo, große Korpora nur lokal mit sha256-Manifest.
 
-**Plans**: 23 plans in 11 Wellen
+**Plans**: 11/23 plans executed in 11 Wellen
 
 Plans:
+- [x] 04-11-PLAN.md
 - [x] 04-01-PLAN.md: Werkzeuge und Pakete beschaffen (qpdf, JRE, vier Messpakete, Checkpoint)
 - [x] 04-02-PLAN.md: Vertrag des Leck-Zoos: Klassen, Kanarienwerte, Nachweiskanaele, Manifest
 - [x] 04-03-PLAN.md: Kennzahlen des Harness: Leckrate, Dokumentanteil, Recall
@@ -245,7 +246,7 @@ Plans:
 - [x] 04-06-PLAN.md: Tresor des Holdouts: versiegeln, oeffnen, festlegen, protokollieren
 - [x] 04-07-PLAN.md: Nachweiskanaele, ueber die jede Zoo-Datei ihre Klasse beweist
 - [x] 04-08-PLAN.md: Schichtung und Bericht je Zelle
-- [ ] 04-09-PLAN.md: Deutscher Teil des Testsatzes: Echtstruktur mit Kunstpersonen
+- [x] 04-09-PLAN.md: Deutscher Teil des Testsatzes: Echtstruktur mit Kunstpersonen
 - [x] 04-10-PLAN.md: Leckklassen aus LibreOffice und qpdf
 - [~] 04-11-PLAN.md: Leckklassen, die kein freies Werkzeug schreibt (SmartArt, Datenbindung) - TEILWEISE: 2 von 9 Klassen geliefert, 7 warten auf einen Neustart des Rechners
 - [ ] 04-12-PLAN.md: Englischer und franzoesischer Teil des Testsatzes (D-04-04)
@@ -449,7 +450,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 →
 | 1. Zwei-App-Gerüst und Integrationsbeweis | 21/21 | Complete | 2026-11-15 |
 | 2. Sicherer Dateieingang und Kindprozess-Sandbox | 41/41 | In Progress|  |
 | 3. Positionsindex und Dokumentmodell | 17/18 | In Progress|  |
-| 4. Testsatz, Leck-Zoo und Eval-Harness | 0/TBD | Not started | - |
+| 4. Testsatz, Leck-Zoo und Eval-Harness | 11/23 | In Progress | - |
 | 5. Unabhängiger Leck-Prüfer | 0/TBD | Not started | - |
 | 6. Echte Schwärzung Text-PDF | 0/TBD | Not started | - |
 | 7. Echte Schwärzung DOCX/ODT und Ausgabe-PDF | 0/TBD | Not started | - |
