@@ -101,7 +101,7 @@ def test_no_module_of_the_container_run_builds_its_ci_path_from_the_repository_r
         for name in CONTAINER_CI_READERS
     }
 
-    assert found == dict.fromkeys(CONTAINER_CI_READERS, [])
+    assert found == {name: [] for name in CONTAINER_CI_READERS}
     # Positive control on a forged source: the search does find the pattern where
     # it stands on purpose, and it stays quiet on the way through the named place.
     assert accidental_ci_paths(BAD_MODULE) == [3]
