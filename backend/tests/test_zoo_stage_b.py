@@ -287,20 +287,89 @@ def test_every_held_back_file_is_pinned_here_too(name: str) -> None:
 
 @pytest.mark.parametrize("name", sorted(HELD_BACK_PINS))
 def test_every_held_back_file_still_has_the_reason_that_holds_it_back(name: str) -> None:
-    """The reason is measured on every run, never remembered from a note.
+    """The reason is measured on every run, per ENVIRONMENT and never remembered from a note.
 
-    A held back class stands outside the fragment because its channel gives no
-    verdict here. The day the channel does give one, that reason is gone and the
-    entry is due; this test is the one place that notices it.
+    Where no engine stands in the search path the channel has to refuse and the
+    refusal has to name the engine: that refusal IS the reason the file stands
+    outside the fragment, and a silent no-marker is no reason at all.
+
+    Where the engine reads there is no such reason, so the very same case does not
+    fall silent but asks for MORE than before: a verdict is a duty, nothing may be
+    missing, and the slots found have to be exactly the slots of the class. That is
+    the whole class assurance an entry carries, only without the figures an entry
+    rests on, which nobody can measure on an unpinned engine.
+
+    Which branch holds is measured from the other direction (engine_state), so this
+    case can sleep in no environment.
     """
     key = Path(name).stem
     entry = classes()[key]
+    engine, langs = engine_state()
 
     result = proof().probe(entry, (FILES / name).read_bytes())
+    problems = held_back_problems(entry, result, delivered=key in entries(), engine=engine, langs=langs)
 
-    if result.refused == () and sorted(result.missing) == []:
-        pytest.fail(f"{key} now proves itself here: write its entry into {FRAGMENT.name} (plan 04-18)")
-    assert key not in entries()
+    assert problems == [], f"{key}: {problems}"
+
+
+def test_the_held_back_rule_names_every_way_it_can_be_broken() -> None:
+    """The positive control of that judgment, on forged results instead of the real file.
+
+    The real file reaches exactly one of the two branches per machine, so the other
+    one would never be tried. Every complaint is therefore fired on its own here. The
+    forged entry carries a slot name and no value of the table (T-04-04).
+    """
+    made = proof().ProbeResult
+    entry = {"markers": {"cropped_margin": "forged, no value of the table"}}
+    absent = f"{proof().TESSERACT} is not available, so this channel gives no verdict"
+    unread = f"{proof().TESSERACT} read nothing from word/media/image1.png"
+    slot = frozenset({"cropped_margin"})
+    refused = made(frozenset(), {}, frozenset(), slot, (absent,))
+    silent = made(frozenset(), {}, frozenset(), slot, ())
+    proved = made(slot, {}, frozenset(), frozenset(), ())
+    blind = {"engine": None, "langs": frozenset()}
+    reading = {"engine": "/usr/bin/tesseract", "langs": frozenset({"deu", "eng"})}
+    half = {"engine": "/opt/tesseract", "langs": frozenset({"eng"})}
+
+    clean_without_engine = held_back_problems(entry, refused, delivered=False, **blind)
+    clean_without_language = held_back_problems(
+        entry, made(frozenset(), {}, frozenset(), slot, (unread,)), delivered=False, **half
+    )
+    clean_while_reading = held_back_problems(entry, proved, delivered=False, **reading)
+    with_an_entry = held_back_problems(entry, refused, delivered=True, **blind)
+    without_a_word = held_back_problems(entry, silent, delivered=False, **blind)
+    calling_it_absent = held_back_problems(entry, refused, delivered=False, **half)
+    refusing_while_reading = held_back_problems(entry, made(slot, {}, frozenset(), frozenset(), (unread,)), delivered=False, **reading)
+    still_missing = held_back_problems(entry, made(slot, {}, frozenset(), slot, ()), delivered=False, **reading)
+    other_slots = held_back_problems(entry, made(frozenset({"elsewhere"}), {}, frozenset(), frozenset(), ()), delivered=False, **reading)
+
+    assert clean_without_engine == []
+    assert clean_without_language == []
+    assert clean_while_reading == []
+    assert with_an_entry == ["entry"]
+    assert without_a_word == ["silent_refusal"]
+    assert calling_it_absent == ["engine_called_absent"]
+    assert refusing_while_reading == ["refused_though_the_engine_reads"]
+    assert still_missing == ["missing"]
+    assert other_slots == ["found"]
+
+
+@pytest.mark.parametrize("name", sorted(HELD_BACK_PINS))
+def test_the_recipe_of_every_held_back_class_names_its_limit_and_where_the_entry_is_due(name: str) -> None:
+    """A held back class says in the recipe where its limit lies and which plan writes the entry.
+
+    That keeps the place of the due entry written down even on the day no test goes
+    red over it any more (the strong branch above only falls where an engine reads).
+    """
+    text = RECIPE.read_text(encoding="utf-8")
+    key = Path(name).stem
+
+    problems = recipe_problems(text, key)
+    # Positive control: on a text without that section the same helper names both words.
+    blind = recipe_problems(f"## nothing about {key} stands here\n", key)
+
+    assert problems == []
+    assert blind == list(HELD_BACK_RECIPE_WORDS)
 
 
 # -- the hygiene of this module itself ---------------------------------------------------------
