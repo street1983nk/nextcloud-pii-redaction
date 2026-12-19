@@ -4,7 +4,7 @@ Plan 04-10, Anforderung LEAK-04. Erzeuger: `ci/zoo/build_ci.py`. Vertrag: `ci/zo
 Nachweis: `ci/zoo/proof.py`. Bruchstueck: `ci/zoo/manifest.stage_a.json` (ohne sha256,
 `rebuilt_each_run: true`).
 
-Stufe A friert nichts ein. Jeder CI-Lauf baut diese dreizehn Dateien auf amd64 und auf arm64 neu
+Stufe A friert nichts ein. Jeder CI-Lauf baut diese vierzehn Dateien auf amd64 und auf arm64 neu
 und fuehrt an der **neu gebauten** Datei denselben Klassennachweis (Rezept-Treue, Muster 4 der
 Phasenrecherche, T-04-27). Scheitert der Nachweis, hat sich LibreOffice oder qpdf geaendert; das
 ist ein Befund und kein Grund, die Erwartung zu senken.
@@ -18,7 +18,7 @@ von dort (T-04-04).
 
 Jede Datei entsteht mit einem fremden Werkzeug. Der Erzeuger schreibt nur die **Quelle** eines
 Dokuments, und zwar als flaches ODF (`.fodt`), also als Text wie eine `.tex`-Datei; die Datei
-selbst (PDF, ODT, DOCX) schreibt LibreOffice, die vier Strukturvarianten schreibt qpdf. Es gibt
+selbst (PDF, ODT, DOCX) schreibt LibreOffice, die vier Strukturvarianten und die Seitenlabels schreibt qpdf. Es gibt
 in `ci/` keinen PDF-Schreiber, keinen ZIP-Schreiber und keinen Bildschreiber, und weder `pymupdf`
 noch `pikepdf` wird dort importiert (`backend/tests/test_zoo_independence.py` ist das Tor dafuer).
 pikepdf waere die Python-Bindung von libqpdf: eine mit qpdf gebaute Klasse mit pikepdf zu lesen
@@ -31,7 +31,7 @@ wuerde nur beweisen, dass libqpdf sich selbst lesen kann (Fallgrube 1, T-04-19).
 | Werkzeug | Gemessen am 18.12.2026 im Abbild der Teststufe |
 |---|---|
 | LibreOffice | `LibreOffice 26.8.3.1 680(Build:1)` (Debian trixie, ungepinnt) |
-| qpdf | `qpdf version 12.2.0` |
+| qpdf | `qpdf version 12.2.0` (baut fuenf der vierzehn Dateien: die vier Strukturvarianten und die Seitenlabels) |
 | Tesseract | `tesseract 5.5.0` (nur fuer das Vorschaubild von Z17 noetig) |
 
 **Profil je Umwandlung.** Jede Umwandlung bekommt ein eigenes Profilverzeichnis, das vor dem
@@ -45,7 +45,7 @@ Silbentrennung, die Z02 braucht, steht deshalb als Absatzeigenschaft `fo:hyphena
 Dokument und nicht im Profil. Jeder Prozess laeuft in einer eigenen Prozessgruppe mit Zeitgrenze
 (600 s); eine Zeitueberschreitung beendet die ganze Gruppe (Muster von `ci/convert_corpus.py`).
 
-**Reihenfolge.** Zuerst die drei Gegenstuecke, dann die Klassen, zuletzt die Strukturvarianten:
+**Reihenfolge.** Zuerst die drei Gegenstuecke, dann die Klassen, dann die Strukturvarianten, zuletzt die Seitenlabels:
 jede Klasse wird unmittelbar nach dem Schreiben gegen ihren eigenen Kanal gehalten **und** gegen
 das Gegenstueck desselben Laufs. Ein fehlender Fundort, eine Verweigerung oder ein Treffer im
 Gegenstueck beendet den Lauf mit Exit 2 und nennt den Klassenschluessel.
@@ -131,6 +131,70 @@ Leser den Marker exakt liest und welcher ihn nur ueber den unscharfen Abgleich b
 am 18.12.2026: beide Leser exakt, also kein `fuzzy`-Merker. Das ist die strengere Lage; wird sie
 durch eine neue Schriftversion schwaecher, meldet der Lauf die Flagge `fuzzy` statt still zu
 scheitern.
+
+### `pdf_page_labels` (Z03, qpdf)
+
+**Was gebaut wird.** Eine **zweiseitige** Quelle mit LibreOffice (Behoerdentext, zweiter Absatz
+mit Seitenumbruch), und darauf ein qpdf-Aufruf, der dem Dokument einen echten
+`/PageLabels`-Zahlenbaum mit **zwei Abschnitten** gibt: Abschnitt eins roemisch, Abschnitt zwei
+arabisch, und beide tragen den Kanarienwert als **Label-Praefix**.
+
+```bash
+soffice --headless --convert-to pdf:writer_pdf_Export quelle.fodt   # zwei Seiten
+qpdf --set-page-labels 1:r/1/<kanarie> 2:D/1/<kanarie> -- quelle.pdf pdf_page_labels.pdf
+```
+
+`<kanarie>` ist der Platzhalter fuer den Wert des Fundorts `page_label` aus
+`ci/zoo/classes.json`; der Wert steht nirgends in diesem Dokument (T-04-04).
+
+**Warum diese Klasse in Stufe A und nicht bei Word steht.** Am 18.12.2026 gemessen: Word schreibt
+beim PDF-Export **gar kein** `/PageLabels`, und die von `pypdf` gemeldeten Labels sind der
+rechnerische Ersatz der Bibliothek. Einen freien Textpraefix kennt Word nicht. Owner-Entscheid
+desselben Tages: die Klasse wandert zu qpdf und wird in jedem Lauf neu gebaut
+(`note_de` der Tabellenzeile).
+
+**Warum `--set-page-labels`.** Die qpdf-Doku gibt die Angabe als
+`first-page:[type][/start[/prefix]]` an und sagt zum Praefix ausdruecklich: "prefix may be any
+string and is prepended to each page label". Damit kommt der Kanarienwert ueber die **regulaere
+Schnittstelle des Werkzeugs** in den Zahlenbaum. Verworfen wurden: `--json-input` /
+`--update-from-json` (wir muessten die PDF-Struktur selbst als JSON schreiben, also einen eigenen
+Strukturschreiber unter `ci/` bauen, und damit faellt die Hausregel, dass jedes Byte einer
+Zoo-Datei von einem fremden Werkzeug stammt), der QDF-Rundlauf `--qdf` plus Textbearbeitung plus
+`fix-qdf` (dasselbe Argument, nur unangenehmer: die Bearbeitung zwischen den beiden Aufrufen waere
+unser Code im PDF-Koerper) und `--pages` (kennt keine Seitenlabels, erhaelt sie nur).
+
+**Warum die Quelle keinen Marker traegt.** Sie ist die einzige Quelle der Stufe A ohne jeden
+Marker, und das ist der Punkt der Klasse: der Kanarienwert kommt erst durch qpdf in den
+Label-Praefix. Stuende er zusaetzlich im Seitentext, faende ihn die Rohsuche dort, und das Urteil
+sagte nicht mehr, wo der Praefix steht.
+
+**Das Praefix-Tor.** Der Erzeuger liest mit `proof.page_label_prefixes()` genau die Praefixe, die
+als Zeichenkette im `/PageLabels`-Baum **der Datei** stehen, und bricht mit Exit 2 ab, wenn
+**weniger als zwei** davon den Marker tragen. Das faengt zwei verschiedene Fehlschlaege: "nur die
+errechnete Ersatzform von `pypdf` traegt ihn" (dann steht im Zahlenbaum nichts, die Klasse waere
+unbewiesen) und "die Option hat nur einen Abschnitt getroffen" (halb angewandte Klasse). Dazu zwei
+weitere Tore: jeder Kanal muss den Marker fuer sich allein finden (Fallgrube 1, dieselbe Regel wie
+bei den Strukturvarianten), und die Datei muss mindestens zwei Seiten haben, sonst kann ein
+zweiter Abschnitt gar nicht beginnen. In `notes` stehen nur Zahlen und Optionen
+(`pages`, `label_prefixes`, `declared_prefix_hits`), nie ein Praefixwert.
+
+**Befund zur errechneten Ersatzform.** Am 19.12.2026 an einer von Hand gebauten PDF gemessen:
+`structure_texts()["page_labels"]` meldete den Marker, aber ausschliesslich ueber
+`reader.page_labels`, also ueber genau die rechnerische Ersatzform; der deklarierte Lesepfad war
+tot, weil `_strings()` den Schluessel `/P` als Elternkette immer uebersprang. Beide Formen
+unterscheiden sich um genau ein Zeichen (der Praefix gegen den Praefix mit angehaengter
+Seitenzahl), eine Teilzeichenketten-Pruefung waere also wertlos gewesen. Der Lesepfad ist
+repariert, und der Test vergleicht auf **genaue Gleichheit**.
+
+**Grenze dieses Nachweises.** Die Optionssyntax `first-page:[type][/start[/prefix]]` ist in dem
+Lauf, der dieses Rezept geschrieben hat, **UNGEMESSEN**: auf dieser Maschine ist qpdf nicht
+installiert (`command -v qpdf` endet mit 1), die Angabe stammt allein aus der Dokumentation. Erst
+der **Containerlauf** von Plan 04-18 entscheidet sie, und zwar gleich dreifach: eine unbekannte
+Option endet in `qpdf_variant()` als `exit <code>` in einer Verweigerung mit Klassenschluessel
+(kein stiller Ausweichweg), das Praefix-Tor verlangt dort zwei gemessene Treffer, und der Fall
+`l_04_zoo_pdf_page_labels` der Parametrisierung prueft dieselbe Datei ein zweites Mal. Ebenso
+ungemessen bleibt hier, ob ein echter Betrachter den Praefix anzeigt: bewiesen wird, dass er im
+Zahlenbaum steht.
 
 ### `odt_conditional_text` (Z16, LibreOffice)
 
@@ -231,7 +295,7 @@ eines anderen Eintrags** in der Datei steht (`foreign_markers=0`).
 
 ## Was der Lauf hinterlaesst
 
-* `files/<key>.<pdf|odt|docx>` je Eintrag, dreizehn Dateien.
+* `files/<key>.<pdf|odt|docx>` je Eintrag, vierzehn Dateien.
 * `zoo-build.json`: Werkzeugversionen, je Eintrag Dateiname, Groesse, Dauer, gefundene Fundorte,
   Kanal und Stelle je Fundort, Flaggen, Ergebnis der Gegenkontrolle, Ergebnis je Kanal und die
   Messwerte des Rezepts. Keine Markerwerte, nur Fundorte und Stellen (T-04-04).

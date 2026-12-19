@@ -250,6 +250,44 @@
    "personal_data": "none, every name, number and address is invented"
   },
   {
+   "key": "pdf_page_labels",
+   "file": "files/pdf_page_labels.pdf",
+   "sha256": null,
+   "bytes": null,
+   "rebuilt_each_run": true,
+   "markers": {
+    "page_label": "PIIKANARIE7Q4XZ9ZPAGLBL"
+   },
+   "proof": [
+    {
+     "kind": "pdf_structure",
+     "targets": [
+      "page_labels"
+     ],
+     "slots": [
+      "page_label"
+     ]
+    },
+    {
+     "kind": "pdf_raw_stream",
+     "slots": [
+      "page_label"
+     ]
+    }
+   ],
+   "normalise": true,
+   "origin": {
+    "stage": "A",
+    "tool": "qpdf",
+    "version": "unpinned, measured per run (/app/tool-versions.txt, zoo-build.json)",
+    "os": "Debian trixie of the test image, amd64 and arm64",
+    "built": "2026-12-18 and again in every CI run",
+    "recipe": "ci/zoo/recipes/stage_a.md"
+   },
+   "licence": "CC0-1.0, written for this test set",
+   "personal_data": "none, every name, number and address is invented"
+  },
+  {
    "key": "pdf_rare_glyphs",
    "file": "files/pdf_rare_glyphs.pdf",
    "sha256": null,

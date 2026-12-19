@@ -68,7 +68,7 @@ def table() -> dict[str, Any]:
     return builder().table_of(ZOO / "classes.json")
 
 
-# The thirteen keys this plan builds, as a constant and not as a read of the class table: a
+# The fourteen keys this plan builds, as a constant and not as a read of the class table: a
 # container test must not be parametrised from a repository file, because the collection of the
 # container run has to select exactly the same cases without ci/ in the image
 # (tests/test_collection_reads_no_files.py, plan 02-12). The constant is held against the table
@@ -81,6 +81,7 @@ STAGE_A_KEYS: Final = (
     "odt_meta_thumbnail",
     "pdf_actualtext",
     "pdf_overlay",
+    "pdf_page_labels",
     "pdf_rare_glyphs",
     "pdf_shared_header_xobject",
     "pdf_struct_encrypted",
@@ -100,7 +101,7 @@ def plan_keys() -> list[str]:
 
 def test_every_class_the_table_gives_to_this_plan_has_a_recipe() -> None:
     module = builder()
-    recipes = sorted(set(module.RECIPES) | set(module.VARIANTS))
+    recipes = sorted(set(module.RECIPES) | set(module.VARIANTS) | set(module.LABELS))
 
     assert recipes == plan_keys()
     assert list(STAGE_A_KEYS) == plan_keys()
@@ -386,6 +387,14 @@ def test_l_04_every_class_of_stage_a_proves_itself_at_the_file_of_this_run(
         "counter": (",".join(sorted(other.found)) or "clean") if other is not None else DASH,
         "marker": ",".join(fingerprint(value) for value in sorted(entry["markers"].values())),
     }
+    # The third way of building needs one number more than found == markers. The marker of Z03 is
+    # not in the source at all; qpdf writes it into the /PageLabels number tree, and the structure
+    # channel reads that target through two readings: the prefixes declared in the file and the
+    # computed replacement form of pypdf. found == markers is satisfied by the computed form on
+    # its own, so the counted measurement of the build run is what separates the two.
+    if key in builder().LABELS:
+        fields["declared_prefix_hits"] = report()["entries"][key]["notes"].get("declared_prefix_hits", 0)
+        fields["label_prefixes"] = report()["entries"][key]["notes"].get("label_prefixes", 0)
     line = measured(f"l_04_zoo_{key}", fields)
     _say(capsys, line)
     record_measurement(f"l_04_zoo_{key}", fields)
@@ -395,6 +404,10 @@ def test_l_04_every_class_of_stage_a_proves_itself_at_the_file_of_this_run(
     assert sorted(result.found) == sorted(entry["markers"]), line
     if other is not None:
         assert sorted(other.found) == [], f"{line}: the channels of this class find something in the counterpart"
+    if "declared_prefix_hits" in fields:
+        # Two sections of page labels, both carrying the prefix: a half applied option and a hit
+        # that rests on the computed form alone are both failures here, not successes.
+        assert fields["declared_prefix_hits"] >= 2, line
 
 
 @pytest.mark.container
@@ -409,8 +422,8 @@ def test_l_04_every_class_of_this_plan_has_a_case_in_this_run() -> None:
     in_the_image()
     module = builder()
 
-    assert plan_keys() == sorted(set(module.RECIPES) | set(module.VARIANTS))
-    assert len(plan_keys()) == 13
+    assert plan_keys() == sorted(set(module.RECIPES) | set(module.VARIANTS) | set(module.LABELS))
+    assert len(plan_keys()) == 14
 
 
 @pytest.mark.container

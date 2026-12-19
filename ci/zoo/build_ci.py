@@ -476,6 +476,30 @@ def source_structure(markers: Mapping[str, str], logo: bytes) -> str:  # the log
     return document(body)
 
 
+def source_page_labels(markers: Mapping[str, str], logo: bytes) -> str:  # the logo is handed to every recipe
+    """The source of Z03: two pages of plain Behoerdentext and not one marker in it.
+
+    This is the only source of stage A that carries no marker at all, and that is
+    the point of the class: the canary comes into the file afterwards, as the
+    label prefix that qpdf --set-page-labels writes into the /PageLabels number
+    tree. A marker in the text would weaken the proof instead of carrying it,
+    because the raw stream pass would then find it in the page text and the
+    verdict would no longer say where the prefix stands. markers therefore stays
+    unused here; the parameter is only kept so every source of this module has
+    the one shape build_one() and build_labels() hand them.
+
+    Two pages, because the gate of the class asks for two sections of page
+    labels, and a second section needs a second page to begin at.
+    """
+    body = "".join(
+        (
+            paragraph(LEAD),
+            paragraph(f"Seite zwei des zweiseitigen Vermerks. {TAIL}", "PBreak"),
+        )
+    )
+    return document(body)
+
+
 # -- what is measured on a finished file -----------------------------------------------------
 
 
@@ -641,6 +665,28 @@ VARIANTS: Final[dict[str, tuple[str, ...]]] = {
     "pdf_struct_linear": ("--linearize",),
     "pdf_struct_encrypted": ("--encrypt", "--user-password=", "--owner-password=zoo", "--bits=256", "--"),
 }
+# The third way of building, beside the nine LibreOffice recipes and the four structure variants:
+# a source of its own without a marker, and qpdf puts the canary into the page labels of it.
+LABELS: Final[tuple[str, ...]] = ("pdf_page_labels",)
+
+
+def label_options(value: str) -> tuple[str, ...]:
+    """The qpdf options of Z03: the canary as the label prefix of two sections.
+
+    The specification of a section is first-page:[type][/start[/prefix]] and the
+    first page is required, so the two sections read 1:r/1/<prefix> (roman) and
+    2:D/1/<prefix> (decimal). The documentation says of the prefix: "prefix may
+    be any string and is prepended to each page label", which is exactly what the
+    title of the class asks for, and it comes through the regular interface of
+    the tool instead of a structure writer of our own.
+
+    UNMEASURED IN THIS RUN: qpdf is not installed on the machine this was written
+    on (command -v qpdf, exit 1, 19.12.2026), so this syntax rests on the
+    documentation alone. The container run of plan 04-18 is what decides it, and
+    an option qpdf does not know ends the run with exit 2 through qpdf_variant()
+    instead of quietly writing a file without labels.
+    """
+    return ("--set-page-labels", f"1:r/1/{value}", f"2:D/1/{value}", "--")
 
 
 # -- running the foreign tools ---------------------------------------------------------------
@@ -881,7 +927,7 @@ def table_of(path: Path) -> dict[str, Any]:
 def preflight(table: Mapping[str, Any]) -> None:
     """Everything that can be decided before a single file exists, the normalisation lock first."""
     wanted = set(keys_of(table))
-    known = set(RECIPES) | set(VARIANTS)
+    known = set(RECIPES) | set(VARIANTS) | set(LABELS)
     for key in sorted(wanted - known):
         raise Refused(f"{key}: the class table gives it to plan {PLAN} and this builder has no recipe for it")
     for key in sorted(known - wanted):
@@ -890,7 +936,7 @@ def preflight(table: Mapping[str, Any]) -> None:
         entry = table[key]
         if entry.get("stage") != "A":
             raise Refused(f"{key}: stage {entry.get('stage')} is not built in a run")
-    for key in sorted(VARIANTS):
+    for key in sorted(set(VARIANTS) | set(LABELS)):
         guard_normalise(table[key])
 
 
@@ -1003,6 +1049,72 @@ def build_variants(table: Mapping[str, Any], outdir: Path, work: Path, run: Runn
     return records
 
 
+def build_labels(table: Mapping[str, Any], outdir: Path, work: Path, run: Runner) -> dict[str, dict[str, Any]]:
+    """Z03: a two page source without a marker, and qpdf writes the canary into its page labels.
+
+    Three gates, each of them a refusal that names the key, and each of them a
+    counted measurement and never a constant flag:
+
+        the channels     a channel that finds nothing on its own is a refusal, the
+                         same sentence as with the structure variants: a class
+                         built with qpdf never rests on the raw stream pass of
+                         libqpdf alone (pitfall 1, T-04-19).
+        the prefixes     fewer than two of the prefixes that page_label_prefixes()
+                         reads out of the number tree carry the marker. That
+                         catches two different failures at once: "only the
+                         computed form of pypdf carries it", which would prove
+                         nothing about the file, and "the option reached one
+                         section only", which would be a half applied class.
+        the pages        fewer than two pages, because a second section of labels
+                         needs a second page to begin at.
+    """
+    records: dict[str, dict[str, Any]] = {}
+    neutral = (outdir / FILE_ROOT / "neutral_pdf.pdf").read_bytes()
+    tools = channels()
+    for key in sorted(LABELS):
+        entry = table[key]
+        started = time.monotonic()
+        value = entry["markers"]["page_label"]
+        source = work / f"{key}.fodt"
+        source.write_text(source_page_labels(entry["markers"], b""), encoding="utf-8")
+        made = convert(source, work / f"out-{key}", EXPORT_PDF, work, run)
+        target = outdir / FILE_ROOT / f"{key}.{entry['format']}"
+        options = label_options(value)
+        qpdf_variant(entry, options, made, target, run)
+        blob = target.read_bytes()
+        channel_hits = per_channel(entry, blob)
+        prefixes = tools.page_label_prefixes(blob)
+        declared = sum(1 for prefix in prefixes if tools.raw_hit(prefix.encode(errors="replace"), value)[0])
+        pages = pdf_pages(Built(key, target, blob, tools))
+        record: dict[str, Any] = {
+            "file": f"{FILE_ROOT}/{target.name}",
+            "bytes": len(blob),
+            **prove(entry, blob),
+            "channels": channel_hits,
+            # Numbers and options only, never a prefix value (T-04-04).
+            "notes": {
+                "options": list(options),
+                "pages": pages,
+                "label_prefixes": len(prefixes),
+                "declared_prefix_hits": declared,
+            },
+            "counter_check": counter_check(entry, neutral),
+        }
+        empty = sorted(name for name, slots in channel_hits.items() if not slots)
+        if empty:
+            raise Refused(f"{key}: the channels {empty} found nothing on their own")
+        if declared < 2:
+            raise Refused(
+                f"{key}: {declared} of {len(prefixes)} declared label prefixes carry the marker, two are needed"
+            )
+        if pages < 2:
+            raise Refused(f"{key}: the file has {pages} pages, so a second section of labels cannot begin")
+        record["ms"] = int((time.monotonic() - started) * 1000)
+        record["result"] = "ok"
+        records[key] = record
+    return records
+
+
 def build(outdir: Path, table: Mapping[str, Any], run: Runner = run_group) -> Report:
     """Every entry of this plan: the counterparts first, then the classes, then the variants."""
     report = Report(tools=tool_versions())
@@ -1014,6 +1126,9 @@ def build(outdir: Path, table: Mapping[str, Any], run: Runner = run_group) -> Re
         report.entries[key] = build_one(key, table, outdir, work, run, logo)
         report.lines.append(line_of(key, report.entries[key]))
     for key, record in build_variants(table, outdir, work, run).items():
+        report.entries[key] = record
+        report.lines.append(line_of(key, record))
+    for key, record in build_labels(table, outdir, work, run).items():
         report.entries[key] = record
         report.lines.append(line_of(key, record))
     return report

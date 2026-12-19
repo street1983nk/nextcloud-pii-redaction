@@ -378,7 +378,7 @@ jobs:
             pii-sandbox:test -I /ci/zoo/build_ci.py /out
           test -f "${zoo}/zoo-build.json"
           for name in pdf_actualtext.pdf pdf_shared_header_xobject.pdf pdf_rare_glyphs.pdf \
-            odt_conditional_text.odt odt_meta_thumbnail.odt pdf_overlay.pdf \
+            odt_conditional_text.odt odt_meta_thumbnail.odt pdf_overlay.pdf pdf_page_labels.pdf \
             pdf_struct_plain.pdf pdf_struct_objstm.pdf pdf_struct_linear.pdf pdf_struct_encrypted.pdf \
             neutral_pdf.pdf neutral_docx.docx neutral_odt.odt; do
             test -f "${zoo}/files/${name}"
