@@ -19,11 +19,18 @@ exceeds a cap ends the run with ValueError, never with a silent skip.
 
 The stream of a part is a depth-first walk in document order: attribute values
 of the text bearing attribute list, then .text, then the children, then each
-child's .tail. A character's anchor is (part, the path of the element, slot,
-offset) with slot "text", "tail" or "@{ns}name". The path is carried down while
-descending (_Walker._steps builds the paths of all children of a parent in one
-pass) and asked of lxml only for the root of a part and in the fallback for an
-unknown node kind; asking getpath() per element made lxml count the same-named
+child's .tail. A character's anchor is (part, the NUMBER of the element in
+element_table(root), slot, offset) with slot "text", "tail" or "@{ns}name"; a
+tail anchor names the CHILD whose .tail the characters are. The number is the
+identity, and it is the walk's own counter, checked per part against
+len(element_table(root)). A path string is no identity: libxml2 numbers a step
+per PREFIX while every reader selects per namespace URI, so two prefixes on one
+URI make a canonical path resolve to the wrong element (AR-q8v-01, quick
+261219-4j6). The readable label is path_of() at the open tree. The path is
+still carried down while descending (_Walker._steps builds the paths of all
+children of a parent in one pass) and asked of lxml only for the root of a part
+and in the fallback for an unknown node kind, but no anchor carries it any
+more; asking getpath() per element made lxml count the same-named
 siblings over and over (quick 261218-q8v); synthetic characters (text:s,
 text:tab, text:line-break, w:tab, w:br, w:cr and the line borders) have offset
 None (stored as -1) and point to their element. elements holds per character
@@ -299,6 +306,21 @@ def element_table(root: Any) -> list[Any]:
     return list(root.iter())
 
 
+def path_of(root: Any, number: int) -> str:
+    """The readable LABEL of an element number, taken from the open tree. NEVER an identity.
+
+    A label is for a human to read: the review page (phase 9) and the protocol (phase 11) have the
+    tree or the rendered image in front of them and ask for one label at a time, never millions.
+    It must not become an identity again, and this is why: libxml2 numbers a path step per PREFIX
+    while XPath selects per namespace URI, so with two prefixes on one URI the path lxml writes
+    for the third child (`/a:root/a:x[2]`) resolves, canonical form and a single hit, to the
+    SECOND child (AR-q8v-01, measured 18.12.2026). The label of such an element therefore points
+    elsewhere when anyone resolves it, and that stays without consequence only as long as nobody
+    does; the gate test_no_product_code_resolves_an_anchor_path holds that second line.
+    """
+    return root.getroottree().getpath(element_table(root)[number])
+
+
 def path_namespaces(root: Any) -> dict[str, str]:
     """Prefix -> namespace of every prefixed element; the map getpath() paths resolve with.
 
@@ -433,10 +455,14 @@ class _Walker:
     def walk(self, element: Any, draft: _Draft, split: bool, path: str) -> int:
         """Walk one node into draft (or a new unit); returns its position in the element table.
 
-        The path comes from above and is never asked of lxml again: a parent builds the paths of
-        all its children in one pass (_steps) and hands each child its own, which is also the path
-        the tail anchor of that child gets. Asking getpath() per element made lxml count the
-        same-named siblings again and again (quick 261218-q8v).
+        That position IS the identity every anchor of this node carries. The tail anchors of a
+        child carry the number of the CHILD (the characters are its .tail), while the element
+        column of the unit keeps naming this node, the parent, because the parent decides whether
+        a tail is shown (plan 03-07).
+
+        The path still comes from above and is never asked of lxml again (_steps builds the paths
+        of all children of a parent in one pass); since quick 261219-4j6 no anchor carries it any
+        more, see the note at _steps.
         """
         self.index += 1
         own = self.index
@@ -446,21 +472,23 @@ class _Walker:
             split = True
         if not isinstance(element.tag, str):  # comment, processing instruction
             text = element.text or ""
-            draft.add(text, lambda offset: Anchor(self.part, path, "text", offset), own)
+            draft.add(text, lambda offset: Anchor(self.part, own, "text", offset), own)
             return own
         block = name in PARAGRAPHS or name in BORDERED or name.partition(":")[0] not in INLINE_KEYS
-        element_anchor = Anchor(self.part, path, "text", None)
+        element_anchor = Anchor(self.part, own, "text", None)
         if block:
             draft.border(element_anchor, own)
-        self._attributes(element, name, path, draft, own)
+        self._attributes(element, name, draft, own)
         self._synthetic(element, name, element_anchor, draft, own)
-        draft.add(element.text or "", lambda offset: Anchor(self.part, path, "text", offset), own)
+        draft.add(element.text or "", lambda offset: Anchor(self.part, own, "text", offset), own)
         children = list(element)
-        for child, child_path in zip(children, self._steps(children, path), strict=True):
-            self.walk(child, draft, split, child_path)
+        for child, _child_path in zip(children, self._steps(children, path), strict=True):
+            child_own = self.walk(child, draft, split, _child_path)
             tail = child.tail or ""
             if tail:
-                draft.add(tail, lambda offset, p=child_path: Anchor(self.part, p, "tail", offset), own)
+                # The one place where an anchor names another node than own: the tail belongs to
+                # the CHILD, the element column below keeps the parent.
+                draft.add(tail, lambda offset, c=child_own: Anchor(self.part, c, "tail", offset), own)
         if name in PARAGRAPHS:
             draft.synthetic(LINE, element_anchor, own)
         elif block:
@@ -472,6 +500,11 @@ class _Walker:
 
         Measured on 18.12.2026 against lxml 6.1.3 / libxml2 2.11.9 and held as literals by
         tests/test_index_office_paths.py; a library change surfaces there, not here.
+
+        Since quick 261219-4j6 NO consumer is left: the anchor names a number and the readable
+        label comes from path_of() at the open tree. The pass is kept because removing it, with
+        the path carried down and the getpath fallback below, is a change of its own; that it has
+        become superfluous is recorded in the deferred items of phase 03.
         """
         keys = [_step_key(child) for child in children]
         counted: dict[str, int] = {}
@@ -502,13 +535,13 @@ class _Walker:
             found.append(f"{path}/{step}")
         return found
 
-    def _attributes(self, element: Any, name: str, path: str, draft: _Draft, own: int) -> None:
+    def _attributes(self, element: Any, name: str, draft: _Draft, own: int) -> None:
         for key, value in element.attrib.items():
             if not value or not self._carries_text(element, name, key):
                 continue
             slot = f"@{key}"
-            draft.add(value, lambda offset, s=slot: Anchor(self.part, path, s, offset), own)
-            draft.synthetic(LINE, Anchor(self.part, path, slot, None), own)
+            draft.add(value, lambda offset, s=slot: Anchor(self.part, own, s, offset), own)
+            draft.synthetic(LINE, Anchor(self.part, own, slot, None), own)
 
     @staticmethod
     def _carries_text(element: Any, name: str, key: str) -> bool:
@@ -621,6 +654,11 @@ def _units(fmt: str, trees: dict[str, Any]) -> list[XmlUnit]:
         # One getpath per PART, for the root only: that way the root form is lxml's own, `/*`
         # in the default namespace included. Everything below it is carried down.
         walker.walk(root, draft, split=False, path=tree.getpath(root))
+        # The numbers the anchors carry are positions in element_table(root), counted by the walk
+        # itself. If the walk ever saw another number of nodes than the table holds, every number
+        # behind the difference would name the wrong element: refuse, never correct silently.
+        if walker.index + 1 != len(element_table(root)):
+            raise _error("walk counted other nodes than the element table")
     drafts.sort(key=lambda d: (d.bucket, d.rank, d.seq))
     return [XmlUnit(d.part, "".join(d.chars), d.anchors, d.elements) for d in drafts if d.chars]
 

@@ -165,9 +165,17 @@ class PageInfo:
 
 @dataclass(frozen=True, slots=True)
 class Anchor:
-    """Source of a DOCX/ODT character: ZIP part, XPath, slot (text, tail, @attr) and offset."""
+    """Source of a DOCX/ODT character: ZIP part, element number, slot (text, tail, @attr) and offset.
+
+    element is the place of the element in index.office.element_table(root) of
+    that part, never a path string: libxml2 numbers a path step per PREFIX
+    while every reader selects per namespace URI, so two prefixes on one URI
+    make a canonical path resolve to the wrong element (AR-q8v-01, measured
+    18.12.2026). A number cannot be resolved wrongly because nothing resolves
+    it; the readable label comes from index.office.path_of() at the open tree.
+    """
 
     part: str
-    path: str
+    element: int
     slot: str
     offset: int | None

@@ -131,15 +131,17 @@ def test_every_anchor_gives_back_its_character(
     resolved = 0
     for name, result in results.items():
         members = _members(outdir / name)
+        # A SECOND, independent parse of the same bytes: the anchor number must name the same
+        # node there. Nothing is resolved through a string, so no prefix map is needed any more.
         roots = {part: etree.fromstring(members[part], make_parser()) for part in result.trees}
-        maps = {part: _prefixes(members[part]) for part in result.trees}
+        tables = {part: list(root.iter()) for part, root in roots.items()}
         for part, char, anchor in _anchored(result):
             assert anchor.part == part, f"anchor part differs in {name}"
+            inside = 0 <= anchor.element < len(tables[part])
+            assert inside, f"element number outside the second parse in {name}"
             if anchor.offset is None:
                 continue
-            hits = roots[part].getroottree().xpath(anchor.path, namespaces=maps[part])
-            assert len(hits) == 1, f"path resolves to {len(hits)} nodes in {name}"
-            value = _slot_value(hits[0], anchor.slot)
+            value = _slot_value(tables[part][anchor.element], anchor.slot)
             same = anchor.offset < len(value) and value[anchor.offset] == char
             assert same, f"anchor does not give back its character in {name} ({anchor.slot})"
             resolved += 1
@@ -198,12 +200,13 @@ def test_text_s_gives_synthetic_spaces_anchored_on_the_element(results: dict[str
         anchor, element = unit.anchors[position], table[unit.elements[position]]
         assert unit.chars[position] == " "
         assert anchor.offset is None
-        assert anchor.path.endswith("text:s")
+        # The anchor names the element by its number, so the element itself answers for the name.
+        assert table[anchor.element] is element
         assert etree.QName(element).localname == "s"
     tab = start + 3 + len("Vollmer")
     assert unit.chars[tab] == "\t"
     assert unit.anchors[tab].offset is None
-    assert unit.anchors[tab].path.endswith("text:tab")
+    assert etree.QName(table[unit.anchors[tab].element]).localname == "tab"
 
 
 def test_paragraphs_end_in_a_line_border(results: dict[str, Any]) -> None:
@@ -225,13 +228,8 @@ def test_tail_characters_point_to_the_parent_element(results: dict[str, Any]) ->
         for anchor, index in zip(unit.anchors, unit.elements, strict=True):
             if anchor.slot != "tail":
                 continue
-            owner = result.trees[unit.part].getroottree().xpath(anchor.path, namespaces=_namespace_map(result, unit))
-            assert table[index] is owner[0].getparent()
-
-
-def _namespace_map(result: Any, unit: Any) -> dict[str, str]:
-    root = result.trees[unit.part]
-    return {prefix: uri for prefix, uri in root.nsmap.items() if prefix}
+            # The anchor names the CHILD whose tail the characters are, the column its PARENT.
+            assert table[anchor.element].getparent() is table[index]
 
 
 def test_reading_order_main_headers_notes_comments_text_boxes_rest(results: dict[str, Any]) -> None:

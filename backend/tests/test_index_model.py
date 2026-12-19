@@ -153,8 +153,10 @@ def test_hint_is_frozen() -> None:
 def test_page_info_and_anchor() -> None:
     info = PageInfo(n=1, width_pt=595.0, height_pt=842.0, rotation=90, matrix=(0.0, 1.0, -1.0, 0.0, 842.0, 0.0))
     assert info.rotation == 90
-    anchor = Anchor(part="word/document.xml", path="/w:document/w:body/w:p[1]/w:r/w:t", slot="text", offset=None)
+    anchor = Anchor(part="word/document.xml", element=7, slot="text", offset=None)
     assert anchor.offset is None
+    # The identity of a character is a NUMBER in the element table, never a path string (AR-q8v-01).
+    assert anchor.element == 7
 
 
 @pytest.mark.parametrize(
