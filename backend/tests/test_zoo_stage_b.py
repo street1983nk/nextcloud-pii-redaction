@@ -27,6 +27,8 @@ is the gate), and ci/zoo/proof.py is loaded as a file, not as a package.
 
 import hashlib
 import json
+import shutil
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -57,14 +59,28 @@ NEUTRAL_PINS: dict[str, tuple[str, int]] = {
     "stage_b_neutral.pdf": ("d512cd959986273b050914634f450d9d5706a6acadfd834fd2f5529ac5233389", 27425),
 }
 # Built, frozen and pinned, and still without a manifest entry: the proof channel of this
-# class is embedded_image_ocr with deu+eng, and tesseract is neither on this machine with
-# deu nor in the ubuntu-24.04 runner image. probe therefore answers with missing and with
-# a refusal, and an entry would turn two parametrised cases red (measured, see the recipe
-# under Z07). A file in the tree without a pin would be unproved after a checkout (T-04-32),
-# so it is pinned here, where its own test says why it stands outside the fragment.
+# class is embedded_image_ocr with deu+eng, and on the producer machine the engine stands
+# outside the search path and without deu, so probe answers with missing and with a refusal
+# there (measured 18.12.2026 and again 19.12.2026). In the runner it is the other way round:
+# the ubuntu-24.04 image still brings no engine, but the job gates installs tesseract-ocr
+# with deu and eng since 22f5357, and there the channel DOES give a verdict (measured in run
+# 50449309977, where exactly this case went red for it). The reason that holds the file back
+# is therefore a reason per ENVIRONMENT, not per machine, and held_back_problems() below
+# judges it that way. The entry itself stays with plan 04-18, because the figures an entry
+# rests on have to rest on the pinned engine of the test stage and not on the unpinned one of
+# the runner; that line is drawn by the comment of 22f5357 in .github/workflows/python.yml
+# itself. A file in the tree without a pin would be unproved after a checkout (T-04-32), so it
+# is pinned here, where its own test says why it stands outside the fragment.
 HELD_BACK_PINS: dict[str, tuple[str, int]] = {
     "docx_cropped_image.docx": ("d6f4fff5f4779116a325d580b95d6ad4a763707045783b4d4b3a9cd3262e39df", 24920),
 }
+# What the recipe section of a held back class has to carry: where its limit lies and which plan
+# writes the entry once that limit falls. Two tests hold these words, so neither can go quietly.
+HELD_BACK_RECIPE_WORDS = ("Grenze", "04-18")
+# How long the language question to the engine may take before it counts as no answer at all.
+LIST_LANGS_TIMEOUT_S = 30.0
+# What a refusal may not claim while the engine does stand in the search path.
+ENGINE_ABSENT_CLAIM = "is not available"
 # What plan 04-11 was given to build, and what became of it. A class that Word cannot
 # write is named here instead of being invented; the recipe carries the measurement.
 PLAN_KEYS = (
@@ -271,6 +287,84 @@ def test_every_neutral_file_is_pinned_here_because_it_carries_no_manifest_entry(
     assert found_hash == wanted_hash
 
 
+# -- the reason that holds a file back, measured per environment -------------------------------
+
+
+def engine_state() -> tuple[str | None, frozenset[str]]:
+    """The OCR engine of THIS environment, asked of the tool itself and not of our channel.
+
+    This is the measurement from the other direction (owner rule: never counter check
+    with the pattern of the implementation). ci/zoo/proof.py answers out of its own
+    verdict; shutil.which and `tesseract --list-langs` answer out of the tool. Only
+    that makes a refusal in an environment that CAN read stand out, instead of
+    passing for a reason: the lesson of 18.12.2026 is a skipif test on a missing tool
+    that slept in CI for two months.
+    """
+    name = str(proof().TESSERACT)
+    path = shutil.which(name)
+    if path is None:
+        return None, frozenset()
+    try:
+        answer = subprocess.run(  # noqa: S603 - the path comes from shutil.which, the pattern of ci/zoo/proof.py
+            [path, "--list-langs"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=LIST_LANGS_TIMEOUT_S,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return path, frozenset()
+    if answer.returncode != 0:
+        return path, frozenset()
+    # Tesseract 5 writes the list to stdout, older builds to stderr; in both the first line is
+    # the headline of the list and every line after it is one language.
+    written = answer.stdout if answer.stdout.strip() else answer.stderr
+    return path, frozenset(line.strip().lower() for line in written.splitlines()[1:] if line.strip())
+
+
+def held_back_problems(
+    entry: dict[str, Any],
+    result: Any,
+    *,
+    delivered: bool,
+    engine: str | None,
+    langs: frozenset[str],
+) -> list[str]:
+    """Why a held back class would not be held back any more, by complaint; empty is clean.
+
+    Two branches, told apart by the engine of the environment and not by the machine.
+    Where the engine reads every language the channel asks for, a verdict is a duty
+    and the class has to prove itself in full. Where it does not, a refusal is the
+    reason, it has to name the engine, and it may not claim the engine is absent
+    while it stands in the search path. No marker value and no found value goes into
+    a complaint, only slot names and fixed words (T-04-04).
+    """
+    problems: list[str] = []
+    if delivered:
+        problems.append("entry")
+    wanted = [part for part in str(proof().OCR_LANGUAGES).split("+") if part]
+    spoken = [text for text in result.refused if text.strip()]
+    if engine is not None and all(part in langs for part in wanted):
+        if result.refused != ():
+            problems.append("refused_though_the_engine_reads")
+        if sorted(result.missing) != []:
+            problems.append("missing")
+        if sorted(result.found) != sorted(entry["markers"]):
+            problems.append("found")
+        return problems
+    if not spoken or (engine is None and not any(str(proof().TESSERACT) in text for text in spoken)):
+        problems.append("silent_refusal")
+    if engine is not None and any(ENGINE_ABSENT_CLAIM in text for text in spoken):
+        problems.append("engine_called_absent")
+    return problems
+
+
+def recipe_problems(text: str, key: str) -> list[str]:
+    """The words HELD_BACK_RECIPE_WORDS the recipe section of one class does not carry."""
+    section = _section(text, key)
+    return [word for word in HELD_BACK_RECIPE_WORDS if word not in section]
+
+
 @pytest.mark.parametrize("name", sorted(HELD_BACK_PINS))
 def test_every_held_back_file_is_pinned_here_too(name: str) -> None:
     """A frozen file without a fragment entry is pinned here, or nothing holds it at all."""
@@ -339,9 +433,13 @@ def test_the_held_back_rule_names_every_way_it_can_be_broken() -> None:
     with_an_entry = held_back_problems(entry, refused, delivered=True, **blind)
     without_a_word = held_back_problems(entry, silent, delivered=False, **blind)
     calling_it_absent = held_back_problems(entry, refused, delivered=False, **half)
-    refusing_while_reading = held_back_problems(entry, made(slot, {}, frozenset(), frozenset(), (unread,)), delivered=False, **reading)
+    refusing_while_reading = held_back_problems(
+        entry, made(slot, {}, frozenset(), frozenset(), (unread,)), delivered=False, **reading
+    )
     still_missing = held_back_problems(entry, made(slot, {}, frozenset(), slot, ()), delivered=False, **reading)
-    other_slots = held_back_problems(entry, made(frozenset({"elsewhere"}), {}, frozenset(), frozenset(), ()), delivered=False, **reading)
+    other_slots = held_back_problems(
+        entry, made(frozenset({"elsewhere"}), {}, frozenset(), frozenset(), ()), delivered=False, **reading
+    )
 
     assert clean_without_engine == []
     assert clean_without_language == []

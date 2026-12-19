@@ -328,11 +328,15 @@ als Nothing. Kein Handgriff in der Oberflaeche und kein nachgebautes XML.
   Hoehe unten ab. `word/media/image1.png` enthaelt danach jedes Pixel, auch das
   abgeschnittene.
 - **Nachweis:** `embedded_image_ocr` auf `word/media/image1.png`.
-- **Grenze dieses Rechners und der CI:** Tesseract liegt hier unter
+- **Grenze dieses Rechners:** Tesseract liegt hier unter
   `C:\Program Files\Tesseract-OCR` (5.4.0), steht nicht im Suchpfad und hat nur
   `eng` und `osd`, nicht `deu`. Der Kanal verlangt `deu+eng` und verweigert deshalb
   das Urteil. Das Abbild von `ubuntu-24.04` auf GitHub bringt Tesseract gar nicht mit
-  (am 18.12.2026 im Readme des Runner-Abbilds geprueft). Die Datei liegt gebaut und
+  (am 18.12.2026 im Readme des Runner-Abbilds geprueft), der Auftrag `gates` installiert
+  die Engine dort aber seit `22f5357` samt `tesseract-ocr-deu` und `tesseract-ocr-eng`,
+  und in dieser Umgebung gibt der Kanal ein Urteil (gemessen im Lauf 50449309977, in dem
+  genau der Eintragstest dieser Klasse deswegen rot wurde). Der Haltegrund gilt damit je
+  UMGEBUNG und nicht je Rechner. Die Datei liegt gebaut und
   mit sha256 festgenagelt im Baum, ist aber **nicht** in `manifest.stage_b.json`
   eingetragen.
 - **Warum kein Eintrag, nachgemessen am 18.12.2026 nach dem Bau (nicht vermutet):** mit
@@ -354,6 +358,12 @@ als Nothing. Kein Handgriff in der Oberflaeche und kein nachgebautes XML.
   ist gebaut, nur ihr Nachweis ist auf diesem Rechner nicht zu fuehren. Der Eintrag
   gehoert nachgezogen, sobald `tesseract-ocr` samt `tesseract-ocr-deu` in der Pruefstufe
   steht (Plan 04-18) oder der Eintragstest Verweigerungen als Containerfall behandelt.
+  Nachtrag 19.12.2026: der Eintrag bleibt bei Plan 04-18, weil seine Zahlenaussage die
+  gepinnte Engine der Pruefstufe braucht und nicht die ungepinnte des Runners (die Linie
+  zieht der Kommentar von `22f5357` in `.github/workflows/python.yml` selbst). Der
+  Eintragstest behandelt Verweigerungen seit heute je Umgebung und verlangt dort, wo ein
+  Urteil faellt, die volle Klassenzusicherung statt eines Fehlschlags; stumm geschaltet
+  ist damit nichts.
 - **Am Korpustor:** Diese Datei liegt eingecheckt im Baum und hat keinen
   Manifesteintrag, kommt an `backend/tests/test_ci_corpus.py` also nur ueber ihren Pin
   in `HELD_BACK_PINS` vorbei (Abschnitt "Gegenkontrolle derselben Bauart", Entscheid vom
