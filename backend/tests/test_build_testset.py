@@ -440,9 +440,14 @@ def test_synth_draws_without_the_random_module() -> None:
 
 
 def test_the_job_plan_meets_the_target_occupancy_of_the_stratification() -> None:
-    """240 German documents, 168 of them in the development part, every cell as sampling.json says."""
+    """240 German documents, 168 of them in the development part, every cell as sampling.json says.
+
+    Since plan 04-12 the generator builds three languages, so jobs() is asked for
+    the German one by name; the English and the French plan are held in
+    tests/test_build_testset_multilingual.py.
+    """
     module = builder()
-    plan = module.jobs()
+    plan = module.jobs("de")
     assert len(plan) == sampling()["per_language"]["de"]
     assert len({job.doc_id for job in plan}) == len(plan)
     assert sum(1 for job in plan if job.part == "development") == sampling()["development"]["per_language"]["de"]
@@ -452,7 +457,7 @@ def test_the_job_plan_meets_the_target_occupancy_of_the_stratification() -> None
     counted = {job.cell for job in plan}
     # 28 counted cells of the development part plus the four coarse cells of the holdout.
     assert len(counted) == 28 + 4
-    assert sorted(set(module.target_occupancy().values())) == [6, 18]
+    assert sorted(set(module.target_occupancy(("de",)).values())) == [6, 18]
 
 
 def test_the_text_tree_carries_gold_in_the_header_the_footnote_and_the_attachment_list() -> None:
@@ -618,8 +623,8 @@ def _draft(module: ModuleType, job: Any = None) -> Any:
 # -- the gates around the test set (task 3) ------------------------------------------------------
 
 HEX64: Final = re.compile(r"\A[0-9a-f]{64}\Z")
-DOC_ID: Final = re.compile(r"\Ade-(dev|hol)-(pdf_text|pdf_scan|docx|odt)-[a-z_]+-\d{2}\Z")
-SOURCE_ID: Final = re.compile(r"\A(de-[a-z0-9-]+|self-written-de-[a-z_]+)\Z")
+DOC_ID: Final = re.compile(r"\A(de|en|fr)-(dev|hol)-(pdf_text|pdf_scan|docx|odt)-[a-z_]+-\d{2}\Z")
+SOURCE_ID: Final = re.compile(r"\A((de|en|fr)-[a-z0-9-]+|self-written-(de|en|fr)-[a-z_]+)\Z")
 #: The endings a processed document of this generator carries; none of them may be in the tree.
 DERIVED_SUFFIXES: Final = (".pdf", ".docx", ".odt")
 
@@ -639,7 +644,7 @@ def manifest_findings(row: Mapping[str, Any]) -> list[str]:
         "sha256": lambda value: isinstance(value, str) and HEX64.match(value) is not None,
         "bytes": lambda value: isinstance(value, int) and value > 0,
         "part": lambda value: value in module.PARTS,
-        "language": lambda value: value == "de",
+        "language": lambda value: value in metrics().LANGUAGES,
         "format": lambda value: value in metrics().FORMATS,
         "doctype": lambda value: value in metrics().DOCTYPES,
         "source_id": lambda value: isinstance(value, str) and SOURCE_ID.match(value) is not None,
@@ -751,16 +756,31 @@ def test_every_line_carries_the_derivative_flag_of_its_own_source() -> None:
 
 
 def test_the_actual_occupancy_equals_the_target_occupancy_of_every_cell() -> None:
+    """Since plan 04-12 the cell carries its language, and a cell that stayed empty says why.
+
+    A cell is allowed to be empty only if the manifest names a measured reason for
+    it (a missing language file of the text recognition, for instance). Half a
+    cell is never allowed, and an empty cell without a reason is never allowed:
+    cell_is_excused of the generator decides it, and its counter control stands in
+    tests/test_build_testset_multilingual.py.
+    """
     module = builder()
     rows = manifest()["files"]
+    blocked = manifest()["blocked_cells"]
     is_now: dict[str, int] = {}
     for row in rows:
-        cell = f"{row['part']}/{row['format']}"
-        if row["part"] != "holdout":
-            cell = f"{cell}/{row['doctype']}"
+        cell = module.cell_of(row["part"], row["language"], row["format"], row["doctype"])
         is_now[cell] = is_now.get(cell, 0) + 1
-    assert is_now == module.target_occupancy()
-    assert len(rows) == sampling()["per_language"]["de"]
+    target = module.target_occupancy()
+    short = [
+        f"{cell}: ist {is_now.get(cell, 0)}, soll {held}"
+        for cell, held in target.items()
+        if not module.cell_is_excused(cell, is_now.get(cell, 0), held, blocked)
+    ]
+    assert short == []
+    assert set(is_now) <= set(target)
+    missing = sum(target[cell] for cell in blocked if cell in target)
+    assert len(rows) + missing == sampling()["total"]
 
 
 def test_every_document_of_the_manifest_holds_the_floor_of_gold_spans() -> None:

@@ -1,10 +1,25 @@
-"""Der deutsche Teil des Testsatzes: Echtstruktur, Kunstpersonen, Gold durch Konstruktion (Plan 04-09).
+"""Der Testsatz in drei Sprachen: Echtstruktur, Kunstpersonen, Gold durch Konstruktion.
 
-usage: python -I ci/corpus/build_testset.py [outdir]
+usage: python -I ci/corpus/build_testset.py [outdir] [languages]
 
-240 deutsche Dokumente ueber vier Formate und sieben Dokumenttypen, 168 im
-Entwicklungsteil und 72 im Holdout, die Sollbesetzung je Zelle aus
-ci/corpus/sampling.json. Eine Abweichung bricht den Lauf ab und nennt die Zelle.
+400 Dokumente ueber vier Formate und sieben Dokumenttypen: 240 deutsche (Plan
+04-09), 80 englische und 80 franzoesische (Plan 04-12), 280 im Entwicklungsteil
+und 120 im Holdout, die Sollbesetzung je Zelle aus ci/corpus/sampling.json
+(per_language). Eine Abweichung bricht den Lauf ab und nennt die Zelle.
+
+languages ist eine Liste wie "en,fr"; ohne Angabe baut der Lauf alle drei
+Sprachen. Eine Sprache, die ein Lauf nicht baut, behaelt ihre Zeilen aus dem
+vorigen Manifest und ihre Zeilen in gold.jsonl; der Hash-Test haelt sie gegen
+den Ordner, stammen beide aus zwei Laeufen, wird er rot.
+
+**Sprachrichtig statt uebersetzt (Plan 04-12).** Ein englisches Dokument traegt
+eine National Insurance Number und eine IBAN mit GB oder IE, ein franzoesisches
+eine NIR mit Schluesselzahl modulo 97 und eine IBAN mit FR; die Anschriften, die
+Amtsbezeichnungen, die Aktenzeichen, die Datumsformate und die Rufnummern stehen
+je Sprache in ihrer eigenen Gestalt. Drei Tore halten das fest: der Wortschatz
+je Sprache (foreign_words), die Suche nach deutschen Merkmalen in einem fremden
+Dokument (german_findings) und die Suche nach verlorenen Umlauten und Akzenten
+(mark_findings). Jedes Tor arbeitet vom erzeugten Text rueckwaerts.
 
 **Was woher kommt.** Das Quelldokument liefert die Struktur: wie viele Absaetze,
 wie lang, mit oder ohne Tabelle, Fussnote und Anlagenverzeichnis. Den Fliesstext
@@ -48,11 +63,18 @@ Goldstandard liegt als gold.jsonl neben den Dokumenten (T-04-24).
 
 Zeilen im Lauf-Log:
 
-    TESTSET-DOC id=<id> format=<f> doctype=<t> part=<p> spans=<n> traps=<n> bytes=<n> ms=<n> result=<word>
-    TESTSET-TOTAL documents=<n> discarded=<n> spans=<n> zones=<n> lines=<n> ms=<n>
+    TESTSET-DOC id=<id> language=<l> format=<f> doctype=<t> part=<p> spans=<n> traps=<n> bytes=<n> ms=<n> result=<w>
+    TESTSET-SOURCE id=<id> language=<l> blocks=<n> result=too_thin_for_a_structure
+    TESTSET-BLOCKED cell=<cell> reason=<grund>
+    TESTSET-LANGUAGE language=<l> documents=<n> target=<n>
+    TESTSET-GOLD lines=<n> carried=<n>
+    TESTSET-TOTAL languages=<l,l> documents=<n> discarded=<n> spans=<n> zones=<n> lines=<n> ms=<n>
 
 Exit 2 fuer falsche Argumente, eine Ablage im Baum, ein fehlendes Werkzeug, eine
-fehlende Quelle oder eine verletzte Sollbesetzung; sonst 0.
+fehlende Quelle oder eine verletzte Sollbesetzung. Exit 3, wenn Zellen durch eine
+GEMESSENE fehlende Voraussetzung leer geblieben sind (etwa eine fehlende
+Sprachdatei der Texterkennung): dann steht das Manifest mit allem, was wirklich
+entstanden ist, und jede leere Zelle steht mit ihrem Grund darin. Sonst 0.
 """
 
 import hashlib
@@ -90,6 +112,8 @@ DEFAULT_OUTDIR: Final = REPO_ROOT.parent / "pii-testset"
 #: Wo die oeffentlichen Quellen liegen, die ci/corpus/fetch_public.py geholt hat.
 CORPUS_ENV: Final = "PII_CORPUS_PUBLIC_DIR"
 DEFAULT_CORPUS: Final = REPO_ROOT.parent / "pii-corpus-public"
+#: Welche Sprachen ein Lauf baut; ohne Angabe alle drei.
+LANGUAGES_ENV: Final = "PII_TESTSET_LANGUAGES"
 #: Die beiden fremden Werkzeuge; im Bild stehen sie unter ihren Debian-Pfaden.
 SOFFICE_ENV: Final = "PII_SOFFICE"
 DEFAULT_SOFFICE: Final = "/usr/bin/soffice"
@@ -97,9 +121,13 @@ TESSERACT_ENV: Final = "PII_TESSERACT"
 DEFAULT_TESSERACT: Final = "tesseract"
 #: Ein eigenes tessdata-Verzeichnis, falls die Sprachdatei nicht neben dem Binary liegt.
 TESSDATA_ENV: Final = "PII_TESSDATA_DIR"
+#: Wo das Bild die Sprachdateien ablegt (Debian-Paket tesseract-ocr-<sprache>).
+DEFAULT_TESSDATA: Final = "/usr/share/tesseract-ocr/5/tessdata"
 OCR_LANGUAGE: Final = "deu"
 
 LANGUAGE: Final = "de"
+#: Die drei Sprachen des Testsatzes; dieselbe Reihe wie sampling.json.
+LANGUAGES: Final = ("de", "en", "fr")
 PARTS: Final = ("development", "holdout")
 #: A4 bei 300 Punkten je Zoll; die Messung vom 19.12.2026 lief auf dieser Groesse.
 PAGE_PIXELS: Final = (2480, 3508)
@@ -183,7 +211,7 @@ ATTACHMENT_TEMPLATE: Final = "Anlagenverzeichnis: Vollmacht von {second_initial}
 FOOTNOTE_TEMPLATE: Final = "Bearbeitet im Amt von {officer}; Rücksprache mit {third_full}."
 SIGNATURE_TEMPLATE: Final = "Mit freundlichen Grüßen\n{officer}\n{authority}"
 
-#: Jede Vorlage dieses Moduls; aus ihnen allein wird der erlaubte Wortschatz gebaut.
+#: Jede Vorlage des deutschen Teils; aus ihnen allein wird sein Wortschatz gebaut.
 TEMPLATES: Final = (
     HEADER_TEMPLATE,
     ADDRESS_TEMPLATE,
@@ -196,6 +224,272 @@ TEMPLATES: Final = (
     *BODY_TEMPLATES,
     *FILLER_TEMPLATES,
 )
+
+# -- die Vorlagen der englischen und der franzoesischen Dokumente (Plan 04-12) ------------------
+#
+# Amtssprache statt Uebersetzung. Keine dieser Zeilen ist die Uebersetzung der
+# deutschen Zeile darueber: der englische Bescheid spricht von einem refund und
+# einer national insurance number, der franzoesische von einem remboursement und
+# einem numéro de sécurité sociale, und jede Anschrift steht in der Reihenfolge,
+# die das jeweilige Land schreibt. Die Platzhalter heissen in allen drei Sprachen
+# gleich, damit die achtzehn Gold-Stellen je Dokument dieselben bleiben und die
+# Achsen des Berichts vergleichbar sind.
+
+HEADER_TEMPLATE_EN: Final = "Case {file_number} · Officer {officer} · Subject {family_header}"
+ADDRESS_TEMPLATE_EN: Final = "{salutation}\n{person_full}\n{house} {street}\n{city}\n{postcode}"
+HEADINGS_EN: Final = {
+    "bescheid": "Decision on the refund of fees",
+    "ifg_antwort": "Your request under the Freedom of Information Act",
+    "urteil": "Order of the tribunal in the administrative claim",
+    "ratsvorlage": "Report to the cabinet committee",
+    "protokoll": "Minutes of the meeting of the committee",
+    "vermerk": "File note on the matter of the department",
+    "buergerbrief": "Your representation to the council",
+}
+OPENINGS_EN: Final = {
+    "bescheid": "Dear {salutation} {family}, your application has been decided after examination of the papers.",
+    "ifg_antwort": "Dear {salutation} {family}, your request for access to the papers is granted in full.",
+    "urteil": "In the claim of {salutation} {family} against the authority the tribunal makes the following order.",
+    "ratsvorlage": "The committee is asked to resolve on the representation of {salutation} {family}.",
+    "protokoll": "Present beside the officers of the authority was the applicant {salutation} {family}.",
+    "vermerk": "The matter concerns the representation of {salutation} {family} to the department.",
+    "buergerbrief": "Dear {salutation} {family}, thank you for your representation to the council.",
+}
+BODY_TEMPLATES_EN: Final = (
+    "The fee will be refunded to the account {iban}; the date of receipt by the finance team governs.",
+    (
+        "The unique taxpayer reference {tax_id} was used for the case, "
+        "and the national insurance number {social} is held on the file."
+    ),
+    "Please address any question to {email} or to {phone}. {postcode_only}",
+    "{deadline} An appeal against this decision may be brought within one month. {court}",
+    "The date of birth {birth} was taken from the identity document and checked against the file.",
+)
+FILLER_TEMPLATES_EN: Final = (
+    "The papers were produced in full and were entered on the file.",
+    "A hearing has taken place; the matter is therefore settled for good.",
+    "The case was decided in the exercise of the discretion of the authority.",
+    "The authority examined the statements and held no further condition to be needed.",
+    "No further cost arises; the decision is given free of charge.",
+)
+TABLE_TEMPLATE_EN: Final = (
+    "Annex 1\tCopy of the passport {id_card} of {second_full}\nAnnex 2\tStatement of account {bad_iban}"
+)
+ATTACHMENT_TEMPLATE_EN: Final = "List of annexes: authority of {second_initial}, submission of {third_plain}"
+FOOTNOTE_TEMPLATE_EN: Final = "Handled in the office of {officer}; consulted with {third_full}."
+SIGNATURE_TEMPLATE_EN: Final = "Yours sincerely\n{officer}\n{authority}"
+
+HEADER_TEMPLATE_FR: Final = "Dossier {file_number} · Instruction {officer} · Objet {family_header}"
+ADDRESS_TEMPLATE_FR: Final = "{salutation}\n{person_full}\n{house} {street}\n{postcode} {city}"
+HEADINGS_FR: Final = {
+    "bescheid": "Décision relative au remboursement des redevances",
+    "ifg_antwort": "Votre demande de communication de documents administratifs",
+    "urteil": "Ordonnance de la chambre dans le litige administratif",
+    "ratsvorlage": "Projet de délibération pour la commission principale",
+    "protokoll": "Procès-verbal de la séance de la commission",
+    "vermerk": "Note de dossier relative à l'affaire du service",
+    "buergerbrief": "Votre courrier adressé à l'administration",
+}
+OPENINGS_FR: Final = {
+    "bescheid": "{salutation} {family}, votre demande est tranchée après examen des pièces du dossier.",
+    "ifg_antwort": "{salutation} {family}, votre demande de communication des pièces reçoit une suite favorable.",
+    "urteil": "Dans le litige opposant {salutation} {family} à l'administration, la chambre ordonne ce qui suit.",
+    "ratsvorlage": "La commission est invitée à délibérer sur le courrier de {salutation} {family}.",
+    "protokoll": "Était présente, outre les agents du service, la requérante {salutation} {family}.",
+    "vermerk": "L'affaire porte sur le courrier de {salutation} {family} adressé au service.",
+    "buergerbrief": "{salutation} {family}, nous accusons réception de votre courrier adressé à l'administration.",
+}
+BODY_TEMPLATES_FR: Final = (
+    "La redevance est remboursée sur le compte {iban}; la date de réception par la régie fait foi.",
+    (
+        "Le numéro fiscal {tax_id} a été retenu pour l'instruction, "
+        "et le numéro de sécurité sociale {social} figure au dossier."
+    ),
+    "Vos questions peuvent être adressées à {email} ou au {phone}. {postcode_only}",
+    "{deadline} Un recours contre la présente décision peut être formé dans le délai d'un mois. {court}",
+    "La date de naissance {birth} a été reprise de la pièce d'identité et vérifiée au dossier.",
+)
+FILLER_TEMPLATES_FR: Final = (
+    "Les pièces ont été produites en totalité et inscrites au dossier.",
+    "Une audition a eu lieu; les faits sont désormais établis de façon définitive.",
+    "L'affaire a été tranchée dans l'exercice du pouvoir d'appréciation du service.",
+    "Le service a vérifié les éléments déclarés et n'a retenu aucune charge supplémentaire.",
+    "Aucun frais supplémentaire n'est dû; la décision est rendue à titre gracieux.",
+)
+TABLE_TEMPLATE_FR: Final = (
+    "Annexe 1\tCopie de la carte d'identité {id_card} de {second_full}\nAnnexe 2\tRelevé de compte {bad_iban}"
+)
+ATTACHMENT_TEMPLATE_FR: Final = "Liste des annexes: pouvoir de {second_initial}, mémoire de {third_plain}"
+FOOTNOTE_TEMPLATE_FR: Final = "Traité au service de {officer}; concertation avec {third_full}."
+SIGNATURE_TEMPLATE_FR: Final = "Veuillez agréer mes salutations distinguées\n{officer}\n{authority}"
+
+
+@dataclass(frozen=True, slots=True)
+class Speech:
+    """Alles, was eine Sprache des Testsatzes von einer anderen unterscheidet."""
+
+    language: str
+    #: Die Kennung der Texterkennung dieser Sprache (Debian-Paket tesseract-ocr-<ocr>).
+    ocr: str
+    header: str
+    address: str
+    headings: Mapping[str, str]
+    openings: Mapping[str, str]
+    bodies: tuple[str, ...]
+    fillers: tuple[str, ...]
+    table: str
+    attachment: str
+    footnote: str
+    signature: str
+    #: Die Woerter, an denen der Aufbau einer Quelle dieser Sprache erkannt wird.
+    table_words: tuple[str, ...]
+    footnote_words: tuple[str, ...]
+    attachment_words: tuple[str, ...]
+    #: Die Gestalt der Aktenzeichen dieser Sprache; der Erzeuger schreibt sie nicht selbst.
+    file_number: str
+
+    def templates(self) -> tuple[str, ...]:
+        """Jede Vorlage dieser Sprache; aus ihnen allein wird ihr Wortschatz gebaut."""
+        return (
+            self.header,
+            self.address,
+            self.table,
+            self.attachment,
+            self.footnote,
+            self.signature,
+            *self.headings.values(),
+            *self.openings.values(),
+            *self.bodies,
+            *self.fillers,
+        )
+
+
+SPEECH: Final = {
+    "de": Speech(
+        language="de",
+        ocr="deu",
+        header=HEADER_TEMPLATE,
+        address=ADDRESS_TEMPLATE,
+        headings=HEADINGS,
+        openings=OPENINGS,
+        bodies=BODY_TEMPLATES,
+        fillers=FILLER_TEMPLATES,
+        table=TABLE_TEMPLATE,
+        attachment=ATTACHMENT_TEMPLATE,
+        footnote=FOOTNOTE_TEMPLATE,
+        signature=SIGNATURE_TEMPLATE,
+        table_words=("tabelle",),
+        footnote_words=("fußnote",),
+        attachment_words=("anlage", "anhang"),
+        file_number="{a}-1-{b}/2026",
+    ),
+    "en": Speech(
+        language="en",
+        ocr="eng",
+        header=HEADER_TEMPLATE_EN,
+        address=ADDRESS_TEMPLATE_EN,
+        headings=HEADINGS_EN,
+        openings=OPENINGS_EN,
+        bodies=BODY_TEMPLATES_EN,
+        fillers=FILLER_TEMPLATES_EN,
+        table=TABLE_TEMPLATE_EN,
+        attachment=ATTACHMENT_TEMPLATE_EN,
+        footnote=FOOTNOTE_TEMPLATE_EN,
+        signature=SIGNATURE_TEMPLATE_EN,
+        table_words=("table",),
+        footnote_words=("footnote",),
+        attachment_words=("annex", "appendix", "enclosure", "attachment"),
+        file_number="FOI-{b}-2026",
+    ),
+    "fr": Speech(
+        language="fr",
+        ocr="fra",
+        header=HEADER_TEMPLATE_FR,
+        address=ADDRESS_TEMPLATE_FR,
+        headings=HEADINGS_FR,
+        openings=OPENINGS_FR,
+        bodies=BODY_TEMPLATES_FR,
+        fillers=FILLER_TEMPLATES_FR,
+        table=TABLE_TEMPLATE_FR,
+        attachment=ATTACHMENT_TEMPLATE_FR,
+        footnote=FOOTNOTE_TEMPLATE_FR,
+        signature=SIGNATURE_TEMPLATE_FR,
+        table_words=("tableau",),
+        footnote_words=("note de bas de page", "note de renvoi"),
+        attachment_words=("annexe", "pièce jointe", "pieces jointes"),
+        file_number="{a}/{b}/2026",
+    ),
+}
+
+#: Die Kennung der Texterkennung je Sprache; dieselbe Reihe wie SPEECH.
+OCR_LANGUAGES: Final = {language: speech.ocr for language, speech in SPEECH.items()}
+
+#: Die Zeichen, die eine Sprache wirklich tragen muss; ein ASCII-Ersatz ist ein Fehler.
+REAL_LETTERS: Final = {
+    "de": "äöüÄÖÜß",
+    "en": "",
+    "fr": "éèêàâçôûîïëùÉÈÀÇ",
+}
+#: Die ASCII-Schreibweisen, die genau diese Zeichen ersetzen wuerden; eine geschlossene
+#: Liste, damit kein richtig geschriebenes Wort faelschlich genannt wird ("neue" traegt ue).
+ASCII_TRAPS: Final = {
+    "de": (
+        "fuer",
+        "ueber",
+        "gebuehr",
+        "gebuehren",
+        "strasse",
+        "grosse",
+        "pruefung",
+        "geprueft",
+        "anhoerung",
+        "massgeblich",
+        "gruessen",
+        "vorgaenge",
+        "abschliessend",
+        "pflichtgemaessem",
+        "vollstaendig",
+    ),
+    "en": (),
+    "fr": (
+        "numero",
+        "delai",
+        "securite",
+        "identite",
+        "deliberation",
+        "proces",
+        "reception",
+        "verifiee",
+        "presente",
+        "apres",
+        "etre",
+        "regie",
+        "tranchee",
+        "agreer",
+        "requerante",
+        "elements",
+        "totalite",
+        "definitive",
+        "appreciation",
+        "memoire",
+        "piece",
+        "pieces",
+        "decision",
+        "adressees",
+        "adresse",
+    ),
+}
+
+#: Wie viele lesbare Bloecke eine Quelle mindestens tragen muss, um als Struktur zu gelten.
+#:
+#: Der Erzeuger schreibt je Dokument mindestens so viele Rumpfabsaetze, wie bodies
+#: lang ist. Eine Quelle, die weniger lesbare Bloecke traegt als das Dokument, das
+#: sie formen soll, sagt ueber dessen Form nichts aus. Gemessen am 19.12.2026: fuenf
+#: der sechs franzoesischen Quellen sind Scans ohne Textebene (0, 0, 1, 1 und 2
+#: Bloecke, zwei davon nur der Stempel der Rechtmaessigkeitskontrolle), und die
+#: duennste deutsche Quelle (de-protokoll-01) liegt mit 5 Bloecken genau auf der
+#: Schwelle. Beides steht so in 04-12-SUMMARY.md.
+MIN_SOURCE_BLOCKS: Final = len(BODY_TEMPLATES)
 
 _SLOT: Final = re.compile(r"\{([a-z_]+)\}")
 _WORD: Final = re.compile(r"[^\W\d_]+", re.UNICODE)
@@ -310,8 +604,15 @@ def source_text(path: Path) -> str:
     raise Refused(f"{path.name} ist kein Quellformat dieses Erzeugers")
 
 
-def structure_of(source_id: str, text: str) -> Structure:
-    """Der Aufbau eines Quelldokuments in Zahlen; der Wortlaut bleibt draussen."""
+def structure_of(source_id: str, text: str, language: str = LANGUAGE) -> Structure:
+    """Der Aufbau eines Quelldokuments in Zahlen; der Wortlaut bleibt draussen.
+
+    Die Woerter, an denen Tabelle, Fussnote und Anlagenverzeichnis erkannt werden,
+    stehen je Sprache in SPEECH. Mit den deutschen Woertern allein bliebe ein
+    englischer annex und eine franzoesische annexe unsichtbar, und die Struktur
+    einer fremdsprachigen Quelle waere eine deutsche Vermutung ueber sie.
+    """
+    speech = speech_of(language)
     blocks = [part.strip() for part in re.split(r"\n\s*\n", text) if len(part.strip()) >= SENTENCE_FLOOR]
     lengths = [len(block) for block in blocks] or [0]
     lowered = text.casefold()
@@ -319,22 +620,33 @@ def structure_of(source_id: str, text: str) -> Structure:
         source_id=source_id,
         paragraphs=len(blocks),
         mean_length=sum(lengths) // len(lengths),
-        has_table=bool(re.search(r"\t|\|\s", text)) or "tabelle" in lowered,
-        has_footnote="fußnote" in lowered or bool(re.search(r"\n\s*\d{1,2}\s+[A-ZÄÖÜ]", text)),
-        has_attachments="anlage" in lowered or "anhang" in lowered,
+        has_table=bool(re.search(r"\t|\|\s", text)) or any(word in lowered for word in speech.table_words),
+        has_footnote=any(word in lowered for word in speech.footnote_words)
+        or bool(re.search(r"\n\s*\d{1,2}\s+[A-ZÄÖÜÀ-Ý]", text)),
+        has_attachments=any(word in lowered for word in speech.attachment_words),
     )
 
 
-def self_written_structure(doctype: str) -> Structure:
+def usable_structure(shape: Structure) -> bool:
+    """Wahr genau dann, wenn die Quelle genug lesbare Bloecke traegt, um eine Form zu sein.
+
+    Eine selbstverfasste Struktur gilt immer: sie ist als selbstverfasst benannt
+    und behauptet nichts ueber eine Quelle.
+    """
+    return shape.origin != "real" or shape.paragraphs >= MIN_SOURCE_BLOCKS
+
+
+def self_written_structure(doctype: str, language: str = LANGUAGE) -> Structure:
     """Der Aufbau fuer eine Zelle, fuer die die Quellentabelle kein Dokument traegt.
 
     04-08 hat gezaehlt, dass die oeffentliche Quellentabelle nicht jeden
-    Dokumenttyp in jeder Sprache traegt (DE fehlt ratsvorlage). Fuer diese Zellen
-    ruht die Zusage Echtstruktur auf dieser selbstverfassten Struktur und ist
-    schwaecher; sie steht deshalb mit origin self_written im Manifest.
+    Dokumenttyp in jeder Sprache traegt (DE fehlt ratsvorlage, EN fehlen vier
+    Typen, FR fehlen fuenf). Fuer diese Zellen ruht die Zusage Echtstruktur auf
+    dieser selbstverfassten Struktur und ist schwaecher; sie steht deshalb mit
+    origin self_written im Manifest, und das Manifest zaehlt beides je Sprache.
     """
     return Structure(
-        source_id=f"self-written-{LANGUAGE}-{doctype}",
+        source_id=f"self-written-{language}-{doctype}",
         paragraphs=6,
         mean_length=420,
         has_table=True,
@@ -342,6 +654,14 @@ def self_written_structure(doctype: str) -> Structure:
         has_attachments=True,
         origin="self_written",
     )
+
+
+def speech_of(language: str) -> Speech:
+    """Die Sprachtafel einer Sprache; eine unbekannte Sprache bricht den Lauf ab."""
+    held = SPEECH.get(language)
+    if held is None:
+        raise Refused(f"unbekannte Sprache {language!r}, dieser Erzeuger kennt {LANGUAGES}")
+    return held
 
 
 # -- der Textbaum eines Dokuments -------------------------------------------------------------
@@ -404,6 +724,7 @@ class Draft:
     structure: Structure
     blocks: tuple[Block, ...]
     marks: tuple[Mark, ...] = field(default_factory=tuple)
+    language: str = LANGUAGE
 
     @property
     def text(self) -> str:
@@ -438,16 +759,23 @@ def fill(template: str, slots: Mapping[str, Insert | str]) -> tuple[Piece, ...]:
     return tuple(pieces)
 
 
-def _slots(seed: int, blocked: frozenset[str]) -> dict[str, Insert | str]:
-    """Die Werte eines Dokuments: drei Kunstpersonen, ihre Kennziffern und die sechs Fallen."""
+def _slots(seed: int, blocked: frozenset[str], language: str = LANGUAGE) -> dict[str, Insert | str]:
+    """Die Werte eines Dokuments: drei Kunstpersonen, ihre Kennziffern und die sechs Fallen.
+
+    Die Herkunftsgruppen der drei Personen haengen am Seed und nicht an der
+    Sprache: dieselben acht Sprachraumgruppen stehen in allen drei Sprachen, und
+    ein tuerkischer Name in einem britischen Bescheid ist genau der Fall, den die
+    Messung sehen muss. Sprachabhaengig sind die Anrede, die Anschrift, die
+    Rufnummer, die vier Kennziffern und die sechs Fallen.
+    """
     module = synth()
     origins = module.GROUPS
-    first = module.person(seed, origins[seed % len(origins)])
-    second = module.person(seed + 1, origins[(seed + 3) % len(origins)])
-    third = module.person(seed + 2, origins[(seed + 5) % len(origins)])
-    where = module.address(seed, blocked)
+    first = module.person(seed, origins[seed % len(origins)], language)
+    second = module.person(seed + 1, origins[(seed + 3) % len(origins)], language)
+    third = module.person(seed + 2, origins[(seed + 5) % len(origins)], language)
+    where = module.address(seed, blocked, language)
     card = module.id_card(seed)
-    traps = {trap.kind: trap for trap in module.traps(seed)}
+    traps = {trap.kind: trap for trap in module.traps(seed, language)}
 
     def gold(text: str, category: str, origin: str) -> Insert:
         return Insert(text=text, kind="gold", category=category, origin=origin)
@@ -456,8 +784,9 @@ def _slots(seed: int, blocked: frozenset[str]) -> dict[str, Insert | str]:
         found = traps[kind]
         return Insert(text=found.text, kind="trap", target=found.target, trap=kind)
 
+    identifiers = _identifiers(module, seed, language, first, card)
     return {
-        "file_number": f"{seed % 90 + 10}-1-{seed % 900 + 100}/2026",
+        "file_number": speech_of(language).file_number.format(a=seed % 90 + 10, b=seed % 900 + 100),
         "salutation": first.salutation,
         "family_header": gold(first.family, "PERSON", first.origin),
         "person_full": gold(first.full, "PERSON", first.origin),
@@ -466,13 +795,13 @@ def _slots(seed: int, blocked: frozenset[str]) -> dict[str, Insert | str]:
         "house": gold(where.number, "HOUSE_NUMBER", first.origin),
         "postcode": gold(where.postcode, "PLZ", first.origin),
         "city": gold(where.city, "CITY", first.origin),
-        "iban": gold(module.iban(seed), "IBAN", first.origin),
-        "tax_id": gold(module.tax_id(seed), "TAX_ID", first.origin),
-        "social": gold(module.social_number(seed, module.ascii_initial(first.family)), "SOCIAL_NUMBER", first.origin),
-        "email": gold(module.email(first, seed), "EMAIL", first.origin),
-        "phone": gold(module.phone(seed), "PHONE", first.origin),
-        "birth": gold(_birth_line(card.birth), "DATE_OF_BIRTH", first.origin),
-        "id_card": gold(card.number, "ID_CARD", second.origin),
+        "iban": gold(identifiers["iban"], "IBAN", first.origin),
+        "tax_id": gold(identifiers["tax_id"], "TAX_ID", first.origin),
+        "social": gold(identifiers["social"], "SOCIAL_NUMBER", first.origin),
+        "email": gold(module.email(first, seed, language), "EMAIL", first.origin),
+        "phone": gold(module.phone(seed, language), "PHONE", first.origin),
+        "birth": gold(_birth_line(card.birth, language), "DATE_OF_BIRTH", first.origin),
+        "id_card": gold(identifiers["id_card"], "ID_CARD", second.origin),
         "second_full": gold(second.full, "PERSON", second.origin),
         "second_initial": gold(second.initial, "PERSON", second.origin),
         "third_plain": gold(third.family, "PERSON", third.origin),
@@ -486,10 +815,47 @@ def _slots(seed: int, blocked: frozenset[str]) -> dict[str, Insert | str]:
     }
 
 
-def _birth_line(mrz_date: str) -> str:
-    """Das JJMMTT eines Ausweisblocks als deutsches Datum."""
+def _identifiers(module: ModuleType, seed: int, language: str, first: Any, card: Any) -> dict[str, str]:
+    """Die vier Kennziffern eines Dokuments in der Gestalt, die seine Sprache fuehrt.
+
+    Ein englisches Dokument traegt keine deutsche Steuer-Identifikationsnummer
+    (T-04-33). Die Versicherungsnummer haengt im Deutschen am Anfangsbuchstaben
+    des Namens und im Franzoesischen am Geburtsdatum; beides bleibt damit zur
+    Person stimmig und ist keine beliebige Zahl.
+    """
+    if language == "de":
+        return {
+            "iban": module.iban(seed),
+            "tax_id": module.tax_id(seed),
+            "social": module.social_number(seed, module.ascii_initial(first.family)),
+            "id_card": card.number,
+        }
+    if language == "en":
+        return {
+            "iban": module.iban_for(seed, "en"),
+            "tax_id": module.utr(seed),
+            "social": module.nino(seed),
+            "id_card": module.passport(seed),
+        }
+    if language == "fr":
+        return {
+            "iban": module.iban_for(seed, "fr"),
+            "tax_id": module.spi(seed),
+            "social": module.nir(seed, card.birth),
+            "id_card": module.cni(seed),
+        }
+    raise Refused(f"unbekannte Sprache {language!r}, dieser Erzeuger kennt {LANGUAGES}")
+
+
+def _birth_line(mrz_date: str, language: str = LANGUAGE) -> str:
+    """Das JJMMTT eines Ausweisblocks im Datumsformat der Sprache."""
     year, month, day = int(mrz_date[:2]), int(mrz_date[2:4]), int(mrz_date[4:6])
-    return f"{day:02d}.{month:02d}.19{year:02d}"
+    if language == "de":
+        return f"{day:02d}.{month:02d}.19{year:02d}"
+    months = synth().MONTHS_OF.get(language)
+    if months is None:
+        raise Refused(f"unbekannte Sprache {language!r}, dieser Erzeuger kennt {LANGUAGES}")
+    return f"{day} {months[month - 1]} 19{year:02d}"
 
 
 def draft(
@@ -500,6 +866,7 @@ def draft(
     structure: Structure,
     blocked: frozenset[str],
     salt: int = 0,
+    language: str = LANGUAGE,
 ) -> Draft:
     """Der Textbaum eines Dokuments: Gold in Kopfzeile, Rumpf, Tabelle, Fussnote und Anlagen.
 
@@ -507,22 +874,31 @@ def draft(
     einer verworfenen Datei: die verworfene bleibt verworfen, und an ihre Stelle
     tritt ein neues Dokument, damit die Sollbesetzung der Zelle haelt.
     """
+    speech = speech_of(language)
     seed = _seed(doc_id) + salt * 1_000_003
-    slots = _slots(seed, blocked)
-    fillers = max(0, min(structure.paragraphs - len(BODY_TEMPLATES) - 1, len(FILLER_TEMPLATES)))
+    slots = _slots(seed, blocked, language)
+    fillers = max(0, min(structure.paragraphs - len(speech.bodies) - 1, len(speech.fillers)))
     blocks = [
-        Block("header", fill(HEADER_TEMPLATE, slots)),
-        Block("address", fill(ADDRESS_TEMPLATE, slots)),
-        Block("heading", fill(HEADINGS[doctype], slots)),
-        Block("paragraph", fill(OPENINGS[doctype], slots)),
+        Block("header", fill(speech.header, slots)),
+        Block("address", fill(speech.address, slots)),
+        Block("heading", fill(speech.headings[doctype], slots)),
+        Block("paragraph", fill(speech.openings[doctype], slots)),
     ]
-    blocks += [Block("paragraph", fill(template, slots)) for template in BODY_TEMPLATES]
-    blocks += [Block("paragraph", fill(template, slots)) for template in FILLER_TEMPLATES[:fillers]]
-    blocks.append(Block("footnote", fill(FOOTNOTE_TEMPLATE, slots)))
-    blocks.append(Block("table", fill(TABLE_TEMPLATE, slots)))
-    blocks.append(Block("attachment", fill(ATTACHMENT_TEMPLATE, slots)))
-    blocks.append(Block("signature", fill(SIGNATURE_TEMPLATE, slots)))
-    made = Draft(doc_id=doc_id, doctype=doctype, fmt=fmt, part=part, structure=structure, blocks=tuple(blocks))
+    blocks += [Block("paragraph", fill(template, slots)) for template in speech.bodies]
+    blocks += [Block("paragraph", fill(template, slots)) for template in speech.fillers[:fillers]]
+    blocks.append(Block("footnote", fill(speech.footnote, slots)))
+    blocks.append(Block("table", fill(speech.table, slots)))
+    blocks.append(Block("attachment", fill(speech.attachment, slots)))
+    blocks.append(Block("signature", fill(speech.signature, slots)))
+    made = Draft(
+        doc_id=doc_id,
+        doctype=doctype,
+        fmt=fmt,
+        part=part,
+        structure=structure,
+        blocks=tuple(blocks),
+        language=language,
+    )
     made.marks = _marks(made)
     return made
 
@@ -562,15 +938,28 @@ def _seed(doc_id: str) -> int:
 
 
 @cache
-def vocabulary() -> frozenset[str]:
-    """Jedes Wort, das in einer Vorlage dieses Moduls steht; der Rest ist fremd."""
+def vocabulary(language: str = LANGUAGE) -> frozenset[str]:
+    """Jedes Wort, das in einer Vorlage DIESER Sprache steht; der Rest ist fremd.
+
+    Der Wortschatz ist je Sprache geschlossen und nie die Vereinigung aller drei:
+    ein deutscher Satz in einem englischen Dokument wuerde sonst durch das Tor
+    gehen, weil seine Woerter irgendwo in einer Vorlage stehen.
+    """
     words: set[str] = set()
-    for template in TEMPLATES:
+    for template in speech_of(language).templates():
         words |= set(_WORD.findall(_SLOT.sub(" ", template)))
     return frozenset(word.casefold() for word in words)
 
 
-def foreign_words(text: str, inserted: Iterable[str]) -> tuple[str, ...]:
+def _without_inserted(text: str, inserted: Iterable[str]) -> str:
+    """Der Text ohne die eingesetzten Werte; was bleibt, ist Vorlagentext."""
+    rest = text
+    for value in sorted({value for value in inserted if value}, key=len, reverse=True):
+        rest = rest.replace(value, " ")
+    return rest
+
+
+def foreign_words(text: str, inserted: Iterable[str], language: str = LANGUAGE) -> tuple[str, ...]:
     """Jedes Wort des Textes, das weder in einer Vorlage steht noch ein eingesetzter Wert ist.
 
     Das Tor arbeitet vom erzeugten Text rueckwaerts: es kennt die Vorlagen und die
@@ -578,11 +967,56 @@ def foreign_words(text: str, inserted: Iterable[str]) -> tuple[str, ...]:
     deshalb nicht passieren, auch wenn er keinen Namen traegt, der wie ein Name
     aussieht (T-04-23).
     """
-    rest = text
-    for value in sorted({value for value in inserted if value}, key=len, reverse=True):
-        rest = rest.replace(value, " ")
-    allowed = vocabulary()
+    rest = _without_inserted(text, inserted)
+    allowed = vocabulary(language)
     return tuple(word for word in _WORD.findall(rest) if word.casefold() not in allowed)
+
+
+#: Woran ein deutsches Dokument in einem fremdsprachigen Text zu erkennen waere.
+_GERMAN_COURT: Final = re.compile(r"\bAz\.\s*\d+\s+[A-Za-z]{1,4}\s+\d+/\d{2}\b")
+_GERMAN_STREET_WORD: Final = re.compile(r"(?i)\b\w*(?:straße|strasse|weg|platz|allee|gasse)\b")
+_ELEVEN_DIGITS: Final = re.compile(r"\b\d{11}\b")
+_GERMAN_UMLAUTS: Final = "äöüÄÖÜß"
+
+
+def german_findings(text: str, inserted: Iterable[str]) -> tuple[str, ...]:
+    """Jede deutsche Kennziffer, jedes deutsche Aktenzeichen und jedes Strassenwort im Text.
+
+    Die Gegenkontrolle zu T-04-33, und sie arbeitet mit einem ANDEREN Muster als
+    die Umsetzung: sie sucht nicht nach dem, was eingesetzt wurde, sondern nach
+    dem, was ein deutsches Dokument ausmacht. Die eingesetzten Werte werden
+    vorher herausgenommen, weil eine Kunstperson aus der Gruppe de in jeder
+    Sprache vorkommen darf und soll.
+    """
+    rest = _without_inserted(text, inserted)
+    found: list[str] = []
+    found += [f"german tax id {hit}" for hit in _ELEVEN_DIGITS.findall(rest) if synth().tax_id_valid(hit)]
+    found += [f"german court file number {hit}" for hit in _GERMAN_COURT.findall(rest)]
+    found += [f"german street word {hit}" for hit in _GERMAN_STREET_WORD.findall(rest)]
+    found += [f"german umlaut {char}" for char in sorted({char for char in rest if char in _GERMAN_UMLAUTS})]
+    return tuple(found)
+
+
+def mark_findings(text: str, inserted: Iterable[str], language: str = LANGUAGE) -> tuple[str, ...]:
+    """Jede Stelle, an der eine Sprache ihre eigenen Zeichen verloren hat.
+
+    Zwei Seiten, nicht eine: die Zeichen, die wirklich dastehen muessen, und die
+    ASCII-Schreibweisen, die sie ersetzt haetten. Die eingesetzten Werte werden
+    herausgenommen, damit das Tor die VORLAGEN prueft und nicht einen Namen, der
+    zufaellig einen Akzent traegt.
+    """
+    speech = speech_of(language)
+    rest = _without_inserted(text, inserted)
+    wanted = REAL_LETTERS[speech.language]
+    found: list[str] = []
+    if wanted and not any(char in wanted for char in rest):
+        found.append(f"no real letter of {speech.language} anywhere in the text")
+    # lower() und nicht casefold(): casefold loest ein scharfes s in ss auf, und damit
+    # meldete dieses Tor das richtig geschriebene "maßgeblich" als die ASCII-Schreibweise
+    # "massgeblich" (gemessen am 19.12.2026 an der Gegenkontrolle dieses Tors).
+    lowered = rest.lower()
+    found += [f"ascii spelling {word}" for word in ASCII_TRAPS[speech.language] if word in lowered]
+    return tuple(found)
 
 
 def verbatim_share(document: str, source: str) -> float:
@@ -683,8 +1117,31 @@ def tool(name: str, fallback: str) -> str:
     return os.environ.get(name) or fallback
 
 
+#: Wie lange nach dem Beenden auf das Ende des Prozesses gewartet wird, bevor der
+#: Lauf ihn als nicht beendbar meldet. Ohne diese Grenze wartet ein Lauf auf einen
+#: Prozess, den er nie beendet hat, und schweigt dabei (Owner 19.12.2026).
+KILL_GRACE_S: Final = 20.0
+
+
 def kill_group(pid: int) -> None:
+    """Die ganze Prozessgruppe beenden, auf jedem Betriebssystem dieses Rechners.
+
+    Gemessen am 19.12.2026, nach dem Eingriff des Owners: unter Windows gibt es
+    kein killpg, und der frueher hier stehende fruehe Ruecksprung hat deshalb
+    NICHTS beendet. Eine Zeitgrenze, die nichts beendet, ist keine Zeitgrenze:
+    LibreOffice lief weiter, hielt sein Profil und jede weitere Instanz wartete
+    auf die Sperre. Unter Windows beendet taskkill deshalb den ganzen Baum.
+    """
     if sys.platform == "win32":
+        killer = Path(os.environ.get("SYSTEMROOT") or "C:/Windows") / "System32" / "taskkill.exe"
+        subprocess.run(  # noqa: S603 - festes Kommando des Systems, die PID kommt aus diesem Skript
+            [str(killer), "/T", "/F", "/PID", str(pid)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+            timeout=KILL_GRACE_S,
+        )
         return
     try:
         os.killpg(pid, signal.SIGKILL)
@@ -693,7 +1150,14 @@ def kill_group(pid: int) -> None:
 
 
 def run_group(argv: Sequence[str], timeout_s: float, env: Mapping[str, str] | None = None) -> str:
-    """argv in einer eigenen Prozessgruppe: ok, timeout (Gruppe beendet) oder exit <code>."""
+    """argv in einer eigenen Prozessgruppe: ok, timeout (Gruppe beendet) oder exit <code>.
+
+    Nach einer ueberschrittenen Zeitgrenze wird der Baum beendet und NUR NOCH
+    begrenzt auf sein Ende gewartet; laesst er sich nicht beenden, sagt der Lauf
+    das (timeout_unkilled) und wartet nicht weiter. Beendet wird nur, was noch
+    laeuft: ein taskkill nach jedem der vierhundert Aufrufe waere ein
+    Fremdprozess je Dokument.
+    """
     try:
         process = subprocess.Popen(  # noqa: S603 - festes Kommando, die Pfade kommen aus diesem Skript
             list(argv),
@@ -709,9 +1173,12 @@ def run_group(argv: Sequence[str], timeout_s: float, env: Mapping[str, str] | No
         code = process.wait(timeout=timeout_s)
     except subprocess.TimeoutExpired:
         kill_group(process.pid)
-        process.wait()
+        try:
+            process.wait(timeout=KILL_GRACE_S)
+        except subprocess.TimeoutExpired:
+            return "timeout_unkilled"
         return "timeout"
-    finally:
+    if process.poll() is None:
         kill_group(process.pid)
     return "ok" if code == 0 else f"exit {code}"
 
@@ -756,8 +1223,13 @@ def soffice_convert(source: Path, export: str, suffix: str) -> tuple[str, bytes]
         _drop_profile(profile)
 
 
-def tesseract_pdf(images: Sequence[Path], work: Path) -> tuple[str, bytes]:
-    """Die Seitenbilder als durchsuchbare PDF: Tesseract baut Bild und Textebene."""
+def tesseract_pdf(images: Sequence[Path], work: Path, language: str = LANGUAGE) -> tuple[str, bytes]:
+    """Die Seitenbilder als durchsuchbare PDF: Tesseract baut Bild und Textebene.
+
+    Gelesen wird immer mit dem Modell der Dokumentsprache; fehlt es, kommt die
+    Datei gar nicht erst zustande (missing_ocr_data), statt mit einem fremden
+    Modell gelesen zu werden.
+    """
     listing = work / "pages.txt"
     listing.write_text("".join(f"{image.as_posix()}\n" for image in images), encoding="utf-8")
     target = work / "scan"
@@ -765,7 +1237,8 @@ def tesseract_pdf(images: Sequence[Path], work: Path) -> tuple[str, bytes]:
     named = os.environ.get(TESSDATA_ENV)
     if named:
         env["TESSDATA_PREFIX"] = named
-    argv = [tool(TESSERACT_ENV, DEFAULT_TESSERACT), str(listing), str(target), "-l", OCR_LANGUAGE, "pdf"]
+    ocr = OCR_LANGUAGES[speech_of(language).language]
+    argv = [tool(TESSERACT_ENV, DEFAULT_TESSERACT), str(listing), str(target), "-l", ocr, "pdf"]
     result = run_group(argv, TESSERACT_TIMEOUT_S, env=env or None)
     made = target.with_suffix(".pdf")
     if result == "ok" and not made.is_file():
@@ -795,7 +1268,7 @@ def write_document(made: Draft, work: Path) -> tuple[str, bytes]:
         images.append(image)
     if not images:
         return ("no_output", b"")
-    return tesseract_pdf(images, work)
+    return tesseract_pdf(images, work, made.language)
 
 
 def extracted_text(path: Path, fmt: str) -> str:
@@ -836,65 +1309,98 @@ class Built:
 
 @dataclass(frozen=True, slots=True)
 class Job:
-    """Ein zu bauendes Dokument: Teil, Format, Dokumenttyp und die laufende Nummer in seiner Zelle."""
+    """Ein zu bauendes Dokument: Teil, Sprache, Format, Dokumenttyp und die Nummer in seiner Zelle."""
 
     part: str
     fmt: str
     doctype: str
     ordinal: int
+    language: str = LANGUAGE
 
     @property
     def doc_id(self) -> str:
-        return f"{LANGUAGE}-{self.part[:3]}-{self.fmt}-{self.doctype}-{self.ordinal:02d}"
+        return f"{self.language}-{self.part[:3]}-{self.fmt}-{self.doctype}-{self.ordinal:02d}"
 
     @property
     def cell(self) -> str:
         """Die gezaehlte Zelle dieses Dokuments; im Holdout ohne den Dokumenttyp (04-08)."""
-        return f"{self.part}/{self.fmt}" if self.part == "holdout" else f"{self.part}/{self.fmt}/{self.doctype}"
+        return cell_of(self.part, self.language, self.fmt, self.doctype)
 
 
-def jobs() -> tuple[Job, ...]:
-    """Jedes Dokument des deutschen Teils, aus der Sollbesetzung von sampling.json gerechnet.
+def cell_of(part: str, language: str, fmt: str, doctype: str) -> str:
+    """Der Name einer gezaehlten Zelle; die Sprache steht darin, sonst teilten sich zwei sie."""
+    if part == "holdout":
+        return f"{part}/{language}/{fmt}"
+    return f"{part}/{language}/{fmt}/{doctype}"
+
+
+def jobs(language: str = LANGUAGE) -> tuple[Job, ...]:
+    """Jedes Dokument EINER Sprache, aus der Sollbesetzung von sampling.json gerechnet.
 
     Der Entwicklungsteil wird nach Sprache mal Format mal Dokumenttyp gezaehlt, der
     Holdout nur nach Sprache mal Format; dort gleicht der Dokumenttyp nur aus und
     laeuft deshalb reihum (strata.holdout_balance_only).
     """
+    speech_of(language)
     made: list[Job] = []
     doctypes = tuple(sampling()["doctypes"])
     for part in PARTS:
         plan = sampling()[part]
-        per_cell = int(plan["cells"]["documents_per_cell"][LANGUAGE])
+        per_cell = int(plan["cells"]["documents_per_cell"][language])
         counted_by_doctype = "doctype" in plan["cells"]["axes"]
         for fmt in sampling()["formats"]:
             if counted_by_doctype:
-                made += [Job(part, fmt, doctype, number + 1) for doctype in doctypes for number in range(per_cell)]
+                made += [
+                    Job(part, fmt, doctype, number + 1, language) for doctype in doctypes for number in range(per_cell)
+                ]
             else:
-                made += [Job(part, fmt, doctypes[number % len(doctypes)], number + 1) for number in range(per_cell)]
+                made += [
+                    Job(part, fmt, doctypes[number % len(doctypes)], number + 1, language) for number in range(per_cell)
+                ]
     return tuple(made)
 
 
-def structures(corpus: Path) -> dict[str, list[Structure]]:
-    """Je Dokumenttyp die Strukturen der deutschen Quellen, sonst die selbstverfasste."""
+def all_jobs(languages: Sequence[str] = LANGUAGES) -> tuple[Job, ...]:
+    """Jedes Dokument der genannten Sprachen, in der Reihenfolge von sampling.json."""
+    return tuple(job for language in languages for job in jobs(language))
+
+
+def structures(corpus: Path, language: str = LANGUAGE) -> dict[str, list[Structure]]:
+    """Je Dokumenttyp die lesbaren Strukturen der Quellen dieser Sprache, sonst die selbstverfasste.
+
+    Eine Quelle, die weniger lesbare Bloecke traegt als MIN_SOURCE_BLOCKS, wird
+    hier nicht als Struktur gezaehlt: gemessen am 19.12.2026 sind fuenf der sechs
+    franzoesischen Quellen Scans ohne Textebene, und ihre Zahlen sagen ueber die
+    Form eines Dokuments nichts. Fuer solche Zellen tritt die selbstverfasste
+    Struktur ein, und sie steht als solche im Manifest.
+    """
     found: dict[str, list[Structure]] = {doctype: [] for doctype in sampling()["doctypes"]}
     for entry in source_table()["documents"]:
-        if entry["language"] != LANGUAGE or entry["doctype"] not in found:
+        if entry["language"] != language or entry["doctype"] not in found:
             continue
         path = corpus / f"{entry['id']}.{entry['format']}"
         if not path.is_file():
             raise Refused(f"die Quelle {path.name} liegt nicht in {corpus.name}")
-        found[entry["doctype"]].append(structure_of(entry["id"], source_text(path)))
+        shape = structure_of(entry["id"], source_text(path), language)
+        if usable_structure(shape):
+            found[entry["doctype"]].append(shape)
+        else:
+            print(
+                f"TESTSET-SOURCE id={entry['id']} language={language} blocks={shape.paragraphs} "
+                f"result=too_thin_for_a_structure",
+                flush=True,
+            )
     for doctype, holds in found.items():
         if not holds:
-            holds.append(self_written_structure(doctype))
+            holds.append(self_written_structure(doctype, language))
     return found
 
 
-def source_texts(corpus: Path) -> list[str]:
-    """Der Text jeder deutschen Quelle; daraus wird die Sperrliste gezogen."""
+def source_texts(corpus: Path, language: str = LANGUAGE) -> list[str]:
+    """Der Text jeder Quelle dieser Sprache; daraus wird ihre Sperrliste gezogen."""
     texts = []
     for entry in source_table()["documents"]:
-        if entry["language"] != LANGUAGE:
+        if entry["language"] != language:
             continue
         path = corpus / f"{entry['id']}.{entry['format']}"
         if path.is_file():
@@ -909,10 +1415,14 @@ def _flag_of(source_id: str) -> bool:
     return True  # selbstverfasst: niemand verbietet die Veroeffentlichung der eigenen Struktur
 
 
+def _inserted(made: Draft) -> list[str]:
+    """Jeder Wert, den dieser Erzeuger in das Dokument gesetzt hat."""
+    return [piece.insert.text for block in made.blocks for piece in block.pieces if piece.insert is not None]
+
+
 def judge(made: Draft, source: str) -> tuple[str, float, tuple[str, ...]]:
     """personal_data, der gemessene woertliche Anteil und die fremden Woerter des Dokuments."""
-    inserted = [piece.insert.text for block in made.blocks for piece in block.pieces if piece.insert is not None]
-    foreign = foreign_words(made.text, inserted)
+    foreign = foreign_words(made.text, _inserted(made), made.language)
     share = verbatim_share(made.text, source)
     personal = "contains" if foreign else "none"
     return (personal, share, foreign)
@@ -936,9 +1446,10 @@ def control(made: Draft, text: str) -> tuple[bool, int, tuple[str, ...]]:
     )
 
 
-def spans_of(made: Draft) -> tuple[Any, ...]:
+def spans_of(made: Draft, language: str = "") -> tuple[Any, ...]:
     """Die Gold-Spannen als metrics.Span; die Form jeder Spanne wird dort geprueft."""
     span = metrics().Span
+    held = language or made.language
     return tuple(
         span(
             doc_id=made.doc_id,
@@ -949,7 +1460,7 @@ def spans_of(made: Draft) -> tuple[Any, ...]:
             origin=mark.origin,
             doctype=made.doctype,
             fmt=made.fmt,
-            language=LANGUAGE,
+            language=held,
             level="E1",
         )
         for mark in made.gold
@@ -960,10 +1471,9 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def build(outdir: Path, corpus: Path) -> tuple[list[Built], list[str], int]:
-    """Den ganzen deutschen Testsatz bauen: Dateien nach outdir, Manifestzeilen zurueck."""
-    plan = structures(corpus)
-    blocked = synth().blocklist(source_texts(corpus))
+def build(outdir: Path, corpus: Path, languages: Sequence[str] = LANGUAGES) -> tuple[list[Built], list[str], int]:
+    """Den Testsatz der genannten Sprachen bauen: Dateien nach outdir, Manifestzeilen zurueck."""
+    skipped = blocked_cells(languages)
     folder = outdir / DOCUMENTS
     folder.mkdir(parents=True, exist_ok=True)
     gold_lines: list[str] = []
@@ -971,20 +1481,25 @@ def build(outdir: Path, corpus: Path) -> tuple[list[Built], list[str], int]:
     discarded: list[str] = []
     work = Path(tempfile.mkdtemp(prefix="testset-work-"))
     try:
-        for job in jobs():
-            held = plan[job.doctype]
-            structure = held[(job.ordinal - 1) % len(held)]
-            row = None
-            for salt in range(ATTEMPTS):
-                row = _one(job, structure, blocked, folder, work, gold_lines, corpus, salt)
+        for language in languages:
+            plan = structures(corpus, language)
+            blocked = synth().blocklist(source_texts(corpus, language), language)
+            for job in jobs(language):
+                if job.cell in skipped:
+                    continue
+                held = plan[job.doctype]
+                structure = held[(job.ordinal - 1) % len(held)]
+                row = None
+                for salt in range(ATTEMPTS):
+                    row = _one(job, structure, blocked, folder, work, gold_lines, corpus, salt)
+                    if row is not None:
+                        break
+                    discarded.append(f"{job.doc_id}#{salt}")
                 if row is not None:
-                    break
-                discarded.append(f"{job.doc_id}#{salt}")
-            if row is not None:
-                rows.append(row)
+                    rows.append(row)
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    _write_gold(outdir, gold_lines)
+    _write_gold(outdir, gold_lines, languages)
     # gold.jsonl traegt Gold-Spannen UND Fehlalarmziele; eine Zeilenzahl ist deshalb
     # keine Spannenzahl, und die Gesamtzeile nennt beide getrennt statt einer Summe,
     # die wie das eine aussieht und das andere ist.
@@ -1003,9 +1518,15 @@ def _one(
 ) -> Built | None:
     """Ein Dokument: bauen, schreiben, Positivkontrolle, Manifestzeile; sonst verwerfen."""
     started = time.monotonic()
-    made = draft(job.doc_id, job.doctype, job.fmt, job.part, structure, blocked, salt)
+    made = draft(job.doc_id, job.doctype, job.fmt, job.part, structure, blocked, salt, job.language)
     source = _source_of(structure, corpus)
     personal, share, foreign = judge(made, source)
+    strange = german_findings(made.text, _inserted(made)) if job.language != LANGUAGE else ()
+    if strange:
+        raise Refused(f"{job.doc_id} traegt deutsche Merkmale: {sorted(set(strange))[:5]}")
+    marks = mark_findings(made.text, _inserted(made), job.language)
+    if marks:
+        raise Refused(f"{job.doc_id} hat die Zeichen seiner Sprache verloren: {sorted(set(marks))[:5]}")
     if foreign:
         raise Refused(f"{job.doc_id} traegt die fremden Woerter {sorted(set(foreign))[:5]}")
     spans_of(made)  # die Formpruefung jeder Spanne durch metrics.Span
@@ -1031,7 +1552,7 @@ def _one(
         sha256=digest(data),
         bytes=len(data),
         part=job.part,
-        language=LANGUAGE,
+        language=job.language,
         format=job.fmt,
         doctype=job.doctype,
         source_id=structure.source_id,
@@ -1085,7 +1606,7 @@ def _gold_lines(made: Draft) -> list[str]:
                     "origin": mark.origin,
                     "doctype": made.doctype,
                     "format": made.fmt,
-                    "language": LANGUAGE,
+                    "language": made.language,
                     "level": "E1",
                 },
                 ensure_ascii=False,
@@ -1108,17 +1629,40 @@ def _gold_lines(made: Draft) -> list[str]:
     return lines
 
 
-def _write_gold(outdir: Path, lines: Sequence[str]) -> None:
+def _carried_gold(target: Path, built: Sequence[str]) -> list[str]:
+    """Die Gold-Zeilen eines fruehren Laufs, deren Dokument eine nicht gebaute Sprache traegt.
+
+    Eine Zone-Zeile traegt keine Sprache; sie haengt an ihrem Dokument, also wird
+    sie an der Kennung des Dokuments erkannt und mit ihm uebernommen.
+    """
+    if not target.is_file():
+        return []
+    keep: list[str] = []
+    names = {language for language in LANGUAGES if language not in set(built)}
+    for line in target.read_text(encoding="utf-8").splitlines():
+        if not line:
+            continue
+        held = json.loads(line)
+        language = held.get("language") or str(held.get("doc_id", "")).split("-")[0]
+        if language in names:
+            keep.append(line)
+    return keep
+
+
+def _write_gold(outdir: Path, lines: Sequence[str], built: Sequence[str] = LANGUAGES) -> None:
     target = outdir / GOLD
+    carried = _carried_gold(target, built)
     temporary = target.with_name(target.name + ".tmp")
-    temporary.write_text("".join(f"{line}\n" for line in lines), encoding="utf-8", newline="\n")
+    temporary.write_text("".join(f"{line}\n" for line in [*carried, *lines]), encoding="utf-8", newline="\n")
     os.replace(temporary, target)
+    print(f"TESTSET-GOLD lines={len(lines)} carried={len(carried)}", flush=True)
 
 
 def _say(made: Draft, spans: int, result: str, ms: int, size: int = 0) -> None:
     print(
-        f"TESTSET-DOC id={made.doc_id} format={made.fmt} doctype={made.doctype} part={made.part} "
-        f"spans={spans} traps={len(made.zones)} bytes={size} ms={ms} result={result.replace(' ', '_')}",
+        f"TESTSET-DOC id={made.doc_id} language={made.language} format={made.fmt} doctype={made.doctype} "
+        f"part={made.part} spans={spans} traps={len(made.zones)} bytes={size} ms={ms} "
+        f"result={result.replace(' ', '_')}",
         flush=True,
     )
 
@@ -1127,47 +1671,132 @@ def occupancy(rows: Sequence[Built]) -> dict[str, int]:
     """Die Istbesetzung je gezaehlter Zelle, in der Schreibweise des Berichts."""
     found: dict[str, int] = {}
     for row in rows:
-        key = f"{row.part}/{row.format}" if row.part == "holdout" else f"{row.part}/{row.format}/{row.doctype}"
+        key = cell_of(row.part, row.language, row.format, row.doctype)
         found[key] = found.get(key, 0) + 1
     return found
 
 
-def target_occupancy() -> dict[str, int]:
+def target_occupancy(languages: Sequence[str] = LANGUAGES) -> dict[str, int]:
     """Die Sollbesetzung je gezaehlter Zelle, aus sampling.json."""
     found: dict[str, int] = {}
-    for job in jobs():
+    for job in all_jobs(languages):
         found[job.cell] = found.get(job.cell, 0) + 1
     return found
 
 
-def deviations(rows: Sequence[Built]) -> tuple[str, ...]:
-    """Jede Zelle, deren Ist nicht ihrem Soll entspricht, mit beiden Zahlen."""
-    is_now, target = occupancy(rows), target_occupancy()
+# -- die Texterkennung je Sprache und die Zellen, die ohne sie leer bleiben ------------------------
+
+
+def tessdata_folders() -> tuple[Path, ...]:
+    """Wo nach der Sprachdatei der Texterkennung gesucht wird, in dieser Reihenfolge."""
+    named = [os.environ.get(TESSDATA_ENV), os.environ.get("TESSDATA_PREFIX"), DEFAULT_TESSDATA]
+    return tuple(Path(entry) for entry in named if entry)
+
+
+def missing_ocr_data(language: str) -> str:
+    """Leer, wenn die Sprachdatei liegt; sonst ihr Name und wo ueberall sie nicht liegt.
+
+    Es wird NIE auf das Modell einer anderen Sprache ausgewichen. Eine
+    franzoesische Scan-Seite mit dem englischen Modell zu lesen hiesse, unsere
+    Aushilfe zu messen und nicht die Sprache; die Zelle bleibt stattdessen leer
+    und wird mit ihrem Grund benannt (T-04-34).
+    """
+    wanted = f"{OCR_LANGUAGES[speech_of(language).language]}.traineddata"
+    folders = tessdata_folders()
+    if any((folder / wanted).is_file() for folder in folders):
+        return ""
+    where = ", ".join(str(folder) for folder in folders)
+    return f"{wanted} liegt in keinem der durchsuchten Verzeichnisse ({where})"
+
+
+def blocked_cells(languages: Sequence[str] = LANGUAGES) -> dict[str, str]:
+    """Je Zelle, die eine fehlende Voraussetzung leer laesst, der gemessene Grund dafuer."""
+    found: dict[str, str] = {}
+    for language in languages:
+        reason = missing_ocr_data(language)
+        if not reason:
+            continue
+        for job in jobs(language):
+            if job.fmt == SCAN_FORMAT:
+                found[job.cell] = reason
+    return found
+
+
+def cell_is_excused(cell: str, is_now: int, target: int, blocked: Mapping[str, str]) -> bool:
+    """Wahr genau dann, wenn eine Zelle ihr Soll haelt oder mit einem Grund leer ist.
+
+    Eine Zelle, die leer ist und keinen Grund nennt, ist nie entschuldigt, und eine
+    halb besetzte Zelle auch dann nicht, wenn ein Grund dasteht: eine halbe Zelle
+    waere eine Zahl, die wie eine Messung aussieht.
+    """
+    if is_now == target:
+        return True
+    return is_now == 0 and bool(blocked.get(cell, "").strip())
+
+
+def deviations(rows: Sequence[Built], languages: Sequence[str] = LANGUAGES) -> tuple[str, ...]:
+    """Jede Zelle, deren Ist nicht ihrem Soll entspricht und die keinen Grund nennt."""
+    is_now, target = occupancy(rows), target_occupancy(languages)
+    blocked = blocked_cells(languages)
     return tuple(
         f"{key}: ist {is_now.get(key, 0)}, soll {target.get(key, 0)}"
         for key in sorted(set(is_now) | set(target))
-        if is_now.get(key, 0) != target.get(key, 0)
+        if not cell_is_excused(key, is_now.get(key, 0), target.get(key, 0), blocked)
     )
 
 
-def write_manifest(rows: Sequence[Built], outdir: Path) -> None:
+def carried_rows(path: Path, built: Sequence[str]) -> list[dict[str, Any]]:
+    """Die Zeilen eines fruehren Manifests, deren Sprache dieser Lauf NICHT gebaut hat.
+
+    Eine Sprache, die dieser Lauf gebaut hat, wird nie uebernommen: ihre Zeilen
+    kommen aus diesem Lauf. Eine uebernommene Zeile beschreibt weiterhin eine
+    Datei auf der Platte, und der Hash-Test haelt sie gegen den Ordner; stammen
+    Ordner und Zeile aus zwei Laeufen, wird er rot.
+    """
+    if not path.is_file():
+        return []
+    held = json.loads(path.read_text(encoding="utf-8"))
+    return [row for row in held.get("files", []) if row.get("language") not in set(built)]
+
+
+def write_manifest(rows: Sequence[Built], outdir: Path, built: Sequence[str] = LANGUAGES) -> None:
     """Das Manifest im Baum: Zahlen, Hashes und die Rechtslage, nie ein Gold-Wert."""
+    carried = carried_rows(MANIFEST, built)
+    files = sorted([*carried, *[_row(row) for row in rows]], key=lambda row: str(row["doc_id"]))
+    per_language: dict[str, int] = {}
+    structure_counts: dict[str, dict[str, int]] = {}
+    for row in files:
+        language = str(row["language"])
+        per_language[language] = per_language.get(language, 0) + 1
+        held = structure_counts.setdefault(language, {})
+        held[str(row["structure_source"])] = held.get(str(row["structure_source"]), 0) + 1
     body = {
         "about": (
-            "Der deutsche Teil des Testsatzes von Plan 04-09. Die Dateien selbst liegen ausserhalb "
-            "des Baums, hier stehen nur sha256, Groesse, Schicht, Quelle, Rechtslage und die ZAHL "
-            "der Gold-Spannen je Kategorie und je Namensherkunft. Kein Gold-Wert steht in dieser Datei."
+            "Der Testsatz von Phase 4 in drei Sprachen (Plaene 04-09 und 04-12). Die Dateien selbst "
+            "liegen ausserhalb des Baums, hier stehen nur sha256, Groesse, Schicht, Quelle, Rechtslage "
+            "und die ZAHL der Gold-Spannen je Kategorie und je Namensherkunft. Kein Gold-Wert steht in "
+            "dieser Datei. Eine Zelle, die eine gemessene fehlende Voraussetzung leer laesst, steht mit "
+            "ihrem Grund unter blocked_cells und wird nie weggelassen."
         ),
-        "language": LANGUAGE,
+        "languages": list(LANGUAGES),
+        "built_languages": [language for language in LANGUAGES if language in set(built)],
+        "carried_languages": [language for language in LANGUAGES if language not in set(built)],
         "outdir_env": OUTDIR_ENV,
-        "documents": len(rows),
-        "gold_spans": sum(row.gold_spans for row in rows),
-        "files": [_row(row) for row in rows],
+        "documents": len(files),
+        "per_language": {language: per_language.get(language, 0) for language in LANGUAGES},
+        "gold_spans": sum(int(row["gold_spans"]) for row in files),
+        "blocked_cells": dict(sorted(blocked_cells(LANGUAGES).items())),
+        "structure_source_counts": {
+            language: dict(sorted(structure_counts.get(language, {}).items()))
+            for language in LANGUAGES
+            if language in structure_counts
+        },
+        "files": files,
     }
     temporary = MANIFEST.with_name(MANIFEST.name + ".tmp")
     temporary.write_text(json.dumps(body, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
     os.replace(temporary, MANIFEST)
-    print(f"TESTSET-MANIFEST files={len(rows)} outdir={outdir.name}", flush=True)
+    print(f"TESTSET-MANIFEST files={len(files)} built={','.join(built)} outdir={outdir.name}", flush=True)
 
 
 def _row(row: Built) -> dict[str, Any]:
@@ -1202,28 +1831,57 @@ def outside_repository(outdir: Path) -> Path:
     return resolved
 
 
+def chosen_languages(argument: str | None) -> tuple[str, ...]:
+    """Die Sprachen dieses Laufs; ohne Angabe alle drei, sonst die genannten."""
+    if not argument:
+        return LANGUAGES
+    held = tuple(part.strip() for part in argument.split(",") if part.strip())
+    unknown = [language for language in held if language not in LANGUAGES]
+    if unknown or not held:
+        raise Refused(f"unbekannte Sprache {unknown}, dieser Erzeuger kennt {LANGUAGES}")
+    return tuple(language for language in LANGUAGES if language in held)
+
+
 def main(argv: Sequence[str]) -> int:
-    if len(argv) > 1:
-        sys.stderr.write("usage: python -I ci/corpus/build_testset.py [outdir]\n")
+    if len(argv) > 2:
+        sys.stderr.write("usage: python -I ci/corpus/build_testset.py [outdir] [languages]\n")
         return 2
     named = argv[0] if argv else os.environ.get(OUTDIR_ENV)
     started = time.monotonic()
     try:
+        languages = chosen_languages(argv[1] if len(argv) > 1 else os.environ.get(LANGUAGES_ENV))
         outdir = outside_repository(Path(named) if named else DEFAULT_OUTDIR)
         corpus = Path(os.environ.get(CORPUS_ENV) or DEFAULT_CORPUS)
         outdir.mkdir(parents=True, exist_ok=True)
-        rows, discarded, lines = build(outdir, corpus)
+        skipped = blocked_cells(languages)
+        for cell, reason in sorted(skipped.items()):
+            print(f"TESTSET-BLOCKED cell={cell} reason={reason.replace(' ', '_')}", flush=True)
+        rows, discarded, lines = build(outdir, corpus, languages)
         spans = sum(row.gold_spans for row in rows)
         print(
-            f"TESTSET-TOTAL documents={len(rows)} discarded={len(discarded)} spans={spans} "
-            f"zones={lines - spans} lines={lines} ms={int((time.monotonic() - started) * 1000)}",
+            f"TESTSET-TOTAL languages={','.join(languages)} documents={len(rows)} discarded={len(discarded)} "
+            f"spans={spans} zones={lines - spans} lines={lines} ms={int((time.monotonic() - started) * 1000)}",
             flush=True,
         )
-        missed = deviations(rows)
+        for language in languages:
+            held = [row for row in rows if row.language == language]
+            wanted = int(sampling()["per_language"][language])
+            print(f"TESTSET-LANGUAGE language={language} documents={len(held)} target={wanted}", flush=True)
+        missed = deviations(rows, languages)
+        # Das Manifest wird auch dann geschrieben, wenn eine Zelle leer blieb: es ist
+        # der Nachweis darueber, was wirklich entstanden ist, und die leere Zelle steht
+        # mit ihrem Grund darin. Der Rueckgabewert sagt trotzdem nicht ok (Exit 3).
+        write_manifest(rows, outdir, languages)
         if missed:
             sys.stderr.write("die Sollbesetzung wurde nicht gehalten:\n" + "\n".join(missed) + "\n")
             return 2
-        write_manifest(rows, outdir)
+        if skipped:
+            sys.stderr.write(
+                "Zellen blieben wegen einer gemessenen fehlenden Voraussetzung leer:\n"
+                + "\n".join(f"{cell}: {reason}" for cell, reason in sorted(skipped.items()))
+                + "\n"
+            )
+            return 3
     except Refused as refusal:
         sys.stderr.write(f"abgewiesen ({refusal})\n")
         return 2

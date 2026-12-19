@@ -205,14 +205,22 @@ def test_synth_nino_never_carries_a_forbidden_prefix() -> None:
 
 
 def test_synth_nino_refuses_every_forbidden_shape() -> None:
-    """Counter control: each single rule on its own has to make the check fall."""
+    """Counter control: each single rule on its own has to make the check fall.
+
+    Measured on 19.12.2026 while writing this test: the widely published example
+    QQ123456C carries Q at the first place, and Q is one of the letters that is
+    never issued there. The example is therefore deliberately not a number that
+    could exist, and the rule of the specification refuses it. This test holds
+    both: the rule accepts an issued prefix and refuses the famous example.
+    """
     module = synth()
-    assert module.nino_valid("QQ 12 34 56 C")
-    assert not module.nino_valid("DQ 12 34 56 C")  # forbidden first letter
-    assert not module.nino_valid("QO 12 34 56 C")  # forbidden second letter
+    assert module.nino_valid("AB 12 34 56 C")
+    assert not module.nino_valid("QQ 12 34 56 C")  # the published example: Q is never issued first
+    assert not module.nino_valid("DB 12 34 56 C")  # forbidden first letter
+    assert not module.nino_valid("AO 12 34 56 C")  # forbidden second letter
     assert not module.nino_valid("BG 12 34 56 C")  # forbidden prefix as a whole
-    assert not module.nino_valid("QQ 12 34 56 E")  # suffix outside A to D
-    assert not module.nino_valid("QQ123456C")  # the printed form carries its spaces
+    assert not module.nino_valid("AB 12 34 56 E")  # suffix outside A to D
+    assert not module.nino_valid("AB123456C")  # the printed form carries its spaces
 
 
 # -- the IBAN of three more countries ----------------------------------------------------------
@@ -266,11 +274,26 @@ def test_synth_a_changed_digit_breaks_the_iban_of_every_country(country: str) ->
 def test_synth_the_broken_iban_of_a_language_keeps_its_country_and_breaks_its_check() -> None:
     """The trap is an IBAN in the right shape whose check digit does not go up."""
     module = synth()
-    for language, country in module.IBAN_COUNTRY.items():
-        value = module.broken_iban(7, language)
-        assert value.startswith(country), (language, value)
-        assert len(value) == module.IBAN_LENGTHS[country], (language, value)
-        assert not module.iban_country_valid(value), (language, value)
+    assert module.IBAN_COUNTRIES["en"] == ("GB", "IE")
+    for language, countries in module.IBAN_COUNTRIES.items():
+        for seed in range(12):
+            value = module.broken_iban(seed, language)
+            country = value[:2]
+            assert country in countries, (language, value)
+            assert len(value) == module.IBAN_LENGTHS[country], (language, value)
+            assert not module.iban_country_valid(value), (language, value)
+
+
+def test_synth_an_english_document_draws_a_british_or_an_irish_account() -> None:
+    """The plan asks for GB or IE in English; both have to really come out."""
+    module = synth()
+    seen = {module.iban_for(seed, "en")[:2] for seed in range(80)}
+    assert seen == {"GB", "IE"}, seen
+    assert {module.iban_for(seed, "fr")[:2] for seed in range(40)} == {"FR"}
+    assert {module.iban_for(seed, "de")[:2] for seed in range(40)} == {"DE"}
+    for seed in range(40):
+        assert module.iban_country_valid(module.iban_for(seed, "en"))
+        assert module.iban_country_valid(module.iban_for(seed, "fr"))
 
 
 # -- the SIRET of the French authority counterpart -----------------------------------------------
@@ -321,9 +344,7 @@ def test_synth_siret_refuses_a_number_with_a_changed_digit() -> None:
         ("cni", "cni_valid", r"\d{12}"),
     ],
 )
-def test_synth_an_identifier_without_a_check_digit_still_holds_its_shape(
-    maker: str, checker: str, shape: str
-) -> None:
+def test_synth_an_identifier_without_a_check_digit_still_holds_its_shape(maker: str, checker: str, shape: str) -> None:
     """A rule that is only a shape is tested as a shape, never as a check digit."""
     module = synth()
     make = getattr(module, maker)
@@ -354,7 +375,8 @@ def test_synth_every_address_of_a_language_holds_the_postcode_shape_of_that_lang
     for seed in range(60):
         where = module.address(seed, frozenset(), language)
         assert shape.fullmatch(where.postcode), (language, where.postcode)
-        assert where.street and where.city, (language, where)
+        assert where.street, (language, where)
+        assert where.city, (language, where)
         assert where.number.isdigit(), where.number
 
 
@@ -364,7 +386,9 @@ def test_synth_the_address_of_a_language_is_not_the_address_of_another() -> None
     german = {module.address(seed, frozenset(), "de").street for seed in range(40)}
     english = {module.address(seed, frozenset(), "en").street for seed in range(40)}
     french = {module.address(seed, frozenset(), "fr").street for seed in range(40)}
-    assert german and english and french
+    assert german
+    assert english
+    assert french
     assert german.isdisjoint(english)
     assert german.isdisjoint(french)
     assert english.isdisjoint(french)
@@ -505,12 +529,18 @@ def test_every_counted_cell_of_every_language_clears_the_threshold_of_gold_spans
 
 @pytest.mark.parametrize("language", ["en", "fr"])
 def test_every_document_of_a_language_carries_the_same_gold_as_the_german_one(language: str) -> None:
-    """The same eighteen places, in the identifiers of the language, so the axes stay comparable."""
+    """The same eighteen places, in the identifiers of the language, so the axes stay comparable.
+
+    The order is deliberately not the same: a British address writes the house
+    number before the street and the postcode last, a French one writes the code
+    postal before the place. What has to be the same is the multiset of
+    categories, so every axis of the report carries the same weight per language.
+    """
     module = builder()
     german = one_draft("de")
     other = one_draft(language)
     assert len(other.gold) == len(german.gold)
-    assert [mark.category for mark in other.gold] == [mark.category for mark in german.gold]
+    assert sorted(mark.category for mark in other.gold) == sorted(mark.category for mark in german.gold)
     assert {mark.category for mark in other.gold} <= set(module.CATEGORIES)
     spans = module.spans_of(other, language)
     assert len(spans) == len(other.gold)
@@ -690,7 +720,8 @@ def test_a_source_that_carries_no_readable_structure_is_not_counted_as_a_real_on
     stamp = module.structure_of("fr-stamp", "Acte certifie executoire, recu en prefecture le 12 mars.", "fr")
     assert stamp.paragraphs < module.MIN_SOURCE_BLOCKS
     assert not module.usable_structure(stamp)
-    enough = module.structure_of("fr-real", "\n\n".join([f"Paragraphe numero {at} assez long." for at in range(9)]), "fr")
+    body = "\n\n".join([f"Paragraphe numero {at} assez long pour la mesure." for at in range(9)])
+    enough = module.structure_of("fr-real", body, "fr")
     assert module.usable_structure(enough)
 
 
@@ -802,6 +833,10 @@ def test_the_german_path_reproduces_the_gold_of_plan_04_09_span_by_span() -> Non
     if not wanted:
         pytest.skip("the gold standard beside the documents carries no German span")
 
+    # Vier Dokumente des Laufs von 04-09 tragen attempts 2: ihr erster Versuch wurde
+    # verworfen und ein neues Dokument gezogen (salt 1). Der Vergleich muss denselben
+    # Versuch nachbauen, sonst vergliche er zwei verschiedene Dokumente.
+    salts = {row["doc_id"]: int(row["attempts"]) - 1 for row in manifest()["files"] if row["language"] == "de"}
     plan = module.structures(public_corpus(), "de")
     checked = 0
     for job in module.jobs("de"):
@@ -809,7 +844,8 @@ def test_the_german_path_reproduces_the_gold_of_plan_04_09_span_by_span() -> Non
             continue
         shapes = plan[job.doctype]
         shape = shapes[(job.ordinal - 1) % len(shapes)]
-        made = module.draft(job.doc_id, job.doctype, job.fmt, job.part, shape, frozenset(), 0, "de")
+        salt = salts.get(job.doc_id, 0)
+        made = module.draft(job.doc_id, job.doctype, job.fmt, job.part, shape, frozenset(), salt, "de")
         found = [
             {"start": mark.start, "end": mark.end, "text": mark.text, "category": mark.category, "origin": mark.origin}
             for mark in made.gold
@@ -945,9 +981,7 @@ def test_no_document_of_the_three_languages_lies_in_the_tree() -> None:
     assert len(names) == len(manifest()["files"])
     skipped = {".git", "node_modules", ".venv", "__pycache__", ".pytest_cache", ".ruff_cache"}
     walked = [
-        path
-        for path in REPO_ROOT.rglob("*")
-        if path.is_file() and not any(part in skipped for part in path.parts)
+        path for path in REPO_ROOT.rglob("*") if path.is_file() and not any(part in skipped for part in path.parts)
     ]
     assert any(path.name == "build_testset.py" for path in walked)
     assert [path.name for path in walked if path.name in names] == []
