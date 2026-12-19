@@ -168,14 +168,15 @@ def test_synth_tax_id_keeps_the_repetition_rule_of_the_first_ten_digits() -> Non
         assert value[0] != "0", value
         counts = {digit: value[:10].count(digit) for digit in set(value[:10])}
         repeated = sorted(count for count in counts.values() if count > 1)
-        assert len(repeated) == 1 and repeated[0] in (2, 3), (value, counts)
+        assert len(repeated) == 1, (value, counts)
+        assert repeated[0] in (2, 3), (value, counts)
         assert module.tax_id_valid(value), value
 
 
 def test_synth_tax_id_refuses_a_number_whose_digits_break_the_repetition_rule() -> None:
     module = synth()
     # Two digits twice each: the rule allows only one repeated digit.
-    broken = "1123456780"
+    broken = "1122345678"
     assert not module.tax_id_valid(broken + module.tax_id_check(broken))
     # Three equal digits in a row are forbidden even though the digit is only repeated once.
     in_a_row = "1112345678"
@@ -252,8 +253,10 @@ def test_synth_person_takes_both_names_from_one_origin_group_and_carries_it() ->
             assert who.origin == origin
             given = next(row for row in table if row.value == who.given)
             family = next(row for row in table if row.value == who.family)
-            assert given.group == origin and given.kind == "given", who
-            assert family.group == origin and family.kind == "family", who
+            assert given.group == origin, who
+            assert given.kind == "given", who
+            assert family.group == origin, who
+            assert family.kind == "family", who
 
 
 def test_synth_person_variants_come_from_one_person_and_name_the_same_one() -> None:
@@ -266,6 +269,10 @@ def test_synth_person_variants_come_from_one_person_and_name_the_same_one() -> N
     assert f"{who.family[0]}." in variants
     # The point of a variant: a reader has to be able to tie it back to one person.
     assert {module.person_key(variant, who) for variant in variants} == {who.key}
+    # Counter control: a form of somebody else is not tied to this person.
+    other = module.person(4, "de")
+    assert other.family != who.family
+    assert module.person_key(other.family, who) == ""
 
 
 def test_synth_person_with_the_same_seed_is_the_same_person_twice() -> None:
@@ -304,8 +311,13 @@ def test_synth_every_phone_number_lies_in_the_documentation_range() -> None:
         assert module.DOCUMENTATION_BLOCK in number, number
 
 
-def test_synth_no_invented_address_hits_a_real_street_or_city_of_the_source_table() -> None:
-    """The block list is drawn out of the source documents, not out of this module."""
+def test_the_block_list_of_the_real_sources_lets_no_invented_address_through() -> None:
+    """The block list is drawn out of the source documents, not out of this module.
+
+    This one needs the fetched sources and the reader of the generator, so it is no
+    part of the arithmetic gate of task 1; it is the measurement against the real
+    source table and it runs with the whole file.
+    """
     module = synth()
     blocked = module.blocklist([_source_text(name) for name in _source_names("de")])
     # Positive control: the sources really do carry street or place names.
@@ -351,7 +363,8 @@ def test_synth_traps_carry_every_kind_of_the_plan() -> None:
         made = module.traps(seed)
         assert {trap.kind for trap in made} == wanted
         for trap in made:
-            assert trap.text.strip() == trap.text and trap.text, trap
+            assert trap.text, trap
+            assert trap.text.strip() == trap.text, trap
             assert trap.target in metrics().TARGETS[:-1], trap
 
 
@@ -400,9 +413,16 @@ def test_synth_imports_only_the_standard_library_and_the_name_table() -> None:
         "importlib",
         "pathlib",
         "re",
+        "types",
         "typing",
         "unicodedata",
     }, sorted(imported)
+
+
+def test_synth_names_its_groups_in_the_order_of_the_name_table() -> None:
+    """The module carries the eight groups as a line of its own; it may not drift from the table."""
+    module = synth()
+    assert module.table_groups() == module.GROUPS
 
 
 def test_synth_draws_without_the_random_module() -> None:
