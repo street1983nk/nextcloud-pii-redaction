@@ -736,6 +736,57 @@ def test_the_walk_asks_lxml_for_a_path_in_one_place_only() -> None:
     assert calls <= 1, f"{calls} getpath calls in the walk, at most 1 (the fallback)"
 
 
+# -- the second line of defence -------------------------------------------------------------
+#
+# The data structure makes the mistake impossible: an anchor names a number and a number cannot
+# be resolved wrongly, because nothing resolves it. The gate below keeps it that way. It is not
+# superfluous behind the change, it is what secures the change: the day someone writes
+# `root.xpath(path_of(...))` the label becomes an identity again, and in an alias part it would
+# cut at the wrong element with every other test green.
+PRODUCT_SOURCE = OFFICE_SOURCE.parent.parent
+# The ways lxml resolves a path or a name against a tree.
+RESOLVING_CALLS = (".xpath(", ".iterfind(", ".findall(", "etree.XPath")
+# Named exceptions with their reason, never a numeric tolerance. MEASURED 19.12.2026: none. The
+# `.find(` hits in index/candidates.py, index/normalize.py and workers/soffice.py are string
+# searches on a text and resolve nothing, which is why `.find(` is not in the list above.
+RESOLVING_ALLOWED: dict[str, str] = {}
+PRODUCT_FILES_FLOOR = 50
+
+
+def _resolving_lines(source: str) -> list[str]:
+    """Lines of a source that resolve against a tree; comment lines are thrown out first.
+
+    A blank count over unfiltered files is forbidden here: the comments of this very gate name
+    `.xpath(` and would make it red, and a gate that is red for its own documentation gets
+    weakened instead of fixed.
+    """
+    found: list[str] = []
+    for number, line in enumerate(source.splitlines(), start=1):
+        if line.lstrip().startswith("#"):
+            continue
+        if any(call in line for call in RESOLVING_CALLS):
+            found.append(f"{number}: {line.strip()}")
+    return found
+
+
+def test_no_product_code_resolves_an_anchor_path() -> None:
+    """No file of the product resolves a path against a tree, with both controls in place."""
+    files = sorted(PRODUCT_SOURCE.rglob("*.py"))
+    assert len(files) >= PRODUCT_FILES_FLOOR, f"only {len(files)} product files read"
+    offending: dict[str, list[str]] = {}
+    for path in files:
+        name = path.relative_to(PRODUCT_SOURCE).as_posix()
+        lines = _resolving_lines(path.read_text(encoding="utf-8"))
+        if lines and name not in RESOLVING_ALLOWED:
+            offending[name] = lines
+    assert not offending, f"product code resolves against a tree: {offending}"
+    # Positive control: a built source with a resolving line is caught.
+    caught = _resolving_lines("def where(root, label):\n    return root.xpath(label)\n")
+    assert len(caught) == 1, "the gate does not see a resolving line"
+    # And the counter control: a comment that names xpath leaves the gate green.
+    assert not _resolving_lines("# never resolve a label: root.xpath(label) hits the wrong element\n")
+
+
 def test_a_marker_is_named_through_its_fingerprint_only() -> None:
     """The canary rule of this module, with its positive control."""
     marker = MARKERS["docx_vanish_run"]

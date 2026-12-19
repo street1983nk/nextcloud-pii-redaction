@@ -67,7 +67,24 @@ def _timed(work: Any) -> tuple[Any, float, float]:
 
 
 def _star_steps(result: Any) -> int:
-    return sum(1 for unit in result.units for anchor in unit.anchors if "/*[" in anchor.path or anchor.path == "/*")
+    """Anchors whose element carries a `*` step, asked through the product's own label function.
+
+    Since quick 261219-4j6 the anchor carries a number, so the step has to be asked of
+    office.path_of(). That call builds the element table per number, so the count is memoised per
+    distinct number and runs OUTSIDE every timed window; the measured times are unaffected.
+    """
+    found = 0
+    for unit in result.units:
+        root = result.trees[unit.part]
+        labels: dict[int, str] = {}
+        for anchor in unit.anchors:
+            label = labels.get(anchor.element)
+            if label is None:
+                label = office.path_of(root, anchor.element)
+                labels[anchor.element] = label
+            if "/*[" in label or label == "/*":
+                found += 1
+    return found
 
 
 def run(sizes: tuple[int, ...]) -> int:
