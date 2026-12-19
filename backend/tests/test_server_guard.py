@@ -20,17 +20,27 @@ Two things shape this file:
 
 Lines in the job log of the container part:
 
-    SERVER-GUARD mode=<httpx|socket> allowed=<n> blocked=<n> canary_allowed=<n>
-        canary_foreign=<n> handshake=<n> claim=<bool> unix=<bool> events=<names> error=<word>
+    SERVER-GUARD mode=<httpx|socket|control|bind> allowed=<n> blocked=<n>
+        canary_allowed=<n> canary_foreign=<n> outcome=<allowed>/<foreign>
+        wait=<ms> handshake=<n> claim=<bool> unix=<bool>
+        bind=<numeric>,<named>,<named with listen_host> events=<names> error=<word>
     SERVER-GUARD-BENCH events=<n> plain_ms=<n> guard_ms=<n> extra_ms=<n>
+
+The two outcome words and the wait are in the line since quick task 261219-d41:
+without them run 50454766629 said canary_allowed=0 and nothing else, and the
+artefact had to be downloaded to see that the connect had said "connected". A
+word of this probe is never a secret, a port or a marker, always a fixed word.
 """
 
 import ast
+import functools
+import importlib.util
 import json
 import subprocess
 import sys
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
+from types import ModuleType
 from typing import Final
 
 import pytest
@@ -562,6 +572,82 @@ def test_the_evaluation_of_the_positive_control_judges_made_up_values() -> None:
     assert control_problems(0, {**good, "foreign_outcome": "blocked"}) == ["the foreign port said blocked"]
 
 
+@functools.cache
+def probe_module() -> ModuleType:
+    """tests/probes/server_guard_probe.py as a module, loaded once per session.
+
+    Importing it installs nothing: the guard goes in inside _run, which only the
+    processes of the controls above ever reach. So a function of the probe can be
+    looked at from here without breaking a single socket of this suite.
+    """
+    spec = importlib.util.spec_from_file_location("server_guard_probe_read_only", PROBE)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_a_wait_for_a_canary_nobody_reached_counts_nothing() -> None:
+    """The counter check to the named moment of the control run: a wait finds a count, it never makes one.
+
+    Since quick task 261219-d41 the control run waits for the count of every
+    canary its connect reached, because connect() returns before the serving
+    thread counts (run 50454766629: allowed_outcome=connected, canary_allowed=0).
+    This case comes from the other direction: nobody connects, the whole limit is
+    waited, and the counter stands at 0 all the same.
+    """
+    module = probe_module()
+    canary = module.Canary()
+    try:
+        waited = module._wait_for_connections([canary], 1, module.CANARY_WAIT_S)
+    finally:
+        canary.stop()
+
+    assert canary.connections == 0
+    assert waited >= module.CANARY_WAIT_S
+    # The whole probe still has to end inside the limit the test above gives it.
+    assert module.CANARY_WAIT_S < PROBE_TIMEOUT_S
+
+
+def test_the_wait_finds_the_count_of_a_connect_without_burning_its_limit() -> None:
+    """The other half of the same question: a wait that always ran to the end would pass the case above."""
+    module = probe_module()
+    canary = module.Canary()
+    try:
+        outcome = module._plain_connect(canary.port)
+        waited = module._wait_for_connections([canary], 1, module.CANARY_WAIT_S)
+    finally:
+        canary.stop()
+
+    assert outcome == "connected"
+    assert canary.connections == 1
+    assert waited < module.CANARY_WAIT_S
+
+
+def test_the_line_of_the_job_log_carries_both_outcome_words_and_the_wait() -> None:
+    """Without them run 50454766629 said canary_allowed=0 and the reason only stood in the artefact."""
+    line = guard_line(
+        {
+            "mode": "control",
+            "allowed": 3,
+            "blocked": 0,
+            "canary_allowed": 0,
+            "canary_foreign": 1,
+            "allowed_outcome": "connected",
+            "foreign_outcome": "connected",
+            "canary_wait_ms": 0,
+            "error": "",
+        }
+    )
+
+    assert "outcome=connected/connected" in line
+    # A measured 0 is a number in the line, never a dash.
+    assert "wait=0 " in line
+    assert "outcome=-/- " in guard_line({"mode": "bind"})
+    assert "wait=- " in guard_line({"mode": "bind"})
+
+
 def test_the_evaluation_of_the_listening_side_judges_made_up_values() -> None:
     good: dict[str, object] = {
         "mode": "bind",
@@ -615,10 +701,14 @@ def run_probe(script: Path, out: Path, mode: str) -> tuple[int, dict[str, object
 def guard_line(answer: Mapping[str, object]) -> str:
     events = answer.get("events")
     names = ",".join(str(name) for name in events) if isinstance(events, list) else ""
+    # A 0 here is a measured number and not a missing one, so it is not read as absent.
+    waited = answer.get("canary_wait_ms")
     return (
         f"SERVER-GUARD mode={answer.get('mode')} allowed={answer.get('allowed')} "
         f"blocked={answer.get('blocked')} canary_allowed={answer.get('canary_allowed')} "
-        f"canary_foreign={answer.get('canary_foreign')} handshake={answer.get('handshake_status')} "
+        f"canary_foreign={answer.get('canary_foreign')} "
+        f"outcome={answer.get('allowed_outcome') or '-'}/{answer.get('foreign_outcome') or '-'} "
+        f"wait={waited if waited is not None else '-'} handshake={answer.get('handshake_status')} "
         f"claim={answer.get('claim_ok')} unix={answer.get('unix_allowed')} "
         f"bind={answer.get('bind_numeric')},{answer.get('bind_named_without')},{answer.get('bind_named_with')} "
         f"events={names or '-'} error={answer.get('error') or '-'}"

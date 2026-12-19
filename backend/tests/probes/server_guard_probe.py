@@ -22,6 +22,8 @@ one, on the same machine, that it must not let through.
             with no guard installed at all. The second canary must count a
             connection here, otherwise the 0 of the socket run would mean
             nothing (it could be a canary nobody could have reached anyway).
+            The counts of the two plain connects are read at a named moment and
+            the answer says how long that took (canary_wait_ms, see below).
     bind    T-02-44 from the other side: can the server still bind its own port
             while the guard is installed? A numeric APP_HOST, a named one
             without listen_host (the risk) and the same named one with it (the
@@ -42,13 +44,26 @@ import socket
 import sys
 import tempfile
 import threading
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Sequence
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
 from pii_redaction_backend import offline
 
 MODES = ("httpx", "socket", "control", "bind")
+# How long a plain connect may take to show up in the counter of the canary it
+# reached, and how often that is looked at. The two are not the same moment:
+# connect() returns as soon as the kernel put the handshake into the backlog of
+# the listening socket, while Canary.connected() runs in the thread
+# ThreadingHTTPServer starts after accept(). Run 50454766629 measured
+# allowed_outcome=connected together with canary_allowed=0 on amd64 for exactly
+# that reason, and 1 of 30 runs on the development machine lost both counters
+# the same way. So the count is read at a named moment and the answer says how
+# long that took; a wait can never make a count, only find one that is already
+# on its way (tests/test_server_guard.py holds that from the other side).
+CANARY_WAIT_S = 5.0
+CANARY_POLL_S = 0.01
 HANDSHAKE_SUFFIX = "/handshake"
 CLAIM_SUFFIX = "/queue/claim"
 VERSION = "0.0.0-probe"
@@ -212,6 +227,21 @@ def _plain_connect(port: int) -> str:
     return "connected"
 
 
+def _wait_for_connections(canaries: Sequence["Canary"], expected: int, limit: float) -> float:
+    """Wait until every canary of the list counted its connection; the waited seconds are the result.
+
+    Nothing here produces a connection: a canary nobody reached stands at 0 when
+    the limit is up, and the returned number then says how long was waited in
+    vain. That is the whole point of the counter check in test_server_guard.py.
+    """
+    start = time.monotonic()
+    while any(canary.connections < expected for canary in canaries):
+        if time.monotonic() - start >= limit:
+            break
+        time.sleep(CANARY_POLL_S)
+    return time.monotonic() - start
+
+
 def _unix_connect() -> bool | None:
     """Whether an AF_UNIX connection is allowed; None where the family does not exist (Windows)."""
     if sys.platform == "win32":
@@ -282,6 +312,15 @@ def _run(mode: str, answer: dict[str, object]) -> None:
             answer["allowed_outcome"] = _plain_connect(allowed_canary.port)
             answer["foreign_outcome"] = _plain_connect(foreign_canary.port)
             answer["unix_allowed"] = _unix_connect()
+            # Only a connect that said "connected" has a count to wait for: in
+            # mode socket the guard blocks the foreign one, and waiting for a
+            # count that must stay 0 would just burn the limit.
+            connects = (
+                (allowed_canary, answer["allowed_outcome"]),
+                (foreign_canary, answer["foreign_outcome"]),
+            )
+            reached = [canary for canary, outcome in connects if outcome == "connected"]
+            answer["canary_wait_ms"] = round(_wait_for_connections(reached, 1, CANARY_WAIT_S) * 1000)
     finally:
         answer["canary_allowed"] = allowed_canary.connections
         answer["canary_foreign"] = foreign_canary.connections
