@@ -2,8 +2,9 @@
 
 - Every runtime dependency is pinned with "==", no ranges.
 - The detection stack and the two document libraries stand at exactly the
-  versions the owner cleared on 17.11.2026 (package gate). transformers is 5.22.1
-  and not the spike's 4.57.6: 4.57.6 carries six advisories.
+  versions the owner cleared on 17.11.2026 (package gate). transformers is 5.27.0
+  and not the spike's 4.57.6: 4.57.6 carries six advisories, and 5.22.1 carries
+  CVE-2026-145808 (owner approval 22.12.2026 to lift the floor).
 - gliner2 never comes with its [local] extra (that one pulls peft).
 - torch comes only from the PyTorch CPU index, declared explicit, and the lock
   file names that index for every torch entry: PyPI's torch pulls CUDA.
@@ -52,7 +53,7 @@ STACK = {
     "spacy": "3.8.18",
     "gliner2": "2.1.0",
     "torch": "2.15.0",
-    "transformers": "5.22.1",
+    "transformers": "5.27.0",
     "huggingface-hub": "2.4.0",
     "tokenizers": "0.23.3",
     "safetensors": "0.8.0",
@@ -144,10 +145,10 @@ def test_detection_stack_is_pinned() -> None:
 
 
 def test_the_stack_rule_fires() -> None:
-    deps = [dep.replace("transformers==5.22.1", "transformers==4.57.6") for dep in dependencies(read_pyproject())]
+    deps = [dep.replace("transformers==5.27.0", "transformers==4.57.6") for dep in dependencies(read_pyproject())]
     deps = [dep for dep in deps if not dep.startswith("pikepdf")]
     assert stack_findings(deps) == [
-        "transformers: expected ==5.22.1, found ['4.57.6']",
+        "transformers: expected ==5.27.0, found ['4.57.6']",
         "pikepdf: expected ==10.17.0, found []",
     ]
 
@@ -289,9 +290,12 @@ MEASURING_PACKAGES = {
 }
 # Owner rule 17.11.2026, held again on 18.12.2026: the cut-off is a fixed date,
 # and moving it is a reviewed step of its own, never the side effect of a new
-# pin. Moving it to 2026-12-09 would have carried 14 transitive packages along,
-# uvicorn, uvloop, httpx, regex and phonenumbers among them.
-CUTOFF = "2026-11-27T00:00:00Z"
+# pin. On 18.12.2026 moving it to 2026-12-09 would have carried 14 transitive
+# packages along, uvicorn, uvloop, httpx, regex and phonenumbers among them.
+# Moved on 22.12.2026 (owner approval) to close CVE-2026-145808 in transformers.
+# Measured this time, not assumed: "uv lock" added kernels 0.19.1 and tomlkit
+# 0.15.3 and moved transformers 5.22.1 to 5.27.0, and nothing else changed.
+CUTOFF = "2026-12-08T00:00:00Z"
 PRODUCT_SOURCE = BACKEND_ROOT / "src"
 FORBIDDEN_IMPORTS = frozenset(import_name for import_name, _ in MEASURING_PACKAGES.values())
 

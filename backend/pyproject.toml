@@ -44,9 +44,16 @@ dependencies = [
     # transformers 5.x instead of the spike's 4.57.6: 4.57.6 carries six advisories
     # (CVE-2025-14929, CVE-2026-1839, -4372, -5241, -80047, -9856). Owner rule
     # 17.11.2026: newest 5.x that is at least two weeks old, not yanked and free of
-    # them. 5.22.1 (30.10.2026) contains the CVE-2026-80047 fix (PR 48620, first in
-    # 5.17.0). huggingface-hub and tokenizers follow its requires_dist.
-    "transformers==5.22.1",
+    # them. 5.22.1 (30.10.2026) held that line until 22.12.2026, when pip-audit in
+    # CI reported CVE-2026-145808 against it (serve model-pin bypass, fixed in
+    # 5.25.0); the app never starts "transformers serve", but the floor is lifted
+    # rather than argued away (owner approval 22.12.2026, same remedy as filelock
+    # on 11.12.2026). 5.27.0 (07.12.2026) is the newest 5.x that is two weeks old,
+    # not yanked and free of advisories. From 5.25.0 on, transformers requires the
+    # kernels package, which fetches compiled kernels from the Hugging Face hub:
+    # HF_HUB_OFFLINE=1 and the --network none proof (RES-02) hold that shut.
+    # huggingface-hub and tokenizers follow its requires_dist.
+    "transformers==5.27.0",
     "huggingface-hub==2.4.0",
     "tokenizers==0.23.3",
     "safetensors==0.8.0",
@@ -121,7 +128,10 @@ override-dependencies = ["filelock>=4.3.0"]
 # Moved forward on 11.12.2026 (owner approval) from 2026-11-03 to exactly two
 # weeks back, because the filelock fix version 4.3.0 was published on
 # 2026-11-22 and the old cut-off kept the resolver on the vulnerable 4.2.7.
-exclude-newer = "2026-11-27T00:00:00Z"
+# Moved forward again on 22.12.2026 (owner approval) from 2026-11-27 to exactly
+# two weeks back, because the transformers fix version 5.25.0 was published on
+# 2026-12-01 and the old cut-off kept the resolver on the vulnerable 5.22.1.
+exclude-newer = "2026-12-08T00:00:00Z"
 
 # torch comes from the PyTorch CPU index and from nowhere else: explicit = true
 # keeps every other package on PyPI, and PyPI's torch would pull CUDA.
