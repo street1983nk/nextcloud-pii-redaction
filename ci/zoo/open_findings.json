@@ -13,6 +13,17 @@
  ],
  "entries": [
   {
+   "key": "pdf_structtree",
+   "channel": "pdf_structure",
+   "slots": [
+    "heading"
+   ],
+   "measured": "2026-12-22",
+   "measured_on": "Microsoft Word 16.0 on Windows, the frozen file of plan 04-11",
+   "reason": "Word writes the heading as glyph numbers into the page content and as the /Title of an /Outlines item. The structure tree of the file carries /Alt for the picture and neither /ActualText nor /T nor /E for the heading, so the targets struct_alt and struct_text of pdf_structure cannot reach it. pdf_raw_stream finds it in the outline title.",
+   "proposal": "classes.json, pdf_structtree, proof[0] (pdf_structure): slots [alt_text, heading] becomes [alt_text]; heading stays with pdf_raw_stream. Alternative: a new structure target 'outlines' that reads /Outlines /Title through pypdf, targets [struct_alt, outlines]."
+  },
+  {
    "key": "pdf_named_dests",
    "channel": "pdf_structure",
    "slots": [
