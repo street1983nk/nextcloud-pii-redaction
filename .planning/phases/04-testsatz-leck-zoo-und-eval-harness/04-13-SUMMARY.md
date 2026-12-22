@@ -15,6 +15,7 @@ provides:
   - "backend/tests/test_zoo_positive_controls.py: 19 Fälle, darunter die beiden Pflicht-Positivkontrollen P1 (Overlay) und P2 (inkrementelles Speichern), die Gegenkontrolle mit exaktem Vergleich und die Regel ungültig statt sauber"
   - "backend/tests/test_zoo_independence.py: die Importsperre läuft jetzt in beide Richtungen, mit dem Vermerk der Pflicht von LEAK-01 am Ort der Sperre"
   - "Nachtrag 22.12.2026: ci/zoo/files/pdf_signature.pdf (Z05) eingefroren, Eintrag in ci/zoo/manifest.acrobat.json; ci/zoo/build_acrobat_base.py schreibt die drei Ausgangsdateien der Signaturrunde byteweise nach; pdf_incremental (P2) bleibt offen"
+  - "Zweiter Nachtrag 22.12.2026: ci/zoo/files/pdf_incremental.pdf (P2) eingefroren; pdf_revisions liest gepackte Stroeme; probe() fragt jeden Kanal nach allen seinen Slots und traegt ProbeResult.channels; ci/zoo/open_findings.json fuehrt fuenf Klassen als benannte offene Befunde"
 affects: [04-15, 04-16, 04-17, 04-18, 05]
 
 # Actuals
@@ -65,6 +66,9 @@ completed: 2026-12-22
 # Nachtrag 22.12.2026: Task 1 ist erledigt, Task 2 ist fuer Z05 geliefert und fuer P2
 # offen (Owner-Frage zum Kanal pdf_revisions, siehe Nachtrag am Ende). Der Plan bleibt
 # partial, jetzt aus diesem Grund und nicht mehr wegen des Tors.
+# Zweiter Nachtrag 22.12.2026: P2 ist geliefert, Task 2 damit fuer beide Klassen erledigt.
+# Der Plan bleibt partial, weil die geaenderte Regel (jeder Kanal findet jeden Slot) fuenf
+# andere Klassen als benannte offene Befunde ausweist und der Containerlauf aussteht.
 status: partial
 ---
 
@@ -363,4 +367,166 @@ Alle Tore lokal, die Ausgabe je in eine Datei geschrieben und der echte Exit-Cod
 - Die drei Commits `fedd07a`, `52b0215` und `1474629` sind Vorfahren von HEAD; `git rev-list --count eb38586..HEAD` ergab vor diesem Nachtrag **3**, der Nachtrag ist der vierte. Kein Commit löscht eine Datei, keiner trägt einen Trailer.
 - Unverändert gegenüber `eb38586`: `ci/zoo/proof.py`, `ci/zoo/build_ci.py`, `ci/zoo/manifest.stage_a.json`, `ci/eval/e2_scan.py`, `.planning/ROADMAP.md` und `.planning/STATE.md`.
 - `git ls-files '*.pfx' '*.p12'` ist leer.
+- **Nichts ist gepusht.**
+
+## Zweiter Nachtrag vom 22.12.2026: P2 geliefert, das Messgerät geändert, fünf Klassen als benannte offene Befunde
+
+Dieser Abschnitt schreibt die SUMMARY ein zweites Mal fort. Der erste Nachtrag darüber bleibt stehen, auch wo er überholt ist (P2 offen, die Owner-Frage, der Hygienetest mit Fingerabdrücken).
+
+### Task 2, Rest: P2 ist geliefert
+
+| Klasse | Stand | Beleg |
+|---|---|---|
+| Z05 `pdf_signature` | eingefroren (erster Nachtrag) | unverändert |
+| P2 `pdf_incremental` | **eingefroren** | `ci/zoo/files/pdf_incremental.pdf`, 122661 Byte, sha256 `4e776d7eacae9f39c5cfe78cd753bffbc8a2bdd21ae2ee53f73d3c278c6a42c8`, Eintrag in `ci/zoo/manifest.acrobat.json` |
+
+Die Datei ist dieselbe wie am Vormittag. Geändert hat sich das Messgerät, mit Owner-Freigabe vom 22.12.2026 ("Aufwand egal, Hauptsache beste Ergebnisse"), nicht die Klassentabelle: `proof`, `markers` und `normalise` beider Klassen sind unverändert.
+
+**P2 je Kanal, jeder einzeln gefragt:**
+
+| Kanal | Ergebnis |
+|---|---|
+| `pdf_revisions`, erste Revision | findet `old_revision`, Fundort `first stream 3`, keine Verweigerung |
+| `pdf_raw_stream` | findet `old_revision`, Fundort `stream 3`, keine Verweigerung |
+| `pdf_revisions`, zweite Revision (Gegenrichtung, kein Kanal der Klasse) | findet nichts, keine Verweigerung |
+| Rohstromkanal nur auf den angehängten Teil (4319 Byte) | findet nichts; der Teil wird gelesen, er trägt die Anmerkung |
+
+Kein Rohbyte der Datei trägt den Wert. Die signierte Fassung (118344 Byte, sha256 `f5229168...`) ist Byte-Präfix, 4317 Byte sind angehängt. Die Messseite `ci/eval/e2_scan.py` urteilt `leaks` und nennt jetzt `pdf_revisions` mit der Revision `first`; am Vormittag nannte sie nur den Rohstrom und die zwei Textausleser. Benannt und per Test gehalten: die Datei trägt über `/Name` und das Zertifikat auch den Wert des Slots `sign_cn` der Klasse Z05, weil dieselbe digitale ID signiert hat; kein anderer Marker der Tabelle steht in ihr.
+
+### Schritt 0: was der Vertrag sagt
+
+Die Frage war, ob die Klassentabelle "jeder Kanal findet jeden Slot, den er nennt" meint oder "irgendein Kanal genügt je Slot". Nachgelesen, mit Fundstelle:
+
+**Für "jeder Kanal":**
+- `ci/zoo/classes.json`, Notiz der Tabelle: *"proof names the channels of plan 04-07 and the slots each of them has to find"*.
+- `04-02-SUMMARY.md`, Decisions Made: *"jeder Kanal nennt in `slots`, welche Fundorte er finden muss"*. Der Nebensatz dort, jeder Marker sei "über mindestens einen Kanal erreichbar", beschreibt die Tabelle (kein Marker ohne Kanal), nicht den Nachweis.
+- `04-07-PLAN.md`, must_haves: *"Fuer jede Leckklasse ist der Marker ueber genau den Kanal dieser Klasse auffindbar"*.
+- `RESEARCH.md`, Pitfall 1: *"jede Klasse zusätzlich über mindestens einen Kanal nachweisen, der nicht libqpdf benutzt"*. Ein zweiter Kanal, der nur die Lücken des ersten füllt, erfüllt das nicht.
+- `ci/zoo/recipes/stage_a.md` (Plan 04-10): *"jeder Kanal muss den Marker fuer sich allein finden (Fallgrube 1, dieselbe Regel wie bei den Strukturvarianten)"*.
+- `ci/zoo/build_mrc.py` (Plan 04-14): *"This class rests on four channels and each of them has to carry its own slot"*.
+
+**Für "irgendein Kanal", als Praxis und nirgends als begründeter Vertragssatz:**
+- `ci/zoo/build_ci.py`, `per_channel()` (Plan 04-10): *"probe() stops asking once a slot is found, which is right for a verdict and wrong for a measurement."* Ohne Begründung, und in der Funktion, die es gibt, weil das Urteil für Fallgrube 1 nicht reichte.
+- `04-11-SUMMARY.md`, key-decisions: *"Z04 beweist sich über den Rohkanal, nicht über den Namensbaum"*; `ci/zoo/recipes/stage_b.md`: *"der Nachweis laeuft ueber den zweiten Kanal der Klasse"*.
+- `ci/zoo/recipes/stage_a.md`, Messung 1: *"Folge: fuer Z02, Z06 und P1 traegt `pdf_text_two` den Nachweis"*.
+- `ci/zoo/proof.py`, `probe()`: fragte einen späteren Kanal nur nach dem, was ein früherer nicht fand.
+
+**Ergebnis:** Der Vertrag selbst (Tabelle und Plan 04-02) sagt "jeder Kanal". Eine Stelle, die "irgendein Kanal genügt" als Vertrag begründet, gibt es nicht; es gibt drei Pläne, die den Nachweis über nur einen von zwei Kanälen als gemessene Grenze hingenommen haben. Die Freigabe (2) ist deshalb umgesetzt. Die hingenommenen Grenzen sind genau die fünf Klassen, die jetzt als offene Befunde geführt werden. Das ist eine Lesart; wer die drei Praxisstellen als ausdrückliche Vertragsaussage wertet, hätte bei (2) eine Owner-Frage gesehen.
+
+### Die Änderung am Messgerät, mit Begründung
+
+**Die Lehre:** ein Sammelaufruf verdeckte einen stummen Kanal. `probe()` meldete für P2 `found=old_revision missing=- refused=-`, und nur der Fundort verriet, dass der Kanal, um den es bei der Klasse geht, nichts gefunden hatte. Ein Nachweis über mehrere Kanäle ist erst einer, wenn jeder Kanal einzeln geantwortet hat.
+
+1. **`pdf_revisions` liest auch gepackte Ströme der gewählten Revision** (`71e0bea`). Ein Leser für beide Kanäle: `unpacked_pieces()` ist die Stromlese des Rohstromkanals mit derselben Grenze je Strom; ein AST-Test hält, dass weder `pdf_raw_stream` noch `pdf_revisions` selbst entpackt. Der Fundort nennt die Revision immer als erstes Wort: `first` und `second` allein sind ein Rohtreffer wie bisher, `first stream 3` ist ein Treffer im entpackten Strom 3 (über die ganze Datei gezählt). `e2_scan` liest die Revision aus dem ersten Wort; das war der einzige Leser, der den Ort als Revision nahm. Was der Kanal in seiner Revision nicht lesen kann, ist eine Verweigerung mit Stromnummer: ein Strom, der FlateDecode nennt und sich nicht bis zum Ende entpacken lässt, einer über der Grenze, einer, der nicht endet.
+2. **`probe()` fragt jeden Kanal nach allen Slots, die er nennt** (`5a31773`). `ProbeResult.channels` trägt je Kanal `label`, `kind`, `slots`, `found`, `missing`, `where`, `flags`, `refused`, dazu `proved` und `mute`. Die fünf bisherigen Felder bleiben in Form und Reihenfolge. `found` heißt jetzt "mindestens ein Kanal fand den Slot" (das brauchen die Gegenkontrollen), `missing` heißt "mindestens ein Kanal, der ihn nennt, fand ihn nicht"; ein Slot kann in beidem stehen. Jeder Leser, der `missing` leer als bewiesen liest, verlangt damit von selbst die neue Regel.
+3. **Alle Einträge Kanal für Kanal** (`c44a298`): ein parametrisierter Fall je Klasse und je Kanal, 47 Kanäle auf 29 Einträgen.
+
+**Gegenkontrollen zu (1), jede einmal rot gesehen:** acht Fälle waren vor der Änderung rot. Die übrigen wurden unter fünf Mutationen des Kanals rot gesehen (kein Schnitt am ersten `%%EOF`; keine Verweigerung bei einer Revision; Probleme verschwiegen; Fundort immer mit Strom; nur Rohbytes). Zu (2): unter der zurückgebauten alten Fragefolge sind acht Fälle rot, und der Test `test_probe_hides_a_mute_channel_and_asking_it_alone_shows_it` aus dem ersten Nachtrag ist zu seiner Umkehrung geworden, `test_probe_shows_a_mute_channel_itself`.
+
+### Das Audit, mit Zahlen
+
+Jeder Kanal jeder Klassendatei im Baum, einzeln gefragt, auf diesem Rechner:
+
+| Zeitpunkt | Dateien | Kanäle | ok | stumm | verweigert |
+|---|---|---|---|---|---|
+| vor der Änderung (mit der Datei von P2 von außerhalb des Baums) | 14 | 20 | 16 | 3 | 1 |
+| nach der Änderung | 14 | 20 | 17 | 2 | 1 |
+
+Vorher stumm: `pdf_incremental` `pdf_revisions:first`, `pdf_named_dests` `pdf_structure`, `pdf_structtree` `pdf_structure` (für `heading`). Verweigert, vorher wie nachher: `docx_cropped_image` `embedded_image_ocr`, weil auf diesem Rechner keine Leseengine steht (Z07, nach Umgebung zurückgehalten). Nachher stumm sind genau die zwei benannten offenen Befunde der Stufe B. Dazu drei der Stufe A, an lokal gebauten Dateien gemessen (unten).
+
+### Fünf benannte offene Befunde
+
+Ein Kanal, der seinen Slot in keiner echten Datei dieser Art finden kann, ist ein falscher Tabelleneintrag. Die Tabelle zu ändern ist eine Vertragsänderung und nicht geschehen. Die Klassen stehen in `ci/zoo/open_findings.json`, tragen keinen Eintrag in einem Bruchstück, und `check_manifest.py --strict` nennt sie mit ihrem Kanal. Der Grund wird bei jedem Lauf an der Datei nachgemessen: der genannte Kanal verfehlt genau die genannten Slots, jeder andere Kanal findet alles. Findet der Kanal plötzlich, ist der Lauf rot, bis der Eintrag geschrieben ist.
+
+| Klasse | Kanal, Slot | Ursache, gemessen | Vorschlag für die Tabelle (nicht umgesetzt) |
+|---|---|---|---|
+| Z01 `pdf_structtree` (B, Word) | `pdf_structure`, `heading` | Der Strukturbaum trägt `/Alt` für das Bild und für die Überschrift weder `/ActualText` noch `/T` noch `/E`; die Überschrift steht nur als `/Title` eines Lesezeichens und als Glyphennummern im Seiteninhalt | `heading` nur noch bei `pdf_raw_stream` führen, oder ein Strukturziel `outlines` |
+| Z04 `pdf_named_dests` (B, Word) | `pdf_structure`, `dest_name` | Kein Namensbaum: der Katalog trägt `/Outlines` mit direktem `/Dest`, weder `/Names` noch `/Dests`, pypdf liest null benannte Ziele | Strukturziel `outlines` statt `names_dests`, oder nur `pdf_raw_stream`, oder die Klasse mit einem Werkzeug bauen, das einen Namensbaum schreibt |
+| Z02 `pdf_actualtext` (A, LibreOffice) | `pdf_raw_stream`, `actual_text` | Gezeichneter Text steht als Glyphennummern; die `/ActualText`-Spanne trägt nur den weichen Trennstrich | `pdf_raw_stream` aus dem Eintrag nehmen |
+| Z06 `pdf_shared_header_xobject` (A, LibreOffice) | `pdf_raw_stream`, `header_xobject` | wie Z02 | `pdf_raw_stream` aus dem Eintrag nehmen |
+| P1 `pdf_overlay` (A, LibreOffice) | `pdf_raw_stream`, `covered_text` | wie Z02 | `pdf_raw_stream` aus dem Eintrag nehmen |
+
+Kein Fehler eines Kanals: Lesezeichen sind keins der vier Ziele von `pdf_structure`, und der Rohstromkanal kann Glyphennummern nicht lesen. Für die drei Klassen der Stufe A ist die Ursache im Container am 18.12.2026 gemessen (`stage_a.md`, Messung 1) und der Befund je Kanal am 22.12.2026 an Dateien, die LibreOffice 26.2.4.2 unter Windows nach den Rezepten des Erzeugers geschrieben hat.
+
+Der Erzeuger der Stufe A (`ci/zoo/build_ci.py`) hält dieselbe Regel: `prove()` verlangt, dass jeder Kanal jeden seiner Slots findet, außer ein benannter Befund nennt genau diesen Kanal und diese Slots; eine Klasse der Liste wird weiter in jedem Lauf gebaut und gemessen und steht mit `open=<Kanal:Slots>` in der Bauzeile. `manifest.stage_a.json` ist aus `fragment()` neu geschrieben, elf Einträge statt vierzehn.
+
+### Befund für Phase 5, ausdrücklich
+
+**Echte Altrevisionen sind in der Regel komprimiert. Ein Prüfer, der Rohbytes zählt oder vergleicht, übersieht sie.** Acrobat komprimiert, sobald es eine Datei neu schreibt (gemessen: 347809 Byte werden beim ersten Signieren 118344), und der alte Stand steht danach vollständig, aber gepackt vor dem angehängten Teil. Der Prüfer muss die Ströme jeder Revision entpacken. Der Revisionskanal fand bei Z20 nur deshalb schon vorher, weil dort die erste Revision die von Hand gebaute Ausgangsdatei mit unkomprimiertem Text ist.
+
+Zwei weitere, aus den offenen Befunden: wer benannte Ziele nur im Namensbaum sucht, übersieht jede Word-Datei (Lesezeichentitel); und wer in einer LibreOffice-PDF nach Rohbytes sucht, findet keinen Seitentext.
+
+### Hygiene als Positivliste
+
+Der Hygienetest des ersten Nachtrags suchte vier verbotene Zeichenfolgen und trug sie als Fingerabdruck. Er ist ersetzt (`ee50b9d`): gesammelt wird jeder Text, der eine Person nennen kann (die Personenschlüssel jedes Wörterbuchs als Literal und als Hex-Zeichenkette, `dc:creator`, jede Zeichenkette jedes Signaturbehälters), und jeder muss aus der erlaubten Menge stammen: Kanarienwerte der Tabelle, Feldnamen `Signature` mit Nummer, `Sachbearbeitung Fachbereich 3`, die `.invalid`-Adresse, der leere Wert und, gemessen und deshalb ergänzt, das Land `DE` im Zertifikat. Im Test steht kein Name und kein Fingerabdruck eines Namens. Positivkontrolle: ein fremder Text in jedem der elf Schlüssel, als Hex-Zeichenkette, in den Metadaten und in einem Zertifikat macht die Liste rot, 16 Fälle.
+
+### Was in den Baum kam
+
+**Commits des zweiten Nachtrags** (alle `street1983nk`, kein Trailer, nichts gepusht):
+
+1. `71e0bea` `feat(04-13)`: der Revisionskanal liest gepackte Ströme, ein Leser für zwei Kanäle.
+2. `bb077d8` `feat(04-13)`: die Liste der offenen Befunde, `check_manifest.py` liest sie, Z04 als erster.
+3. `d1818ad` `feat(04-13)`: Z01 als offener Befund.
+4. `9f5457a` `feat(04-13)`: Z02, Z06 und P1 als offene Befunde, der Erzeuger der Stufe A urteilt je Kanal.
+5. `5a31773` `feat(04-13)`: `probe()` fragt jeden Kanal nach allen seinen Slots.
+6. `c44a298` `test(04-13)`: das Audit als Tor, ein Fall je Klasse und je Kanal.
+7. `dcb4d3b` `feat(04-13)`: P2 eingefroren.
+8. `ee50b9d` `test(04-13)`: Hygiene als Positivliste.
+9. `15b1596` `docs(04-13)`: überholte Texte der Acrobat-Runde berichtigt.
+
+In `backend/src/` ist keine Zeile geändert. `ci/zoo/classes.json` ist seit dem ersten Nachtrag unverändert.
+
+**Größentore:** keine neue Ausnahme. `ci/zoo/files/` trägt 829194 Byte statt 706533, Grenze 2 MB.
+
+**`ci/zoo/check_manifest.py ci/zoo --strict`:** `ZOO-MANIFEST entries=23 findings=0 open=6 strict=ja`. Offen: fünf benannte offene Befunde (Z01, Z02, Z04, Z06, P1) und `docx_cropped_image` (Z07). Nach dem ersten Nachtrag waren es 27 Einträge und 2 offene Klassen; P2 kam dazu, fünf Einträge sind unter der neuen Regel herausgenommen. `check_manifest.py` beweist selbst nichts und bleibt bei der Standardbibliothek: dass jeder Kanal eines Eintrags findet, halten die Erzeuger und die Tests, das Tor ergänzt den Widerspruch "Eintrag und Befund zugleich".
+
+### Tore des zweiten Nachtrags
+
+Alle Tore lokal, die Ausgabe je in eine Datei geschrieben und der echte Exit-Code gelesen. Stand: die neun Commits oben.
+
+| Tor | Exit | Ergebnis |
+|---|---|---|
+| `uv run --frozen ruff check .` | 0 | All checks passed |
+| `uv run --frozen ruff format --check .` | 0 | 225 files already formatted |
+| `PYRIGHT_PYTHON_FORCE_VERSION=latest uv run --frozen pyright` | 0 | 0 errors, 0 warnings, 0 informations |
+| `uv run --frozen vulture` | 0 | kein Befund |
+| `uv run --frozen pytest -q -rs -m "not container" -p no:cacheprovider` | 0 | **4256 passed, 154 skipped, 0 failed**, 171 deselected, 265 s |
+
+**Gegen den Stand des ersten Nachtrags in diesem Worktree** (4188 passed, 123 skipped): 68 Fälle mehr bestanden, 31 mehr übersprungen, 99 Fälle neu (4311 auf 4410).
+
+**Was schlief und jetzt läuft:** `pdf_incremental` im Klassenbeweis je Eintrag (`tests/test_zoo_class_proof.py`) und im Kreuztest gegen Phase 3 (`tests/test_zoo_cross_phase3.py`). Der Kreuztest meldet dabei eine CrossFinding-Warnung, und die ist richtig: die Datei aus Acrobat antwortet mit `first stream 3`, die Rohdatei der Phase 3 mit `first`.
+
+**Was neu übersprungen wird, je mit sichtbarem Grund** (aus dem Vergleich beider Skip-Listen):
+- 27 Fälle des Audit-Tors für die Kanäle der Stufe A, deren Dateien nur in einem Lauf mit `PII_ZOO` stehen, und 1 Fall für `docx_cropped_image` (nach Umgebung zurückgehalten, in `test_zoo_stage_b.py` beurteilt);
+- 3 Fälle der Nachmessung offener Befunde für die drei Klassen der Stufe A, aus demselben Grund;
+- 2 Fälle des Klassenbeweises je Eintrag für `pdf_named_dests` und `pdf_structtree`, die keinen Eintrag mehr tragen; an ihre Stelle tritt die Nachmessung des Befundes, die läuft.
+- Die drei Klassen der Stufe A waren im Klassenbeweis je Eintrag schon vorher übersprungen und sind es weiter, jetzt mit dem Grund "open finding".
+
+Kein Fall ist rot, und keiner ist grün gemacht worden, indem etwas gelockert wurde: fünf Klassen sind offen statt bewiesen.
+
+### Was erst der CI-Lauf zeigen kann
+
+- **Die Stufe A im Container.** Lokal belegt ist der Code des Erzeugers (an Byteabbildern mit einem Wächterwert und am echten `build_one()` mit lokal gebauten LibreOffice-Dateien) und die Ursache der drei Befunde. Ob LibreOffice im Abbild (Debian trixie) genauso schreibt wie 26.2.4.2 unter Windows, misst erst der Lauf. Schreibt es anders und der Rohstromkanal findet dort doch, endet der Bauschritt mit Exit 2 und der Meldung, der Befund stimme nicht mehr; das wäre richtig und sagt, was zu tun ist.
+- **Die vier Strukturvarianten, die Seitenlabels und die MRC-Klasse** (qpdf, tesseract) sind lokal nicht baubar. Für sie galt "jeder Kanal findet für sich" schon vorher im Erzeuger; unter dem strengeren `probe()` ist das nicht neu gemessen.
+- **Die angepassten Containerfälle** in `tests/test_container_zoo_build.py` sind lokal nicht gelaufen (sie tragen den Marker `container`).
+- **Das Audit-Tor je Kanal läuft im Container nicht:** der Containerlauf wählt nur containermarkierte Fälle. Die Stufe A hält die Regel dort über den Erzeuger und über den Containerfall je Klasse.
+- **Z07** `docx_cropped_image`: der Kanal verweigert hier mangels Leseengine; im Runner gibt er ein Urteil.
+
+### Unbelegt, ausdrücklich
+
+- Alles im Abschnitt darüber.
+- **Echte Korpora außerhalb des Baums:** der Revisionskanal verweigert jetzt bei einem Strom, den er nicht lesen kann. Kein PDF im Baum hat einen solchen Strom (7 Zoo-Dateien, 5 Korpusdateien, gemessen); an Testsatz und öffentlichen Quellen, die in diesem Worktree fehlen, ist das nicht gemessen. Dort kann ein Urteil der Messseite von `leaks` oder `clean` zu `void` wechseln.
+- **`pdf_raw_stream` überspringt einen beschädigten oder zu großen Strom weiter still.** Die Freigabe nannte den Revisionskanal; den Rohstromkanal habe ich nicht geändert, weil das jede Messung der Ebene E2 berührt.
+- **Die Fingerabdrücke des ersten Nachtrags** stehen nicht mehr im Baum, aber weiter im Commit `1474629` dieses Zweigs.
+- **Ein vierter überholter Text** im Rezept, nicht angefasst: der Absatz "Was ueber Acrobat noch nicht gesagt werden darf" widerspricht dem gemessenen Absatz weiter oben.
+- **Drei hängende `soffice.bin`-Prozesse** eines anderen Worktrees (seit 01:09 Uhr) habe ich gesehen und nicht beendet; den einen, den mein eigener Aufruf hinterlassen hatte, habe ich beendet.
+
+### Self-Check des zweiten Nachtrags
+
+**PASSED**, gemessen:
+
+- `ci/zoo/files/pdf_incremental.pdf` liegt im Baum, sha256 aus dem Commit gelesen (`git cat-file`) gleich dem der Datei aus der Runde; die zwei Eingangsdateien außerhalb des Baums sind unverändert.
+- Die neun Commits sind Vorfahren von HEAD; `git rev-list --count 22ec626..HEAD` ergab vor diesem Nachtrag **9**, der Nachtrag ist der zehnte. Kein Commit löscht eine Datei, keiner trägt einen Trailer.
+- Unverändert gegenüber `22ec626`: `ci/zoo/classes.json` und alles unter `backend/src/`. `.planning/ROADMAP.md` und `.planning/STATE.md` sind nicht angefasst.
+- Im Baum steht kein Fingerabdruck eines Namens mehr (Suche über alle versionierten Dateien: kein Treffer).
 - **Nichts ist gepusht.**
