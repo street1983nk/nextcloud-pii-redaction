@@ -73,6 +73,7 @@ from typing import Any, Final
 
 __all__ = [
     "CHANNELS",
+    "ChannelResult",
     "Image",
     "ProbeResult",
     "channel_label",
@@ -136,14 +137,51 @@ ENDS_EARLY: Final = "short"
 
 
 @dataclass(frozen=True)
+class ChannelResult:
+    """What one channel of an entry answered when it was asked for every slot it names.
+
+    label     the name of the channel (channel_label): kind, plus :revision or @dpi
+    kind      the channel as the table spells it
+    slots     the slots the table promises through this channel
+    found     the ones it found, on its own and whatever another channel found
+    missing   the ones it did not
+    where     slot to "<channel>:<place>" for this channel alone
+    flags     the flags of this channel alone
+    refused   why this channel gave no verdict
+    """
+
+    label: str
+    kind: str
+    slots: tuple[str, ...]
+    found: frozenset[str]
+    missing: frozenset[str]
+    where: dict[str, str]
+    flags: frozenset[str]
+    refused: tuple[str, ...]
+
+    @property
+    def proved(self) -> bool:
+        """Whether this channel carries everything the table promises through it."""
+        return not self.missing and not self.refused
+
+
+@dataclass(frozen=True)
 class ProbeResult:
     """What every channel of one entry found in one file.
 
-    found     the slots that were proved, by name
-    where     slot to "<channel>:<place>", so a reader can go and look
+    found     the slots at least one channel found, by name
+    where     slot to "<channel>:<place>" of the first channel that found it
     flags     split_runs, decrypted, extractor_mismatch, fuzzy
-    missing   the slots the channels promised and did not find
+    missing   the slots some channel names and did not find
     refused   why a channel or the whole entry gave no verdict at all
+    channels  the answer of every channel for itself, in the order of the entry
+
+    found and missing are two questions and no longer two halves. A slot one channel
+    found and another one missed stands in both: it is in the file, and the class is
+    not proved, because a class is proved only when every channel finds every slot it
+    names. Until 22.12.2026 a later channel was asked only for what an earlier one had
+    missed, and a channel that found nothing stayed unseen behind the one that did
+    (measured on the file of P2 and on four frozen or rebuilt classes).
     """
 
     found: frozenset[str]
@@ -151,6 +189,17 @@ class ProbeResult:
     flags: frozenset[str]
     missing: frozenset[str]
     refused: tuple[str, ...]
+    channels: tuple[ChannelResult, ...] = ()
+
+    @property
+    def proved(self) -> bool:
+        """Every channel found every slot it names, and nothing refused."""
+        return not self.missing and not self.refused
+
+    @property
+    def mute(self) -> dict[str, tuple[str, ...]]:
+        """The channels that miss a slot they name: label to those slots, never a value."""
+        return {one.label: tuple(sorted(one.missing)) for one in self.channels if one.missing}
 
 
 @dataclass
@@ -218,7 +267,7 @@ def fuzzy_hit(text: str, marker: str) -> bool:
 
 
 def _note(finding: Finding, slot: str, channel: str, place: str, split: bool) -> None:
-    """Write one hit into a finding; the first channel that finds a slot keeps the place."""
+    """Write one hit into a finding; within a channel the first place a slot stands at is kept."""
     finding.where.setdefault(slot, f"{channel}:{place}")
     if split:
         finding.flags.add("split_runs")
@@ -947,6 +996,11 @@ def probe(proof: Mapping[str, Any], blob: bytes) -> ProbeResult:
     ``proof`` is the entry, not one channel of it: a channel names its slots only,
     while the marker values, the building tool and the whole list of channels stand
     in the entry, and the rule of pitfall 1 can only be judged on the whole list.
+
+    Every channel is asked for every slot it names and answers for itself
+    (ProbeResult.channels). The class table says so in its own words, "the slots each
+    of them has to find", and a second channel that only fills the gaps of the first
+    is no second opinion: it is the first one's excuse.
     """
     promised = frozenset(slot for channel in proof.get("proof") or () for slot in channel.get("slots") or ())
     refusals = contract_refusals(proof)
@@ -955,14 +1009,26 @@ def probe(proof: Mapping[str, Any], blob: bytes) -> ProbeResult:
     markers: Mapping[str, str] = proof.get("markers") or {}
     where: dict[str, str] = {}
     flags: set[str] = set()
+    answers: list[ChannelResult] = []
     for channel in proof["proof"]:
         slots: tuple[str, ...] = tuple(channel.get("slots") or ())
-        wanted: dict[str, str] = {slot: markers[slot] for slot in slots if slot not in where}
-        if not wanted:
-            continue
-        finding = CHANNELS[str(channel["kind"])](channel, blob, wanted)
+        # Every channel is asked for every slot it names, whatever an earlier one found.
+        finding = CHANNELS[str(channel["kind"])](channel, blob, {slot: markers[slot] for slot in slots})
+        answers.append(
+            ChannelResult(
+                channel_label(channel),
+                str(channel["kind"]),
+                slots,
+                frozenset(finding.where),
+                frozenset(slots) - frozenset(finding.where),
+                dict(finding.where),
+                frozenset(finding.flags),
+                tuple(finding.refused),
+            )
+        )
         where.update({slot: place for slot, place in finding.where.items() if slot not in where})
         flags |= finding.flags
         refusals.extend(finding.refused)
     found = frozenset(where)
-    return ProbeResult(found, where, frozenset(flags), promised - found, tuple(refusals))
+    missing = (promised - found) | frozenset(slot for one in answers for slot in one.missing)
+    return ProbeResult(found, where, frozenset(flags), missing, tuple(refusals), tuple(answers))

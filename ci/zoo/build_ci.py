@@ -905,10 +905,12 @@ def prove(entry: Mapping[str, Any], blob: bytes, findings: Mapping[str, Any] | N
 def per_channel(entry: Mapping[str, Any], blob: bytes) -> dict[str, list[str]]:
     """Every channel of an entry for itself: which slots it finds on its own.
 
-    probe() stops asking once a slot is found, which is right for a verdict and
-    wrong for a measurement. The structure variants have to show that the raw
-    stream pass *and* a channel that does not rest on libqpdf find the marker
-    (pitfall 1), so each channel is asked alone as well.
+    Until 22.12.2026 probe() stopped asking once a slot was found, and this function
+    was the only place a channel answered for itself. probe() asks every channel for
+    every slot since and carries the answers (ProbeResult.channels); this measurement
+    stays, because the report of a run keeps the hits per channel. The structure
+    variants have to show that the raw stream pass *and* a channel that does not rest
+    on libqpdf find the marker (pitfall 1).
 
     A single channel is asked through CHANNELS and not through probe(), because
     an entry cut down to the raw stream pass of a qpdf built file is exactly what

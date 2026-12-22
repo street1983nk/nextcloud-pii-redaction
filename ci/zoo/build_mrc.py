@@ -820,9 +820,10 @@ def prove(entry: Mapping[str, Any], blob: bytes) -> dict[str, Any]:
 def per_channel(entry: Mapping[str, Any], blob: bytes) -> dict[str, list[str]]:
     """Every channel of the entry for itself: which slots it finds on its own.
 
-    probe() stops asking once a slot is found, which is right for a verdict and wrong
-    for a measurement. This class rests on four channels and each of them has to carry
-    its own slot, so each one is asked alone as well. Two channels of this entry are
+    Until 22.12.2026 probe() stopped asking once a slot was found; it asks every
+    channel for every slot since, so a missing slot of any channel ends prove() below.
+    This class rests on four channels and each of them has to carry its own slot, and
+    the report keeps the hits per channel, so each one is asked alone here. Two channels of this entry are
     the same kind with different resolutions, so the key of the result carries the
     resolution too.
     """

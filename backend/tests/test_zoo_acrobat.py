@@ -695,17 +695,19 @@ def test_every_channel_of_the_signature_class_finds_both_slots_when_asked_alone(
     assert places == [kind]
 
 
-def test_probe_hides_a_mute_channel_and_asking_it_alone_shows_it() -> None:
-    """How a mute channel stayed unseen, on a sentinel and a channel that is mute for good reason.
+def test_probe_shows_a_mute_channel_itself() -> None:
+    """The reversal of a case that used to hold the opposite: no channel stays unseen any more.
 
     Measured 22.12.2026 on pdf_incremental.pdf of the signature round: the whole entry
-    came back with the slot found, nothing missing and nothing refused, and the place was
-    pdf_raw_stream, stream 3. Asked alone, pdf_revisions with revision first ran, refused
-    nothing and found nothing, because Acrobat's first signature had compressed the first
-    revision and the channel searched raw bytes only. That blindness is gone: the channel
-    unpacks the streams of its revision since, and on this image it now finds the sentinel
-    as first. The masking is a second matter and still stands, so it is shown here on a
-    channel that is mute rightly: the appended part of the image does not carry the value.
+    came back with the slot found, nothing missing and nothing refused, and only the place
+    gave away that pdf_revisions had found nothing. probe() asked a later channel for what
+    an earlier one had missed and reported the sum. Until that day this case was called
+    test_probe_hides_a_mute_channel_and_asking_it_alone_shows_it and asserted exactly that.
+
+    probe() asks every channel for every slot it names since, and says per channel what
+    it found. The image is the one of that measurement with one change: the channel is
+    mute rightly here, because the appended part does not carry the value, so the case
+    does not depend on a blindness that was repaired on the same day.
     """
     blob = packed_first_revision_blob()
     entry = {
@@ -716,23 +718,26 @@ def test_probe_hides_a_mute_channel_and_asking_it_alone_shows_it() -> None:
         ],
         "markers": {"sentinel": PACKED_ONLY},
     }
-    as_first = proof().pdf_revisions({"kind": "pdf_revisions", "revision": "first"}, blob, entry["markers"])
 
     whole = proof().probe(entry, blob)
     alone = proof().probe(one_channel(entry, entry["proof"][0]), blob)
-    # The premise of the image: two revisions, and the sentinel is in no raw byte of it.
-    readable = PACKED_ONLY.encode() in blob
+    answers = {one.label: (sorted(one.found), sorted(one.missing), one.refused, one.proved) for one in whole.channels}
 
     assert proof().revisions(blob) == 2
-    assert readable is False
+    assert PACKED_ONLY.encode() not in blob, "the premise of the image: no raw byte carries the sentinel"
+    # The value is in the file, and the class is not proved: two questions, two answers.
     assert sorted(whole.found) == ["sentinel"]
-    assert sorted(whole.missing) == []
-    assert whole.refused == ()
+    assert sorted(whole.missing) == ["sentinel"]
+    assert whole.proved is False
+    assert whole.mute == {"pdf_revisions:second": ("sentinel",)}
+    assert whole.refused == (), "the channel ran and found nothing, it did not step aside"
     assert whole.where == {"sentinel": "pdf_raw_stream:stream 0"}
-    assert sorted(alone.found) == []
-    assert sorted(alone.missing) == ["sentinel"]
-    assert alone.refused == (), "the channel ran and found nothing, it did not step aside"
-    assert as_first.where == {"sentinel": "pdf_revisions:first stream 0"}
+    assert answers == {
+        "pdf_revisions:second": ([], ["sentinel"], (), False),
+        "pdf_raw_stream": (["sentinel"], [], (), True),
+    }
+    # Asked alone the channel says what it says inside the whole entry, no more and no less.
+    assert (sorted(alone.found), sorted(alone.missing), alone.refused) == ([], ["sentinel"], ())
 
 
 @pytest.mark.parametrize("revision", ["first", "second"])

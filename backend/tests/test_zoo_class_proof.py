@@ -1018,6 +1018,89 @@ def test_no_result_and_no_refusal_ever_carries_a_marker_in_the_clear() -> None:
     assert len(planted) == 1
 
 
+# -- every channel answers for itself ---------------------------------------------------------------
+
+
+def test_probe_asks_every_channel_for_every_slot_it_names_whatever_another_one_found(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The rule of 22.12.2026, on the calls themselves: no channel is skipped or asked for less."""
+    module = proof()
+    asked_for: list[tuple[str, list[str]]] = []
+    real = dict(module.CHANNELS)
+
+    def spy(kind: str) -> Any:
+        def channel(spec: Any, blob: bytes, markers: Any) -> Any:
+            asked_for.append((kind, sorted(markers)))
+            return real[kind](spec, blob, markers)
+
+        return channel
+
+    for kind in ("pdf_revisions", "pdf_raw_stream"):
+        monkeypatch.setitem(module.CHANNELS, kind, spy(kind))
+    entry = {
+        "tool": "Adobe Acrobat",
+        "proof": [
+            {"kind": "pdf_revisions", "revision": "first", "slots": ["one", "two"]},
+            {"kind": "pdf_raw_stream", "slots": ["one", "two"]},
+        ],
+        "markers": {"one": REVISION_SENTINEL, "two": REVISION_SENTINEL[::-1]},
+    }
+    body = plain_object(1, REVISION_SENTINEL.encode() + b" " + REVISION_SENTINEL[::-1].encode())
+
+    result = module.probe(entry, two_revisions(body, plain_object(2, b"Endfassung")))
+
+    # The first channel found both slots, and the second one was asked for both all the same.
+    assert asked_for == [("pdf_revisions", ["one", "two"]), ("pdf_raw_stream", ["one", "two"])]
+    assert [one.label for one in result.channels] == ["pdf_revisions:first", "pdf_raw_stream"]
+    assert [sorted(one.found) for one in result.channels] == [["one", "two"], ["one", "two"]]
+    assert result.proved is True
+    assert result.mute == {}
+    # The place of a slot is still the one of the first channel that found it.
+    assert result.where == {"one": "pdf_revisions:first", "two": "pdf_revisions:first"}
+
+
+def test_a_slot_one_channel_finds_and_another_misses_is_found_and_missing_at_once() -> None:
+    """found says the value is in the file, missing says the class is not proved: both can be true."""
+    module = proof()
+    entry = {
+        "tool": "Adobe Acrobat",
+        "proof": [
+            {"kind": "pdf_revisions", "revision": "second", "slots": ["one", "two"]},
+            {"kind": "pdf_raw_stream", "slots": ["one", "two"]},
+        ],
+        "markers": {"one": REVISION_SENTINEL, "two": REVISION_SENTINEL[::-1]},
+    }
+    blob = two_revisions(plain_object(1, REVISION_SENTINEL.encode()), plain_object(2, REVISION_SENTINEL[::-1].encode()))
+
+    result = module.probe(entry, blob)
+    nowhere = module.probe(entry, two_revisions(plain_object(1, b"leer"), plain_object(2, b"leer")))
+
+    assert sorted(result.found) == ["one", "two"]
+    assert sorted(result.missing) == ["one"]
+    assert result.mute == {"pdf_revisions:second": ("one",)}
+    assert result.proved is False
+    # A slot nobody found at all is missing as before, and now every channel says so.
+    assert sorted(nowhere.found) == []
+    assert sorted(nowhere.missing) == ["one", "two"]
+    assert nowhere.mute == {"pdf_revisions:second": ("one", "two"), "pdf_raw_stream": ("one", "two")}
+
+
+def test_a_result_made_the_old_way_still_stands() -> None:
+    """Readers that build or read found, where, flags, missing and refused need to learn nothing."""
+    made = proof().ProbeResult(frozenset({"a"}), {"a": "x:y"}, frozenset(), frozenset(), ())
+    refused = proof().probe(
+        {"tool": "x", "proof": [{"kind": "no_such_channel", "slots": ["a"]}], "markers": {"a": "v"}}, b""
+    )
+
+    assert made.channels == ()
+    assert made.proved is True
+    assert made.mute == {}
+    assert refused.channels == ()
+    assert refused.proved is False
+    assert sorted(refused.missing) == ["a"]
+
+
 # -- the named open findings -----------------------------------------------------------------------
 
 
