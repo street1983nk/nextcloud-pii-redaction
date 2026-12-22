@@ -708,9 +708,20 @@ async def test_l_02_01_a_fork_and_exit_chain_passes_the_watcher_and_still_ends(
 # -- the counter check of the count, and what one count costs ----------------------------
 
 
-def both_counts(pgid: int) -> tuple[int, int | None]:
-    """The two counts of one moment: the full listing of /proc, and the watcher's own."""
-    return len(_group(pgid)), groupwatch.group_size(pgid, limit=groupwatch.GROUP_LIMIT)
+def lost_word(lost: groupwatch.SightLost) -> str:
+    """One token for a measure line: lost/<place>/<class>/<errno or ->."""
+    return f"lost/{lost.at}/{lost.exc_type}/{DASH if lost.errno is None else lost.errno}"
+
+
+def both_counts(pgid: int) -> tuple[int, int | str]:
+    """The two counts of one moment: the full listing of /proc, and the watcher's own.
+
+    A count of the watcher that lost its sight comes back as the word of
+    lost_word(), so the line and the measurement name the place and the error
+    instead of a dash; it is no number and so it never equals the listing.
+    """
+    mine = groupwatch.group_size(pgid, limit=groupwatch.GROUP_LIMIT)
+    return len(_group(pgid)), lost_word(mine) if isinstance(mine, groupwatch.SightLost) else mine
 
 
 async def test_l_02_01_the_count_of_the_watcher_matches_the_full_listing_of_proc(

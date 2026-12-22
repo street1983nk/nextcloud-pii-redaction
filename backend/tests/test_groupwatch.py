@@ -9,19 +9,22 @@ of the test machine must not decide what is measured. One test sets it to
 ``win32`` on purpose and proves that nothing is read there at all.
 
 Each finding has its positive control: an unreadable group leader is a loss of
-sight (None), a group leader that is gone is the honest count 0; a count over
-the limit kills the group, a count under it leaves the child alone.
+sight (a SightLost that names its place and its error), a group leader that is
+gone is the honest count 0; a count over the limit kills the group, a count
+under it leaves the child alone.
 """
 
 import asyncio
 import contextlib
 import errno
+import json
 import logging
 import os
 import time
 import types
 from collections.abc import Callable, Mapping
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -118,7 +121,10 @@ def test_an_unreadable_group_leader_is_a_loss_of_sight(tmp_path: Path) -> None:
     proc = _tree(tmp_path, {**GROUP, **FOREIGN})
     read = _reader([], fails={str(LEADER): PermissionError})
 
-    assert groupwatch.group_size(LEADER, limit=64, proc=proc, read=read) is None
+    lost = groupwatch.group_size(LEADER, limit=64, proc=proc, read=read)
+
+    # The class was raised without a number, so the answer names none.
+    assert lost == groupwatch.SightLost(groupwatch.AT_LEADER, "PermissionError", None)
 
 
 def test_positive_control_a_group_leader_that_is_gone_counts_zero(tmp_path: Path) -> None:
@@ -162,16 +168,22 @@ def test_only_the_two_errors_of_a_leader_that_is_gone_count_zero(tmp_path: Path)
     "gone" by one class too many fails here whatever class it is.
     """
     proc = _tree(tmp_path, {**GROUP, **FOREIGN})
-    answers: dict[int, int | None] = {}
+    answers: dict[int, int | groupwatch.SightLost] = {}
     for number in sorted(errno.errorcode):
         read = _reader([], fails={str(LEADER): _os_error(number)})
         answers[number] = groupwatch.group_size(LEADER, limit=64, proc=proc, read=read)
 
     gone = {errno.errorcode[number] for number, counted in answers.items() if counted == 0}
-    lost = {errno.errorcode[number] for number, counted in answers.items() if counted is None}
+    lost = {errno.errorcode[number] for number, counted in answers.items() if isinstance(counted, groupwatch.SightLost)}
     assert gone == {"ENOENT", "ESRCH"}
     assert {"EACCES", "EPERM", "EIO", "EMFILE", "ENFILE", "ENOMEM"} <= lost
     assert len(gone) + len(lost) == len(answers), "an answer that is neither 0 nor a loss of sight"
+    # And every loss of sight names the very error it was: the place, the class
+    # Python picked for that number, and the number.
+    for number, counted in answers.items():
+        if errno.errorcode[number] in lost:
+            named = groupwatch.SightLost(groupwatch.AT_LEADER, type(_os_error(number)).__name__, number)
+            assert counted == named, errno.errorcode[number]
 
 
 def test_an_error_without_a_number_at_the_group_leader_is_a_loss_of_sight(tmp_path: Path) -> None:
@@ -179,7 +191,9 @@ def test_an_error_without_a_number_at_the_group_leader_is_a_loss_of_sight(tmp_pa
     proc = _tree(tmp_path, {**GROUP, **FOREIGN})
     read = _reader([], fails={str(LEADER): OSError("no number")})
 
-    assert groupwatch.group_size(LEADER, limit=64, proc=proc, read=read) is None
+    lost = groupwatch.group_size(LEADER, limit=64, proc=proc, read=read)
+
+    assert lost == groupwatch.SightLost(groupwatch.AT_LEADER, "OSError", None)
 
 
 def test_a_listing_that_cannot_be_read_is_a_loss_of_sight(tmp_path: Path) -> None:
@@ -190,7 +204,10 @@ def test_a_listing_that_cannot_be_read_is_a_loss_of_sight(tmp_path: Path) -> Non
     def leader_only(path: Path) -> str:
         return _stat(LEADER, LEADER) if path.parent.name == str(LEADER) else read(path)
 
-    assert groupwatch.group_size(LEADER, limit=64, proc=gone, read=leader_only) is None
+    lost = groupwatch.group_size(LEADER, limit=64, proc=gone, read=leader_only)
+
+    # The place is the listing and not the leader: the two are told apart.
+    assert lost == groupwatch.SightLost(groupwatch.AT_LISTING, "FileNotFoundError", errno.ENOENT)
 
 
 def test_an_entry_that_vanishes_between_the_listing_and_the_reading_is_skipped(tmp_path: Path) -> None:
@@ -231,20 +248,20 @@ def test_the_group_field_is_the_third_one_behind_the_brackets() -> None:
 
 
 class _Counts:
-    """A count the test dictates: a number, None, or an exception; every call recorded."""
+    """A count the test dictates: a number, a SightLost, None, or an exception; every call recorded."""
 
     def __init__(self, *answers: object, repeat: object = None) -> None:
         self.answers = list(answers)
         self.repeat = repeat
         self.calls: list[int] = []
 
-    def __call__(self, pgid: int, *, limit: int) -> int | None:
+    def __call__(self, pgid: int, *, limit: int) -> int | groupwatch.SightLost | None:
         del limit
         self.calls.append(pgid)
         answer = self.answers.pop(0) if self.answers else self.repeat
         if isinstance(answer, BaseException):
             raise answer
-        assert answer is None or isinstance(answer, int)
+        assert answer is None or isinstance(answer, int | groupwatch.SightLost)
         return answer
 
 
@@ -278,6 +295,91 @@ async def test_a_count_that_cannot_be_read_ends_the_group_as_well(caplog: pytest
     assert record.levelno == logging.ERROR
 
 
+# A path as the kernel puts it into the text of an error, with a name no log line may carry.
+NAME_IN_ERROR = "akte-mueller.docx"
+
+
+def _denied() -> OSError:
+    return OSError(errno.EACCES, os.strerror(errno.EACCES), f"/proc/{LEADER}/{NAME_IN_ERROR}")
+
+
+async def test_the_line_of_a_loss_of_sight_names_the_place_and_the_error(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The real count under the real watch: the line says where the sight was lost and at which error.
+
+    Three red sandbox runs carried the line "child group not observable" and
+    nothing else, so the error behind it had to be guessed (quick 261222-owa).
+    The line names the place, the class and the number now, as three allowed
+    keys; the message stays the literal it was, and the text of the error,
+    which names a path, reaches neither the record nor the JSON line.
+    """
+    proc = _tree(tmp_path, {**GROUP, **FOREIGN})
+    read = _reader([], fails={str(LEADER): _denied()})
+    killed, kill = _kills()
+
+    def size(pgid: int, *, limit: int) -> int | groupwatch.SightLost:
+        return groupwatch.group_size(pgid, limit=limit, proc=proc, read=read)
+
+    with caplog.at_level(logging.DEBUG):
+        word = await groupwatch.watch(LEADER, profile="soffice", limit=64, size=size, kill=kill)
+
+    assert (word, killed) == (groupwatch.NOT_OBSERVABLE, [LEADER])
+    (record,) = caplog.records
+    assert record.msg == "child group not observable"
+    assert (record.lost_at, record.exc_type, record.errno) == ("leader", "PermissionError", errno.EACCES)  # pyright: ignore[reportAttributeAccessIssue]
+    line = logs.JsonFormatter().format(record)
+    written = json.loads(line)
+    assert {key: written[key] for key in ("child", "group_limit", "lost_at", "exc_type", "errno")} == {
+        "child": "soffice",
+        "group_limit": 64,
+        "lost_at": "leader",
+        "exc_type": "PermissionError",
+        "errno": errno.EACCES,
+    }
+    assert NAME_IN_ERROR in str(_denied()), "the error of this test carries no path: nothing was measured"
+    assert NAME_IN_ERROR not in line
+    assert "/" not in line
+
+
+async def test_a_lost_listing_is_named_as_the_listing_in_the_line(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    # The other place: the leader answers and /proc itself cannot be listed.
+    killed, kill = _kills()
+
+    def size(pgid: int, *, limit: int) -> int | groupwatch.SightLost:
+        return groupwatch.group_size(
+            pgid, limit=limit, proc=tmp_path / "no-proc", read=lambda _path: _stat(LEADER, LEADER)
+        )
+
+    with caplog.at_level(logging.DEBUG):
+        word = await groupwatch.watch(LEADER, profile="render", limit=64, size=size, kill=kill)
+
+    assert (word, killed) == (groupwatch.NOT_OBSERVABLE, [LEADER])
+    (record,) = caplog.records
+    assert (record.lost_at, record.exc_type, record.errno) == ("listing", "FileNotFoundError", errno.ENOENT)  # pyright: ignore[reportAttributeAccessIssue]
+
+
+async def test_a_count_that_answers_no_number_and_names_no_error_is_a_loss_of_sight_without_a_name(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Fail closed for whatever an injected count may answer: no number is no sight.
+    killed, kill = _kills()
+
+    def size(pgid: int, *, limit: int) -> Any:
+        del pgid, limit
+        return "sixty"
+
+    with caplog.at_level(logging.DEBUG):
+        word = await groupwatch.watch(LEADER, profile="detect", limit=64, size=size, kill=kill)
+
+    assert (word, killed) == (groupwatch.NOT_OBSERVABLE, [LEADER])
+    (record,) = caplog.records
+    assert record.msg == "child group not observable"
+    assert not {"lost_at", "exc_type", "errno"} & set(vars(record))
+
+
 async def test_an_exception_of_the_count_never_leaves_the_watch(caplog: pytest.LogCaptureFixture) -> None:
     killed, kill = _kills()
     counts = _Counts(RuntimeError("the count broke"))
@@ -290,14 +392,17 @@ async def test_an_exception_of_the_count_never_leaves_the_watch(caplog: pytest.L
     assert record.levelno == logging.ERROR
 
 
-async def test_the_log_lines_of_the_watch_carry_nothing_but_the_three_allowed_keys(
+async def test_the_log_lines_of_the_watch_carry_nothing_but_the_six_allowed_keys(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    allowed = {"child", "group_size", "group_limit"}
+    # Three keys since plan 02-26; the place and the error of a loss of sight
+    # came with quick 261222-owa (lost_at, exc_type, errno).
+    allowed = {"child", "group_size", "group_limit", "lost_at", "exc_type", "errno"}
     assert allowed <= set(logs.ALLOWED_EXTRA), "a key the formatter drops would never reach a log line"
     killed, kill = _kills()
     seen: set[str] = set()
-    for counts in (_Counts(65), _Counts(None), _Counts(RuntimeError("x"))):
+    named = groupwatch.SightLost(groupwatch.AT_LEADER, "PermissionError", errno.EACCES)
+    for counts in (_Counts(65), _Counts(None), _Counts(RuntimeError("x")), _Counts(named)):
         caplog.clear()
         with caplog.at_level(logging.DEBUG):
             await groupwatch.watch(LEADER, profile="soffice", limit=64, size=counts, kill=kill)
@@ -305,7 +410,7 @@ async def test_the_log_lines_of_the_watch_carry_nothing_but_the_three_allowed_ke
         seen |= {key for key in vars(record) if key in logs.ALLOWED_EXTRA}
         assert "/" not in str(record.msg), "a message with a path would carry a file name"
     assert seen == allowed
-    assert killed == [LEADER, LEADER, LEADER], "each of the three ways out kills the group once"
+    assert killed == [LEADER, LEADER, LEADER, LEADER], "each of the ways out kills the group once"
 
 
 async def test_a_leader_that_ended_while_its_entry_was_read_is_no_loss_of_sight_for_the_watch(
@@ -321,11 +426,11 @@ async def test_a_leader_that_ended_while_its_entry_was_read_is_no_loss_of_sight_
     proc = _tree(tmp_path, {**GROUP, **FOREIGN})
     read = _reader([], fails={str(LEADER): _os_error(errno.ESRCH)})
     killed, kill = _kills()
-    counts: list[int | None] = []
+    counts: list[int | groupwatch.SightLost] = []
     enough = asyncio.Event()
     loop = asyncio.get_running_loop()
 
-    def size(pgid: int, *, limit: int) -> int | None:
+    def size(pgid: int, *, limit: int) -> int | groupwatch.SightLost:
         counted = groupwatch.group_size(pgid, limit=limit, proc=proc, read=read)
         counts.append(counted)
         if len(counts) >= COUNTS_WANTED:
@@ -478,10 +583,10 @@ async def test_the_threshold_zero_of_the_sensitivity_control_trips_at_the_first_
     proc = _tree(tmp_path, {LEADER: LEADER} | FOREIGN)
     reads: list[str] = []
     read = _reader(reads)
-    counts: list[int | None] = []
+    counts: list[int | groupwatch.SightLost] = []
     killed: list[int] = []
 
-    def size(pgid: int, *, limit: int) -> int | None:
+    def size(pgid: int, *, limit: int) -> int | groupwatch.SightLost:
         counted = groupwatch.group_size(pgid, limit=limit, proc=proc, read=read)
         counts.append(counted)
         return counted

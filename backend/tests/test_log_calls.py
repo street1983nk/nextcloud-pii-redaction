@@ -59,6 +59,10 @@ ALLOWED_EXTRA = frozenset(
         # Plan 02-26 (L-02-01): Größe der Prozessgruppe eines Kindes und ihre Schwelle, zwei Zahlen.
         "group_size",
         "group_limit",
+        # Quick 261222-owa: wo die Zählung einer Prozessgruppe die Sicht verlor (ein festes Wort)
+        # und die Nummer des Fehlers; seine Klasse steht in exc_type, sein Text nirgends.
+        "lost_at",
+        "errno",
     }
 )
 

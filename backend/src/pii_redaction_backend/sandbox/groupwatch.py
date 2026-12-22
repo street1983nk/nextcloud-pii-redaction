@@ -15,13 +15,15 @@ and memory budget of uid 10001 for that whole window; measured in run
 20149 ms to the end. The watcher cuts that window to the poll interval.
 
 Why a loss of sight leads to the kill: a watcher that sees nothing is no
-watcher. group_size answers None where /proc cannot be listed or the entry of
-the group leader cannot be read, and the watch treats that like a group over
-the limit, as resources/memory_guard.py treats a headroom it cannot read
+watcher. group_size answers a SightLost where /proc cannot be listed or the
+entry of the group leader cannot be read, and the watch treats that like a
+group over the limit, as resources/memory_guard.py treats a headroom it cannot read
 (fail safe: "a headroom that cannot be read admits nothing"). The honest count
 0 is not a loss of sight: the leader is gone, and the kernel says that in two
 ways and no third, ENOENT and ESRCH (LEADER_GONE). Every other error at the
-entry of the leader stays a loss of sight.
+entry of the leader stays a loss of sight. The line of a loss of sight names
+where the sight was lost and at which error (lost_at, exc_type, errno), so the
+next one does not have to be guessed like the three of quick 261222-owa.
 
 What the watcher does not do, each one a limit and not an effect:
 
@@ -45,6 +47,7 @@ import os
 import signal
 import sys
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
@@ -105,10 +108,35 @@ POLL_S: Final = 0.25
 # ENOMEM say nothing about the leader; they are the loss of sight.
 LEADER_GONE: Final = (FileNotFoundError, ProcessLookupError)
 
+# Where a count can lose its sight: at the entry of the group leader, or at the
+# listing of /proc itself.
+AT_LEADER: Final = "leader"
+AT_LISTING: Final = "listing"
+
 # What the watch gives back when it stepped in; None means it never did.
 OVER_LIMIT: Final = "over_limit"
 NOT_OBSERVABLE: Final = "not_observable"
 WATCH_FAILED: Final = "watch_failed"
+
+
+@dataclass(frozen=True, slots=True)
+class SightLost:
+    """A count that could not be taken: where the sight was lost, and at which error.
+
+    at is AT_LEADER or AT_LISTING, exc_type the name of the class of the error
+    and errno its number, None where the error carries none. Nothing else of
+    the error is kept: its text names a path, and a log line never carries one
+    (logs.py).
+    """
+
+    at: str
+    exc_type: str
+    errno: int | None
+
+
+def _lost(at: str, error: OSError) -> SightLost:
+    number = error.errno
+    return SightLost(at, type(error).__name__, number if isinstance(number, int) else None)
 
 
 def _read_text(path: Path) -> str:
@@ -123,11 +151,14 @@ def _kill_group(pgid: int) -> None:
         os.killpg(pgid, signal.SIGKILL)
 
 
-def group_size(pgid: int, *, limit: int, proc: Path = PROC, read: Callable[[Path], str] = _read_text) -> int | None:
-    """How many processes are in the group pgid, at most limit + 1; None once the sight is lost.
+def group_size(
+    pgid: int, *, limit: int, proc: Path = PROC, read: Callable[[Path], str] = _read_text
+) -> int | SightLost:
+    """How many processes are in the group pgid, at most limit + 1; a SightLost once the sight is lost.
 
-    None is the loss of sight: /proc cannot be listed, or the entry of the
-    group leader answers with an error that does not say "gone". A leader that
+    A SightLost is the loss of sight, and it names its place and its error:
+    /proc cannot be listed (AT_LISTING), or the entry of the group leader
+    answers with an error that does not say "gone" (AT_LEADER). A leader that
     is gone (LEADER_GONE: ENOENT at the open, ESRCH at the read) is the count
     0, because the child has ended. ESRCH was missing here until quick
     261222-owa: a child that the server collected between the open and the
@@ -162,12 +193,12 @@ def group_size(pgid: int, *, limit: int, proc: Path = PROC, read: Callable[[Path
         read(proc / str(pgid) / "stat")
     except LEADER_GONE:
         return 0
-    except OSError:
-        return None
+    except OSError as error:
+        return _lost(AT_LEADER, error)
     try:
         entries = list(proc.iterdir())
-    except OSError:
-        return None
+    except OSError as error:
+        return _lost(AT_LISTING, error)
     count = 0
     for entry in entries:
         if not entry.name.isdigit():
@@ -191,7 +222,7 @@ async def watch(
     profile: str,
     limit: int = GROUP_LIMIT,
     poll_s: float = POLL_S,
-    size: Callable[..., int | None] = group_size,
+    size: Callable[..., int | SightLost | None] = group_size,
     kill: Callable[[int], None] | None = None,
 ) -> str | None:
     """Count the group of pgid until something is wrong, then kill it once and name what it was.
@@ -201,7 +232,10 @@ async def watch(
     /proc is read. The word it gives back says what the watch did:
 
     - over_limit: the group grew past limit,
-    - not_observable: the count was lost (see the module docstring),
+    - not_observable: the count was lost (see the module docstring); the line
+      names the place and the error of a SightLost. A count that answers
+      anything else that is no number (None from an injected count) is a loss
+      of sight as well, with a line that names no error,
     - watch_failed: the count itself raised.
 
     It gives None back only where it never ran into any of the three, which is
@@ -219,7 +253,20 @@ async def watch(
             killer(pgid)
             LOGGER.error("child group watch failed", extra={"child": profile, "group_limit": limit})
             return WATCH_FAILED
-        if counted is None:
+        if isinstance(counted, SightLost):
+            killer(pgid)
+            LOGGER.error(
+                "child group not observable",
+                extra={
+                    "child": profile,
+                    "group_limit": limit,
+                    "lost_at": counted.at,
+                    "exc_type": counted.exc_type,
+                    "errno": counted.errno,
+                },
+            )
+            return NOT_OBSERVABLE
+        if not isinstance(counted, int):
             killer(pgid)
             LOGGER.error("child group not observable", extra={"child": profile, "group_limit": limit})
             return NOT_OBSERVABLE
