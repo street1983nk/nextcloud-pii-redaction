@@ -1091,7 +1091,9 @@ def test_every_open_finding_still_holds_at_its_file(key: str) -> None:
     A finding whose channel suddenly finds its slot is red here: then the reason is gone,
     the entry is due and the finding has to leave the list. A second channel going mute
     is red as well: then the file changed and the finding no longer says what is wrong.
-    For a class of stage A this runs in the container, against the file of that very run.
+    This case holds the frozen files of the tree. A class of stage A has no file here; its
+    finding is held by the builder right behind the build (ci/zoo/build_ci.py, prove) and by
+    the container case of tests/test_container_zoo_build.py, against the file of that run.
     """
     named = open_findings()[key]
     blob = finding_file(key).read_bytes()

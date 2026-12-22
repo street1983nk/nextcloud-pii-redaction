@@ -55,6 +55,7 @@ Standard library plus the channel module (which brings pypdf, pdfminer.six and
 rapidfuzz of the dev group). Lines of the job log:
 
     ZOO-BUILD key=<key> file=<name> bytes=<n> ms=<n> found=<slots> where=<channel:place> flags=<word> result=<word>
+              open=<channel:slots>   the mute channel of a named open finding, or a dash
     ZOO-BUILD-TOOLS soffice=<word> qpdf=<word> tesseract=<word>
     ZOO-BUILD-TOTAL entries=<n> ok=<n> ms=<n>
 
@@ -86,6 +87,8 @@ FRAGMENT: Final = "manifest.stage_a.json"
 PLAN: Final = "04-10"
 FILE_ROOT: Final = "files"
 REPORT: Final = "zoo-build.json"
+# The named open findings of the zoo; a class of that list is built and carries no entry.
+FINDINGS: Final = "open_findings.json"
 SOFFICE: Final = "/usr/bin/soffice"
 QPDF: Final = "qpdf"
 TESSERACT: Final = "tesseract"
@@ -821,18 +824,82 @@ def qpdf_variant(entry: Mapping[str, Any], options: Sequence[str], source: Path,
 # -- the proof right behind the build ----------------------------------------------------------
 
 
-def prove(entry: Mapping[str, Any], blob: bytes) -> dict[str, Any]:
-    """probe() with the entry of the table; a missing slot or a refusal ends the run (exit 2)."""
+def open_findings(path: Path | None = None) -> dict[str, dict[str, Any]]:
+    """The named open findings of ci/zoo/open_findings.json by key; no list means none.
+
+    A class of that list promises a slot to a channel that cannot find it in a real file
+    of its kind. It is built and measured in every run like any other class of this plan,
+    it carries no entry in the fragment, and prove() holds the file against the finding
+    instead of against the bare rule: the reason a class is open is measured, never kept.
+    """
+    source = HERE / FINDINGS if path is None else path
+    if not source.is_file():
+        return {}
+    try:
+        content = json.loads(source.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise Refused(f"{FINDINGS} cannot be read ({type(error).__name__})") from error
+    if not isinstance(content, dict) or not isinstance(content.get("entries"), list):
+        raise Refused(f"{FINDINGS} carries no list of entries")
+    return {str(item["key"]): item for item in content["entries"] if isinstance(item, dict) and "key" in item}
+
+
+def mute_channels(entry: Mapping[str, Any], blob: bytes) -> dict[str, list[str]]:
+    """The channels of an entry that do not find every slot they name, each asked alone.
+
+    Label to the slots it misses; empty when every channel carries all of its slots. A
+    class counts as proved only then (owner approval 22.12.2026): a channel that stays
+    mute while another one finds the slot is a channel the table promised and the file
+    does not keep. Asked through CHANNELS and not through probe(), for the reason
+    per_channel() gives.
+    """
+    tools = channels()
+    markers: Mapping[str, str] = entry.get("markers") or {}
+    out: dict[str, list[str]] = {}
+    for channel in entry.get("proof") or ():
+        slots = [str(slot) for slot in channel.get("slots") or () if slot in markers]
+        finding = tools.CHANNELS[str(channel.get("kind"))](channel, blob, {slot: markers[slot] for slot in slots})
+        missing = sorted(set(slots) - set(finding.where))
+        if missing:
+            out[tools.channel_label(channel)] = missing
+    return out
+
+
+def prove(entry: Mapping[str, Any], blob: bytes, findings: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """The verdict over one file of this run; anything short of it ends the run (exit 2).
+
+    Three things have to hold. No channel refused. Every slot of the class was found by
+    at least one channel. And every channel found every slot it names, unless the list
+    of open findings names exactly that channel and exactly those slots for this class:
+    then the class is open, the record says so, and the fragment carries no entry for it.
+    A finding that no longer holds ends the run as well, because then the entry is due.
+    """
+    key = str(entry["key"])
     result = channels().probe(entry, blob)
     if result.refused:
-        raise Refused(f"{entry['key']}: the proof was refused ({'; '.join(result.refused)})")
-    if result.missing:
-        raise Refused(f"{entry['key']}: the channels did not find the slots {sorted(result.missing)}")
-    return {
+        raise Refused(f"{key}: the proof was refused ({'; '.join(result.refused)})")
+    unfound = sorted(slot for slot in entry.get("markers") or {} if slot not in result.found)
+    if unfound:
+        raise Refused(f"{key}: the channels did not find the slots {unfound}")
+    named = (open_findings() if findings is None else findings).get(key)
+    expected = {str(named["channel"]): sorted(str(slot) for slot in named["slots"])} if named else {}
+    mute = mute_channels(entry, blob)
+    if mute != expected:
+        if named and not mute:
+            raise Refused(
+                f"{key}: the open finding of {FINDINGS} no longer holds, the channel {named['channel']} "
+                "finds every slot now; the entry is due and the finding has to leave the list"
+            )
+        said = f", the list of open findings names {expected}" if named else ""
+        raise Refused(f"{key}: the channels {mute} do not find slots they name{said}")
+    record: dict[str, Any] = {
         "found": sorted(result.found),
         "where": dict(sorted(result.where.items())),
         "flags": sorted(result.flags),
     }
+    if expected:
+        record["open"] = expected
+    return record
 
 
 def per_channel(entry: Mapping[str, Any], blob: bytes) -> dict[str, list[str]]:
@@ -883,7 +950,11 @@ def fragment(table: Mapping[str, Any]) -> dict[str, Any]:
     the committed file and this function equal, so the two cannot drift apart.
     """
     entries = []
+    held_open = open_findings()
     for key in sorted(keys_of(table)):
+        if key in held_open:
+            # Built and measured in every run, and open: one channel cannot find its slot.
+            continue
         entry = table[key]
         entries.append(
             {
@@ -914,6 +985,9 @@ def fragment(table: Mapping[str, Any]) -> dict[str, Any]:
             "ci/zoo/recipes/stage_a.md; the proof runs right behind the build and again in the",
             "container test (tests/test_container_zoo_build.py). build_ci.fragment() writes this",
             "shape, and a test holds both equal.",
+            "A class of this plan that stands in ci/zoo/open_findings.json is built and measured in",
+            "every run all the same and carries no entry here: one of its channels cannot find a",
+            "slot the class table promises it, and the builder holds the file against that finding.",
         ],
         "entries": entries,
     }
@@ -987,11 +1061,13 @@ class Report:
 def line_of(key: str, record: Mapping[str, Any]) -> str:
     """One greppable line; it carries slots, channels and places, never a marker (T-04-04)."""
     where = ",".join(f"{slot}@{place}" for slot, place in record.get("where", {}).items())
+    held = ";".join(label + ":" + ",".join(slots) for label, slots in record.get("open", {}).items())
     return (
         f"ZOO-BUILD key={key} file={record.get('file', DASH)} bytes={record.get('bytes', 0)} "
         f"ms={record.get('ms', 0)} found={','.join(record.get('found', [])) or DASH} "
         f"where={where or DASH} flags={','.join(record.get('flags', [])) or DASH} "
         f"counter={','.join(record.get('counter_check', [])) or 'clean'} result={record.get('result', DASH)}"
+        f" open={held or DASH}"
     )
 
 

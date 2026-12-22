@@ -76,6 +76,31 @@ wurden. Sie sind der Grund fuer mehrere Entscheidungen weiter unten.
    Ressourcenverzeichnis stehen, aber jede nur von einer Seite gezeichnet werden. Folge: das
    geteilte XObject von Z06 ist ein **Bild**-XObject, kein Form-XObject.
 
+## Offene Befunde seit dem 22.12.2026: Z02, Z06 und P1
+
+Messung 1 hat eine Folge, die bis zum 22.12.2026 niemand gezogen hat. Die Klassentabelle nennt
+fuer `pdf_actualtext` (Z02), `pdf_shared_header_xobject` (Z06) und `pdf_overlay` (P1) **zwei**
+Kanaele auf denselben Slot: `pdf_text_two` und `pdf_raw_stream`. Der Rohstromkanal kann den Wert
+in einer LibreOffice-PDF aber nie finden, weil er im gezeichneten Seitentext steht und dort nur
+als Glyphennummern. Bisher fiel das nicht auf: `probe()` fragte einen spaeteren Kanal nur nach
+dem, was ein frueherer nicht gefunden hatte, und meldete die Summe.
+
+Seit der Owner-Freigabe vom 22.12.2026 gilt eine Klasse erst als bewiesen, wenn **jeder** Kanal
+jeden Slot findet, den er nennt. Die drei Klassen sind deshalb **offen**: sie stehen in
+`ci/zoo/open_findings.json`, tragen keinen Eintrag in `manifest.stage_a.json`, und
+`ci/zoo/check_manifest.py --strict` nennt sie mit ihrem Kanal. Gebaut und gemessen werden sie
+weiter in jedem Lauf: der Erzeuger haelt die Datei gegen den Befund (der genannte Kanal verfehlt
+genau die genannten Slots, jeder andere findet alles) und bricht mit Exit 2 ab, wenn der Befund
+nicht mehr stimmt. Dann ist der Eintrag faellig oder die Datei hat sich geaendert.
+
+**Grenze dieser Messung.** Am 22.12.2026 ist das an Dateien gemessen, die LibreOffice 26.2.4.2
+unter Windows nach genau diesen Rezepten geschrieben hat (`pdf_raw_stream` findet nichts,
+`pdf_text_two` findet den Wert mit beiden Lesern). Im Container belegt es bisher nur Messung 1
+vom 18.12.2026; den Befund selbst misst dort erst der naechste CI-Lauf nach.
+
+Die Tabelle ist nicht geaendert. Vorgeschlagen ist, `pdf_raw_stream` aus den drei Eintraegen zu
+nehmen; das ist eine Vertragsaenderung und Sache des Owners.
+
 ## Die Rezepte
 
 ### `pdf_actualtext` (Z02, LibreOffice)

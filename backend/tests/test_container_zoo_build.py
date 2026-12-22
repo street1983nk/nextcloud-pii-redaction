@@ -37,7 +37,15 @@ import pytest
 
 from tests.conftest import CI_ROOT, REPO_ROOT, record_measurement
 from tests.test_container_ar_risks import _say, measure_line
-from tests.test_zoo_class_proof import ZOO_ENV, delivered, in_the_image
+from tests.test_zoo_class_proof import (
+    ZOO_ENV,
+    delivered,
+    flate_object,
+    in_the_image,
+    plain_object,
+    shown,
+    two_revisions,
+)
 from tests.zoo_markers import classes, fingerprint
 
 # ci/ through the place sandbox.yml names; in the image there is no repository
@@ -176,7 +184,11 @@ def test_the_fragment_carries_every_entry_of_this_plan_without_a_hash() -> None:
     content = json.loads(FRAGMENT.read_text(encoding="utf-8"))
     entries = {record["key"]: record for record in content["entries"]}
 
-    assert sorted(entries) == plan_keys()
+    held_open = sorted(key for key in builder().open_findings() if key in plan_keys())
+
+    # A class of the list of named open findings is built in every run and carries no entry.
+    assert sorted(entries) == [key for key in plan_keys() if key not in held_open]
+    assert [key for key in held_open if key in entries] == []
     assert all(record["rebuilt_each_run"] is True for record in entries.values())
     assert all(record["sha256"] is None and record["bytes"] is None for record in entries.values())
     assert all(record["file"] == f"files/{key}.{classes()[key]['format']}" for key, record in entries.items())
@@ -218,6 +230,91 @@ def test_no_canary_value_stands_in_the_builder_or_in_a_line_it_prints() -> None:
     # Positive control of the search: the table itself carries every one of them.
     assert [value for value in values if value in (ZOO / "classes.json").read_text(encoding="utf-8")] == values
     assert "key=pdf_actualtext" in line
+    assert line.endswith(" open=-")
+
+
+# -- the verdict of the builder, channel by channel -------------------------------------------------
+
+# A sentinel, no marker of the table, and an entry made for these cases alone: the verdict of
+# the builder is a rule over channels, so it is held here on byte images and not on a class.
+VERDICT_SENTINEL = "ZOOBUILDVERDICTSENTINEL"
+VERDICT_ENTRY: Final[dict[str, Any]] = {
+    "key": "pdf_verdict_case",
+    "tool": "Adobe Acrobat",
+    "markers": {"sentinel": VERDICT_SENTINEL},
+    "proof": [
+        {"kind": "pdf_revisions", "revision": "second", "slots": ["sentinel"]},
+        {"kind": "pdf_raw_stream", "slots": ["sentinel"]},
+    ],
+}
+NAMED: Final = {"pdf_verdict_case": {"channel": "pdf_revisions:second", "slots": ["sentinel"]}}
+
+
+def in_the_first_revision_only() -> bytes:
+    """The raw stream pass finds the sentinel, the appended part does not carry it."""
+    return two_revisions(plain_object(1, VERDICT_SENTINEL.encode()), plain_object(2, b"Endfassung"))
+
+
+def in_both_revisions() -> bytes:
+    return two_revisions(flate_object(1, shown(VERDICT_SENTINEL)), plain_object(2, VERDICT_SENTINEL.encode()))
+
+
+def test_the_builder_refuses_a_class_one_channel_of_which_stays_mute() -> None:
+    """Every channel has to find every slot it names: a second channel that finds it is no excuse."""
+    module = builder()
+
+    with pytest.raises(module.Refused) as refusal:
+        module.prove(VERDICT_ENTRY, in_the_first_revision_only(), {})
+    proved = module.prove(VERDICT_ENTRY, in_both_revisions(), {})
+
+    assert "pdf_revisions:second" in str(refusal.value)
+    assert "do not find slots they name" in str(refusal.value)
+    assert VERDICT_SENTINEL not in str(refusal.value)
+    # Positive control: the same entry on a file that keeps both channels is proved, and not open.
+    assert proved["found"] == ["sentinel"]
+    assert "open" not in proved
+
+
+def test_the_builder_holds_a_named_open_finding_against_the_file_of_the_run() -> None:
+    """Open is a measured state: the named channel misses the named slots, and nothing else is wrong."""
+    module = builder()
+
+    held = module.prove(VERDICT_ENTRY, in_the_first_revision_only(), NAMED)
+    with pytest.raises(module.Refused) as gone:
+        module.prove(VERDICT_ENTRY, in_both_revisions(), NAMED)
+    with pytest.raises(module.Refused) as other:
+        module.prove(
+            VERDICT_ENTRY,
+            in_the_first_revision_only(),
+            {"pdf_verdict_case": {"channel": "pdf_raw_stream", "slots": ["sentinel"]}},
+        )
+    with pytest.raises(module.Refused) as nowhere:
+        module.prove(VERDICT_ENTRY, two_revisions(plain_object(1, b"leer"), plain_object(2, b"leer")), NAMED)
+
+    assert held["open"] == {"pdf_revisions:second": ["sentinel"]}
+    assert held["found"] == ["sentinel"]
+    assert "open=pdf_revisions:second:sentinel" in module.line_of("pdf_verdict_case", {**held, "result": "ok"})
+    assert "no longer holds" in str(gone.value)
+    assert "the list of open findings names" in str(other.value)
+    assert "did not find the slots ['sentinel']" in str(nowhere.value)
+
+
+def test_the_open_findings_of_this_plan_are_classes_it_builds_and_the_fragment_leaves_out() -> None:
+    module = builder()
+    named = {key: item for key, item in module.open_findings().items() if key in plan_keys()}
+    written = {record["key"] for record in module.fragment(table())["entries"]}
+    labels = {key: [in_the_table_label(channel) for channel in classes()[key]["proof"]] for key in named}
+
+    assert sorted(named) != [], "the list names no class of this plan, so these cases judge nothing"
+    assert [key for key in named if key not in set(module.RECIPES) | set(module.VARIANTS) | set(module.LABELS)] == []
+    assert [key for key in named if key in written] == []
+    assert [key for key, item in named.items() if item["channel"] not in labels[key]] == []
+    assert module.open_findings(ZOO / "no-such-list.json") == {}
+
+
+def in_the_table_label(channel: dict[str, Any]) -> str:
+    """The label of a channel as ci/zoo/proof.py spells it, through the builder's own channel module."""
+    return str(builder().channels().channel_label(channel))
 
 
 def test_no_canary_value_reaches_the_options_the_report_writes() -> None:
@@ -419,11 +516,16 @@ def test_l_04_every_class_of_stage_a_proves_itself_at_the_file_of_this_run(
 ) -> None:
     """Recipe fidelity: the proof runs against the file this run built, never against an old one."""
     entry = classes()[key]
-    path = delivered()[key]
+    held = builder().open_findings().get(key)
+    # A class of the list of named open findings is built like any other and carries no entry,
+    # so its file is named by its key and not by a fragment.
+    path = delivered().get(key, zoo_root() / "files" / f"{key}.{entry['format']}")
     if not path.is_file():
         pytest.fail(f"{key}: the build step wrote no {path.name}")
     blob = path.read_bytes()
     result = in_the_image().probe(entry, blob)
+    mute = builder().mute_channels(entry, blob)
+    expected = {str(held["channel"]): sorted(str(slot) for slot in held["slots"])} if held else {}
     counterpart = entry["counterpart"]
     other = in_the_image().probe(entry, delivered()[counterpart].read_bytes()) if counterpart else None
     fields: dict[str, Any] = {
@@ -433,6 +535,7 @@ def test_l_04_every_class_of_stage_a_proves_itself_at_the_file_of_this_run(
         "where": ",".join(f"{slot}@{place}" for slot, place in sorted(result.where.items())) or DASH,
         "flags": ",".join(sorted(result.flags)) or DASH,
         "missing": ",".join(sorted(result.missing)) or DASH,
+        "mute": ";".join(f"{label}:{','.join(slots)}" for label, slots in sorted(mute.items())) or DASH,
         "counter": (",".join(sorted(other.found)) or "clean") if other is not None else DASH,
         "marker": ",".join(fingerprint(value) for value in sorted(entry["markers"].values())),
     }
@@ -448,7 +551,10 @@ def test_l_04_every_class_of_stage_a_proves_itself_at_the_file_of_this_run(
     _say(capsys, line)
     record_measurement(f"l_04_zoo_{key}", fields)
 
-    assert sorted(result.missing) == [], line
+    # Every channel finds every slot it names, each asked alone, or the list of named open
+    # findings names exactly the channel and the slots that stay mute (owner approval
+    # 22.12.2026). A slot some channel found and another one missed is no longer a proof.
+    assert mute == expected, line
     assert result.refused == (), line
     assert sorted(result.found) == sorted(entry["markers"]), line
     if other is not None:
