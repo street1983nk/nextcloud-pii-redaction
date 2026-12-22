@@ -50,6 +50,7 @@ from tests.conftest import BACKEND_ROOT, CI_ENV, skip_reason
 GATE: Final = Path(gate.__file__)
 CONTAINER_CASE: Final = "test_every_channel_of_every_stage_a_file_of_this_run_finds_every_slot_it_names"
 TREE_CASE: Final = "test_every_channel_of_every_class_file_finds_every_slot_it_names"
+COUNT_CASE: Final = "test_the_stage_a_half_of_the_audit_has_a_case_for_every_channel_in_this_run"
 # The one class of stage B the audit skips in every environment: frozen in the tree without an
 # entry and without a finding, held back by the engine of the environment and judged in
 # tests/test_zoo_stage_b.py (ENGINE_HELD there, plan 04-18 writes its entry). Named here so the
@@ -396,6 +397,33 @@ def test_the_container_case_passes_on_a_file_that_carries_its_values_and_is_red_
     assert mute == "red"
     assert refused == "red"
     assert wrong_label == "red"
+
+
+def test_an_empty_or_thinner_list_of_cases_is_a_failure_inside_the_container(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The container run itself turns red on a list that lost cases; an empty one would else be one skip."""
+    count = getattr(gate, COUNT_CASE)
+    marks = marks_of(COUNT_CASE)
+
+    whole = outcome(count)
+    with monkeypatch.context() as patch:
+        patch.setattr(gate, "STAGE_A_AUDIT", ())
+        empty = outcome(count)
+    with monkeypatch.context() as patch:
+        patch.setattr(gate, "STAGE_A_AUDIT", gate.STAGE_A_AUDIT[:-1])
+        thinner = outcome(count)
+    with monkeypatch.context() as patch:
+        patch.setattr(gate, "PROOF", tmp_path / "proof.py")
+        no_module = outcome(count)
+
+    assert "container" in marks
+    assert skip_reason(marks, "linux", {"PII_IN_CONTAINER": "1"}) is None
+    assert silent_ways(GATE.read_text(encoding="utf-8"), COUNT_CASE) == []
+    assert whole == "passed"
+    assert empty == "red"
+    assert thinner == "red"
+    assert no_module == "failed"
 
 
 def test_no_assert_of_this_module_can_print_a_marker() -> None:

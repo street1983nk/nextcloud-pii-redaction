@@ -1285,6 +1285,27 @@ def test_every_channel_of_every_stage_a_file_of_this_run_finds_every_slot_it_nam
     channel_verdict(key, index, file_of_this_run(key), named)
 
 
+@pytest.mark.container
+def test_the_stage_a_half_of_the_audit_has_a_case_for_every_channel_in_this_run() -> None:
+    """An empty list of cases is one skipped case and exit 0, so the run says it out loud instead.
+
+    pytest answers an empty parametrisation with a single skip ("got empty parameter set"),
+    and a run that proved nothing would end green. The count test below holds the constant
+    against the table where the tree is; this case holds it inside the container against the
+    table of the mount, the pattern of test_l_04_every_class_of_this_plan_has_a_case_in_this_run.
+    """
+    module = in_the_image()
+    wanted = [
+        (key, index, module.channel_label(channel))
+        for key, entry in sorted(classes().items())
+        if entry["stage"] == "A"
+        for index, channel in enumerate(entry["proof"])
+    ]
+
+    assert list(STAGE_A_AUDIT) == wanted
+    assert len(wanted) == 27
+
+
 def test_the_audit_has_a_case_for_every_channel_of_the_table() -> None:
     """Twenty channels had a file in the tree on 22.12.2026; the gate counts the table, 47 of them.
 
