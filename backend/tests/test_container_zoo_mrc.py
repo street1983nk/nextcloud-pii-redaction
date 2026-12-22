@@ -1062,7 +1062,7 @@ def channel_problems(
         problems.append(f"{reader} does not find {slot} letter for letter")
     if not wanted and (exact or unsharp):
         problems.append(f"{reader} finds {slot}, which stands in the other layer")
-    if not control:
+    if not wanted and not control:
         problems.append(f"{reader} does not find what it has to find in the same pass, so its silence says nothing")
     if refused:
         problems.append(f"{reader} gave no verdict: {'; '.join(refused)}")

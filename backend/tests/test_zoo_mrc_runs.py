@@ -343,6 +343,39 @@ def test_a_reading_the_builder_wrote_down_otherwise_or_not_at_all_is_red() -> No
     assert len(red_readings(sound_texts(), {})) == 8
 
 
+def test_a_reading_is_held_against_the_class_and_not_against_what_the_builder_wrote_down() -> None:
+    """A builder that wrote down the same wrong reading is no excuse: the claim of the class decides.
+
+    The cases above change a reading and keep the report of a sound build, so the two disagree
+    and the case is red for that alone. A judgment that only compared the two would pass a run
+    in which both say the same wrong thing; the mutation that took the comparison with the
+    class away survived until this case stood here (22.12.2026).
+    """
+    values = markers()
+    sound = sound_texts()
+
+    def agreeing(case: tuple[str, int, str], exact: bool) -> dict[str, Any]:
+        report = sound_report()
+        for one in report["readings"]:
+            if (one["role"], one["dpi"], one["slot"]) == case:
+                one["exact"] = exact
+        return report
+
+    note_read = {**sound, ("page", 600): sound[("page", 600)] + values["image_unread"]}
+    number_lost = {**sound, ("page", 300): sound[("page", 300)].replace(values["image_only"], "unlesbar")}
+    note_lost = {**sound, ("detail", 600): "Randvermerk der Sachbearbeitung: unlesbar\n"}
+    number_in_note = {**sound, ("detail", 300): sound[("detail", 300)] + values["image_only"]}
+
+    assert red_readings(note_read, agreeing(("page", 600, "image_unread"), True)) == ["page-600-image_unread-none"]
+    assert red_readings(number_lost, agreeing(("page", 300, "image_only"), False)) == ["page-300-image_only-exact"]
+    assert red_readings(note_lost, agreeing(("detail", 600, "image_unread"), False)) == [
+        "detail-600-image_unread-exact"
+    ]
+    assert red_readings(number_in_note, agreeing(("detail", 300, "image_only"), True)) == ["detail-300-image_only-none"]
+    # Positive control: the forged reports are sound ones for everything they were not changed in.
+    assert red_readings(sound, agreeing(("page", 600, "image_unread"), False)) == []
+
+
 def sound_blob() -> bytes:
     """Bytes that carry the canary of the text layer where a raw search finds it, and no picture canary."""
     return b"%PDF-1.7\n1 0 obj\n<< /Author (" + markers()["invisible_text"].encode() + b") >>\nendobj\n"
@@ -391,6 +424,21 @@ def test_the_readers_are_green_on_a_sound_build_and_each_turns_red_on_a_canary_i
     assert red_channels(blob, texts, pixels_text_canary) == ["ocr@600-invisible_text-absent"]
     # The engine read nothing from one picture at 300: its silence about the text layer says nothing there.
     assert red_channels(blob, texts, pixels_nothing) == ["ocr@300-invisible_text-absent"]
+
+
+def test_a_reader_that_gave_no_verdict_is_red_whatever_it_found() -> None:
+    """A refusal of the raw search (a file it could not decrypt) is no finding and no absence."""
+    values = markers()
+
+    def reader(refused: list[str]) -> Any:
+        finding = SimpleNamespace(where={"invisible_text": "pdf_raw_stream:raw"}, refused=refused)
+        return SimpleNamespace(CHANNELS={"pdf_raw_stream": lambda spec, blob, wanted: finding})
+
+    def problems(module: Any) -> list[int]:
+        return [len(cases.channel_problems(module, b"", {}, {}, values, case)[1]) for case in cases.CHANNEL_CLAIMS[:3]]
+
+    assert problems(reader([])) == [0, 0, 0]
+    assert problems(reader(["decryption with an empty user password failed"])) == [1, 1, 1]
 
 
 def red_layer(texts: dict[str, str]) -> list[str]:
@@ -538,6 +586,127 @@ def test_the_count_case_is_red_on_a_list_that_lost_a_case(monkeypatch: pytest.Mo
     assert empty == dict.fromkeys(lists, "red")
     assert other_language == "red"
     assert no_builder == "failed"
+
+
+# -- the cases themselves, on a run this module staged -----------------------------------------------------
+
+
+def neutral_pictures() -> Texts:
+    page = "Vermerk der Bauaufsicht\nAktenzeichen ohne Kennzeichnung\n"
+    detail = "Ohne besonderen Vermerk der\nSachbearbeitung.\n"
+    return {("page", 300): page, ("page", 600): page, ("detail", 300): detail, ("detail", 600): detail}
+
+
+def sound_answers() -> dict[str, list[SimpleNamespace]]:
+    """What the channels of the class answer on the two counterparts of a sound build."""
+    labels = [label for _, _, label in cases.COUNTER_CLAIMS[:4]]
+    return {
+        cases.MRC_FILES[2]: [answer(label) for label in labels],
+        cases.TABLE_COUNTERPART: [
+            answer(label, refused=(cases.NO_PICTURE,) if label.startswith("embedded_image_ocr") else ())
+            for label in labels
+        ],
+    }
+
+
+class Stage:
+    """A run without tools: the files are there, and what the tools would read from them is made up here."""
+
+    def __init__(self, zoo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.pictures = sound_texts()
+        self.texts = sound_page_texts()
+        layer = f"Vermerk der Bauaufsicht\nAktenzeichen {markers()['image_only']}\n"
+        self.layer = {"pypdf": layer, "pdfminer": layer}
+        self.report = whole_report(zoo)
+        self.answers = sound_answers()
+        self.said: list[str] = []
+        self.recorded: list[tuple[str, object]] = []
+        (zoo / "files" / cases.MRC_FILES[0]).write_bytes(sound_blob())
+        (zoo / "files" / cases.MRC_FILES[2]).write_bytes(b"%PDF-1.7\n")
+        (zoo / "files" / cases.TABLE_COUNTERPART).write_bytes(b"%PDF-1.7\n")
+        self.report["entries"][cases.MRC_KEY]["bytes"] = len(sound_blob())
+        neutral = {
+            "pypdf": "Sichtbarer Vermerk ohne Kennzeichnung.",
+            "pdfminer": "Sichtbarer Vermerk ohne Kennzeichnung.",
+        }
+        monkeypatch.setenv(gate.ZOO_ENV, str(zoo))
+        monkeypatch.setattr(
+            cases,
+            "picture_readings",
+            lambda path: readings_of(neutral_pictures() if path.name == cases.MRC_FILES[2] else self.pictures),
+        )
+        monkeypatch.setattr(
+            cases,
+            "reader_texts",
+            lambda path: {cases.MRC_FILES[0]: self.texts, cases.MRC_FILES[1]: self.layer}.get(path.name, neutral),
+        )
+        monkeypatch.setattr(cases, "run_report", lambda: self.report)
+        monkeypatch.setattr(
+            cases, "probe_of", lambda path: SimpleNamespace(channels=self.answers[path.name], refused=())
+        )
+        monkeypatch.setattr(cases, "_say", lambda capsys, *lines: self.said.extend(lines))
+        monkeypatch.setattr(cases, "record_measurement", lambda key, value: self.recorded.append((key, value)))
+
+    def red(self, capsys: pytest.CaptureFixture[str]) -> list[str]:
+        """Every container case with its parameters, called as pytest calls it; the ones that are not green."""
+        runs: list[tuple[str, Callable[[], object]]] = []
+        for name, case in zip(cases.reading_ids(), cases.READINGS, strict=True):
+            runs.append((name, lambda case=case: getattr(cases, READING_CASE)(*case, capsys)))
+        for name, case in zip(cases.claim_ids(cases.CHANNEL_CLAIMS), cases.CHANNEL_CLAIMS, strict=True):
+            runs.append((name, lambda case=case: getattr(cases, CHANNEL_CASE)(*case, capsys)))
+        for name, case in zip(cases.claim_ids(cases.LAYER_CLAIMS), cases.LAYER_CLAIMS, strict=True):
+            runs.append((f"layer-{name}", lambda case=case: getattr(cases, LAYER_CASE)(*case, capsys)))
+        for name, case in zip(cases.counter_ids(), cases.COUNTER_CLAIMS, strict=True):
+            runs.append((name, lambda case=case: getattr(cases, COUNTER_CASE)(*case, capsys)))
+        runs.append(("control", lambda: getattr(cases, CONTROL_CASE)(capsys)))
+        runs.append(("report", lambda: getattr(cases, REPORT_CASE)(capsys)))
+        runs.append(("count", getattr(cases, COUNT_CASE)))
+        assert len(runs) == SELECTED
+        return [f"{name}: {word}" for name, call in runs if (word := outcome(call)) != "passed"]
+
+
+def test_the_cases_themselves_are_green_on_a_sound_run_and_red_on_a_canary_in_the_wrong_layer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The 38 cases as pytest calls them, on a staged run: what the helpers judge, the cases really assert.
+
+    Each change below is one fault of one layer, and the list names exactly the cases that belong to it.
+    """
+    values = markers()
+    stage = Stage(tmp_path, monkeypatch)
+    sound = (dict(stage.pictures), dict(stage.texts), dict(stage.layer), dict(stage.answers))
+
+    whole = stage.red(capsys)
+    lines = len(stage.said)
+    stage.pictures[("page", 300)] += values["image_unread"]
+    note_in_page = stage.red(capsys)
+    stage.pictures = dict(sound[0])
+    stage.texts["pdfminer"] += f" {values['image_only']}"
+    number_in_text = stage.red(capsys)
+    stage.texts = dict(sound[1])
+    stage.layer["pypdf"] += f"Randvermerk der Sachbearbeitung: {values['image_unread']}\n"
+    layer_complete = stage.red(capsys)
+    stage.layer = dict(sound[2])
+    stage.answers[cases.MRC_FILES[2]][2] = answer("pdf_raw_stream", found=("invisible_text",))
+    control_dirty = stage.red(capsys)
+    stage.answers = sound_answers()
+    stage.report["entries"][cases.MRC_KEY]["notes"]["counterparts"].pop()
+    one_counterpart = stage.red(capsys)
+
+    assert whole == []
+    # Every case but the one that holds the lists says a line and writes a measurement down.
+    assert lines == SELECTED - 1
+    assert len({key for key, _ in stage.recorded}) == SELECTED - 1
+    assert note_in_page == ["page-300-image_unread-none: red"]
+    # The unsharp match takes one picture canary for the other (limit 7 of the recipe), so both absences turn.
+    assert number_in_text == ["pdfminer-image_only-absent: red", "pdfminer-image_unread-absent: red"]
+    assert layer_complete == ["layer-pypdf-image_unread-absent: red", "layer-pypdf-note_word-absent: red"]
+    assert control_dirty == ["mrc_neutral-3of4-pdf_raw_stream: red"]
+    assert one_counterpart == ["report: red"]
+    # No line and no recorded value carries a value of the table (T-04-04).
+    written = "\n".join(stage.said) + json.dumps(stage.recorded)
+    assert [slot for slot, value in values.items() if value in written] == []
+    assert "marker=" in written
 
 
 def test_no_assert_of_the_two_modules_can_print_a_marker() -> None:
