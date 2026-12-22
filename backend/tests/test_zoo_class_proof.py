@@ -1101,6 +1101,73 @@ def test_a_result_made_the_old_way_still_stands() -> None:
     assert sorted(refused.missing) == ["a"]
 
 
+def channel_cases() -> list[Any]:
+    """Every (class key, channel) of the table for the parametrisation, read at import like table_keys()."""
+    try:
+        table = classes()
+        module = proof()
+    except OSError:
+        return []
+    return [
+        pytest.param(key, index, id=f"{key}-{index + 1}of{len(table[key]['proof'])}-{module.channel_label(channel)}")
+        for key in sorted(table)
+        for index, channel in enumerate(table[key]["proof"])
+    ]
+
+
+def audited_file(key: str) -> Path:
+    """The file of a class for the audit: its entry names it, or the list of open findings does."""
+    files = delivered()
+    if key in open_findings() and key not in files:
+        return finding_file(key)
+    held = Path(os.environ.get(ZOO_ENV) or ZOO) / "files" / f"{key}.{classes()[key]['format']}"
+    if key not in files and classes()[key]["stage"] == "B" and held.is_file():
+        pytest.skip(
+            f"{key}: frozen without an entry and without a finding, held back and judged in test_zoo_stage_b.py"
+        )
+    return file_of(key, files)
+
+
+@pytest.mark.parametrize(("key", "index"), channel_cases())
+def test_every_channel_of_every_class_file_finds_every_slot_it_names(key: str, index: int) -> None:
+    """The audit of 22.12.2026 as a gate: one case per class and per channel, so a mute one has a name.
+
+    That day every channel of every class file in the tree was asked alone for the first
+    time, and four of twenty were mute behind a channel that did find the slot. This case
+    asks the same question on every run. A channel passes when it finds every slot the
+    table names for it and refuses nothing. The one other way to pass is a named open
+    finding: then the channel has to miss exactly the slots the list names, so the list
+    is measured here and never believed. A class without an entry and without a finding
+    is skipped with its reason (a class no plan delivered yet, a class held back by the
+    engine of the environment, a class of stage A outside its run).
+    """
+    entry = classes()[key]
+    channel = entry["proof"][index]
+    label = proof().channel_label(channel)
+    named = open_findings().get(key)
+    expected = sorted(named["slots"]) if named and named["channel"] == label else []
+
+    result = proof().probe(entry, audited_file(key).read_bytes())
+    if len(result.channels) <= index:
+        pytest.fail(f"{key}: the entry got no verdict at all ({'; '.join(result.refused)})")
+    answer = result.channels[index]
+
+    assert answer.label == label
+    assert answer.refused == (), f"{key} {label}"
+    assert sorted(answer.missing) == expected, f"{key} {label}"
+    assert sorted(answer.found) == sorted(set(channel["slots"]) - set(expected)), f"{key} {label}"
+
+
+def test_the_audit_has_a_case_for_every_channel_of_the_table() -> None:
+    """Twenty channels had a file in the tree on 22.12.2026; the gate counts the table, 47 of them."""
+    table = classes()
+    cases = channel_cases()
+
+    assert len(cases) == sum(len(item["proof"]) for item in table.values())
+    assert len(cases) == 47
+    assert len({case.id for case in cases}) == len(cases), "two channels of one class share a name"
+
+
 # -- the named open findings -----------------------------------------------------------------------
 
 
