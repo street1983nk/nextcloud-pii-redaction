@@ -574,6 +574,10 @@ async def test_a_child_that_won_the_race_against_the_kill_is_still_a_failure(
     assert fake.killed == [WATCH_PID]
 
 
+# The read at which a control lets its child end where the watch never stepped in.
+LATE_END = 20
+
+
 class _LeaderEntry:
     """A reader for the entry of the group leader: every read raises what the test names.
 
@@ -648,8 +652,13 @@ async def test_counter_control_a_child_whose_group_is_really_out_of_sight_is_a_f
 ) -> None:
     # The same child and the same exit code, with an error that does not say
     # "gone": the watcher saw nothing and stepped in, so the run is never a
-    # success, exit 0 or not.
-    read = _LeaderEntry(OSError(number, os.strerror(number)))
+    # success, exit 0 or not. The server would learn of the end at the
+    # twentieth read only, and the watch has to step in at the first; a watch
+    # that takes this error for "gone" counts on, the child ends with 0 and the
+    # control fails at once instead of waiting for the wall clock (measured
+    # with the mutation PermissionError in LEADER_GONE, which hung this test
+    # in its first form).
+    read = _LeaderEntry(OSError(number, os.strerror(number)), ends_at=LATE_END)
     fake = _counted_by_the_product(monkeypatch, tmp_path, read, exit_code=0)
 
     with pytest.raises(child.ChildFailed) as failure:
