@@ -563,3 +563,30 @@ Im Schritt "Run the container tests": `FAILED`-Zeilen mit `test_container_zoo_mr
 Geändert: `.github/workflows/sandbox.yml` (ein Schritt mit seinem Kommentar, 66 Zeilen), `backend/tests/test_container_zoo_build.py` (`NO_STEP_BUILDS` leer, die Regel liest beide Bauschritte), `backend/tests/test_collection_reads_no_files.py` (das neue Modul in der Liste der Leser von `ci/`), dazu diese Datei. Neu: `backend/tests/test_container_zoo_mrc.py`, `backend/tests/test_zoo_mrc_runs.py`. Unverändert: `ci/zoo/classes.json`, `ci/zoo/open_findings.json`, alles unter `ci/`, alles unter `backend/src/`, `backend/Dockerfile`, `backend/pyproject.toml`, `backend/uv.lock`, `.planning/ROADMAP.md`, `.planning/STATE.md`. Keine Assertion ist gelockert, kein Fall gestrichen, keine vorhandene Zeitgrenze angehoben.
 
 Eine Assertion in `test_the_zoo_step_builds_every_file_the_container_audit_asks_for_but_the_named_one` ist umgeschrieben und dabei enger geworden: statt "die auditierten Klassen ohne die benannte sind die vierzehn von Plan 04-10" und "eine verlorene Datei steht neben der benannten" steht dort jetzt "keine Klasse bleibt ungebaut", "die auditierten Klassen ohne die von Plan 04-14 sind die vierzehn", "ohne den Schritt fehlt genau die MRC-Klasse" und "ein Satz über eine Datei in einem Kommentar baut keine".
+
+### Self-Check des Nachtrags
+
+**PASSED**, gemessen:
+
+- Die sechs Commits `3e7a639`, `1ae0bdc`, `1ae9dac`, `d42ceaa`, `b67c742` und `209a97f` sind Nachfahren von `ef08732` und Vorfahren von HEAD, Autor und Committer je `street1983nk <k.cherif@outlook.de>`, keiner trägt einen Trailer, keiner löscht eine Datei.
+- Unverändert gegenüber `ef08732` (`git diff --stat` leer): alles unter `ci/`, alles unter `backend/src/`, `backend/Dockerfile`, `backend/pyproject.toml`, `backend/uv.lock`, `.planning/ROADMAP.md`, `.planning/STATE.md`.
+- Nach jeder der 34 Mutationen am Quelltext war der Baum sauber (`git diff --quiet`); die mutierten Ordner lagen außerhalb des Baums.
+- Die beiden neuen Dateien stehen im Baum: `backend/tests/test_container_zoo_mrc.py`, `backend/tests/test_zoo_mrc_runs.py`.
+- Kein Docker-Aufruf: der Schritt lief nur unter bash mit einer Shellfunktion an der Stelle von `docker`. Jeder Aufruf von `soffice` und `tesseract` lief mit Zeitgrenze, keiner hat einen Prozess hinterlassen, und kein fremder Prozess ist beendet worden.
+- **Nichts ist gepusht**, der Zweig hat keinen Upstream.
+
+### Bestätigungslauf nach dem Nachtrag
+
+Stand `209a97f`, der Commit mit diesem Nachtrag ohne die zwei letzten Abschnitte; einige Tests lesen `.planning/`, deshalb alle Tore noch einmal.
+
+| Tor | Exit | Ergebnis |
+|---|---|---|
+| `ruff check --no-cache ../ci .` | 0 | All checks passed |
+| `ruff format --check --no-cache ../ci .` | 0 | 263 files already formatted |
+| `pyright` | 0 | 0 errors, 0 warnings, 0 informations |
+| `vulture` | 0 | kein Befund |
+| `check_manifest.py ../ci/zoo --strict` | 1 | `entries=23 findings=0 open=6`, unverändert |
+| `pytest -q -rs -m "not container" -p no:cacheprovider` | 0 | **4321 passed, 127 skipped, 237 deselected, 0 failed** |
+| `pytest -q -rs -p no:cacheprovider` | 0 | **4321 passed, 364 skipped, 0 failed** |
+
+Vier Vollläufe in dieser Sitzung, alle vier grün; keiner der zwei bekannten Flackerer ist aufgetreten. Die zwei Abschnitte hier sind danach angehängt worden; nachgefahren sind für sie nur die acht Testmodule, die `.planning/` lesen.
