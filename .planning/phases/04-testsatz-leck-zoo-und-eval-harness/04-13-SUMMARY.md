@@ -82,7 +82,7 @@ status: partial
 - **Tasks:** 1 von 3 ausgeführt, 3 Commits
 - **Files created:** 2 (`ci/eval/e2_scan.py` 266 Zeilen, `backend/tests/test_zoo_positive_controls.py` 371 Zeilen)
 - **Files modified:** 1 (`backend/tests/test_zoo_independence.py`, +141 Zeilen)
-- **Neue Tests:** 19 in `test_zoo_positive_controls.py` (18 lokal, 1 Containerfall) plus 4 im Unabhängigkeitstor
+- **Neue Tests:** 19 gesammelte Fälle in `test_zoo_positive_controls.py` (18 lokal, 1 Containerfall) plus 8 gesammelte Fälle aus 4 Prüfungen im Unabhängigkeitstor (vorher 7, nachher 15)
 - **`actuals.tokens`:** 8130, gerechnet als Zeichen durch vier über die beiden neuen Dateien und die eingefügten Zeilen des Tors (32522 Zeichen)
 
 ## Task Commits
@@ -138,7 +138,7 @@ Beide Mutationen machen aus einem Leck ein falsches "sauber". Damit ist belegt, 
 
 **Werkzeuge auf dieser Maschine (gemessen, 22.12.2026):** `openssl`, `uv`, `python` und `pdftotext` vorhanden; **`java`, `qpdf`, `tesseract` und `soffice` auf dem Pfad nicht vorhanden** (LibreOffice existiert nur als Windows-Installation). `ci/zoo/build_ci.py` ruft `SOFFICE = "/usr/bin/soffice"` auf.
 
-**Tore (lokal, ohne Abwahl):** `ruff check` und `ruff format --check` über `ci/` grün, `pyright` 0 errors / 0 warnings, `vulture` ohne Befund, **Vollsuite 3940 passed, 297 skipped, 0 failed** (nach GREEN; der Lauf nach der Torerweiterung steht unten unter Self-Check).
+**Tore (lokal, ohne Abwahl):** `ruff check` und `ruff format --check` über `ci/` grün, `pyright` 0 errors / 0 warnings, `vulture` ohne Befund, **Vollsuite zweimal ohne jede Abwahl gelaufen: nach GREEN 3940 passed, 297 skipped, 0 failed (327 s); nach der Torerweiterung 3948 passed, 297 skipped, 0 failed (265 s)**. Die acht zusätzlichen Fälle sind die des Tors.
 
 ## Entscheidungsvorlage für den Owner (Task 1, offen)
 
