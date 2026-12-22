@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 7
+open_count: 8
 waived_count: 0
 fixed_count: 0
-total_count: 7
-last_updated: 2026-12-22T01:43:28.857Z
+total_count: 8
+last_updated: 2026-12-22T01:54:18.061Z
 ---
 
 # Broken Windows Ledger
@@ -22,6 +22,7 @@ last_updated: 2026-12-22T01:43:28.857Z
 | 5 | 04 | unrun-verify | ci/zoo/manifest.acrobat.json |  | Z19 pdf_acrobat_sanitize: Acrobat-Runde nicht gelaufen, Acrobat war am 22.12.2026 nicht installiert (Owner beschafft es); Testfaelle ueberspringen mit Grund, check_manifest --strict nennt die Klasse offen | open |  | 2026-12-22T00:55:29.066Z |  |
 | 6 | 04 | unrun-verify | ci/zoo/manifest.acrobat.json |  | Z20 pdf_acrobat_incremental: Acrobat-Runde nicht gelaufen; e2_scan.py aus Plan 04-13 liegt seit dem Zusammenfuehren vor, es fehlt also nur noch die Datei aus fremder Hand | open |  | 2026-12-22T00:55:29.450Z |  |
 | 7 | 04 | deviation | ci/annotate/ask_models.py |  | Kein PDF-Leser in ask_models.document_text: docx und odt liest das Modul selbst, fuer pdf weist es das Format ab und nennt Plan 04-20, der ci/pdf_text.py als reader hereinreicht; der Holdout-Satz enthaelt pdf_text und pdf_scan, 04-20 braucht ihn also zwingend | open |  | 2026-12-22T01:43:28.857Z |  |
+| 8 | 04 | unrun-verify | .github/workflows/python.yml |  | Schritt 'Baseline report of the eval harness' (Plan 04-22) ist nur lokal nachgestellt, nie auf einem GitHub-Laeufer gelaufen | open |  | 2026-12-22T01:54:18.061Z |  |
 
 ````json
 [
@@ -113,6 +114,19 @@ last_updated: 2026-12-22T01:43:28.857Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-22T01:43:28.857Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 8,
+    "kind": "unrun-verify",
+    "phase": "04",
+    "file": ".github/workflows/python.yml",
+    "line": null,
+    "description": "Schritt 'Baseline report of the eval harness' (Plan 04-22) ist nur lokal nachgestellt, nie auf einem GitHub-Laeufer gelaufen",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-22T01:54:18.061Z",
     "resolved_at": null,
     "milestone": "v1.0"
   }

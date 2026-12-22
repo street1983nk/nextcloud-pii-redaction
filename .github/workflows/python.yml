@@ -109,3 +109,30 @@ jobs:
       # pyproject.toml) rides along, so a feature without tests fails here.
       - name: Tests
         run: uv run pytest -q -rs -m "not container" --cov=src/pii_redaction_backend --cov-report=term
+
+      # The yardstick over a real corpus, not only over cases calculated by hand
+      # (plan 04-22). It runs the two baselines and the ceiling over the checked
+      # in corpus of plan 04-16: red here means the harness does not find its own
+      # gold in its own document, and then every later leak rate is worthless
+      # (pitfall 9). It stands behind the tests on purpose, because a report of a
+      # broken harness proves nothing. The engine installed above is what lets
+      # the picture channel of the E2 baseline really run.
+      - name: Baseline report of the eval harness
+        run: |
+          uv run python -I ../ci/eval/run_baseline.py \
+            --json "$RUNNER_TEMP/04-BASELINE-ci.json" \
+            --text "$RUNNER_TEMP/04-BASELINE-ci.txt" \
+            --commit "$GITHUB_SHA"
+          cat "$RUNNER_TEMP/04-BASELINE-ci.txt"
+
+      # The report carries numbers, cell names and categories and nothing else
+      # (gate of plan 04-06, held by the run itself before it writes), so it may
+      # be uploaded; an artifact is publicly readable.
+      - name: Upload the baseline report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: eval-baseline-report
+          path: ${{ runner.temp }}/04-BASELINE-ci.*
+          if-no-files-found: error
+          retention-days: 14

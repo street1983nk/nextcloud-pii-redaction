@@ -4,7 +4,7 @@ milestone: v1.0
 current_phase: 4
 current_phase_name: Testsatz, Leck-Zoo und Eval-Harness
 status: executing
-stopped_at: "Welle 1 gelaufen (04-16 fertig, 04-13 teilweise, 04-15 angehalten), die drei Arbeitsbaeume sind nach Owner-Freigabe in main zusammengefuehrt. Offen: Acrobat installieren und die Herstellungsrunde von Hand fahren, danach Z05, P2, Z19 und Z20; der Erzeuger des CI-Korpus muss mit dem beschafften fra.traineddata noch einmal laufen. NEU 22.12. (Welle 2): 04-17 fertig, der Fremdmodell-Lauf ist gebaut und trocken belegt (72 Tests, kein echter Aufruf), Vollsuite 4084 passed / 304 skipped / 0 failed; NICHT GEPUSHT. Befund gegen die Uebergabe: der Satz "131 Zeilen derivative_may_be_published false" stimmt nicht, gemessen sind 144 (131 ist die Zahl der self_written-Strukturen); das Tor rechnet public deshalb aus seinen drei Eingaengen nach. Offen fuer 04-20: PDF-Leser als reader, und die Antwortform beider APIs ist ohne Schluessel ungemessen."
+stopped_at: "Welle 2 der Phase 4 gelaufen, alles lokal: 04-17 (Fremdmodell-Lauf gebaut und trocken belegt, null Aufrufe abgesetzt) und 04-22 (Grundlauf des Eval-Harness, Basislinie und Obergrenze gemessen) sind beide fertig. Offen: Acrobat installiert der Owner spaeter (Z19, Z20, Z05), D-04-05 ohne Beleg (gepruefte Nutzungsbedingungen beider Anbieter) blockiert den ersten echten Modellaufruf in 04-20."
 last_updated: "2026-12-22T01:45:13.682Z"
 last_activity: "2026-12-19: Quick 261219-9aj hat die zweite rote Ampel auf main geschlossen (Lauf 50449309977, zwei Umgebungsunterschiede): die Deckenhöhe des XML-Parsers wird gemessen statt gepinnt, und der Haltegrund der Zoo-Klasse Z07 gilt je Umgebung statt je Rechner, von außen gemessen und dort, wo ein Urteil möglich ist, strenger als vorher; Vollsuite 3733 passed, 116 skipped, 0 failed ohne jede Abwahl, vier Tore grün. NICHT GEPUSHT, Owner-Freigabe steht aus. Davor Quick 261219-7j5 (Stufe A des Leck-Zoos 14 von 14 Klassen, pdf_page_labels per qpdf nachgezogen)"
 state_head: 67423c06af42dfb13ec51b5adb4aa3a034e2102b
@@ -107,6 +107,7 @@ Progress: [█████████░] 96%
 | Phase 04 P13 | 1h15m | 1 tasks | 3 files |
 | Phase 04 P16 | 120 min | 3 tasks | 17 files |
 | Phase 04 P17 | ~2h | 3 tasks | 7 files |
+| Phase 4 P22 | 95 | 2 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -210,6 +211,8 @@ Recent decisions affecting current work:
 - [Phase 04]: 04-16: Zweite Ausnahme vom Verbot eingecheckter Dokumente fuer ci/corpus/ci_corpus/, gehalten von Budget, Lizenzeintrag je Datei und Stufenpruefung; der Owner-Entscheid vom 18.12. nannte nur ci/zoo/files/
 - [Phase 04]: Plan 04-17: Das Tor vor dem Versand an die zwei Fremdmodelle rechnet public aus personal_data, derivative_may_be_published und dem gemessenen verbatim_share NACH, statt dem gespeicherten Flag zu glauben; gemessen tragen 144 der 380 Manifestzeilen ihre Oeffentlichkeit allein ueber verbatim_share 0,0
 - [Phase 04]: Plan 04-17: Ein einziges gesperrtes Dokument haelt den GANZEN Fremdmodell-Lauf an, bevor ein Byte hinausgeht (der Plan erwartete neun versandte und Abbruch beim zehnten); und die Zusage gepruefte Nutzungsbedingungen beider Anbieter aus D-04-05 hat in dieser Phase keinen Beleg, sie wurden in 04-17 nicht gelesen
+- [Phase 4]: 04-22: Der Teil 'ci' kommt in ci/eval/report.py dazu, statt das CI-Korpus als Entwicklungsteil oder Holdout zu etikettieren; seine Sollbesetzung bringt der Aufrufer mit, sampling.json beschreibt weiter nur den Testsatz.
+- [Phase 4]: 04-22: Die drei Korpuszahlen des Grundlaufs werden als Anzahl geprueft (k gegen n), nie als Prozentwert, weil ein Korpus unter 30 Gold-Spannen den Zustand zu_wenig traegt und eine Pruefung auf den Wert dort blind waere.
 
 ### Pending Todos
 

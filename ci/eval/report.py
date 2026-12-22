@@ -65,8 +65,16 @@ REPO_ROOT: Final = EVAL_DIR.parents[1]
 #: The written down stratification; the only place a target occupancy is read from.
 SAMPLING_FILE: Final = REPO_ROOT.joinpath("ci", "corpus", "sampling.json")
 
-#: The two parts of the test set, each with its own set of axes.
-PARTS: Final = ("development", "holdout")
+#: The parts a report can cover, each with its own set of axes.
+#:
+#: development and holdout are the two parts of the test set and read their
+#: target occupancy out of sampling.json. ci is the small checked in corpus of
+#: plan 04-16, which belongs to neither of them: it stands beside the test set,
+#: it is stratified by language times format alone, and sampling.json therefore
+#: carries no block for it on purpose. A report over it brings its own target
+#: occupancy along in ``data`` (plan 04-22), and build_report refuses a part
+#: that the given target does not describe.
+PARTS: Final = ("development", "holdout", "ci")
 #: The axes every report carries a table for; category is the axis of the recall table.
 AXES: Final = ("category", "format", "doctype", "name_origin", "language")
 #: The four numbers shown per cell, all four out of metrics.py.
@@ -233,6 +241,9 @@ def build_report(
         raise ReportError(msg)
     _check_categories(spans, categories)
     target = dict(sampling() if data is None else data)
+    if part not in target:
+        msg = f"the given target occupancy describes no part {part!r}; a report of it has to bring one along"
+        raise ReportError(msg)
     grid_axes = tuple(target[part]["cells"]["axes"])
     headline = {
         name: _number(_measure(name, spans, coverage, level=level, control=control), balance_only=False)
@@ -600,7 +611,10 @@ def vocabulary(report: Mapping[str, Any]) -> frozenset[str]:
     words = set(LAYOUT) | set(AXES) | set(METRIC_NAMES) | set(OCCUPANCIES) | set(PARTS)
     words |= set(metric.LEVELS) | set(metric.UNITS) | set(metric.TARGETS) | {metric.TOO_FEW, metric.ENOUGH}
     words |= set(metric.LANGUAGES) | set(metric.FORMATS) | set(metric.DOCTYPES) | set(metric.ORIGINS)
-    for part in PARTS:
+    # A part sampling.json does not describe (the CI corpus of plan 04-16) brings its
+    # own target along; its grid is language times format and its cell names are
+    # therefore the ones of the holdout part, which stands written down right here.
+    for part in (name for name in PARTS if name in target):
         words |= {"_".join(key) for key in _grid_targets(part, target)}
     for name in report.get("tables", {}).get("category", {}):
         if CATEGORY.match(name):

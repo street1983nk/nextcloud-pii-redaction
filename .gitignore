@@ -41,6 +41,9 @@ ci/eval/out/
 
 # Tool state
 .claude-active
+# Ableitung von gsd-tools aus ROADMAP.md und STATE.md, bei jedem Zustandsschritt neu
+# geschrieben und nie von Hand gepflegt; die Quelle sind die beiden Markdown-Dateien.
+.planning/state.json
 .DS_Store
 php/css/pii_redaction-*.css
 php/css/*.chunk.css
