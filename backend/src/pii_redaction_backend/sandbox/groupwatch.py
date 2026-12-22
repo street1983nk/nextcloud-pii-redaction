@@ -92,7 +92,8 @@ POLL_S: Final = 0.25
 
 # LEADER_GONE: the two errors with which the kernel says that the group leader
 # is no longer there, and no error besides them. Read off fs/proc/base.c
-# (v6.8 and v6.12, the same text):
+# (v6.8, v6.12 and v7.0, the same text; the three red runs of quick
+# 261222-owa were on 7.0.0):
 # - ENOENT, FileNotFoundError: the entry is opened after the leader was
 #   collected. proc_pid_lookup and proc_pident_lookup start with
 #   "ERR_PTR(-ENOENT)" and leave with it where they find no task.
@@ -103,8 +104,8 @@ POLL_S: Final = 0.25
 #   through /proc/<pid> in that moment.
 # A leader that has ended and is not yet collected (a zombie) answers neither:
 # its task stays attached to its pid until release_task (kernel/exit.c,
-# __unhash_process: "detach_pid(p, PIDTYPE_PID)"), so its entry is read like
-# that of a living process. EACCES and EPERM (hidepid), EIO, EMFILE, ENFILE and
+# __unhash_process detaches PIDTYPE_PID), so its entry is read like that of a
+# living process. EACCES and EPERM (hidepid), EIO, EMFILE, ENFILE and
 # ENOMEM say nothing about the leader; they are the loss of sight.
 LEADER_GONE: Final = (FileNotFoundError, ProcessLookupError)
 
