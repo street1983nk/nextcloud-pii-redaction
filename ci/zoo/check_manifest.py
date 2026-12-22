@@ -24,6 +24,16 @@ fault as a missing class, because without it no counter check is possible
 (T-04-05). The strict mode runs in the phase gate (plan 04-21) and until then it
 names the open entries one by one on stderr instead of tolerating a gap.
 
+An open entry may be a NAMED one. ci/zoo/open_findings.json lists the classes whose
+table entry promises a slot to a channel that cannot find it in a real file; such a
+class is open until the owner has decided about the table, and the strict run says
+which channel and which slots hold it open instead of a bare "has no entry". This
+script proves nothing itself and stays standard library only, so it can run on a
+runner without the reading libraries: that every channel of an entry finds every
+slot it names is held by the builders and by the tests, and what this script adds
+is the contradiction nobody else would see: a class that carries an entry AND an
+open finding is a finding here, because one of the two is wrong.
+
 Stage A knows no hash: those files are rebuilt in every run and byte equality is
 expressly not asked for (pattern 2 of the research). They carry sha256 null,
 bytes null and rebuilt_each_run true, and a hash on such an entry is a fault as
@@ -45,6 +55,9 @@ from typing import Any, Final
 
 CLASSES: Final = "classes.json"
 FRAGMENTS: Final = "manifest.*.json"
+FINDINGS: Final = "open_findings.json"
+FINDING_FIELDS: Final = frozenset({"key", "channel", "slots", "measured", "measured_on", "reason", "proposal"})
+FINDINGS_FIELDS: Final = frozenset({"note", "entries"})
 BLOCK: Final = 1024 * 1024
 ENTRY_FIELDS: Final = frozenset(
     {"key", "file", "sha256", "bytes", "markers", "proof", "origin", "licence", "personal_data", "normalise"}
@@ -196,6 +209,68 @@ def file_findings(key: str, record: dict[str, Any], expected: dict[str, Any], fi
     return findings
 
 
+def channel_label(channel: dict[str, Any]) -> str:
+    """The name of one channel of an entry, spelled as ci/zoo/proof.py spells it (a test holds both equal)."""
+    label = str(channel.get("kind"))
+    if "revision" in channel:
+        label += f":{channel['revision']}"
+    if "dpi" in channel:
+        label += f"@{channel['dpi']}"
+    return label
+
+
+def open_findings(zoo: Path, expected: dict[str, dict[str, Any]]) -> tuple[dict[str, dict[str, Any]], list[str]]:
+    """The named open findings by key, and what is wrong with the list itself.
+
+    The list is optional: a zoo without it has no named finding. Where it is there it has
+    to name a class of the table, a channel that class really has, and slots that channel
+    really promises, because a finding about a channel nobody asks is no finding at all.
+    """
+    path = zoo / FINDINGS
+    if not path.is_file():
+        return {}, []
+    content = load(path)
+    if not isinstance(content, dict) or not isinstance(content.get("entries"), list):
+        return {}, [f"{FINDINGS}: carries no list of entries"]
+    problems = [
+        f"{FINDINGS}: the field {name} is unknown to the contract" for name in sorted(set(content) - FINDINGS_FIELDS)
+    ]
+    named: dict[str, dict[str, Any]] = {}
+    for item in content["entries"]:
+        if not isinstance(item, dict) or not isinstance(item.get("key"), str):
+            problems.append(f"{FINDINGS}: carries an entry without a key")
+            continue
+        key = item["key"]
+        if key not in expected:
+            problems.append(f"{FINDINGS}: the key {key} is not in the class table")
+            continue
+        if key in named:
+            problems.append(f"{FINDINGS}: the key {key} stands twice")
+            continue
+        named[key] = item
+        for name in sorted(FINDING_FIELDS - set(item)):
+            problems.append(f"{FINDINGS}: {key} misses the field {name}")
+        for name in sorted(set(item) - FINDING_FIELDS):
+            problems.append(f"{FINDINGS}: {key} carries the unknown field {name}")
+        for name in ("measured", "measured_on", "reason", "proposal"):
+            if name in item and (not isinstance(item[name], str) or not item[name].strip()):
+                problems.append(f"{FINDINGS}: {key} carries no value for {name}")
+        if isinstance(item.get("measured"), str) and not BUILT.match(item["measured"]):
+            problems.append(f"{FINDINGS}: {key} names no date for measured")
+        promised = {channel_label(channel): channel.get("slots") or [] for channel in expected[key]["proof"]}
+        if item.get("channel") not in promised:
+            problems.append(f"{FINDINGS}: {key} names a channel its class does not have")
+            continue
+        slots = item.get("slots")
+        if (
+            not isinstance(slots, list)
+            or not slots
+            or [slot for slot in slots if slot not in promised[item["channel"]]]
+        ):
+            problems.append(f"{FINDINGS}: {key} names slots the channel {item['channel']} does not promise")
+    return named, problems
+
+
 def marker_findings(key: str, record: dict[str, Any], markers: set[str], seen: dict[str, str]) -> list[str]:
     """A marker never stands in a file name and never twice in the zoo."""
     findings = []
@@ -219,7 +294,7 @@ def check(zoo: Path, files: Path, strict: bool, report: Any) -> tuple[int, int, 
     """Every fragment against the table; (findings, checked entries, open entries)."""
     expected = table(zoo)
     markers = {value for item in expected.values() for value in item["markers"].values()}
-    findings: list[str] = []
+    named, findings = open_findings(zoo, expected)
     where: dict[str, str] = {}
     seen: dict[str, str] = {}
     for fragment in sorted(zoo.glob(FRAGMENTS)):
@@ -245,6 +320,10 @@ def check(zoo: Path, files: Path, strict: bool, report: Any) -> tuple[int, int, 
             findings.extend(contract_findings(key, record, expected[key]))
             findings.extend(file_findings(key, record, expected[key], files))
             findings.extend(marker_findings(key, record, markers, seen))
+    for key in sorted(set(named) & set(where)):
+        findings.append(
+            f"{key} carries an entry in {where[key]} and an open finding in {FINDINGS}: one of them is wrong"
+        )
     for line in findings:
         report.write(line + "\n")
     missing = [key for key in expected if key not in where]
@@ -252,7 +331,11 @@ def check(zoo: Path, files: Path, strict: bool, report: Any) -> tuple[int, int, 
         for key in missing:
             item = expected[key]
             name = item["class"] if item["class"] else "counterpart"
-            report.write(f"open: {key} ({name}, stage {item['stage']}, plan {item['plan']}) has no entry\n")
+            why = ""
+            if key in named:
+                slots = ",".join(str(slot) for slot in named[key].get("slots") or [])
+                why = f": open finding, the channel {named[key].get('channel')} does not find {slots}"
+            report.write(f"open: {key} ({name}, stage {item['stage']}, plan {item['plan']}) has no entry{why}\n")
     return len(findings), len(where), len(missing)
 
 

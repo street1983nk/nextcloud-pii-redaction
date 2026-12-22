@@ -39,7 +39,7 @@ import pytest
 
 from tests.conftest import REPO_ROOT, ci_module
 from tests.index_markers import MARKERS as PHASE3_MARKERS
-from tests.test_zoo_class_proof import leaky_zoo_asserts, proof
+from tests.test_zoo_class_proof import leaky_zoo_asserts, open_findings, proof
 from tests.zoo_markers import classes, fingerprint
 
 THIS_FILE = Path(__file__)
@@ -89,6 +89,13 @@ def delivered() -> dict[str, Path]:
                 path = root / record["file"]
                 if path.is_file():
                     files[record["key"]] = path
+    # A class held open by a mute channel (ci/zoo/open_findings.json) has no entry and still
+    # has its file. The comparison of this module asks what the channels find, not whether
+    # the class is proved, so such a file stays in it instead of falling asleep.
+    for key in open_findings():
+        path = root / "files" / f"{key}.{classes()[key]['format']}"
+        if key not in files and path.is_file():
+            files[key] = path
     return files
 
 

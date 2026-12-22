@@ -456,6 +456,107 @@ def test_a_complete_zoo_passes_in_both_modes(tmp_path: Path) -> None:
     assert str(ENTRIES) in out
 
 
+def write_findings(target: Path, items: list[dict[str, Any]]) -> Path:
+    """The list of named open findings in the shape ci/zoo/open_findings.json has."""
+    path = target / "open_findings.json"
+    path.write_text(json.dumps({"note": ["test"], "entries": items}, indent=1), encoding="utf-8")
+    return path
+
+
+def a_finding(key: str, channel: str, slots: list[str]) -> dict[str, Any]:
+    return {
+        "key": key,
+        "channel": channel,
+        "slots": slots,
+        "measured": "2026-12-22",
+        "measured_on": "a test",
+        "reason": "the channel cannot find the slot in a file of this kind",
+        "proposal": "none, this is a test",
+    }
+
+
+def test_a_named_open_finding_is_named_with_its_channel_by_the_strict_run(tmp_path: Path) -> None:
+    """Open is not one word: a class held open by a mute channel says which one and for which slots."""
+    target = zoo_dir(tmp_path)
+    kept = [key for key in classes() if key != "pdf_named_dests"]
+    write_fragment(target, "all", [manifest_entry(key, target) for key in kept])
+    write_findings(target, [a_finding("pdf_named_dests", "pdf_structure", ["dest_name"])])
+
+    code, out, err = run(target, "--strict")
+    quiet, _, quiet_err = run(target)
+
+    assert code == 1
+    assert "open=1" in out
+    assert "pdf_named_dests" in err
+    assert "open finding, the channel pdf_structure does not find dest_name" in err
+    # Without --strict an open class is no fault, named or not.
+    assert (quiet, quiet_err) == (0, "")
+
+
+def test_a_class_with_an_entry_and_an_open_finding_is_a_contradiction(tmp_path: Path) -> None:
+    target = complete_zoo(tmp_path)
+    write_findings(target, [a_finding("pdf_named_dests", "pdf_structure", ["dest_name"])])
+
+    code, _, err = run(target)
+
+    assert code == 2
+    assert "pdf_named_dests carries an entry" in err
+    assert "one of them is wrong" in err
+
+
+def test_a_finding_about_a_channel_or_a_slot_the_class_does_not_have_is_refused(tmp_path: Path) -> None:
+    """A finding nobody can measure is no finding: the channel and its slots have to be the table's."""
+    cases = {
+        "names a channel its class does not have": a_finding("pdf_named_dests", "pdf_text_two", ["dest_name"]),
+        "names slots the channel pdf_structure does not promise": a_finding("pdf_named_dests", "pdf_structure", ["x"]),
+        "the key pdf_invented is not in the class table": a_finding("pdf_invented", "pdf_structure", ["dest_name"]),
+        "misses the field proposal": {
+            key: value
+            for key, value in a_finding("pdf_named_dests", "pdf_structure", ["dest_name"]).items()
+            if key != "proposal"
+        },
+        "names no date for measured": {
+            **a_finding("pdf_named_dests", "pdf_structure", ["dest_name"]),
+            "measured": "soon",
+        },
+    }
+    for number, (complaint, item) in enumerate(cases.items()):
+        target = zoo_dir(tmp_path / str(number))
+        write_findings(target, [item])
+
+        code, _, err = run(target)
+
+        assert code == 2, complaint
+        assert complaint in err, complaint
+
+    # Positive control: the same list with a finding that is true about the table passes.
+    sound = zoo_dir(tmp_path / "sound")
+    write_findings(sound, [a_finding("pdf_named_dests", "pdf_structure", ["dest_name"])])
+    assert run(sound)[0] == 0
+
+
+def test_the_checker_and_the_channels_name_a_channel_the_same_way() -> None:
+    """Two spellings of one label would let a finding name a channel no result ever carries."""
+    module = ci_module("zoo/proof")
+    labels = [
+        (checker().channel_label(channel), module.channel_label(channel))
+        for item in classes().values()
+        for channel in item["proof"]
+    ]
+
+    assert labels != []
+    assert [pair for pair in labels if pair[0] != pair[1]] == []
+    assert ("pdf_revisions:first", "pdf_revisions:first") in labels
+    assert [left for left, _ in labels if "@" in left] != [], "no channel of the table carries a resolution"
+
+
+def test_the_list_of_open_findings_in_the_repository_is_sound_and_names_no_delivered_class() -> None:
+    code, out, err = run(ZOO)
+
+    assert (code, err) == (0, ""), err
+    assert "findings=0" in out
+
+
 def test_a_run_through_the_command_line_ends_with_the_same_code(tmp_path: Path) -> None:
     # The in-process runs above never touch sys.exit; one real call proves the exit code itself.
     done = subprocess.run(  # noqa: S603 - the interpreter of this test run on a script of this repository

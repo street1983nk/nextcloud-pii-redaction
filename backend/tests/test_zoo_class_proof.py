@@ -52,6 +52,9 @@ ZOO = CI_ROOT / "zoo"
 PROOF = ZOO / "proof.py"
 BUILDER = CI_ROOT / "make_index_fixtures.py"
 FRAGMENTS = "manifest.*.json"
+# The named open findings: classes whose table entry promises a slot to a channel that cannot
+# find it. They carry no entry, and their reason is measured below on every run.
+FINDINGS = "open_findings.json"
 # Where the files of stage A stand in CI; the fragments name them relative to it (plan 04-10).
 ZOO_ENV = "PII_ZOO"
 # The limits of the intake, read from the source and never imported (independence gate).
@@ -1015,6 +1018,122 @@ def test_no_result_and_no_refusal_ever_carries_a_marker_in_the_clear() -> None:
     assert len(planted) == 1
 
 
+# -- the named open findings -----------------------------------------------------------------------
+
+
+def open_findings() -> dict[str, dict[str, Any]]:
+    """The list of ci/zoo/open_findings.json by key; an image without ci/ has none (plan 02-12)."""
+    try:
+        content: Any = json.loads((ZOO / FINDINGS).read_text(encoding="utf-8"))
+    except OSError:
+        return {}
+    return {str(item["key"]): item for item in content.get("entries", [])}
+
+
+def finding_file(key: str) -> Path:
+    """The file an open finding is about: frozen in the tree, or built in this run for stage A."""
+    entry = classes()[key]
+    root = Path(os.environ.get(ZOO_ENV) or ZOO)
+    path = root / "files" / f"{key}.{entry['format']}"
+    if not path.is_file():
+        if entry["stage"] == "A" and not os.environ.get(ZOO_ENV):
+            pytest.skip(f"{key}: stage A is rebuilt in every run and this run has no {ZOO_ENV}")
+        pytest.fail(f"{key}: {FINDINGS} names this class and {path.name} is not there")
+    return path
+
+
+def asked_alone(entry: dict[str, Any], blob: bytes) -> dict[str, tuple[list[str], list[str], list[str]]]:
+    """Every channel of an entry for itself: label to (slots it names, slots it found, refusals).
+
+    Through CHANNELS and not through probe(): the answer of one channel may not depend on
+    what another one found, and an entry cut down to the raw stream pass of a qpdf built
+    file is what probe() refuses to judge (pitfall 1).
+    """
+    module = proof()
+    answers: dict[str, tuple[list[str], list[str], list[str]]] = {}
+    for channel in entry["proof"]:
+        slots = [str(slot) for slot in channel["slots"]]
+        finding = module.CHANNELS[channel["kind"]](channel, blob, {slot: entry["markers"][slot] for slot in slots})
+        answers[module.channel_label(channel)] = (sorted(slots), sorted(finding.where), list(finding.refused))
+    return answers
+
+
+def finding_problems(named: dict[str, Any], answers: dict[str, tuple[list[str], list[str], list[str]]]) -> list[str]:
+    """Why a file and its open finding no longer agree, by complaint; empty means it still stands.
+
+    The finding names one channel and the slots that channel cannot find. That is the
+    whole of it: the named channel misses exactly those slots, it runs and does not
+    refuse, and every other channel of the class finds everything it names, so the value
+    really is in the file and the class is otherwise sound. No complaint carries a value,
+    only labels and slot names (T-04-04).
+    """
+    problems: list[str] = []
+    if named["channel"] not in answers:
+        return [f"{named['channel']}: the class has no such channel"]
+    for label, (slots, found, refused) in sorted(answers.items()):
+        missing = sorted(set(slots) - set(found))
+        if refused:
+            problems.append(f"{label}: refused")
+        if label == named["channel"]:
+            if missing == []:
+                problems.append(f"{label}: finds everything, the reason is gone and the entry is due")
+            elif missing != sorted(named["slots"]):
+                problems.append(f"{label}: misses {missing}, the list names {sorted(named['slots'])}")
+        elif missing:
+            problems.append(f"{label}: misses {missing} as well")
+    return problems
+
+
+@pytest.mark.parametrize("key", sorted(open_findings()))
+def test_every_open_finding_still_holds_at_its_file(key: str) -> None:
+    """The reason a class is held open is measured on every run and never remembered from a list.
+
+    A finding whose channel suddenly finds its slot is red here: then the reason is gone,
+    the entry is due and the finding has to leave the list. A second channel going mute
+    is red as well: then the file changed and the finding no longer says what is wrong.
+    For a class of stage A this runs in the container, against the file of that very run.
+    """
+    named = open_findings()[key]
+    blob = finding_file(key).read_bytes()
+
+    problems = finding_problems(named, asked_alone(classes()[key], blob))
+
+    assert problems == [], f"{key}: {problems}"
+
+
+def test_no_class_with_an_open_finding_carries_an_entry() -> None:
+    both = sorted(key for key in open_findings() if key in delivered())
+    # Positive control: the list is read at all, and it names classes of the table only.
+    strangers = sorted(key for key in open_findings() if key not in classes())
+
+    assert both == []
+    assert strangers == []
+    assert open_findings() != {}
+
+
+def test_the_rule_over_an_open_finding_names_every_way_it_can_stop_being_true() -> None:
+    """The positive control of that judgment, on forged answers instead of a real file."""
+    named = {"channel": "pdf_structure", "slots": ["heading"]}
+    standing = {
+        "pdf_structure": (["alt", "heading"], ["alt"], []),
+        "pdf_raw_stream": (["alt", "heading"], ["alt", "heading"], []),
+    }
+
+    still = finding_problems(named, standing)
+    gone = finding_problems(named, {**standing, "pdf_structure": (["alt", "heading"], ["alt", "heading"], [])})
+    wider = finding_problems(named, {**standing, "pdf_structure": (["alt", "heading"], [], [])})
+    second = finding_problems(named, {**standing, "pdf_raw_stream": (["alt", "heading"], ["alt"], [])})
+    refused = finding_problems(named, {**standing, "pdf_structure": (["alt", "heading"], ["alt"], ["could not look"])})
+    unknown = finding_problems({"channel": "pdf_text_two", "slots": ["heading"]}, standing)
+
+    assert still == []
+    assert gone == ["pdf_structure: finds everything, the reason is gone and the entry is due"]
+    assert wider == ["pdf_structure: misses ['alt', 'heading'], the list names ['heading']"]
+    assert second == ["pdf_raw_stream: misses ['heading'] as well"]
+    assert refused == ["pdf_structure: refused"]
+    assert unknown == ["pdf_text_two: the class has no such channel"]
+
+
 # -- one test per entry of the table ---------------------------------------------------------------
 
 
@@ -1041,6 +1160,8 @@ def file_of(key: str, files: dict[str, Path]) -> Path:
     it a missing file is a fault like any other.
     """
     entry = classes()[key]
+    if key not in files and key in open_findings():
+        pytest.skip(f"{key}: open finding of {FINDINGS}, judged by test_every_open_finding_still_holds_at_its_file")
     if key not in files:
         pytest.skip(f"{key}: plan {entry['plan']} has not built it yet")
     path = files[key]

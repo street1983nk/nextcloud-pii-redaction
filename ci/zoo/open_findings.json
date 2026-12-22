@@ -1,0 +1,27 @@
+{
+ "note": [
+  "The named open findings of the leak zoo: classes whose entry in classes.json promises a slot to a",
+  "channel that cannot find it in a real file of that kind. Since 22.12.2026 a class counts as proved",
+  "only when EVERY channel finds EVERY slot it names (owner approval of that day), so such a class is",
+  "open: it carries no entry in any manifest fragment, and check_manifest.py --strict names it with its",
+  "channel. Changing the table is a change of the contract and the owner's to decide; proposal is what",
+  "this list suggests, not what was done. Nothing here is remembered: the reason of every finding is",
+  "measured again on every run at the file itself (tests/test_zoo_class_proof.py for the files in the",
+  "tree and in the container, ci/zoo/build_ci.py right behind the build of stage A). A finding whose",
+  "reason no longer holds turns those red, and so does a class with an entry and a finding at once.",
+  "channel is the label of ci/zoo/proof.py: the kind, plus :revision or @dpi where an entry has them."
+ ],
+ "entries": [
+  {
+   "key": "pdf_named_dests",
+   "channel": "pdf_structure",
+   "slots": [
+    "dest_name"
+   ],
+   "measured": "2026-12-22",
+   "measured_on": "Microsoft Word 16.0 on Windows, the frozen file of plan 04-11",
+   "reason": "Word writes no name tree: the catalogue of the file carries /Outlines with direct /Dest arrays and neither /Names nor /Dests, and pypdf reads zero named destinations. The value stands as the /Title of an outline item only, so the target names_dests of pdf_structure cannot reach it. pdf_raw_stream finds it in the outline title.",
+   "proposal": "classes.json, pdf_named_dests, proof[0] (pdf_structure): a new structure target 'outlines' that reads /Outlines /Title through pypdf, targets [names_dests] becomes [outlines]. Alternative: drop proof[0] and keep pdf_raw_stream alone, or build the class with a tool that writes a real name tree."
+  }
+ ]
+}

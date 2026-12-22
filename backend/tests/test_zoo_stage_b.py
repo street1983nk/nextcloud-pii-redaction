@@ -80,6 +80,11 @@ HELD_BACK_PINS: dict[str, tuple[str, int]] = {
     # corpus gate needs this pin to excuse it. What it proves stands in
     # tests/test_zoo_acrobat.py: no channel of Z19 finds the value in it any more.
     "acrobat_sanitized.pdf": ("164aa9e761cc67610f1816d951f4ff32b7a400701c3d5e7f213594f72b7f71ad", 4221),
+    # Frozen, proved by one of its two channels, and without an entry since 22.12.2026: the
+    # other channel cannot find a slot the class table promises it, and a class counts as
+    # proved only when every channel finds every slot it names. The reason stands in
+    # ci/zoo/open_findings.json and is measured on every run in tests/test_zoo_class_proof.py.
+    "pdf_named_dests.pdf": ("ec71583aea938109983f9400dc6b1fc41ed7b54879426d35afd35116d8640fe4", 18166),
 }
 # What the recipe section of a held back class has to carry: where its limit lies and which plan
 # writes the entry once that limit falls. Two tests hold these words, so neither can go quietly.
@@ -90,6 +95,15 @@ HELD_BACK_RECIPE_WORDS = ("Grenze", "04-18")
 # listed apart here, so neither can slip into the other by accident. Each counter file names
 # the module that proves what it is for; a pin without such a proof is a file nobody watches.
 COUNTER_PINS = {"acrobat_sanitized.pdf": "backend/tests/test_zoo_acrobat.py"}
+# And not every held back class is held back by the engine. A class of the list of named open
+# findings is held back by a channel that cannot find one of its slots, whatever the machine;
+# the engine question below has no answer for it, and its own question is asked where the
+# channels are (tests/test_zoo_class_proof.py). The names are a constant, because pytest reads
+# a parametrisation at import, and a test below holds them against the list.
+OPEN_FINDING_PINS = ("pdf_named_dests.pdf",)
+FINDINGS = ZOO / "open_findings.json"
+# What is held back by the engine of the environment, and by nothing else.
+ENGINE_HELD = sorted(set(HELD_BACK_PINS) - set(COUNTER_PINS) - set(OPEN_FINDING_PINS))
 # How long the language question to the engine may take before it counts as no answer at all.
 LIST_LANGS_TIMEOUT_S = 30.0
 # What a refusal may not claim while the engine does stand in the search path.
@@ -444,7 +458,7 @@ def test_every_held_back_file_is_pinned_here_too(name: str) -> None:
     assert found_hash == wanted_hash
 
 
-@pytest.mark.parametrize("name", sorted(set(HELD_BACK_PINS) - set(COUNTER_PINS)))
+@pytest.mark.parametrize("name", ENGINE_HELD)
 def test_every_held_back_file_still_has_the_reason_that_holds_it_back(name: str) -> None:
     """The reason is measured on every run, per ENVIRONMENT and never remembered from a note.
 
@@ -496,6 +510,35 @@ def test_every_pinned_file_is_either_a_held_back_class_or_a_named_counter_file()
     assert unproven == []
 
 
+def test_every_class_held_open_by_a_mute_channel_is_pinned_listed_and_without_an_entry() -> None:
+    """The third kind of pin: a class of the list of named open findings.
+
+    Its file is frozen like any other, so it is pinned here and the corpus gate excuses
+    it. It carries no entry, because a class with a mute channel is not proved. And the
+    list is the only reason it may stand here: a pin of this kind whose class left the
+    list, or a frozen class of the list without a pin, is red.
+    """
+    listed = json.loads(FINDINGS.read_text(encoding="utf-8"))["entries"]
+    frozen = sorted(
+        f"{item['key']}.{classes()[item['key']]['format']}" for item in listed if classes()[item["key"]]["stage"] == "B"
+    )
+    recipe = RECIPE.read_text(encoding="utf-8")
+
+    unpinned = sorted(name for name in OPEN_FINDING_PINS if name not in HELD_BACK_PINS)
+    with_entry = sorted(name for name in OPEN_FINDING_PINS if Path(name).stem in entries())
+    without_limit = sorted(name for name in OPEN_FINDING_PINS if "Grenze" not in _section(recipe, Path(name).stem))
+    unnamed = sorted(
+        name for name in OPEN_FINDING_PINS if "open_findings.json" not in _section(recipe, Path(name).stem)
+    )
+
+    assert sorted(OPEN_FINDING_PINS) == frozen
+    assert unpinned == []
+    assert with_entry == []
+    assert without_limit == []
+    assert unnamed == []
+    assert [name for name in ENGINE_HELD if name in OPEN_FINDING_PINS] == []
+
+
 def test_the_held_back_rule_names_every_way_it_can_be_broken() -> None:
     """The positive control of that judgment, on forged results instead of the real file.
 
@@ -542,7 +585,7 @@ def test_the_held_back_rule_names_every_way_it_can_be_broken() -> None:
     assert other_slots == ["found"]
 
 
-@pytest.mark.parametrize("name", sorted(set(HELD_BACK_PINS) - set(COUNTER_PINS)))
+@pytest.mark.parametrize("name", ENGINE_HELD)
 def test_the_recipe_of_every_held_back_class_names_its_limit_and_where_the_entry_is_due(name: str) -> None:
     """A held back class says in the recipe where its limit lies and which plan writes the entry.
 

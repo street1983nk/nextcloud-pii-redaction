@@ -5,7 +5,10 @@
     "asked for: Word writes other rsid values, another docId and new timestamps on every save.",
     "The proof is the class proof of backend/tests/test_zoo_stage_b.py, run on every test run.",
     "origin.version is the ProductVersion of WINWORD.EXE, origin.recipe names the recipe with",
-    "the COM steps, the measured limits and the reason why a class is missing here."
+    "the COM steps, the measured limits and the reason why a class is missing here.",
+    "A class that stands in ci/zoo/open_findings.json has no entry here although its file is frozen:",
+    "one channel of it cannot find a slot the class table promises, the reason is measured on",
+    "every run, and the entry comes back once the owner has decided about the table."
   ],
   "entries": [
     {
@@ -34,43 +37,6 @@
           "slots": [
             "alt_text",
             "heading"
-          ]
-        }
-      ],
-      "origin": {
-        "stage": "B",
-        "tool": "Microsoft Word",
-        "version": "16.0.20625.20232",
-        "os": "Microsoft Windows 11 Pro 10.0.26200.0",
-        "built": "2026-12-18",
-        "recipe": "recipes/stage_b.md"
-      },
-      "licence": "written for this repository, AGPL-3.0-or-later like the repository",
-      "personal_data": "none (no real person, invented text only)",
-      "normalise": true
-    },
-    {
-      "key": "pdf_named_dests",
-      "file": "files/pdf_named_dests.pdf",
-      "sha256": "ec71583aea938109983f9400dc6b1fc41ed7b54879426d35afd35116d8640fe4",
-      "bytes": 18166,
-      "markers": {
-        "dest_name": "PIIKANARIE7Q4XZ9ZDESTNM"
-      },
-      "proof": [
-        {
-          "kind": "pdf_structure",
-          "targets": [
-            "names_dests"
-          ],
-          "slots": [
-            "dest_name"
-          ]
-        },
-        {
-          "kind": "pdf_raw_stream",
-          "slots": [
-            "dest_name"
           ]
         }
       ],

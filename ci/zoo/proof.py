@@ -75,6 +75,7 @@ __all__ = [
     "CHANNELS",
     "Image",
     "ProbeResult",
+    "channel_label",
     "first_revision",
     "images",
     "libqpdf_echo_only",
@@ -895,6 +896,21 @@ CHANNELS: Final[dict[str, Channel]] = {
 
 
 # -- one entry of the table against one file --------------------------------------------
+
+
+def channel_label(channel: Mapping[str, Any]) -> str:
+    """The name of one channel of an entry: its kind, plus what tells two of one kind apart.
+
+    "pdf_revisions:first", "embedded_image_ocr@300", "pdf_raw_stream". An entry may name the
+    same kind twice (two resolutions of the picture channel), and a result that is kept per
+    channel needs a name for each.
+    """
+    label = str(channel.get("kind"))
+    if "revision" in channel:
+        label += f":{channel['revision']}"
+    if "dpi" in channel:
+        label += f"@{channel['dpi']}"
+    return label
 
 
 def libqpdf_echo_only(entry: Mapping[str, Any]) -> bool:

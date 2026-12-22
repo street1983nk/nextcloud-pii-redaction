@@ -319,6 +319,15 @@ als Nothing. Kein Handgriff in der Oberflaeche und kein nachgebautes XML.
   vollstaendig.
 - **Ursache in der Wirklichkeit:** Textmarkennamen tragen in Behoerdenvorlagen oft
   Aktenzeichen oder Namen, und sie landen unveraendert in der PDF.
+- **Offener Befund seit dem 22.12.2026.** Seit diesem Tag gilt eine Klasse erst als
+  bewiesen, wenn **jeder** ihrer Kanaele jeden Slot findet, den er nennt (Owner-Freigabe).
+  Der Kanal `pdf_structure` findet `dest_name` in dieser Datei nie, aus dem oben
+  gemessenen Grund. Die Klasse ist deshalb offen: sie traegt keinen Eintrag mehr in
+  `manifest.stage_b.json`, die Datei bleibt eingefroren und in `HELD_BACK_PINS` gepinnt,
+  und der Grund steht in `ci/zoo/open_findings.json` und wird bei jedem Lauf an der Datei
+  nachgemessen (`backend/tests/test_zoo_class_proof.py`). Der Eintrag kommt zurueck, wenn
+  der Owner ueber den Tabelleneintrag entschieden hat; die Liste nennt den Vorschlag (ein
+  Strukturziel `outlines` statt `names_dests`). Geaendert ist an der Tabelle nichts.
 
 ## Z07 `docx_cropped_image`: beschnittenes Bild
 
