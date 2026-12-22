@@ -29,7 +29,9 @@ read in places a manifest never goes.
 import importlib.util
 import itertools
 import json
+import re
 import shutil
+import subprocess
 import unicodedata
 import zipfile
 from collections.abc import Iterable, Mapping, Sequence
@@ -498,3 +500,384 @@ def test_the_gold_of_this_corpus_is_whole(manifest: dict[str, Any], match: Modul
             assert str(mark["category"]).strip(), match.fingerprint(str(mark["text"]))
             assert str(mark["origin"]).strip(), match.fingerprint(str(mark["text"]))
             assert int(mark["end"]) > int(mark["start"]) >= 0, match.fingerprint(str(mark["text"]))
+
+
+# -- the manifest of the big corpora that stay outside the tree (plan 04-16, task 3) ---------
+
+
+LOCAL_MANIFEST: Final = REPO_ROOT / "ci" / "corpus" / "local_manifest.json"
+TESTSET_MANIFEST: Final = REPO_ROOT / "ci" / "corpus" / "testset_manifest.json"
+SAMPLING: Final = REPO_ROOT / "ci" / "corpus" / "sampling.json"
+
+#: The closed shape of a row. Nothing else may stand in it, and that is what keeps
+#: a gold value out: there is no field it could arrive in.
+LOCAL_FIELDS: Final = frozenset(
+    {
+        "path",
+        "sha256",
+        "doc_id",
+        "part",
+        "language",
+        "format",
+        "doctype",
+        "source_id",
+        "structure_source",
+        "bytes",
+        "gold_spans",
+        "derivative_may_be_published",
+        "verbatim_share",
+        "personal_data",
+        "public",
+        "gold_counts",
+        "origin_counts",
+        "trap_counts",
+    }
+)
+#: What every single field of a row has to look like. There is no field left over
+#: that a gold value could arrive in: a name like "Can Aydin" carries a space and a
+#: capital letter, and not one of these patterns lets that through.
+LOWER_WORD: Final = r"^[a-z][a-z0-9_]*$"
+LOCAL_SHAPES: Final = {
+    "path": r"^documents/[A-Za-z0-9._-]+$",
+    "sha256": r"^[0-9a-f]{64}$",
+    "doc_id": r"^[a-z0-9]+(-[a-z0-9_]+)*$",
+    "source_id": r"^[a-z0-9]+(-[a-z0-9_]+)*$",
+    "part": LOWER_WORD,
+    "language": LOWER_WORD,
+    "format": LOWER_WORD,
+    "doctype": LOWER_WORD,
+    "structure_source": LOWER_WORD,
+    "personal_data": LOWER_WORD,
+}
+#: The three counters and the key each of them is allowed to carry.
+LOCAL_COUNTERS: Final = {"gold_counts": "CATEGORY", "origin_counts": "LOWER", "trap_counts": "LOWER"}
+#: The fields that carry a plain number or a plain flag.
+LOCAL_NUMBERS: Final = ("bytes", "gold_spans", "verbatim_share")
+LOCAL_FLAGS: Final = ("public", "derivative_may_be_published")
+#: The two fields the gate of plan 04-17 reads before a document goes to a foreign API.
+REQUIRED_FIELDS: Final = ("public", "personal_data")
+#: personal_data of a document that may never leave this machine.
+FORBIDDEN_PERSONAL_DATA: Final = "contains"
+#: What a counter of the gold may be keyed by: a category in capitals, a name origin
+#: of the stratification, a trap kind in lower case. A gold value fits none of them.
+CATEGORY_KEY: Final = r"^[A-Z][A-Z_]*$"
+TRAP_KEY: Final = r"^[a-z][a-z0-9_]*$"
+
+
+@pytest.fixture
+def local() -> dict[str, Any]:
+    held = json.loads(LOCAL_MANIFEST.read_text(encoding="utf-8"))
+    assert isinstance(held, dict)
+    return held
+
+
+@pytest.fixture
+def testset() -> dict[str, Any]:
+    held = json.loads(TESTSET_MANIFEST.read_text(encoding="utf-8"))
+    assert isinstance(held, dict)
+    return held
+
+
+@pytest.fixture
+def sampling() -> dict[str, Any]:
+    held = json.loads(SAMPLING.read_text(encoding="utf-8"))
+    assert isinstance(held, dict)
+    return held
+
+
+def missing_required(rows: Sequence[Mapping[str, Any]]) -> list[str]:
+    """Every row that does not carry both public and personal_data.
+
+    An absent field may never pass as none: that is exactly the mistake the gate
+    of plan 04-17 has to break on, so it breaks here first.
+    """
+    return sorted(
+        str(row.get("path", "<a row without a path>"))
+        for row in rows
+        if any(field not in row or row[field] is None for field in REQUIRED_FIELDS)
+    )
+
+
+def wrong_shape(rows: Sequence[Mapping[str, Any]]) -> list[str]:
+    """Every row whose field set is not exactly the closed shape."""
+    return sorted(str(row.get("path", "<a row without a path>")) for row in rows if set(row) != set(LOCAL_FIELDS))
+
+
+def textual(rows: Sequence[Mapping[str, Any]]) -> list[str]:
+    """Every field whose value does not have the shape its name promises.
+
+    This is what keeps a gold value out of the manifest, and it does it without
+    looking for a value: there is no field in a row that a free text could stand
+    in, so a smuggled name is caught by its space, its capital letter or by
+    standing in a place where only a number belongs.
+    """
+    found: list[str] = []
+    for row in rows:
+        where = str(row.get("path", "<a row without a path>"))
+        for field, value in row.items():
+            if field in LOCAL_SHAPES:
+                if not isinstance(value, str) or not re.match(LOCAL_SHAPES[field], value):
+                    found.append(f"{where}:{field}")
+            elif field in LOCAL_COUNTERS:
+                pattern = CATEGORY_KEY if LOCAL_COUNTERS[field] == "CATEGORY" else TRAP_KEY
+                if not isinstance(value, dict):
+                    found.append(f"{where}:{field}")
+                    continue
+                for key, count in value.items():
+                    if not re.match(pattern, str(key)) or not isinstance(count, int) or isinstance(count, bool):
+                        found.append(f"{where}:{field}:{key}")
+            elif field in LOCAL_FLAGS:
+                if not isinstance(value, bool):
+                    found.append(f"{where}:{field}")
+            elif field in LOCAL_NUMBERS:
+                if isinstance(value, bool) or not isinstance(value, int | float):
+                    found.append(f"{where}:{field}")
+            else:
+                found.append(f"{where}:{field}")
+    return sorted(found)
+
+
+def public_by_the_rule(row: Mapping[str, Any]) -> bool:
+    """The rule of plan 04-09, restated from its wording and not imported from the generator.
+
+    "public: true exactly when personal_data is in {none, officials_only} AND either
+    the source carries derivative_may_be_published: true or the measured verbatim
+    share out of the source (verbatim_share) equals 0." (04-09-PLAN.md, context)
+    """
+    harmless = str(row["personal_data"]) in ("none", "officials_only")
+    allowed = bool(row["derivative_may_be_published"]) or float(row["verbatim_share"]) == 0.0
+    return harmless and allowed
+
+
+def against_the_rule(rows: Sequence[Mapping[str, Any]]) -> list[str]:
+    return sorted(str(row["path"]) for row in rows if bool(row["public"]) != public_by_the_rule(row))
+
+
+def carrying_person_data(rows: Sequence[Mapping[str, Any]]) -> list[str]:
+    return sorted(str(row["path"]) for row in rows if str(row["personal_data"]) == FORBIDDEN_PERSONAL_DATA)
+
+
+def target_occupancy(sampling: Mapping[str, Any]) -> dict[str, int]:
+    """The target of every counted cell, recalculated out of sampling.json (plan 04-08).
+
+    The development part is counted by language times format times doctype, the
+    holdout only by language times format; there the doctype only balances.
+    """
+    found: dict[str, int] = {}
+    doctypes = tuple(sampling["doctypes"])
+    for part in ("development", "holdout"):
+        plan = sampling[part]
+        counted_by_doctype = "doctype" in plan["cells"]["axes"]
+        for language in sampling["languages"]:
+            per_cell = int(plan["cells"]["documents_per_cell"][language])
+            for fmt in sampling["formats"]:
+                if counted_by_doctype:
+                    for doctype in doctypes:
+                        found[f"{part}/{language}/{fmt}/{doctype}"] = per_cell
+                else:
+                    found[f"{part}/{language}/{fmt}"] = per_cell
+    return found
+
+
+def cell_of(row: Mapping[str, Any]) -> str:
+    part = str(row["part"])
+    if part == "holdout":
+        return f"{part}/{row['language']}/{row['format']}"
+    return f"{part}/{row['language']}/{row['format']}/{row['doctype']}"
+
+
+def actual_occupancy(rows: Sequence[Mapping[str, Any]]) -> dict[str, int]:
+    found: dict[str, int] = {}
+    for row in rows:
+        cell = cell_of(row)
+        found[cell] = found.get(cell, 0) + 1
+    return found
+
+
+def unexcused_cells(
+    rows: Sequence[Mapping[str, Any]], sampling: Mapping[str, Any], reasons: Mapping[str, str]
+) -> list[str]:
+    """Every cell that does not hold its target and names no measured reason.
+
+    A half filled cell is never excused, not even with a reason beside it: a half
+    cell would be a number that looks like a measurement.
+    """
+    is_now, target = actual_occupancy(rows), target_occupancy(sampling)
+    broken: list[str] = []
+    for cell in sorted(set(is_now) | set(target)):
+        held, wanted = is_now.get(cell, 0), target.get(cell, 0)
+        if held == wanted:
+            continue
+        if held == 0 and str(reasons.get(cell, "")).strip():
+            continue
+        broken.append(f"{cell}: is {held}, target {wanted}")
+    return broken
+
+
+def test_the_tables_of_this_gate_cover_every_field_of_a_row() -> None:
+    """A self-test of the gate: a field in the closed shape that no table checks would pass free."""
+    covered = set(LOCAL_SHAPES) | set(LOCAL_COUNTERS) | set(LOCAL_NUMBERS) | set(LOCAL_FLAGS)
+    assert covered == set(LOCAL_FIELDS)
+    assert set(REQUIRED_FIELDS) <= set(LOCAL_FIELDS)
+
+
+def test_the_local_manifest_names_every_document_of_the_test_set(
+    local: dict[str, Any], testset: dict[str, Any]
+) -> None:
+    rows = list(local["files"])
+    assert len(rows) == int(local["documents"]) == len(testset["files"])
+    assert {str(row["doc_id"]) for row in rows} == {str(entry["doc_id"]) for entry in testset["files"]}
+    assert int(local["bytes"]) == sum(int(row["bytes"]) for row in rows)
+    assert int(local["gold_spans"]) == sum(int(row["gold_spans"]) for row in rows)
+    assert int(local["seed"]) == int(json.loads(SAMPLING.read_text(encoding="utf-8"))["seed"])
+    assert str(local["built_on"]["first_file"]) <= str(local["built_on"]["last_file"])
+    assert set(local["tools_measured_now"]) == {"libreoffice", "tesseract"}
+    for tool, version in local["tools_measured_now"].items():
+        assert version.strip(), tool
+        assert "nicht gemessen" not in version, tool
+
+
+def tracked_documents() -> list[str]:
+    """Every document git tracks, in repository-relative form (same question as in test_ci_corpus)."""
+    return subprocess.run(
+        ["git", "ls-files", "*.docx", "*.odt", "*.pdf", "*.zip", "*.jsonl"],  # noqa: S607
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+
+
+def test_no_file_of_the_local_manifest_lies_in_the_tree(local: dict[str, Any]) -> None:
+    """The point of the whole manifest: the documents are described, never checked in."""
+    tracked = {Path(name).name for name in tracked_documents()}
+    for row in local["files"]:
+        path = Path(str(row["path"]))
+        assert not (REPO_ROOT / path).exists(), str(path)
+        assert path.name not in tracked, str(path)
+    gold = Path(str(local["gold_file"]["path"]))
+    assert not (REPO_ROOT / gold).exists()
+    assert gold.name not in {Path(name).name for name in tracked}
+
+
+def test_every_row_carries_the_two_fields_the_api_gate_reads(local: dict[str, Any]) -> None:
+    rows = list(local["files"])
+    assert missing_required(rows) == []
+    assert wrong_shape(rows) == []
+    assert carrying_person_data(rows) == []
+
+
+def test_public_follows_the_rule_of_plan_04_09(local: dict[str, Any]) -> None:
+    assert against_the_rule(list(local["files"])) == []
+
+
+def test_the_rights_of_every_row_agree_with_the_manifest_of_the_generator(
+    local: dict[str, Any], testset: dict[str, Any]
+) -> None:
+    """Two manifests that disagree about the rights of a document would be worse than one."""
+    held = {str(entry["doc_id"]): entry for entry in testset["files"]}
+    for row in local["files"]:
+        entry = held[str(row["doc_id"])]
+        for field in ("public", "personal_data", "derivative_may_be_published", "verbatim_share", "source_id"):
+            assert row[field] == entry[field], f"{row['path']}:{field}"
+        assert int(row["gold_spans"]) == int(entry["gold_spans"]), str(row["path"])
+        assert str(row["sha256"]) == str(entry["sha256"]), str(row["path"])
+        assert int(row["bytes"]) == int(entry["bytes"]), str(row["path"])
+
+
+def test_the_local_manifest_carries_no_gold_text(local: dict[str, Any]) -> None:
+    assert textual(list(local["files"])) == []
+    raw = LOCAL_MANIFEST.read_text(encoding="utf-8")
+    assert '"text"' not in raw
+    assert '"gold":' not in raw
+
+
+def test_the_occupancy_matches_the_stratification(local: dict[str, Any], sampling: dict[str, Any]) -> None:
+    rows = list(local["files"])
+    reasons = {str(cell): str(reason) for cell, reason in dict(local.get("blocked_cells") or {}).items()}
+    assert unexcused_cells(rows, sampling, reasons) == []
+    assert actual_occupancy(rows) == {
+        cell: count for cell, count in local["occupancy"].items() if isinstance(count, int)
+    }
+    # The sum of the targets minus the blocked cells is the number of documents; the
+    # arithmetic is written out so a wrong total cannot hide behind a sum of sums.
+    target = target_occupancy(sampling)
+    missing = sum(target[cell] for cell in reasons)
+    assert sum(target.values()) - missing == len(rows)
+
+
+def test_a_cell_of_the_test_set_that_is_empty_names_its_reason(local: dict[str, Any]) -> None:
+    reasons = {str(cell): str(reason) for cell, reason in dict(local.get("blocked_cells") or {}).items()}
+    assert reasons, "this test set has empty cells, and they name their reason"
+    held = actual_occupancy(list(local["files"]))
+    for cell, reason in reasons.items():
+        assert reason.strip()
+        assert held.get(cell, 0) == 0, f"{cell} carries a reason and documents at the same time"
+
+
+# -- the counter controls of the local manifest ---------------------------------------------------
+
+
+def broken_row(local: Mapping[str, Any], **changes: Any) -> list[dict[str, Any]]:
+    rows = json.loads(json.dumps(local))["files"]
+    rows[0] = {**rows[0], **changes}
+    return list(rows)
+
+
+def test_a_row_without_public_or_without_personal_data_turns_the_gate_red(local: dict[str, Any]) -> None:
+    name = str(local["files"][0]["path"])
+    for field in REQUIRED_FIELDS:
+        rows = json.loads(json.dumps(local))["files"]
+        rows[0].pop(field)
+        assert missing_required(rows) == [name], field
+        assert wrong_shape(rows) == [name], field
+    rows = broken_row(local, public=None)
+    assert missing_required(rows) == [name]
+
+
+def test_a_row_with_person_related_data_turns_the_gate_red(local: dict[str, Any]) -> None:
+    name = str(local["files"][0]["path"])
+    assert carrying_person_data(broken_row(local, personal_data=FORBIDDEN_PERSONAL_DATA)) == [name]
+    # And the rule has to catch the same row as well: contains is never public.
+    assert against_the_rule(broken_row(local, personal_data=FORBIDDEN_PERSONAL_DATA, public=True)) == [name]
+
+
+def test_a_public_flag_against_the_rule_turns_the_gate_red(local: dict[str, Any]) -> None:
+    name = str(local["files"][0]["path"])
+    assert against_the_rule(broken_row(local, public=False)) == [name]
+    # A forbidden derivative with a verbatim share above zero is not public either.
+    assert against_the_rule(broken_row(local, derivative_may_be_published=False, verbatim_share=0.2, public=True)) == [
+        name
+    ]
+    # And the rule says yes where it has to: the same row with public false is wrong again.
+    assert against_the_rule(broken_row(local, derivative_may_be_published=True, verbatim_share=0.2, public=True)) == []
+
+
+def test_a_gold_text_in_a_row_turns_the_gate_red(local: dict[str, Any]) -> None:
+    name = str(local["files"][0]["path"])
+    assert textual(broken_row(local, gold=[{"text": "Can Aydin"}])) == [f"{name}:gold"]
+    assert wrong_shape(broken_row(local, gold=[{"text": "Can Aydin"}])) == [name]
+    # A value smuggled into a counter is caught as well, key and value both.
+    assert textual(broken_row(local, gold_counts={"Can Aydin": 1})) == [f"{name}:gold_counts:Can Aydin"]
+    assert textual(broken_row(local, gold_spans="Can Aydin")) == [f"{name}:gold_spans"]
+    # And a name in a field that really carries text is caught by its own shape.
+    assert textual(broken_row(local, personal_data="Can Aydin")) == [f"{name}:personal_data"]
+    assert textual(broken_row(local, doc_id="Can Aydin")) == [f"{name}:doc_id"]
+
+
+def test_a_missing_document_turns_the_occupancy_gate_red(local: dict[str, Any], sampling: dict[str, Any]) -> None:
+    rows = json.loads(json.dumps(local))["files"]
+    dropped = rows.pop(0)
+    reasons = {str(cell): str(reason) for cell, reason in dict(local.get("blocked_cells") or {}).items()}
+    broken = unexcused_cells(rows, sampling, reasons)
+    assert broken, "a document that is gone has to show up as a cell under its target"
+    assert broken[0].startswith(cell_of(dropped))
+
+
+def test_a_half_filled_cell_is_not_excused_by_a_reason(local: dict[str, Any], sampling: dict[str, Any]) -> None:
+    """The sharp edge of the rule: a reason excuses an empty cell, never a half one."""
+    rows = json.loads(json.dumps(local))["files"]
+    dropped = rows.pop(0)
+    cell = cell_of(dropped)
+    reasons = {cell: "a reason that must not help here"}
+    assert [entry for entry in unexcused_cells(rows, sampling, reasons) if entry.startswith(cell)]

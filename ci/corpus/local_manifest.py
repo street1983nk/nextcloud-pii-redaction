@@ -1,0 +1,237 @@
+"""Das Manifest der grossen Korpora, die nur lokal liegen (Plan 04-16).
+
+usage: python -I ci/corpus/local_manifest.py [testsetdir]
+
+Der volle Testsatz (Plaene 04-09 und 04-12) liegt ausserhalb des Baums und bleibt
+dort: 380 Dokumente mit 39,5 MB sprengen jedes Budget, und ihr Goldstandard
+gehoert ohnehin nicht ins Repository. Nachvollziehbar wird er trotzdem, und zwar
+hierueber: ci/corpus/local_manifest.json nennt je Dokument seinen Pfad RELATIV zum
+lokalen Verzeichnis, sha256, Groesse, Schicht und die ZAHL der Gold-Spannen, dazu
+die beiden Pflichtfelder public und personal_data.
+
+**Die beiden Pflichtfelder sind kein Beiwerk.** Das Tor in Plan 04-17 liest genau
+public und personal_data, bevor ein Dokument an eine fremde API geht. Ein
+fehlendes Feld muss dort ein Abbruch sein und darf nie als none durchgehen, also
+steht hier je Zeile beides, und backend/tests/test_ci_corpus_budget.py laesst eine
+Zeile ohne eines der beiden rot werden.
+
+**Gemessen, nicht abgeschrieben.** sha256 und Groesse werden aus den Dateien
+selbst gelesen, nicht aus ci/corpus/testset_manifest.json uebernommen; das
+Manifest des Erzeugers dient nur als Quelle der Rechtslage und der Zaehlungen,
+und jede Abweichung zwischen beiden bricht diesen Lauf ab (exit 2). Ein Manifest,
+das Hashes abschreibt, belegt nichts ueber die Dateien auf dieser Platte.
+
+**Was NICHT darin steht:** kein Gold-Wert, kein Textstueck, keine Datei. Die
+Gold-Zaehlung je Kategorie ist eine Zahl und bleibt eine Zahl (T-04-24).
+
+**Grenze dieser Fassung, offen benannt:** das Manifest des Erzeugers haelt keine
+Werkzeugversion fest. Diese Datei misst deshalb die Versionen, die auf DIESEM
+Rechner liegen, und schreibt dazu den Tag, an dem sie gemessen wurden, sowie das
+aus den Dateien gelesene Erzeugungsdatum. Wer den Satz nachbaut, prueft beides
+gegeneinander; als Beleg, dass genau diese Versionen die Dateien geschrieben
+haben, taugt es nicht und behauptet es auch nicht.
+
+Zeilen im Lauf-Log:
+
+    LOCAL-MANIFEST-FILE path=<pfad> bytes=<n> result=<w>
+    LOCAL-MANIFEST-TOTAL documents=<n> bytes=<n> spans=<n> mismatched=<n> ms=<n>
+
+Exit 2 fuer falsche Argumente, ein fehlendes Verzeichnis, eine fehlende Datei oder
+eine Abweichung zwischen Datei und Manifest des Erzeugers. Sonst 0.
+"""
+
+import hashlib
+import json
+import os
+import sys
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Final
+
+HERE: Final = Path(__file__).resolve().parent
+TESTSET_MANIFEST: Final = HERE / "testset_manifest.json"
+SAMPLING: Final = HERE / "sampling.json"
+TARGET: Final = HERE / "local_manifest.json"
+#: Wo die Dokumente liegen; derselbe Schalter wie im Erzeuger.
+OUTDIR_ENV: Final = "PII_TESTSET_DIR"
+DOCUMENTS: Final = "documents"
+GOLD: Final = "gold.jsonl"
+CHUNK: Final = 1 << 20
+
+#: Die Felder, die je Zeile aus dem Manifest des Erzeugers uebernommen werden.
+CARRIED: Final = (
+    "doc_id",
+    "part",
+    "language",
+    "format",
+    "doctype",
+    "source_id",
+    "structure_source",
+    "derivative_may_be_published",
+    "verbatim_share",
+    "personal_data",
+    "public",
+    "gold_spans",
+    "gold_counts",
+    "origin_counts",
+    "trap_counts",
+)
+
+
+class Refused(Exception):
+    """Ein Grund, dieses Manifest nicht zu schreiben."""
+
+
+def digest_of(path: Path) -> tuple[str, int]:
+    """sha256 und Groesse einer Datei, in Stuecken gelesen und nie ganz im Speicher."""
+    running = hashlib.sha256()
+    size = 0
+    with path.open("rb") as stream:
+        while True:
+            chunk = stream.read(CHUNK)
+            if not chunk:
+                break
+            running.update(chunk)
+            size += len(chunk)
+    return (running.hexdigest(), size)
+
+
+def built_on(paths: list[Path]) -> dict[str, str]:
+    """Wann die Dateien entstanden sind, aus ihren Zeitstempeln gelesen.
+
+    Es ist der Zeitstempel der Platte und nicht die Angabe des Erzeugers: das
+    Manifest des Erzeugers haelt keines fest. Darum stehen hier die aelteste und
+    die juengste Datei, nicht ein einzelnes Datum, das genauer aussieht als es ist.
+    """
+    stamps = sorted(path.stat().st_mtime for path in paths)
+    if not stamps:
+        return {}
+    return {
+        "first_file": datetime.fromtimestamp(stamps[0], UTC).isoformat(timespec="seconds"),
+        "last_file": datetime.fromtimestamp(stamps[-1], UTC).isoformat(timespec="seconds"),
+    }
+
+
+def rows(outdir: Path, held: dict[str, Any]) -> tuple[list[dict[str, Any]], list[str]]:
+    """Je Dokument eine Zeile, gemessen; dazu jede Datei, die vom Erzeugermanifest abweicht."""
+    folder = outdir / DOCUMENTS
+    if not folder.is_dir():
+        raise Refused(f"{folder} liegt nicht; setze {OUTDIR_ENV} oder nenne das Verzeichnis als Argument")
+    made: list[dict[str, Any]] = []
+    different: list[str] = []
+    for entry in held["files"]:
+        name = str(entry["name"])
+        path = folder / name
+        if not path.is_file():
+            raise Refused(f"{name} steht im Manifest des Erzeugers, liegt aber nicht in {folder}")
+        sha256, size = digest_of(path)
+        same = sha256 == str(entry["sha256"]) and size == int(entry["bytes"])
+        if not same:
+            different.append(name)
+        print(f"LOCAL-MANIFEST-FILE path={DOCUMENTS}/{name} bytes={size} result={'ok' if same else 'differs'}")
+        row: dict[str, Any] = {"path": f"{DOCUMENTS}/{name}", "sha256": sha256, "bytes": size}
+        for field in CARRIED:
+            if field not in entry:
+                raise Refused(f"{name} traegt im Manifest des Erzeugers kein {field}")
+            row[field] = entry[field]
+        made.append(row)
+    return (made, different)
+
+
+def occupancy(made: list[dict[str, Any]]) -> dict[str, int]:
+    """Die Istbesetzung je gezaehlter Zelle, in der Schreibweise der Schichtung (04-08)."""
+    found: dict[str, int] = {}
+    for row in made:
+        part, language, fmt, doctype = row["part"], row["language"], row["format"], row["doctype"]
+        cell = f"{part}/{language}/{fmt}" if part == "holdout" else f"{part}/{language}/{fmt}/{doctype}"
+        found[cell] = found.get(cell, 0) + 1
+    return dict(sorted(found.items()))
+
+
+def write(outdir: Path, target: Path = TARGET) -> tuple[list[dict[str, Any]], list[str]]:
+    """Das Manifest schreiben und die gemessenen Zeilen zurueckgeben."""
+    held = json.loads(TESTSET_MANIFEST.read_text(encoding="utf-8"))
+    plan = json.loads(SAMPLING.read_text(encoding="utf-8"))
+    made, different = rows(outdir, held)
+    paths = [outdir / DOCUMENTS / str(entry["name"]) for entry in held["files"]]
+    gold = outdir / GOLD
+    gold_sha, gold_bytes = digest_of(gold) if gold.is_file() else ("", 0)
+    document = {
+        "about": (
+            "Der volle Testsatz der Plaene 04-09 und 04-12, der NUR LOKAL liegt (Plan 04-16). Je "
+            "Dokument stehen hier Pfad, sha256, Groesse, Schicht, Rechtslage und die ZAHL der "
+            "Gold-Spannen, nie ein Gold-Wert und nie die Datei selbst. public und personal_data "
+            "stehen je Zeile, weil das Tor von Plan 04-17 genau sie liest, bevor ein Dokument an "
+            "eine fremde API geht. Geschrieben von ci/corpus/local_manifest.py, sha256 und Groesse "
+            "aus den Dateien gemessen und nicht abgeschrieben."
+        ),
+        "plan": "04-16",
+        "outdir_env": OUTDIR_ENV,
+        "measured_on": datetime.now(UTC).date().isoformat(),
+        "built_on": built_on(paths),
+        "seed": int(plan["seed"]),
+        "tools_measured_now": tools(),
+        "tools_note": (
+            "Die Versionen sind auf diesem Rechner gemessen, nachdem der Satz gebaut war; das "
+            "Manifest des Erzeugers haelt keine fest. Sie belegen nicht, dass genau diese "
+            "Versionen die Dateien geschrieben haben."
+        ),
+        "documents": len(made),
+        "bytes": sum(int(row["bytes"]) for row in made),
+        "gold_spans": sum(int(row["gold_spans"]) for row in made),
+        "gold_file": {"path": GOLD, "sha256": gold_sha, "bytes": gold_bytes},
+        "blocked_cells": dict(sorted(dict(held.get("blocked_cells") or {}).items())),
+        "occupancy": occupancy(made),
+        "files": made,
+    }
+    temporary = target.with_name(target.name + ".tmp")
+    temporary.write_text(json.dumps(document, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
+    os.replace(temporary, target)
+    return (made, different)
+
+
+def tools() -> dict[str, str]:
+    """Die beiden fremden Werkzeuge dieses Rechners, ueber denselben Weg gemessen wie im CI-Korpus."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("build_ci_corpus", HERE / "build_ci_corpus.py")
+    if spec is None or spec.loader is None:
+        return {}
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    held = module.tools()
+    return dict(held) if isinstance(held, dict) else {}
+
+
+def main(argv: list[str]) -> int:
+    started = time.monotonic()
+    if len(argv) > 1:
+        sys.stderr.write(f"usage: python -I {Path(__file__).name} [testsetdir]\n")
+        return 2
+    named = argv[0] if argv else os.environ.get(OUTDIR_ENV, "")
+    if not named:
+        sys.stderr.write(f"weder ein Argument noch {OUTDIR_ENV}: wo liegt der Testsatz?\n")
+        return 2
+    try:
+        made, different = write(Path(named).resolve())
+    except Refused as refusal:
+        sys.stderr.write(f"abgewiesen ({refusal})\n")
+        return 2
+    except OSError as error:
+        sys.stderr.write(f"der Lauf brach ab ({type(error).__name__})\n")
+        return 2
+    print(
+        f"LOCAL-MANIFEST-TOTAL documents={len(made)} bytes={sum(int(row['bytes']) for row in made)} "
+        f"spans={sum(int(row['gold_spans']) for row in made)} mismatched={len(different)} "
+        f"ms={int((time.monotonic() - started) * 1000)}",
+        flush=True,
+    )
+    if different:
+        sys.stderr.write("diese Dateien weichen vom Manifest des Erzeugers ab:\n" + "\n".join(sorted(different)) + "\n")
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
