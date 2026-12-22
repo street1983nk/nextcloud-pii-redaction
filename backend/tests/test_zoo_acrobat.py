@@ -1,11 +1,11 @@
-"""The two classes Adobe Acrobat writes, and what holds while that round is still open (plan 04-15).
+"""The four classes Adobe Acrobat writes, frozen and proved on every run (plans 04-15 and 04-13).
 
-Z19 pdf_acrobat_sanitize and Z20 pdf_acrobat_incremental are built by hand with
-Acrobat on the Windows machine (owner decision D-04-02), after the protocol in
-ci/zoo/recipes/acrobat.md. Acrobat Pro 26.003.22210 was installed on 22.12.2026
-and measured, not taken from a report (the two checks stand in the recipe), but
-the hand round itself has not been done, so ci/zoo/manifest.acrobat.json carries
-no entry yet. The licence is a trial and ends on 29.12.2026.
+Z19 pdf_acrobat_sanitize and Z20 pdf_acrobat_incremental were built by hand with
+Acrobat on the Windows machine on 22.12.2026 (owner decision D-04-02), after the
+protocol in ci/zoo/recipes/acrobat.md. Acrobat Pro 26.003.22210 was measured, not
+taken from a report (the checks stand in the recipe). ci/zoo/manifest.acrobat.json
+carries both entries since that day, and the counter file of Z19 is pinned. The
+licence is a trial and ends on 29.12.2026, so the files cannot be made again after it.
 
 The base files both classes start from are no longer built with Word or
 LibreOffice: measured on 22.12.2026, neither writes the body text readably into
@@ -26,11 +26,12 @@ table was changed, and the file came into the tree after that. Every channel of 
 classes is asked alone below, and a control made of a handful of bytes shows that
 probe() names a mute channel itself now.
 
-This module is built so that the open round blocks nobody and hides nothing:
+This module was written while the round was still open, so that an open round blocks
+nobody and hides nothing, and it keeps that shape for the day a file is taken out again:
 
     the open cases      every case that needs an Acrobat file skips with a visible
-                        reason (pytest -rs) and never passes quietly. Plan 04-21
-                        holds that no case is still skipped at the end of the phase.
+                        reason (pytest -rs) and never passes quietly. Since
+                        22.12.2026 all four classes are delivered and none skips.
     the protocol        the recipe accounts for both class keys, names the limit of
                         each open one, names the gate that keeps it visible, and
                         names the pin the counter file will need. A test holds those
@@ -44,9 +45,9 @@ This module is built so that the open round blocks nobody and hides nothing:
                         /XRefStm. The proof of Z20 is the value in the FIRST revision,
                         and both directions of that are measured here.
 
-A second plan is in the way of one case: ci/eval/e2_scan.py comes from plan 04-13,
-which has not delivered it. The verdict of the measuring side can therefore not be
-held yet, and the skip of that case names both reasons instead of one.
+One case waited for a second plan: ci/eval/e2_scan.py, the measuring side, came from
+plan 04-13 on 22.12.2026. The case runs since; its skip still names both reasons it
+could have, for the day one of them returns.
 
 The markers carry the canary, so an assert that printed one would put it into a
 public job log (T-04-04). Every assert names a marker through fingerprint() only,

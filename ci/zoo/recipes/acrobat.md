@@ -22,12 +22,12 @@ Klasse mit dem Werkzeug entsteht, das Behoerden tatsaechlich einsetzen."):
 
 | Klasse | Schluessel | Stand | Was die Datei belegt |
 |---|---|---|---|
-| Z05 | `pdf_signature` | eingefroren am 22.12.2026 | Name und Grund der Unterschrift tragen den Wert, und die zweite Unterschrift haengt eine Revision an |
+| Z05 | `pdf_signature` | eingefroren am 22.12.2026 | Name und Grund der Unterschrift tragen den Wert, und die **zweite** Unterschrift haengt eine Revision an. Der Titel der Klasse in der Klassentabelle ("die Signatur haengt eine zweite Revision an") ist unveraendert und gilt nach Befund 1 nur fuer eine bereits signierte Datei: die erste Unterschrift haengt nichts an |
 | P2 | `pdf_incremental` | eingefroren am 22.12.2026, nach einem Tag offen | Positivkontrolle inkrementelles Speichern: der alte Stand steht gepackt in der ersten Revision |
 
 Ihre Abschnitte stehen hinter Z20, ihre Befunde hinter den drei Befunden der ersten Runde.
 
-## Stand dieser Runde: Acrobat ist da, die Handarbeit fehlt
+## Stand: beide Handrunden sind am 22.12.2026 gelaufen
 
 Am 22.12.2026 hat der Owner Acrobat Pro beschafft und installiert. Gemessen, nicht aus
 seiner Meldung uebernommen:
@@ -38,10 +38,13 @@ seiner Meldung uebernommen:
 | Dateiversion dieser Datei | `26.3.22210.0` |
 | `winget list --id Adobe.Acrobat.Pro` | `Adobe Acrobat (64-bit)`, `26.003.22210` |
 
-Die Lizenz ist ein Probe-Abo und laeuft **bis zum 29.12.2026**. Die Handarbeit muss
-also in dieser Woche liegen; danach fehlt das Werkzeug wieder.
+Die Lizenz ist ein Probe-Abo und laeuft **bis zum 29.12.2026**. Danach fehlt das Werkzeug
+wieder: keine der eingefrorenen Dateien laesst sich dann noch einmal herstellen, und eine
+Klasse, die bis dahin nicht vorliegt, bleibt offen.
 
-Die Handarbeit ist am 22.12.2026 gelaufen. Ergebnis beider Klassen, gemessen:
+Die Handarbeit der ersten Runde (Z19 und Z20) ist am 22.12.2026 gelaufen, die der
+Signaturrunde (Z05 und P2) am selben Tag; deren Zahlen stehen in ihren eigenen Abschnitten
+weiter unten. Ergebnis der ersten Runde, gemessen:
 
 | Datei | Byte | Revisionen | Kanaele | Verfasser |
 |---|---|---|---|---|
@@ -57,16 +60,17 @@ Acrobat raeumt an dieser Stelle also vollstaendig auf. Die Luecke von Acrobat li
 nicht im Bereinigen, sondern davor: im Speichern mit gesetzter, nicht angewendeter
 Markierung, und im inkrementellen Speichern.
 
-**Kein Nachbau.** Wird Acrobat nicht beschafft, werden
-diese beiden Klassen nicht mit einem freien Werkzeug nachgebaut und als "Acrobat"
-gefuehrt; sie bleiben dann offen und gehen als Befund in das Register von Plan 04-21
+**Kein Nachbau.** Keine dieser Klassen wird mit einem freien Werkzeug nachgebaut und als
+"Acrobat" gefuehrt, auch dann nicht, wenn eine Datei verloren geht und die Lizenz
+abgelaufen ist; sie waere dann offen und ginge als Befund in das Register von Plan 04-21
 (T-04-41). Eine falsche Herkunftsangabe waere schlimmer als eine fehlende Datei: sie
 wuerde eine Eigenschaft belegen, die niemand mehr nachpruefen kann.
 
-Solange die Runde offen ist, traegt `ci/zoo/manifest.acrobat.json` keinen Eintrag und
-`backend/tests/test_zoo_acrobat.py` ueberspringt jeden Fall dieser beiden Klassen mit
-einem sichtbaren Grund (`pytest -rs`). Das Vollstaendigkeitstor in Plan 04-21 nennt
-sie dann als offen; niemand wartet auf sie.
+`ci/zoo/manifest.acrobat.json` traegt seit dem 22.12.2026 alle vier Eintraege, und
+`backend/tests/test_zoo_acrobat.py` ueberspringt keinen Fall mehr. Der Test ist so gebaut
+geblieben, wie er fuer die offene Runde geschrieben wurde: fehlt ein Eintrag wieder,
+ueberspringt jeder Fall dieser Klasse mit einem sichtbaren Grund (`pytest -rs`) und besteht
+nie still.
 
 ## Warum Version, Build, Betriebssystem und Datum zu jeder Datei gehoeren
 
@@ -84,7 +88,7 @@ nicht danach aus dem Gedaechtnis:
 |---|---|---|
 | Werkzeug | Adobe Acrobat Pro, Version `26.003.22210`, Dateiversion `26.3.22210.0` | am 22.12.2026 aus `Acrobat.exe` und `winget list` gelesen |
 | Betriebssystem | Windows 11 Pro 10.0.26200 | Einstellungen > System > Info |
-| Datum | _Tag der Handarbeit, noch offen_ | Tag der Runde, Format `JJJJ-MM-TT` |
+| Datum | `2026-12-22`, beide Runden | Tag der Runde, Format `JJJJ-MM-TT` |
 | Erzeuger | Handgriffe nach diesem Rezept | dieses Rezept, Abschnitte Z19 und Z20 |
 
 Die Version steht hier aus der Datei und nicht aus dem Menue, weil sie damit
