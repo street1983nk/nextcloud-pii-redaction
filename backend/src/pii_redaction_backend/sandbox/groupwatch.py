@@ -19,7 +19,9 @@ watcher. group_size answers None where /proc cannot be listed or the entry of
 the group leader cannot be read, and the watch treats that like a group over
 the limit, as resources/memory_guard.py treats a headroom it cannot read
 (fail safe: "a headroom that cannot be read admits nothing"). The honest count
-0 (the leader is gone, FileNotFoundError) is not a loss of sight.
+0 is not a loss of sight: the leader is gone, and the kernel says that in two
+ways and no third, ENOENT and ESRCH (LEADER_GONE). Every other error at the
+entry of the leader stays a loss of sight.
 
 What the watcher does not do, each one a limit and not an effect:
 
@@ -85,6 +87,24 @@ GROUP_LIMIT: Final = 64
 # 48971066288 before the threshold was moved off that window.
 POLL_S: Final = 0.25
 
+# LEADER_GONE: the two errors with which the kernel says that the group leader
+# is no longer there, and no error besides them. Read off fs/proc/base.c
+# (v6.8 and v6.12, the same text):
+# - ENOENT, FileNotFoundError: the entry is opened after the leader was
+#   collected. proc_pid_lookup and proc_pident_lookup start with
+#   "ERR_PTR(-ENOENT)" and leave with it where they find no task.
+# - ESRCH, ProcessLookupError: the entry was opened while the leader was
+#   there and is read after the leader was collected. proc_single_show, the
+#   read of stat: "task = get_pid_task(pid, PIDTYPE_PID); if (!task) return
+#   -ESRCH;". proc_pid_permission gives the same answer to an open that walks
+#   through /proc/<pid> in that moment.
+# A leader that has ended and is not yet collected (a zombie) answers neither:
+# its task stays attached to its pid until release_task (kernel/exit.c,
+# __unhash_process: "detach_pid(p, PIDTYPE_PID)"), so its entry is read like
+# that of a living process. EACCES and EPERM (hidepid), EIO, EMFILE, ENFILE and
+# ENOMEM say nothing about the leader; they are the loss of sight.
+LEADER_GONE: Final = (FileNotFoundError, ProcessLookupError)
+
 # What the watch gives back when it stepped in; None means it never did.
 OVER_LIMIT: Final = "over_limit"
 NOT_OBSERVABLE: Final = "not_observable"
@@ -107,8 +127,26 @@ def group_size(pgid: int, *, limit: int, proc: Path = PROC, read: Callable[[Path
     """How many processes are in the group pgid, at most limit + 1; None once the sight is lost.
 
     None is the loss of sight: /proc cannot be listed, or the entry of the
-    group leader answers with anything but FileNotFoundError. A leader that is
-    gone (FileNotFoundError) is the count 0, because the child has ended.
+    group leader answers with an error that does not say "gone". A leader that
+    is gone (LEADER_GONE: ENOENT at the open, ESRCH at the read) is the count
+    0, because the child has ended. ESRCH was missing here until quick
+    261222-owa: a child that the server collected between the open and the
+    read of its entry was taken for a loss of sight, its group was killed and
+    its job failed although the child had ended with 0 (sandbox runs
+    50503541045, 50609170253 and 51004526138).
+
+    Why 0, and no further count, where the leader is gone and descendants of
+    its group may still live: the leader is a child of this server, so its
+    entry only disappears once the server itself has collected it, and from
+    that moment run_child holds the exit status. What run_child does next is
+    its finally block: it cancels this watch and calls reap_group, which kills
+    and collects whatever is left of the group, on every way out. The pgid
+    stays good for that kill as long as one member lives, because the kernel
+    frees a pid only once no task uses it in any role (__change_pid in
+    kernel/pid.c). A further count could not end the rest any sooner: the kill
+    of the watch runs on the same event loop as that finally block. So 0 here
+    says "the child has ended and the reaper has the group", not "the group is
+    empty".
 
     The count stops as soon as limit + 1 members are found, so a flood of a
     thousand processes costs no more than a group of sixty five. An entry that
@@ -122,7 +160,7 @@ def group_size(pgid: int, *, limit: int, proc: Path = PROC, read: Callable[[Path
         return 0
     try:
         read(proc / str(pgid) / "stat")
-    except FileNotFoundError:
+    except LEADER_GONE:
         return 0
     except OSError:
         return None
