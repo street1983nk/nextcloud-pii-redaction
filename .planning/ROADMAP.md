@@ -252,7 +252,7 @@ Plans:
 - [x] 04-12-PLAN.md: Englischer und franzoesischer Teil des Testsatzes (D-04-04)
 - [ ] 04-13-PLAN.md: Erfolgskriterium 2: die beiden Positivkontrollen des Spikes (Checkpoint) (TEILWEISE: Messseite E2 fertig, Task 1 und 2 warten auf Acrobat)
 - [x] 04-14-PLAN.md: MRC-Klasse ersatzweise pruefbar machen (kein Scanner, AR-04-01)
-- [ ] 04-15-PLAN.md: Leckklassen aus Acrobat, dem Werkzeug der Behoerden (Checkpoint) (ANGEHALTEN: Acrobat noch nicht installiert, Z19 und Z20 offen)
+- [x] 04-15-PLAN.md: Leckklassen aus Acrobat, dem Werkzeug der Behoerden (Checkpoint) (Handrunde am 22.12.2026 gelaufen, Z19 und Z20 eingefroren, drei Befunde fuer Phase 5)
 - [x] 04-16-PLAN.md: Erfolgskriterium 4: kleines Korpus im Repo, grosse nur lokal
 - [x] 04-17-PLAN.md: Fremdmodell-Lauf bauen und trocken belegen
 - [ ] 04-18-PLAN.md: Erster Push der Phase und Containerbelege auf beiden Architekturen (Checkpoint)

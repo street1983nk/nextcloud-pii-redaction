@@ -321,15 +321,32 @@ def test_the_recipe_says_that_no_free_tool_stands_in_for_acrobat() -> None:
     assert "T-04-41" in text
 
 
-def test_neither_the_recipe_nor_the_fragment_carries_a_marker_in_the_clear() -> None:
-    every = [value for item in classes().values() for value in item["markers"].values()]
-    texts = {RECIPE.name: RECIPE.read_text(encoding="utf-8"), FRAGMENT.name: FRAGMENT.read_text(encoding="utf-8")}
+def test_the_recipe_carries_no_marker_in_the_clear_while_the_fragment_has_to() -> None:
+    """Two files, two rules, and the difference is not an oversight.
 
-    leaking = sorted({fingerprint(value) for value in every for text in texts.values() if value in text})
+    The recipe is prose: a human reads it, a reviewer quotes it, and a marker in it
+    would travel into places nobody controls (T-04-04). The fragment is a table: it
+    repeats the markers of its classes because ci/zoo/check_manifest.py compares them
+    value by value against ci/zoo/classes.json, and a fragment without them would be
+    refused there. manifest.stage_b.json carries them for the same reason.
+
+    Until the round of 22.12.2026 this case asked both files for an empty answer, and
+    it passed because the fragment was empty. That was no proof of a rule, it was the
+    absence of content, so the case is split here and each half says what it holds.
+    """
+    every = [value for item in classes().values() for value in item["markers"].values()]
+    mine = [value for key in PLAN_KEYS for value in classes()[key]["markers"].values()]
+
+    leaking = sorted({fingerprint(value) for value in every if value in RECIPE.read_text(encoding="utf-8")})
+    fragment_text = FRAGMENT.read_text(encoding="utf-8")
+    carried = sorted({fingerprint(value) for value in mine if value in fragment_text})
+    stranger = sorted({fingerprint(value) for value in every if value not in mine and value in fragment_text})
     # Positive control of the search: the table itself carries every one of them.
     table = sorted({fingerprint(value) for value in every if value in (ZOO / "classes.json").read_text("utf-8")})
 
     assert leaking == []
+    assert carried == sorted({fingerprint(value) for value in mine}) if entries() else carried == []
+    assert stranger == []
     assert len(table) == len(set(every))
 
 

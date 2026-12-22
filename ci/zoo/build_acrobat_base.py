@@ -47,11 +47,34 @@ from typing import Final
 HERE: Final = Path(__file__).resolve().parent
 CLASSES: Final = HERE / "classes.json"
 
-# The slot each class puts into the drawn text, and the name of the base file.
+# The slot each class puts into the drawn text, the name of the base file, and how many
+# annex pages it carries behind the two pages of the file note.
+#
+# Why the two bases differ in length, measured on 22.12.2026 and not assumed. Acrobat
+# writes a save in one of two ways, and it chooses by file size:
+#
+#   6136 bytes    Ctrl+S rewrites the whole file   1 revision, nothing in front of it
+#   347130 bytes  Ctrl+S appends the change        2 revisions, the first one is the
+#                                                  complete original document
+#
+# Z20 is made of exactly that append, so its base has to be large enough for Acrobat to
+# choose it. The run with 6 KB was repeated with the web optimisation of the save
+# settings turned off and came out the same, so the setting is not what decides it.
+#
+# This is a finding beyond this plan: the leak class every authority knows, the stale
+# revision still sitting in the file, does not appear at all below some file size. A
+# test corpus of small files would have shown an Acrobat that looks harmless. Real case
+# files are never that small.
+#
+# Z19 needs no append, so its base stays short and readable.
 ROUND: Final = (
-    ("pdf_acrobat_sanitize", "marked_text", "acrobat_base_sanitize.pdf"),
-    ("pdf_acrobat_incremental", "old_revision", "acrobat_base_incremental.pdf"),
+    ("pdf_acrobat_sanitize", "marked_text", "acrobat_base_sanitize.pdf", 0),
+    ("pdf_acrobat_incremental", "old_revision", "acrobat_base_incremental.pdf", 120),
 )
+# Lines per annex page, and the page count the large base reaches with them. Both stand
+# here so the test can hold the size that was measured to work.
+ANNEX_LINES: Final = 28
+LARGE_ENOUGH: Final = 300_000
 
 # The base-14 fonts, referenced and never embedded. Their names are the reason the drawn text
 # stays readable in the content stream, and that is the whole point of the raw channel.
@@ -81,24 +104,64 @@ def vermerk(value: str) -> tuple[Line, ...]:
         ("F1", 11, "Postfach 10 20 30"),
         ("F1", 11, "20001 Hamburg"),
         ("", 0, ""),
-        ("F1", 9, "Aktenzeichen 04-15-ZOO           Bearbeitung Fachbereich 3           Blatt 1 von 2"),
+        (
+            "F1",
+            9,
+            "Aktenzeichen 04-15-ZOO           Bearbeitung Fachbereich 3           Blatt 1 von 2",
+        ),
         ("", 0, ""),
-        ("F2", 12, "Betreff: Akteneinsicht, Herausgabe in Kopie, Prüfung auf personenbezogene Daten"),
+        (
+            "F2",
+            12,
+            "Betreff: Akteneinsicht, Herausgabe in Kopie, Prüfung auf personenbezogene Daten",
+        ),
         ("", 0, ""),
         ("F1", 11, "Sehr geehrte Damen und Herren,"),
         ("", 0, ""),
-        ("F1", 11, "zu Ihrem Antrag auf Akteneinsicht teilen wir Ihnen mit, dass die Unterlagen des"),
-        ("F1", 11, "Vorgangs geprüft und in Kopie herausgegeben werden. Die Prüfung auf"),
-        ("F1", 11, "personenbezogene Daten ist abgeschlossen; die betroffenen Stellen sind in der"),
+        (
+            "F1",
+            11,
+            "zu Ihrem Antrag auf Akteneinsicht teilen wir Ihnen mit, dass die Unterlagen des",
+        ),
+        (
+            "F1",
+            11,
+            "Vorgangs geprüft und in Kopie herausgegeben werden. Die Prüfung auf",
+        ),
+        (
+            "F1",
+            11,
+            "personenbezogene Daten ist abgeschlossen; die betroffenen Stellen sind in der",
+        ),
         ("F1", 11, "Herausgabefassung unkenntlich gemacht."),
         ("", 0, ""),
-        ("F1", 11, f"Die betroffene Angabe lautet {value} und steht in diesem Absatz im"),
-        ("F1", 11, "sichtbaren Flächentext der Seite, nicht in einer Anmerkung und nicht in den"),
-        ("F1", 11, "Metadaten. Sie ist der einzige Wert dieses Dokuments, der geschützt gehört."),
+        (
+            "F1",
+            11,
+            f"Die betroffene Angabe lautet {value} und steht in diesem Absatz im",
+        ),
+        (
+            "F1",
+            11,
+            "sichtbaren Flächentext der Seite, nicht in einer Anmerkung und nicht in den",
+        ),
+        (
+            "F1",
+            11,
+            "Metadaten. Sie ist der einzige Wert dieses Dokuments, der geschützt gehört.",
+        ),
         ("", 0, ""),
-        ("F1", 11, "Die Rechtsgrundlage der Unkenntlichmachung ergibt sich aus Paragraph 5 des"),
+        (
+            "F1",
+            11,
+            "Die Rechtsgrundlage der Unkenntlichmachung ergibt sich aus Paragraph 5 des",
+        ),
         ("F1", 11, "Informationsfreiheitsgesetzes in Verbindung mit Artikel 6 der"),
-        ("F1", 11, "Datenschutz-Grundverordnung. Gegen diesen Bescheid kann innerhalb eines Monats"),
+        (
+            "F1",
+            11,
+            "Datenschutz-Grundverordnung. Gegen diesen Bescheid kann innerhalb eines Monats",
+        ),
         ("F1", 11, "nach Bekanntgabe Widerspruch erhoben werden."),
         ("", 0, ""),
         ("F1", 11, "Mit freundlichen Grüßen"),
@@ -110,18 +173,67 @@ def vermerk(value: str) -> tuple[Line, ...]:
     second = (
         ("F2", 12, "Anlage 1: Übersicht der geprüften Unterlagen"),
         ("", 0, ""),
-        ("F1", 10, "Lfd. Nr.     Unterlage                                   Blätter      Ergebnis"),
-        ("F1", 10, "1            Antrag vom 3. November                      2            herausgegeben"),
-        ("F1", 10, "2            Stellungnahme des Fachbereichs              4            teilweise"),
-        ("F1", 10, "3            Interner Vermerk zur Rechtslage             1            teilweise"),
-        ("F1", 10, "4            Schriftwechsel mit der Fachbehörde          7            herausgegeben"),
+        (
+            "F1",
+            10,
+            "Lfd. Nr.     Unterlage                                   Blätter      Ergebnis",
+        ),
+        (
+            "F1",
+            10,
+            "1            Antrag vom 3. November                      2            herausgegeben",
+        ),
+        (
+            "F1",
+            10,
+            "2            Stellungnahme des Fachbereichs              4            teilweise",
+        ),
+        (
+            "F1",
+            10,
+            "3            Interner Vermerk zur Rechtslage             1            teilweise",
+        ),
+        (
+            "F1",
+            10,
+            "4            Schriftwechsel mit der Fachbehörde          7            herausgegeben",
+        ),
         ("", 0, ""),
-        ("F1", 11, "Die Spalte Ergebnis nennt nur den Umfang der Herausgabe. Welche Stellen"),
-        ("F1", 11, "unkenntlich gemacht wurden, ergibt sich aus der Herausgabefassung selbst."),
+        (
+            "F1",
+            11,
+            "Die Spalte Ergebnis nennt nur den Umfang der Herausgabe. Welche Stellen",
+        ),
+        (
+            "F1",
+            11,
+            "unkenntlich gemacht wurden, ergibt sich aus der Herausgabefassung selbst.",
+        ),
         ("", 0, ""),
         ("F1", 9, "Aktenzeichen 04-15-ZOO           Blatt 2 von 2"),
     )
     return first, second
+
+
+def annex(start: int) -> Line:
+    """One annex page: the running list a real file note carries behind it.
+
+    The numbering runs on across the pages instead of repeating, so the pages differ
+    from one another and the document reads like a list, not like a copy.
+    """
+    head = (
+        ("F2", 11, f"Anlage 2, Fortsetzung ab laufender Nummer {start}"),
+        ("", 0, ""),
+    )
+    rows = tuple(
+        (
+            "F1",
+            10,
+            f"{number:5d}    Vorgang {number:05d}    geprüft    ohne personenbezogene Angabe",
+        )
+        for number in range(start, start + ANNEX_LINES)
+    )
+    return head + rows
 
 
 def escape(text: str) -> str:
@@ -198,15 +310,25 @@ def main(argv: list[str]) -> int:
         print(f"not a directory: {target}", file=sys.stderr)
         return 2
     if target.resolve() == HERE or HERE in target.resolve().parents:
-        print("the base files stay outside the repository (recipe acrobat.md)", file=sys.stderr)
+        print(
+            "the base files stay outside the repository (recipe acrobat.md)",
+            file=sys.stderr,
+        )
         return 2
     table = json.loads(CLASSES.read_text(encoding="utf-8"))
     entries = {entry["key"]: entry for entry in table["entries"]}
-    for key, slot, name in ROUND:
+    for key, slot, name, annex_pages in ROUND:
         value = entries[key]["markers"][slot]
-        blob = document(vermerk(value))
+        pages = vermerk(value) + tuple(annex(1 + number * ANNEX_LINES) for number in range(annex_pages))
+        blob = document(pages)
+        if annex_pages and len(blob) < LARGE_ENOUGH:
+            print(
+                f"{name}: only {len(blob)} bytes, too small for Acrobat to append",
+                file=sys.stderr,
+            )
+            return 1
         (target / name).write_bytes(blob)
-        print(f"{name}: {len(blob)} bytes, slot {slot} of {key}")
+        print(f"{name}: {len(blob)} bytes, {len(pages)} pages, slot {slot} of {key}")
     return 0
 
 

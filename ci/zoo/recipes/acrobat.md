@@ -28,9 +28,23 @@ seiner Meldung uebernommen:
 Die Lizenz ist ein Probe-Abo und laeuft **bis zum 29.12.2026**. Die Handarbeit muss
 also in dieser Woche liegen; danach fehlt das Werkzeug wieder.
 
-Damit ist nur noch die Handarbeit offen. Die Runde gilt erst als gelaufen, wenn die
-Dateien liegen, ihr sha256 im Manifest steht und `backend/tests/test_zoo_acrobat.py`
-nichts mehr ueberspringt. **Kein Nachbau.** Wird Acrobat nicht beschafft, werden
+Die Handarbeit ist am 22.12.2026 gelaufen. Ergebnis beider Klassen, gemessen:
+
+| Datei | Byte | Revisionen | Kanaele | Verfasser |
+|---|---|---|---|---|
+| `files/pdf_acrobat_sanitize.pdf` | 8099 | 2 | beide finden den Wert | Sachbearbeitung Fachbereich 3 |
+| `files/acrobat_sanitized.pdf` | 4221 | 2 | **keiner findet etwas** | keiner |
+| `files/pdf_acrobat_incremental.pdf` | 352259 | 2 | beide finden den Wert, `pdf_revisions` in der ERSTEN Revision (347808 Byte) | Sachbearbeitung Fachbereich 3 |
+
+**Was Acrobats Bereinigung entfernt, jetzt gemessen statt vermutet.** Dieselbe Datei
+vor und nach `Schwaerzungen anwenden` plus `Dokument bereinigen`: 8099 Byte werden
+4221, 16 Objekte werden 13, die Redaktionsannotation verschwindet mitsamt `/Annots`,
+und weder der Rohstromkanal noch die zwei Leseengines finden den Wert noch irgendwo.
+Acrobat raeumt an dieser Stelle also vollstaendig auf. Die Luecke von Acrobat liegt
+nicht im Bereinigen, sondern davor: im Speichern mit gesetzter, nicht angewendeter
+Markierung, und im inkrementellen Speichern.
+
+**Kein Nachbau.** Wird Acrobat nicht beschafft, werden
 diese beiden Klassen nicht mit einem freien Werkzeug nachgebaut und als "Acrobat"
 gefuehrt; sie bleiben dann offen und gehen als Befund in das Register von Plan 04-21
 (T-04-41). Eine falsche Herkunftsangabe waere schlimmer als eine fehlende Datei: sie
@@ -314,6 +328,50 @@ entfernt und was er stehen laesst, ist auf diesem Rechner nicht gemessen und ste
 deshalb nicht. Ein Satz dazu entsteht aus Schritt 5 von Z19, aus gezaehlten Objekten,
 Stroemen und Revisionen vor und nach dem Bereinigen, und nicht aus der Dokumentation von
 Adobe. Bis dahin ist diese Zeile leer, und sie bleibt lieber leer als falsch gefuellt.
+
+## Drei Befunde der Runde, die keiner von uns vorher kannte
+
+**1. Acrobat schreibt den Bearbeiternamen in jede Annotation.** Die erste Fassung von
+Z19 trug `/T(Khaled Cherif)`, den Klarnamen des Owners, in der Redaktionsannotation.
+Weder in den XMP-Metadaten noch sonstwo, aber dort. Fuer eine Behoerde heisst das: Wer
+eine Datei mit Schwaerzungsmarkierungen oder Kommentaren herausgibt, verraet damit,
+welcher Sachbearbeiter sie bearbeitet hat, auch wenn der Inhalt sauber ist. Die
+Voreinstellung unter `Identitaet` half nicht, weil Acrobat den Namen aus dem
+angemeldeten Konto nimmt und eine geaenderte Einstellung ohnehin nur auf neue
+Anmerkungen wirkt; geaendert wurde er an der Annotation selbst, ueber
+`Eigenschaften > Allgemein > Verfasser`. Beide eingefrorenen Dateien tragen jetzt
+ausschliesslich `Sachbearbeitung Fachbereich 3`, ueber alle Revisionen geprueft.
+
+**Pflicht fuer Phase 5:** Der Pruefer muss Annotationsfelder als eigene Quelle
+personenbezogener Daten behandeln, nicht nur Seitentext, Metadaten und Altrevisionen.
+
+**2. Die Klasse Z20 entsteht erst ab einer gewissen Dateigroesse.** Acrobat waehlt
+zwischen vollstaendigem Neuschrieb und Anhaengen nach der Groesse der Datei:
+
+| Datei beim Speichern mit Strg+S | Ergebnis |
+|---|---|
+| 6136 Byte | vollstaendig neu geschrieben, 1 Revision |
+| 347130 Byte | angehaengt, 2 Revisionen, erste Revision ist das komplette Original |
+
+Der Lauf mit 6 KB wurde mit abgeschalteter Option `"Speichern unter" optimiert fuer
+schnelle Webanzeige` wiederholt und kam genauso heraus; die Einstellung entscheidet es
+also nicht. Die Schwelle selbst ist nicht gemessen, sie liegt zwischen diesen beiden
+Groessen, und sie einzugrenzen kostete je Versuch eine Handrunde. Deshalb traegt die
+Ausgangsdatei von Z20 122 Seiten, die von Z19 zwei.
+
+**Das ist der wichtigste Befund der Runde.** Ein Testkorpus aus kleinen Dateien haette
+ein Acrobat gezeigt, das harmlos aussieht. Die bekannteste Behoerden-Leckklasse
+ueberhaupt, die stehengebliebene Altrevision, waere nie aufgetreten. Echte Akten sind
+nie so klein.
+
+**3. Acrobat warnt, und die Warnung reicht nicht.** Beim Ueberdecken mit einem
+schwarzen Rechteck zeigt Acrobat einen Hinweis, dass ein farbiger Balken den Inhalt
+nicht loescht, und bietet `Jetzt schwaerzen` an. Der Hinweis laesst sich mit
+`Nicht mehr anzeigen` dauerhaft abschalten. Ausserdem steht in den Voreinstellungen
+unter `Ausgeblendete Informationen` die Option `Ueberlappende Inhalte beim Bereinigen
+eines Dokuments nicht entfernen`, die ausgeblendete Informationen ausdruecklich stehen
+laesst. Unsere App soll an dieser Stelle nicht warnen, sondern nachmessen: ein Hinweis,
+den man wegklicken kann, ist keine Zusicherung.
 
 ## Was nach der Runde zu tun ist
 

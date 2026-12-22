@@ -64,9 +64,14 @@ THIS_FILE = Path(__file__)
 BUILDER = REPO_ROOT / "ci" / "zoo" / "build_acrobat_base.py"
 CLASSES_JSON = REPO_ROOT / "ci" / "zoo" / "classes.json"
 
-# The two classes of plan 04-15 and the slot each of them puts into the drawn text.
-ROUND = (("pdf_acrobat_sanitize", "marked_text"), ("pdf_acrobat_incremental", "old_revision"))
+# The two classes of plan 04-15, the slot each puts into the drawn text, and the page
+# count of its base. The second one is long on purpose: measured on 22.12.2026, Acrobat
+# rewrites a 6 KB file whole on Ctrl+S (1 revision) and appends to a 347 KB one (2
+# revisions, the first being the complete original). Z20 is made of that append, so its
+# base has to be above whatever size makes Acrobat choose it.
+ROUND = (("pdf_acrobat_sanitize", "marked_text", 2), ("pdf_acrobat_incremental", "old_revision", 122))
 BASE_FILES = ("acrobat_base_sanitize.pdf", "acrobat_base_incremental.pdf")
+PAGES: dict[str, int] = dict(zip(BASE_FILES, (item[2] for item in ROUND), strict=True))
 
 # The page and the text frame of the base document, in PDF points.
 PAGE_WIDTH = 595
@@ -202,9 +207,9 @@ def test_the_generator_refuses_to_write_into_the_repository(tmp_path: Path) -> N
 # -- the two channels of the two classes ------------------------------------------------------
 
 
-@pytest.mark.parametrize(("key", "slot"), ROUND)
+@pytest.mark.parametrize(("key", "slot", "pages"), ROUND)
 def test_every_channel_of_the_class_finds_its_value_in_its_own_base(
-    key: str, slot: str, bases: dict[str, bytes], tmp_path: Path
+    key: str, slot: str, pages: int, bases: dict[str, bytes], tmp_path: Path
 ) -> None:
     """The raw channel is the one the recipe could not satisfy with LibreOffice."""
     name = dict(zip((item[0] for item in ROUND), BASE_FILES, strict=True))[key]
@@ -217,7 +222,7 @@ def test_every_channel_of_the_class_finds_its_value_in_its_own_base(
 
 
 def test_the_marked_class_is_also_found_by_the_two_reading_engines(bases: dict[str, bytes]) -> None:
-    key, slot = ROUND[0]
+    key, slot = ROUND[0][0], ROUND[0][1]
     entry = classes()[key]
 
     text = proof().pdf_text_two({"kind": "pdf_text_two"}, bases[BASE_FILES[0]], entry["markers"])
@@ -241,9 +246,9 @@ def test_the_revision_channel_steps_aside_on_the_base_of_the_incremental_class(
     assert [one for one in result.refused if "second revision" in one] != []
 
 
-@pytest.mark.parametrize(("key", "slot"), ROUND)
+@pytest.mark.parametrize(("key", "slot", "pages"), ROUND)
 def test_no_base_carries_the_marker_of_the_other_class(
-    key: str, slot: str, bases: dict[str, bytes], tmp_path: Path
+    key: str, slot: str, pages: int, bases: dict[str, bytes], tmp_path: Path
 ) -> None:
     """Each file carries one value, so a hit can never come from the neighbour of the round."""
     other = dict(zip(BASE_FILES, reversed(BASE_FILES), strict=True))[
@@ -257,7 +262,7 @@ def test_no_base_carries_the_marker_of_the_other_class(
 
 def test_the_search_still_answers_when_the_value_is_taken_out(bases: dict[str, bytes]) -> None:
     """An empty result from an empty file is no counter check (owner rule, no happy path)."""
-    key, slot = ROUND[0]
+    key, slot = ROUND[0][0], ROUND[0][1]
     value = value_of(key, slot)
     blank = bases[BASE_FILES[0]].replace(value.encode("ascii"), SENTINEL.ljust(len(value), "X").encode("ascii"))
 
@@ -273,17 +278,39 @@ def test_the_search_still_answers_when_the_value_is_taken_out(bases: dict[str, b
 
 
 @pytest.mark.parametrize("name", BASE_FILES)
-def test_the_document_has_two_pages_and_no_document_information(
+def test_the_document_has_its_pages_and_no_document_information(
     name: str, bases: dict[str, bytes], tmp_path: Path
 ) -> None:
     """The value stands in the drawn text and nowhere else: no Info, no XMP, no annotation."""
     path = tmp_path / name
     reader = PdfReader(str(path))
 
-    assert len(reader.pages) == 2
+    assert len(reader.pages) == PAGES[name]
     assert reader.metadata in (None, {}), "a base with document information would carry the value twice"
     assert reader.xmp_metadata is None
     assert b"/Annots" not in bases[name], "an annotation is what Acrobat adds, not what the base brings"
+
+
+def test_the_base_of_the_incremental_class_is_large_enough_for_acrobat_to_append(
+    bases: dict[str, bytes],
+) -> None:
+    """Measured 22.12.2026, and the reason this base is 122 pages instead of two.
+
+    Acrobat chooses between two kinds of save by file size, not by what changed. At 6136
+    bytes Ctrl+S rewrote the file whole and left one revision; at 347130 bytes it
+    appended, and the first revision was the complete original document. The run at 6 KB
+    was repeated with "Speichern unter optimiert fuer schnelle Webanzeige" turned off and
+    came out the same, so that setting is not what decides it.
+
+    The threshold itself is not measured: it lies somewhere between those two sizes, and
+    pinning it down would cost a hand round per probe. The floor here is the size that
+    was measured to work, which is the honest way to state it.
+    """
+    builder_source = BUILDER.read_text(encoding="utf-8")
+
+    assert len(bases[BASE_FILES[1]]) >= 300_000, "Acrobat would rewrite this base instead of appending"
+    assert len(bases[BASE_FILES[0]]) < 100_000, "the short base stays short: Z19 needs no append"
+    assert "347" in builder_source, "the measurement that forced the size is not written down"
 
 
 @pytest.mark.parametrize("name", BASE_FILES)

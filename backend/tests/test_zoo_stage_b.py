@@ -73,10 +73,23 @@ NEUTRAL_PINS: dict[str, tuple[str, int]] = {
 # is pinned here, where its own test says why it stands outside the fragment.
 HELD_BACK_PINS: dict[str, tuple[str, int]] = {
     "docx_cropped_image.docx": ("d6f4fff5f4779116a325d580b95d6ad4a763707045783b4d4b3a9cd3262e39df", 24920),
+    # The counter file of Z19, written by Acrobat in the same session and from the same
+    # document as pdf_acrobat_sanitize.pdf (plan 04-15, round of 22.12.2026): the version
+    # where the redaction mark was applied and the document sanitised afterwards. It
+    # carries no manifest key because the class table is closed and does not grow, so the
+    # corpus gate needs this pin to excuse it. What it proves stands in
+    # tests/test_zoo_acrobat.py: no channel of Z19 finds the value in it any more.
+    "acrobat_sanitized.pdf": ("164aa9e761cc67610f1816d951f4ff32b7a400701c3d5e7f213594f72b7f71ad", 4221),
 }
 # What the recipe section of a held back class has to carry: where its limit lies and which plan
 # writes the entry once that limit falls. Two tests hold these words, so neither can go quietly.
 HELD_BACK_RECIPE_WORDS = ("Grenze", "04-18")
+# Not every pinned file is a held back CLASS. A counter file carries no class at all: it is
+# the second half of a round, frozen because the class table is closed and does not grow, and
+# its name is therefore no key of that table. The two cases are judged differently and are
+# listed apart here, so neither can slip into the other by accident. Each counter file names
+# the module that proves what it is for; a pin without such a proof is a file nobody watches.
+COUNTER_PINS = {"acrobat_sanitized.pdf": "backend/tests/test_zoo_acrobat.py"}
 # How long the language question to the engine may take before it counts as no answer at all.
 LIST_LANGS_TIMEOUT_S = 30.0
 # What a refusal may not claim while the engine does stand in the search path.
@@ -99,6 +112,15 @@ PLAN_KEYS = (
 # Every file of the zoo stays under 200 kB and the whole frozen set under 2 MB.
 MAX_FILE_BYTES = 200 * 1024
 MAX_TOTAL_BYTES = 2 * 1024 * 1024
+# One file is over the per file limit, and its size is the condition of its class, not
+# carelessness. Measured on 22.12.2026: Acrobat chooses by file size between rewriting a
+# document whole and appending to it. At 6136 bytes Ctrl+S rewrote and left one revision;
+# at 347130 bytes it appended, and the first revision was the complete original. Z20 is
+# made of that append, so its file cannot be shrunk below a threshold nobody has measured
+# without another hand round with Acrobat. The exception names this one file, so every
+# other file still stands under 200 kB, and the total budget is untouched: the frozen set
+# is 624 kB of the 2 MB (owner approval 22.12.2026).
+OVER_BUDGET = {"files/pdf_acrobat_incremental.pdf": 400 * 1024}
 
 
 def fragment() -> dict[str, Any]:
@@ -149,18 +171,51 @@ def test_every_frozen_file_is_the_one_the_fragment_pins(key: str) -> None:
     assert found_hash == record["sha256"]
 
 
-def test_every_frozen_file_stays_under_the_size_budget() -> None:
+def every_frozen_size() -> dict[str, int]:
+    """Byte count of every frozen file of the zoo, by the name its gate knows it under.
+
+    Every file the corpus gate of tests/test_ci_corpus.py excuses rides along here, so a
+    held back file stands under the same limit as one with an entry. Without them a
+    pinned file could grow to any size and still pass both gates (checker of 2026-12-18
+    on plan quick-261218-smu). The Acrobat fragment of plan 04-15 rides along for the
+    same reason: its two files are frozen exactly like these.
+    """
     sizes = {record["file"]: (ZOO / record["file"]).stat().st_size for record in fragment()["entries"]}
-    # Every file the corpus gate of tests/test_ci_corpus.py excuses rides along here,
-    # so a held back file stands under the same limit as one with an entry. Without
-    # this line a pinned file could grow to any size and still pass both gates
-    # (checker of 2026-12-18 on plan quick-261218-smu).
+    acrobat = json.loads((ZOO / "manifest.acrobat.json").read_text(encoding="utf-8"))
+    sizes.update({record["file"]: (ZOO / record["file"]).stat().st_size for record in acrobat["entries"]})
     excused = sorted({*NEUTRAL.values(), *NEUTRAL_PINS, *HELD_BACK_PINS})
     sizes.update({name: (FILES / name).stat().st_size for name in excused if (FILES / name).is_file()})
-    too_big = sorted(name for name, size in sizes.items() if size > MAX_FILE_BYTES)
+    return sizes
+
+
+def test_every_frozen_file_stays_under_the_size_budget() -> None:
+    sizes = every_frozen_size()
+
+    too_big = sorted(name for name, size in sizes.items() if size > OVER_BUDGET.get(name, MAX_FILE_BYTES))
 
     assert too_big == []
     assert sum(sizes.values()) <= MAX_TOTAL_BYTES
+
+
+def test_the_size_budget_covers_the_acrobat_round_and_its_exception_is_no_blanket() -> None:
+    """A named exception is only safe while it stays named and the gate still fires."""
+    sizes = every_frozen_size()
+
+    # The Acrobat files are weighed, not forgotten.
+    counted = sorted(name for name in sizes if "acrobat" in name)
+    # The exception is for one file and does not lift the limit for the rest.
+    others = sorted(name for name, size in sizes.items() if name not in OVER_BUDGET and size > MAX_FILE_BYTES)
+    # Positive control: the gate fires on a file that passes even the raised limit.
+    forged = {**sizes, "files/pdf_acrobat_incremental.pdf": 500 * 1024}
+    fires = sorted(name for name, size in forged.items() if size > OVER_BUDGET.get(name, MAX_FILE_BYTES))
+
+    assert counted == [
+        "acrobat_sanitized.pdf",
+        "files/pdf_acrobat_incremental.pdf",
+        "files/pdf_acrobat_sanitize.pdf",
+    ]
+    assert others == []
+    assert fires == ["files/pdf_acrobat_incremental.pdf"]
 
 
 def test_no_file_name_of_this_stage_carries_a_marker() -> None:
@@ -365,7 +420,7 @@ def recipe_problems(text: str, key: str) -> list[str]:
     return [word for word in HELD_BACK_RECIPE_WORDS if word not in section]
 
 
-@pytest.mark.parametrize("name", sorted(HELD_BACK_PINS))
+@pytest.mark.parametrize("name", sorted(set(HELD_BACK_PINS) - set(COUNTER_PINS)))
 def test_every_held_back_file_is_pinned_here_too(name: str) -> None:
     """A frozen file without a fragment entry is pinned here, or nothing holds it at all."""
     path = FILES / name
@@ -379,7 +434,7 @@ def test_every_held_back_file_is_pinned_here_too(name: str) -> None:
     assert found_hash == wanted_hash
 
 
-@pytest.mark.parametrize("name", sorted(HELD_BACK_PINS))
+@pytest.mark.parametrize("name", sorted(set(HELD_BACK_PINS) - set(COUNTER_PINS)))
 def test_every_held_back_file_still_has_the_reason_that_holds_it_back(name: str) -> None:
     """The reason is measured on every run, per ENVIRONMENT and never remembered from a note.
 
@@ -404,6 +459,31 @@ def test_every_held_back_file_still_has_the_reason_that_holds_it_back(name: str)
     problems = held_back_problems(entry, result, delivered=key in entries(), engine=engine, langs=langs)
 
     assert problems == [], f"{key}: {problems}"
+
+
+def test_every_pinned_file_is_either_a_held_back_class_or_a_named_counter_file() -> None:
+    """No third kind: a pin whose name is neither is a file that nothing watches.
+
+    The two tests above walk the held back classes and ask the channel of each for the
+    refusal that holds it back. A counter file has no class and no channel of its own, so
+    that question has no answer for it; without this split it would have been asked all
+    the same and the gate would have died on a KeyError instead of judging.
+    """
+    table = classes()
+
+    strays = sorted(name for name in HELD_BACK_PINS if Path(name).stem not in table and name not in COUNTER_PINS)
+    # Every counter file really is one: no class of the table carries its name.
+    miscast = sorted(name for name in COUNTER_PINS if Path(name).stem in table)
+    # Every counter file is pinned, really lies in the tree, and names a module that proves it.
+    unpinned = sorted(name for name in COUNTER_PINS if name not in HELD_BACK_PINS)
+    missing = sorted(name for name in COUNTER_PINS if not (FILES / name).is_file())
+    unproven = sorted(name for name, module in COUNTER_PINS.items() if not (REPO_ROOT / module).is_file())
+
+    assert strays == []
+    assert miscast == []
+    assert unpinned == []
+    assert missing == []
+    assert unproven == []
 
 
 def test_the_held_back_rule_names_every_way_it_can_be_broken() -> None:
@@ -452,7 +532,7 @@ def test_the_held_back_rule_names_every_way_it_can_be_broken() -> None:
     assert other_slots == ["found"]
 
 
-@pytest.mark.parametrize("name", sorted(HELD_BACK_PINS))
+@pytest.mark.parametrize("name", sorted(set(HELD_BACK_PINS) - set(COUNTER_PINS)))
 def test_the_recipe_of_every_held_back_class_names_its_limit_and_where_the_entry_is_due(name: str) -> None:
     """A held back class says in the recipe where its limit lies and which plan writes the entry.
 

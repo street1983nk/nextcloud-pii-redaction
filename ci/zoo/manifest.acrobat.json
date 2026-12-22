@@ -1,18 +1,93 @@
 {
  "note": [
   "The Acrobat round of the leak zoo (plan 04-15): pdf_acrobat_sanitize (Z19) and",
-  "pdf_acrobat_incremental (Z20) are built by hand with Adobe Acrobat on the Windows",
-  "machine, after the protocol in ci/zoo/recipes/acrobat.md (owner decision D-04-02 of",
-  "17.12.2026). This fragment carries no entry yet, because that round has not run:",
-  "Acrobat is not installed on the producer machine (measured 22.12.2026, the three",
-  "checks stand in the recipe). Both classes are stage B, so an entry here is a frozen",
-  "file and needs sha256 and bytes; a stage B entry without a sha256 is a fault in",
-  "ci/zoo/check_manifest.py, and an entry whose file is not in the tree is one as well.",
-  "An empty fragment is therefore the only truthful shape until the round has run, and",
-  "it is a valid one: the checker tolerates an open entry without --strict and names it",
-  "one by one with --strict, which is what the phase gate of plan 04-21 runs. The two",
-  "classes are never rebuilt with a free tool and filed as Acrobat (T-04-41); without",
-  "the round they stay open and go into the register as a finding."
+  "pdf_acrobat_incremental (Z20), built by hand with Adobe Acrobat Pro 26.003.22210 on",
+  "22.12.2026, after the protocol in ci/zoo/recipes/acrobat.md (owner decision D-04-02 of",
+  "17.12.2026). Both classes are stage B: the files are frozen and pinned with sha256.",
+  "Byte equality is expressly not asked for, because Acrobat writes a new timestamp and a",
+  "new document id on every save; the files lie fixed and the tests prove their property",
+  "on every run.",
+  "Two measurements of that round decide the shape of the files and are written out in",
+  "the recipe. First, neither Word nor LibreOffice can give the base: both write the body",
+  "text as subset glyph numbers, where a raw search can never reach a marker, so the base",
+  "comes from ci/zoo/build_acrobat_base.py, raw PDF bytes with a base-14 font and no",
+  "library at all. Second, Acrobat chooses between rewriting a file whole and appending to",
+  "it by file size: at 6 KB it rewrote and left one revision, at 347 KB it appended and",
+  "the first revision was the complete original. Z20 is made of that append, so its base",
+  "carries 122 pages while the base of Z19 carries two.",
+  "The counter file of Z19, files/acrobat_sanitized.pdf, carries no key here: the class",
+  "table is closed and does not grow. It is pinned in HELD_BACK_PINS of",
+  "backend/tests/test_zoo_stage_b.py instead."
  ],
- "entries": []
+ "entries": [
+  {
+   "key": "pdf_acrobat_sanitize",
+   "file": "files/pdf_acrobat_sanitize.pdf",
+   "sha256": "5889047d791c5b01db7239709d380fa637c69d7a047060ff715e01833fc1fc0c",
+   "bytes": 8099,
+   "markers": {
+    "marked_text": "PIIKANARIE7Q4XZ9ZACROSA"
+   },
+   "proof": [
+    {
+     "kind": "pdf_raw_stream",
+     "slots": [
+      "marked_text"
+     ]
+    },
+    {
+     "kind": "pdf_text_two",
+     "slots": [
+      "marked_text"
+     ]
+    }
+   ],
+   "origin": {
+    "stage": "B",
+    "tool": "Adobe Acrobat",
+    "version": "26.003.22210",
+    "os": "Microsoft Windows 11 Pro 10.0.26200",
+    "built": "2026-12-22",
+    "recipe": "recipes/acrobat.md"
+   },
+   "licence": "written for this repository, AGPL-3.0-or-later like the repository",
+   "personal_data": "none (no real person, invented text only; the annotation author is the neutral Sachbearbeitung Fachbereich 3)",
+   "normalise": true
+  },
+  {
+   "key": "pdf_acrobat_incremental",
+   "file": "files/pdf_acrobat_incremental.pdf",
+   "sha256": "125f79fe545926650ff847f0e9aadd5864d8be0e72cfd2aab4ff93e4578ab268",
+   "bytes": 352259,
+   "markers": {
+    "old_revision": "PIIKANARIE7Q4XZ9ZACROIN"
+   },
+   "proof": [
+    {
+     "kind": "pdf_revisions",
+     "revision": "first",
+     "slots": [
+      "old_revision"
+     ]
+    },
+    {
+     "kind": "pdf_raw_stream",
+     "slots": [
+      "old_revision"
+     ]
+    }
+   ],
+   "origin": {
+    "stage": "B",
+    "tool": "Adobe Acrobat",
+    "version": "26.003.22210",
+    "os": "Microsoft Windows 11 Pro 10.0.26200",
+    "built": "2026-12-22",
+    "recipe": "recipes/acrobat.md"
+   },
+   "licence": "written for this repository, AGPL-3.0-or-later like the repository",
+   "personal_data": "none (no real person, invented text only; the annotation author is the neutral Sachbearbeitung Fachbereich 3)",
+   "normalise": false
+  }
+ ]
 }
