@@ -275,6 +275,41 @@ def test_the_audit_order_rule_fires() -> None:
     ]
 
 
+# The one advisory the audit is allowed to pass over, owner approval 22.12.2026.
+# CVE-2026-137940 hits Pillow 13.0.0, the newest Pillow there is, so the
+# advisory names no fix version and there is nothing to upgrade to; the flaw
+# sits in ImageMath, which neither src/ nor pikepdf ever calls. The reason this
+# list is pinned here is the one way such an exception goes wrong: it grows. A
+# second entry, added in a hurry to get a build green, would pass unnoticed
+# otherwise.
+IGNORED_VULNS = ("CVE-2026-137940",)
+
+
+def ignore_findings(workflow: str) -> list[str]:
+    """Every --ignore-vuln in security.yml names an advisory this file knows, and both audits agree."""
+    ignored = re.findall(r"--ignore-vuln (\S+)", workflow)
+    audits = workflow.count("pip-audit --strict")
+    findings = [f"advisory {vuln} is ignored but not cleared here" for vuln in ignored if vuln not in IGNORED_VULNS]
+    if len(ignored) != audits * len(IGNORED_VULNS):
+        findings.append(f"{audits} audits carry {len(ignored)} exceptions, expected {audits * len(IGNORED_VULNS)}")
+    return findings
+
+
+def test_the_audit_passes_over_exactly_the_cleared_advisories() -> None:
+    assert ignore_findings(read_security_yml()) == []
+
+
+def test_the_ignore_rule_fires() -> None:
+    workflow = read_security_yml()
+    smuggled = workflow.replace("--ignore-vuln CVE-2026-137940", "--ignore-vuln CVE-2026-137940 --ignore-vuln CVE-1", 1)
+    assert ignore_findings(smuggled) == [
+        "advisory CVE-1 is ignored but not cleared here",
+        "2 audits carry 3 exceptions, expected 2",
+    ]
+    dropped = workflow.replace(" --ignore-vuln CVE-2026-137940", "", 1)
+    assert ignore_findings(dropped) == ["2 audits carry 1 exceptions, expected 2"]
+
+
 # -- the four measuring packages of phase 4 (plan 04-01, owner 18.12.2026) ------------------
 
 # Distribution name -> (import name, cleared version). The owner cleared these

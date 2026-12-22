@@ -85,8 +85,22 @@ jobs:
       - name: Audit torch under its upstream version
         run: sed -i -E 's/^torch==([0-9.]+)\+cpu /torch==\1 /' "${RUNNER_TEMP}/requirements-audit.txt"
 
+      # One named exception, and the reason it stands here (owner approval
+      # 22.12.2026). CVE-2026-137940 hits Pillow 13.0.0, which pikepdf pulls in,
+      # and Pillow 13.0.0 is the newest release there is: the advisory carries no
+      # fix version, so there is nothing to upgrade to. The flaw sits in
+      # ImageMath, where INT32_MIN divided or taken modulo by -1 traps, and it
+      # needs an application that runs an ImageMath divide or modulo over an
+      # attacker's image. Measured on 22.12.2026, not assumed: src/ imports PIL
+      # nowhere at all, the nine test files that do import only Image, and
+      # pikepdf uses ImageMath in none of its modules. The path is dead here.
+      # Without this line --strict would paint the gate red on every run from now
+      # on, and a gate that is always red no longer reports the next real
+      # finding. The exception names exactly this one advisory and nothing else,
+      # so a second Pillow finding still stops the build. It has to go the day a
+      # fixed Pillow appears: check it at every release.
       - name: Audit against the advisory databases
-        run: uvx pip-audit --strict --disable-pip -r "${RUNNER_TEMP}/requirements-audit.txt"
+        run: uvx pip-audit --strict --disable-pip --ignore-vuln CVE-2026-137940 -r "${RUNNER_TEMP}/requirements-audit.txt"
 
       # The runtime set above is what the image ships, and it was the only thing
       # audited until 2026-12-18. Phase 4 put four packages that read PDFs and
@@ -105,5 +119,7 @@ jobs:
       - name: Audit torch under its upstream version in the full set
         run: sed -i -E 's/^torch==([0-9.]+)\+cpu /torch==\1 /' "${RUNNER_TEMP}/requirements-audit-dev.txt"
 
+      # Same single exception as above, same reason: Pillow reaches the full set
+      # through the same pikepdf, and there is no fixed release to move to.
       - name: Audit the full set against the advisory databases
-        run: uvx pip-audit --strict --disable-pip -r "${RUNNER_TEMP}/requirements-audit-dev.txt"
+        run: uvx pip-audit --strict --disable-pip --ignore-vuln CVE-2026-137940 -r "${RUNNER_TEMP}/requirements-audit-dev.txt"
