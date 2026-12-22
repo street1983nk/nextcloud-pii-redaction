@@ -1008,6 +1008,97 @@ async def test_the_lowered_threshold_reaches_only_the_profile_it_names(
     assert killed == [11, 22]
     assert watched.pgids == [11, 22]
     assert watched.reasons == [groupwatch.OVER_LIMIT, groupwatch.OVER_LIMIT]
+    # Each answer with the child it was given at (quick 261222-q5o), and as one token for the line.
+    assert watched.verdicts == [("precheck", groupwatch.OVER_LIMIT), ("soffice", groupwatch.OVER_LIMIT)]
+    assert watched.verdict == "precheck:over_limit,soffice:over_limit"
+    assert WatchLog().verdict == gw_container.DASH
+
+
+# -- the sensitivity control asks for the one answer it is made for (quick 261222-q5o) ----
+
+SENSITIVE = gw_container.SENSITIVE_PROFILE
+
+
+async def test_the_answers_of_run_50609170253_pass_any_answer_and_fail_the_control_as_it_is_meant(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The red sandbox run of 20.12., replayed through the helper the container control uses.
+
+    There the pre-check child, which keeps the threshold of the product, got a
+    not_observable, the job ended failed/damaged and never reached the
+    renderer. The old condition of control (d), reasons != [], held on that
+    run; the test turned red only two lines later, at the reason of the job.
+    The condition now names the child and the word it expects.
+    """
+    watched = WatchLog(limit=0, profile=SENSITIVE)
+    watched.install(monkeypatch)
+    killed: list[int] = []
+    lost = groupwatch.SightLost(groupwatch.AT_LEADER, "PermissionError", errno.EACCES)
+
+    word = await child.groupwatch.watch(11, profile="precheck", size=_Counts(lost), kill=killed.append)
+
+    assert word == groupwatch.NOT_OBSERVABLE
+    assert watched.reasons != [], "the old condition of the control: any answer at all"
+    assert watched.verdicts == [("precheck", groupwatch.NOT_OBSERVABLE)]
+    assert gw_container.sensitivity_problems(watched.verdicts, SENSITIVE) == [
+        "the watch answered not_observable at precheck, a child that keeps the threshold of the product",
+        "the watch gave no answer at soffice, the child whose threshold is lowered",
+    ]
+
+
+async def test_positive_control_the_answers_of_a_green_sensitivity_run_have_no_problem(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # What runs 51004526138 (amd64) and 50503541045 (arm64) showed as watch=over_limit:
+    # the children before the renderer pass, the renderer is over its threshold of 0.
+    watched = WatchLog(limit=0, profile=SENSITIVE)
+    watched.install(monkeypatch)
+    killed: list[int] = []
+
+    def size(pgid: int, *, limit: int) -> int:
+        del pgid, limit
+        return 1  # one process: under the threshold of the product, over a threshold of 0
+
+    before = asyncio.ensure_future(child.groupwatch.watch(11, profile="precheck", size=size, kill=killed.append))
+    await asyncio.sleep(0.05)
+    before.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await before
+    word = await child.groupwatch.watch(22, profile=SENSITIVE, size=size, kill=killed.append)
+
+    assert word == groupwatch.OVER_LIMIT
+    assert killed == [22]
+    assert watched.verdicts == [(SENSITIVE, groupwatch.OVER_LIMIT)]
+    assert gw_container.sensitivity_problems(watched.verdicts, SENSITIVE) == []
+
+
+@pytest.mark.parametrize(
+    ("verdicts", "problems"),
+    [
+        ([], ["the watch gave no answer at soffice, the child whose threshold is lowered"]),
+        (
+            [("soffice", "not_observable")],
+            ["the watch answered not_observable at soffice, expected over_limit once"],
+        ),
+        (
+            [("soffice", "over_limit"), ("soffice", "over_limit")],
+            ["the watch answered over_limit,over_limit at soffice, expected over_limit once"],
+        ),
+        (
+            [("precheck", "over_limit"), ("soffice", "over_limit")],
+            ["the watch answered over_limit at precheck, a child that keeps the threshold of the product"],
+        ),
+        (
+            [("soffice", "over_limit"), ("render", "watch_failed")],
+            ["the watch answered watch_failed at render, a child that keeps the threshold of the product"],
+        ),
+    ],
+    ids=["no_answer", "wrong_word", "twice", "an_answer_before", "an_answer_after"],
+)
+def test_every_other_shape_of_answers_is_named_with_its_child_and_its_word(
+    verdicts: list[tuple[str, str]], problems: list[str]
+) -> None:
+    assert gw_container.sensitivity_problems(verdicts, SENSITIVE) == problems
 
 
 # -- what a red test shows of the watcher: the line of the product in its report ----------

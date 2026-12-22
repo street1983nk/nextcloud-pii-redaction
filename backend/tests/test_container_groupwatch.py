@@ -56,7 +56,8 @@ Lines in the job log:
     AR-MEASURE ar=L-02-01 key=l_02_01_product_watch doc=<name> result=<word> reason=<word|->
         peak=<n> at_peak=<n> watch=<word|-> log=<n> left=<n> zombies=<n>
     AR-MEASURE ar=L-02-01 key=l_02_01_sensitivity doc=<name> on=<profile> limit=0 peak=<n>
-        at_peak=<n> result=<word> reason=<word|-> watch=<word|-> left=<n> zombies=<n>
+        at_peak=<n> result=<word> reason=<word|-> watch=<word|-> watch_on=<profile:word|->
+        left=<n> zombies=<n>
     AR-MEASURE ar=L-02-01 key=l_02_01_churn_<p> profile=<p> forked=<n> rounds=<n> peak=<n>
         watch=<word|-> end=<word> cpu_s=<s> left=<n> zombies=<n> heartbeat_ms=<n>
     AR-MEASURE ar=L-02-01 key=l_02_01_count_cross pgid=<n> full=<n> watcher=<n|-> after_full=<n>
@@ -226,6 +227,10 @@ class WatchLog:
     profile: str | None = None
     reasons: list[str] = field(default_factory=list)
     pgids: list[int] = field(default_factory=list)
+    # Every answer with the child it was given at, in the order of the run (quick
+    # 261222-q5o): reasons alone cannot tell an over_limit at the renderer from a
+    # not_observable at the pre-check.
+    verdicts: list[tuple[str, str]] = field(default_factory=list)
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
         async def watch(pgid: int, *, profile: str, **passed: Any) -> str | None:
@@ -235,6 +240,7 @@ class WatchLog:
             word = await _REAL_WATCH(pgid, profile=profile, **passed)
             if word is not None:
                 self.reasons.append(word)
+                self.verdicts.append((profile, word))
             return word
 
         monkeypatch.setattr(child.groupwatch, "watch", watch)
@@ -246,6 +252,37 @@ class WatchLog:
     @property
     def reason(self) -> str:
         return ",".join(self.reasons) or DASH
+
+    @property
+    def verdict(self) -> str:
+        """Every answer as <profile>:<word>, one token for a measure line."""
+        return ",".join(f"{profile}:{word}" for profile, word in self.verdicts) or DASH
+
+
+def sensitivity_problems(verdicts: list[tuple[str, str]], profile: str) -> list[str]:
+    """Why the answers of a sensitivity run are not the one the control is made for; empty where they are.
+
+    The control lowers the threshold to 0 for one child, so exactly one answer
+    is right: over_limit, at that child, once. Until quick 261222-q5o the
+    control asked for "any answer" (reasons != []), and in sandbox run
+    50609170253 that held although the watch had never judged the renderer:
+    the one answer was a not_observable at the pre-check, a child that keeps
+    the threshold of the product. Every line here names the child and the
+    word, so a red run says what happened without the artifact.
+    """
+    problems = [
+        f"the watch answered {word} at {where}, a child that keeps the threshold of the product"
+        for where, word in verdicts
+        if where != profile
+    ]
+    at_profile = [word for where, word in verdicts if where == profile]
+    if not at_profile:
+        problems.append(f"the watch gave no answer at {profile}, the child whose threshold is lowered")
+    elif at_profile != [groupwatch.OVER_LIMIT]:
+        problems.append(
+            f"the watch answered {','.join(at_profile)} at {profile}, expected {groupwatch.OVER_LIMIT} once"
+        )
+    return problems
 
 
 # -- counting the group while a child runs -----------------------------------------------
@@ -639,6 +676,7 @@ async def test_l_02_01_the_product_path_runs_untouched_and_the_watcher_is_still_
         "result": sensitive_run.result,
         "reason": sensitive_run.reason or DASH,
         "watch": sensitive.reason,
+        "watch_on": sensitive.verdict,
         "left": len(sensitive_left),
         "zombies": len(sensitive_zombies),
     }
@@ -654,8 +692,11 @@ async def test_l_02_01_the_product_path_runs_untouched_and_the_watcher_is_still_
     assert sampler.peak >= 1, report
     assert product_left == [], report
     assert product_zombies == [], report
-    # (d): the same work, under every group it can have, and the watcher ends the job.
-    assert sensitive.reasons != [], report
+    # (d): the same work, under every group it can have, and the watcher ends the job:
+    # over_limit at the renderer, once, and no answer at any child before it. "Any
+    # answer" was the condition until quick 261222-q5o and held in run 50609170253
+    # on a not_observable at the pre-check.
+    assert sensitivity_problems(sensitive.verdicts, SENSITIVE_PROFILE) == [], report
     assert sensitive_run.result == "failed", report
     assert sensitive_run.reason == "render_failed", report
     assert sensitive_left == [], report
