@@ -16,6 +16,7 @@ provides:
   - "backend/tests/test_zoo_independence.py: die Importsperre läuft jetzt in beide Richtungen, mit dem Vermerk der Pflicht von LEAK-01 am Ort der Sperre"
   - "Nachtrag 22.12.2026: ci/zoo/files/pdf_signature.pdf (Z05) eingefroren, Eintrag in ci/zoo/manifest.acrobat.json; ci/zoo/build_acrobat_base.py schreibt die drei Ausgangsdateien der Signaturrunde byteweise nach; pdf_incremental (P2) bleibt offen"
   - "Zweiter Nachtrag 22.12.2026: ci/zoo/files/pdf_incremental.pdf (P2) eingefroren; pdf_revisions liest gepackte Stroeme; probe() fragt jeden Kanal nach allen seinen Slots und traegt ProbeResult.channels; ci/zoo/open_findings.json fuehrt fuenf Klassen als benannte offene Befunde"
+  - "Dritter Nachtrag 22.12.2026: die 27 Faelle der Stufe A des Audit-Tors tragen den Marker container und koennen im Container nicht still ausfallen; backend/tests/test_zoo_audit_runs.py haelt, dass jeder der 47 Faelle einen Ort hat, an dem er laeuft"
 affects: [04-15, 04-16, 04-17, 04-18, 05]
 
 # Actuals
@@ -69,6 +70,9 @@ completed: 2026-12-22
 # Zweiter Nachtrag 22.12.2026: P2 ist geliefert, Task 2 damit fuer beide Klassen erledigt.
 # Der Plan bleibt partial, weil die geaenderte Regel (jeder Kanal findet jeden Slot) fuenf
 # andere Klassen als benannte offene Befunde ausweist und der Containerlauf aussteht.
+# Dritter Nachtrag 22.12.2026: die Stufe-A-Haelfte des Audit-Tors laeuft im Container. Der Plan
+# bleibt partial: der Containerlauf steht weiter aus, und vier Faelle der MRC-Klasse sind dort
+# rot, bis ein Schritt in sandbox.yml ihre Datei baut.
 status: partial
 ---
 
@@ -529,4 +533,222 @@ Kein Fall ist rot, und keiner ist grün gemacht worden, indem etwas gelockert wu
 - Die neun Commits sind Vorfahren von HEAD; `git rev-list --count 22ec626..HEAD` ergab vor diesem Nachtrag **9**, der Nachtrag ist der zehnte. Kein Commit löscht eine Datei, keiner trägt einen Trailer.
 - Unverändert gegenüber `22ec626`: `ci/zoo/classes.json` und alles unter `backend/src/`. `.planning/ROADMAP.md` und `.planning/STATE.md` sind nicht angefasst.
 - Im Baum steht kein Fingerabdruck eines Namens mehr (Suche über alle versionierten Dateien: kein Treffer).
+- **Nichts ist gepusht.**
+
+## Dritter Nachtrag vom 22.12.2026: die Stufe-A-Hälfte des Audit-Tors läuft im Container, ein Wächter hält, dass kein Fall still ausfällt
+
+Dieser Abschnitt schreibt die SUMMARY ein drittes Mal fort. Die beiden Nachträge darüber bleiben stehen, auch wo dieser sie berichtigt (der Satz "Das Audit-Tor je Kanal läuft im Container nicht" im zweiten Nachtrag gilt ab hier nicht mehr).
+
+### Der Befund
+
+Das Audit-Tor aus `c44a298` (`test_every_channel_of_every_class_file_finds_every_slot_it_names`, 47 Fälle) trug keinen Containermarker. Seine 27 Fälle für die Kanäle der Stufe A übersprangen sich außerhalb des Containers, weil die Dateien der Stufe A nur in einem Lauf unter `PII_ZOO` stehen, und liefen im Container nicht, weil `sandbox.yml` dort mit `-m container` auswählt. Sie schliefen in jeder Umgebung. Der zweite Nachtrag hat das als Grenze benannt; es war keine Grenze, sondern ein Tor, das nichts hält.
+
+### Was gemessen wurde, bevor etwas geändert wurde
+
+| Frage | Messung | Fundstelle |
+|---|---|---|
+| Was macht der Marker `container` außerhalb des Containers? | Der Sammelhaken hängt jedem Fall mit dem Marker einen Skip "container only" an, solange `PII_IN_CONTAINER` nicht `1` ist | `backend/tests/conftest.py:216` bis `229` |
+| Was macht er innerhalb? | Kein Skip. Zusätzlich fragt der Sitzungsstart einmal die Sandbox (`probe.run()`), und ein Fall mit dem Marker behält die echte Umgebung statt der AppAPI-Testwerte | `conftest.py:100` bis `123`, `conftest.py:40` bis `61` |
+| Was macht der Marker `linux`? | Skip "linux only", wenn `sys.platform` nicht `linux` ist; unabhängig von `container`. Das Audit braucht ihn nicht, das Kanalmodul ist reines Python | `conftest.py:220` |
+| Liegt `test_zoo_class_proof.py` im Abbild? | Ja, die Teststufe kopiert `tests` nach `/app/tests` und `pyproject.toml` dazu, sonst nichts; `ci/` ist nicht im Abbild | `backend/Dockerfile:192` bis `194` |
+| Woher kommt `ci/` im Container? | Als Mount `/ci`, schreibgeschützt, in `PII_CI` benannt; `CI_ROOT` liest die Variable, alle Leser des Audits gehen darüber (`classes()`, `proof()`, `open_findings()`, `delivered()`) | `.github/workflows/sandbox.yml:414`, `:435`, `conftest.py:33` bis `35` |
+| Woher kommen die Dateien? | Der Schritt "Build the leak zoo, stage A" baut in `${RUNNER_TEMP}/leak-zoo`, prüft vierzehn Dateinamen mit `test -f`, kopiert die eingefrorenen Dateien der Stufe B dazu und setzt `PII_ZOO`; der Ordner ist als `/zoo` schreibgeschützt eingehängt | `sandbox.yml:372` bis `393`, `:413` |
+| Was liefert `channel_cases()` ohne Tabelle? | Eine leere Liste (`except OSError: return []`). Im Abbild ohne Mount wäre die Parametrisierung leer, und pytest macht daraus einen einzigen übersprungenen Fall | Stand `9358018`, `test_zoo_class_proof.py`, `channel_cases()` |
+| Was liefert `open_findings()` ohne Liste? | Ein leeres Wörterbuch ("an image without ci/ has none"). Ein urteilender Fall würde damit jeden Kanal an "findet alles" messen | `test_zoo_class_proof.py`, `open_findings()` |
+| Was liefert `audited_file()` für die Schlüssel der offenen Befunde? | `finding_file()`: `$PII_ZOO/files/<Schlüssel>.<Format>`; ohne `PII_ZOO` ein Skip für Stufe A, mit `PII_ZOO` und ohne Datei ein Fehlschlag. Im Container stehen die drei Dateien (Z02, Z06, P1) unter `/zoo/files`, der Bauschritt prüft sie mit `test -f` | `test_zoo_class_proof.py`, `finding_file()`, `sandbox.yml:380` bis `385` |
+| Prüft `sandbox.yml` eine feste Zahl von Tests oder Skips? | Nein. Die einzige Stelle, die eine pytest-Ausgabe liest, sucht im Protokoll der Speicherflut nach `passed|failed|error|no tests ran`. `python.yml` prüft ebenfalls keine Zahl | `sandbox.yml:496`, `python.yml:111` |
+| Gibt es eine Regel über die Zahl der Containerfälle? | Ja, eine Gleichheit und keine Zahl: die Sammlung mit `-m container` muss im Aufbau des Abbilds ohne `ci/` dieselbe Zahl ergeben wie im Baum. Ein Containerfall darf deshalb nicht aus der Tabelle parametrisiert sein | `backend/tests/test_collection_reads_no_files.py:82` bis `94` |
+
+Eine Aussage der Ausgangslage war zu eng: im Container hielt nicht nur `build_ci.prove()` die Regel, sondern auch der Containerfall je Klasse (`test_l_04_every_class_of_stage_a_proves_itself_at_the_file_of_this_run`, `assert mute == expected`), für die vierzehn Klassen von Plan 04-10. Für `pdf_mrc_substitute` hielt sie dort niemand (siehe Befunde unten).
+
+### Die Änderung
+
+1. **Zwei Hälften, ein Urteil** (`e66798f`). Die 27 Kanäle der Stufe A stehen als Konstante `STAGE_A_AUDIT` (Schlüssel, Nummer, Kanal) in einem eigenen Fall mit dem Marker `container`: `test_every_channel_of_every_stage_a_file_of_this_run_finds_every_slot_it_names`. Eine Konstante und keine Lesung der Tabelle, aus dem Grund der letzten Zeile oben. Die 20 Kanäle der Stufe B bleiben im bisherigen Fall, weiter aus der Tabelle gelesen. Das Urteil ist Zeile für Zeile das alte und steht einmal in `channel_verdict()`.
+2. **Kein Skip auf dem Weg des Containerfalls.** Kein `PII_ZOO` (`zoo_of_this_run`), keine Datei der Klasse im Zoo des Laufs (`file_of_this_run`), keine oder eine leere Liste der offenen Befunde (`findings_of_this_run`), kein Kanalmodul (`in_the_image`) und keine Klassentabelle (`classes()` wirft `FileNotFoundError`) sind je ein Fehlschlag mit Namen. Der Fall hält außerdem die Konstante gegen die Tabelle des Laufs: Stufe `A` und der Kanalname an dieser Nummer.
+3. **Der Zähltest** `test_the_audit_has_a_case_for_every_channel_of_the_table` hält die Konstante gegen die Tabelle, Schlüssel für Schlüssel, Nummer für Nummer und Kanal für Kanal: 27 und 20, zusammen 47, kein Kanal in beiden Hälften und keiner in keiner.
+4. **Eine leere Fallliste ist im Container selbst ein Fehlschlag** (`b062dfb`). Nachgemessen: mit geleerter Liste endete der nachgestellte Containerlauf mit Exit 0 und einem einzigen übersprungenen Fall, weil pytest aus einer leeren Parametrisierung einen Skip macht ("got empty parameter set"). Der Containerfall `test_the_stage_a_half_of_the_audit_has_a_case_for_every_channel_in_this_run` hält die Liste jetzt im Container gegen die Tabelle des Mounts, nach dem Muster von `test_l_04_every_class_of_this_plan_has_a_case_in_this_run`. Mit geleerter Liste danach: Exit 1, 1 rot, 1 übersprungen.
+5. **Der Wächter** `backend/tests/test_zoo_audit_runs.py` (`78c204f`, `c9e6951`, `9893e31`, `b062dfb`), zwölf Fälle, von drei Seiten: wo die Fälle laufen, der nachgestellte Lauf, der Weg eines Falls. Einzeln unten bei den Mutationen.
+6. **Die Regel über den Zoo-Schritt** (`741acc8`) in `test_container_zoo_build.py`: jede Datei, nach der das Container-Audit fragt, steht im Bauschritt, bis auf die benannte (`NO_STEP_BUILDS`).
+
+`ci/zoo/classes.json`, `ci/zoo/open_findings.json`, `sandbox.yml`, `backend/src/`, `pyproject.toml` und `uv.lock` sind unverändert. Keine Assertion ist gelockert, kein Fall gestrichen, keine Zeitgrenze angefasst.
+
+### Wo die 47 Fälle laufen, vorher und nachher
+
+| Umgebung | vorher (`9358018`) | nachher |
+|---|---|---|
+| lokal, ohne Auswahl | 47 gesammelt: 19 bestanden, 28 übersprungen (27 Stufe A "no PII_ZOO", 1 zurückgehalten) | 47 gesammelt: 19 bestanden, 28 übersprungen (27 Stufe A "container only", 1 zurückgehalten) |
+| Python-Tore (`-m "not container"`, so auch `python.yml`) | 47 ausgewählt: 19 bestanden, 28 übersprungen | 20 ausgewählt: 19 bestanden, 1 übersprungen; 27 abgewählt |
+| Container (`-m container`) | **0 ausgewählt** | **27 ausgewählt**, kein Skip möglich; dazu der eine Fall, der die Liste selbst hält |
+| Fälle, die in keiner Umgebung ein Urteil bekommen | 28 | 1 mit Namen (`docx_cropped_image`), dazu 4 mit Namen, die im Container laufen und dort rot sind (`pdf_mrc_substitute`, siehe Befunde) |
+
+Der eine zurückgehaltene Fall ist `docx_cropped_image-1of1-embedded_image_ocr@300` (Z07, Stufe B, eingefroren ohne Eintrag und ohne Befund, nach der Leseengine der Umgebung zurückgehalten und in `test_zoo_stage_b.py` beurteilt). Der Wächter führt ihn als `HELD_BACK` und misst bei jedem Lauf, dass genau dieser eine Fall der Stufe B übersprungen wird.
+
+### Der nachgestellte Containerlauf, je Fall
+
+Ohne Docker, so nah wie möglich: die neun LibreOffice-Klassen der Stufe A mit `build_one()` aus `ci/zoo/build_ci.py` gebaut (Rezept, Umwandlung, Nachweis und Urteil des Repos; nur der Läufer ist lokal, er setzt das hiesige `soffice.exe` ein und gibt jedem Aufruf 240 Sekunden), die eingefrorenen Dateien der Stufe B dazukopiert wie im Bauschritt, dann die Containerhälfte mit der Umgebung des Containers gefahren (`PII_IN_CONTAINER=1`, `PII_ZOO`, `PII_CI`, `-m container`). LibreOffice 26.2.4.2 unter Windows; im Abbild läuft eine andere Version, die Zahlen sind ein Hinweis und kein Beleg für den Container. `qpdf` und `tesseract` stehen auf diesem Rechner nicht.
+
+Der Bau: acht Klassen mit Urteil `ok` (darunter Z02, Z06 und P1 mit `open=pdf_raw_stream`, wie die Liste sie nennt), `odt_meta_thumbnail` gebaut und vom Erzeuger verweigert, weil der Bildkanal ohne Leseengine kein Urteil gibt.
+
+**27 gelaufen, 12 bestanden, 15 rot, 0 übersprungen** (Exit 1); mit dem Fall, der die Liste hält, 28 gelaufen und 13 bestanden:
+
+| Fall | Ausgang | Grund, wenn rot |
+|---|---|---|
+| `neutral_docx-1of1-zip_member_raw` | bestanden | |
+| `neutral_odt-1of1-odf_content_raw` | bestanden | |
+| `neutral_pdf-1of1-pdf_text_two` | bestanden | |
+| `odt_conditional_text-1of1-odf_content_raw` | bestanden | |
+| `odt_meta_thumbnail-1of2-odf_content_raw` | bestanden | |
+| `odt_meta_thumbnail-2of2-embedded_image_ocr@300` | rot | der Kanal verweigert, auf diesem Rechner steht kein tesseract |
+| `pdf_actualtext-1of2-pdf_text_two` | bestanden | |
+| `pdf_actualtext-2of2-pdf_raw_stream` | bestanden | verfehlt genau den Slot, den die Liste der offenen Befunde nennt |
+| `pdf_mrc_substitute-1of4-embedded_image_ocr@300` | rot | keine Datei im Zoo des Laufs |
+| `pdf_mrc_substitute-2of4-embedded_image_ocr@600` | rot | keine Datei im Zoo des Laufs |
+| `pdf_mrc_substitute-3of4-pdf_raw_stream` | rot | keine Datei im Zoo des Laufs |
+| `pdf_mrc_substitute-4of4-pdf_text_two` | rot | keine Datei im Zoo des Laufs |
+| `pdf_overlay-1of2-pdf_text_two` | bestanden | |
+| `pdf_overlay-2of2-pdf_raw_stream` | bestanden | wie Z02, benannter Befund |
+| `pdf_page_labels-1of2-pdf_structure` | rot | keine Datei, lokal kein qpdf |
+| `pdf_page_labels-2of2-pdf_raw_stream` | rot | keine Datei, lokal kein qpdf |
+| `pdf_rare_glyphs-1of1-pdf_text_two` | bestanden | |
+| `pdf_shared_header_xobject-1of2-pdf_raw_stream` | bestanden | wie Z02, benannter Befund |
+| `pdf_shared_header_xobject-2of2-pdf_text_two` | bestanden | |
+| `pdf_struct_encrypted-1of2-pdf_raw_stream` | rot | keine Datei, lokal kein qpdf |
+| `pdf_struct_encrypted-2of2-pdf_text_two` | rot | keine Datei, lokal kein qpdf |
+| `pdf_struct_linear-1of2-pdf_raw_stream` | rot | keine Datei, lokal kein qpdf |
+| `pdf_struct_linear-2of2-pdf_text_two` | rot | keine Datei, lokal kein qpdf |
+| `pdf_struct_objstm-1of2-pdf_raw_stream` | rot | keine Datei, lokal kein qpdf |
+| `pdf_struct_objstm-2of2-pdf_text_two` | rot | keine Datei, lokal kein qpdf |
+| `pdf_struct_plain-1of2-pdf_raw_stream` | rot | keine Datei, lokal kein qpdf |
+| `pdf_struct_plain-2of2-pdf_text_two` | rot | keine Datei, lokal kein qpdf |
+
+Elf der 27 Fälle (vier Strukturvarianten, Seitenlabels, der Bildkanal von `odt_meta_thumbnail`) und die vier der MRC-Klasse haben damit noch in keiner Umgebung ein Urteil dieses Tors bekommen. Rot heißt in dieser Tabelle nirgends "der Kanal ist stumm", sondern "hier gibt es nichts zu fragen"; genau das wäre vorher ein Skip gewesen.
+
+### Die Mutationen, jede Kontrolle einmal rot gesehen
+
+Ablauf je Mutation am Quelltext: eine exakte Textersetzung, dann `uv run --frozen pytest -q -rf --tb=no -p no:cacheprovider tests/test_zoo_audit_runs.py tests/test_zoo_class_proof.py tests/test_collection_reads_no_files.py tests/test_container_zoo_build.py`, Ausgabe in eine Datei, Exit-Code gelesen, danach `git checkout --` auf die berührten Dateien und `git diff --quiet` als Beleg der Rücknahme (bei allen dreizehn sauber). Ohne Mutation: 117 bestanden, 97 übersprungen, Exit 0. Die Zahlen sind die des Endstands `b062dfb`; alle dreizehn sind dort ein zweites Mal gefahren worden.
+
+| Mutation | Exit | Rot wurden |
+|---|---|---|
+| (a) Der Marker `container` vom Stufe-A-Fall entfernt | 1 | 31: Wächter "jeder Fall hat einen Ort", Wächter "Markerhaken", beide nachgestellten Läufe, und die 27 Fälle selbst, die dann lokal laufen und mit "PII_ZOO is not set" scheitern |
+| (a) Ein Fall aus `STAGE_A_AUDIT` gestrichen (`pdf_overlay`, Rohstrom) | 1 | 6: Zähltest, Wächter "Ort", beide nachgestellten Läufe (26 statt 27), Wächter "Tabelle und Kanalmodul", Wächter "leere oder kürzere Liste" |
+| (a) Die Stufe-B-Hälfte nimmt die Stufe-A-Fälle wieder auf, ohne Marker (der alte Zustand) | 1 | 2: Zähltest, Wächter "Ort" |
+| (c) Die Fallliste geleert (`STAGE_A_AUDIT = ()`) | 1 | 10, darunter Zähltest, Wächter "Ort", Wächter "leere oder kürzere Liste" und beide nachgestellten Läufe |
+| (c) Die Fallliste wieder aus der Tabelle gelesen (leer ohne `ci/`) | 1 | 2: der nachgestellte Lauf im Aufbau des Abbilds und der Sammeltest aus Plan 02-12 |
+| (d) Eine fehlende Datei des Laufs ist wieder ein Skip (`pytest.skip` statt `pytest.fail`) | 1 | 3: nachgestellter Lauf mit leerem Zoo, Wächter "fehlende Datei", Wächter "nichts auf dem Weg kann überspringen" |
+| Eine fehlende Liste der offenen Befunde wird hingenommen | 1 | 1: Wächter "Befundliste" |
+| Ohne `PII_ZOO` fällt der Fall auf den Baum zurück | zuerst **0**, dann 1 | **Die Mutation überlebte den ersten Stand des Wächters.** Der Fall scheiterte weiter, aber nur, weil im Baum zufällig keine Datei der Stufe A liegt. Der Test legt jetzt genau diese Datei in einen nachgestellten Baum (`c9e6951`); danach 1 rot |
+| `in_the_image()` prüft nicht mehr, ob das Kanalmodul da ist | 1 | 3: nachgestellter Lauf ohne `ci/`, Wächter "Tabelle und Kanalmodul" (für diese Mutation geschärft, `9893e31`: ein Fall mit einer Datei, die in Ordnung ist), Wächter "leere oder kürzere Liste" |
+| Ein Bruchstück nennt für eine Klasse der Stufe A eine andere Datei als ihren Schlüssel | 1 | 3: Wächter "Dateiname" und zwei Tests des Erzeugers |
+| `NO_STEP_BUILDS` geleert, obwohl kein Schritt die MRC-Datei baut | 1 | 1: Regel über den Zoo-Schritt |
+| Der Zoo-Schritt nennt `pdf_mrc_substitute.pdf` | 1 | 1: dieselbe Regel, in der Gegenrichtung (die Liste stimmt dann nicht mehr) |
+| Das Urteil sieht nicht mehr auf `missing` und `found` | 1 | 1: Wächter "grün auf einer Datei mit Werten, rot auf einer ohne". Kein Fall der Stufe B bemerkt das, weil dort alle echten Dateien in Ordnung sind; diese Kontrolle gab es vorher nicht |
+
+Mutationen an den Dateien des nachgestellten Laufs, je gegen die Basis von 12 bestanden und 15 rot, immer mit 0 übersprungen:
+
+| Mutation | Ergebnis | Der eine Fall, der kippt |
+|---|---|---|
+| (b) `pdf_rare_glyphs.pdf` durch das Gegenstück ersetzt (der Kanal findet seinen Slot nicht) | 11 bestanden, 16 rot | `pdf_rare_glyphs-1of1-pdf_text_two`, `AssertionError` |
+| (b) In `odt_conditional_text.odt` einen von drei Werten überschrieben | 11 bestanden, 16 rot | `odt_conditional_text-1of1-odf_content_raw`, `AssertionError` |
+| (b) `pdf_actualtext.pdf` durch das Gegenstück ersetzt (Klasse mit benanntem Befund, der ANDERE Kanal wird stumm) | 11 bestanden, 16 rot | `pdf_actualtext-1of2-pdf_text_two`; der Rohstromfall der Klasse bleibt, was die Liste nennt |
+| (d) `neutral_pdf.pdf` aus dem Zoo des Laufs gelöscht | 11 bestanden, 16 rot | `neutral_pdf-1of1-pdf_text_two`, "the zoo of this run carries no neutral_pdf.pdf" |
+| (c) `PII_CI` zeigt auf einen leeren Ordner (kein Mount) | 0 bestanden, **27 rot** | alle, "proof.py, make_index_fixtures.py is not in this image" |
+| (c) Die Fallliste geleert, vor `b062dfb` | **Exit 0**, 1 übersprungen | der stille Ausfall, im Container für sich unbemerkt |
+| (c) Die Fallliste geleert, ab `b062dfb` | Exit 1, 1 rot, 1 übersprungen | der Fall, der die Liste hält |
+
+Die zwei nachgestellten Läufe des Wächters fahren (d) mit leerem Zoo und (c) im Aufbau des Abbilds bei jedem Lauf der Suite neu, in einem eigenen pytest-Prozess.
+
+### Befunde unterwegs, gemeldet und nicht behoben
+
+1. **`pdf_mrc_substitute` wird in CI nirgends gebaut.** `ci/zoo/build_mrc.py` wird in keinem Workflow gerufen; das Bruchstück `manifest.mrc.json` nennt eine Datei, die kein Lauf schreibt. 04-14 nennt den Schritt als offen ("Zu bauen: ein Schritt in sandbox.yml"), 04-18 erwartet seine Zeile `ZOO-MRC` im Protokoll. Folge dieses Nachtrags: **die vier Fälle der Klasse sind im nächsten Containerlauf rot**, mit "the zoo of this run carries no pdf_mrc_substitute.pdf". Das ist gewollt und kein Fehler des Tors, die Klasse ist in CI unbewiesen. Vor dem Push zu entscheiden: den Bauschritt ergänzen (dann `NO_STEP_BUILDS` leeren, der Test verlangt es) oder mit dem Owner eine andere Regel für diese Klasse festlegen. Lokal läuft ihr Bau nur, wo LibreOffice und tesseract stehen (`test_the_whole_build_proves_the_class_against_the_file_it_just_wrote`), auf diesem Rechner also nicht.
+2. **Dasselbe Schlafmuster in drei weiteren Tests, für die Stufe A.** `test_every_delivered_entry_proves_its_class_through_its_own_channels`, `test_the_channels_of_every_delivered_class_find_nothing_in_its_counterpart` und `test_every_open_finding_still_holds_at_its_file` tragen keinen Containermarker und überspringen die Klassen der Stufe A ohne `PII_ZOO`: 41 Skips je Lauf (38 und 3), die auch im Container nicht laufen. Für die vierzehn Klassen von Plan 04-10 prüft der Containerfall je Klasse denselben Inhalt; für `pdf_mrc_substitute` niemand. Nicht angefasst, der Auftrag war das Audit-Tor.
+3. **`docx_cropped_image`** bekommt im Audit in keiner Umgebung ein Urteil (siehe oben). Im Container stünden Datei und Leseengine bereit; ob der Fall dort grün wäre, ist ungemessen, und sein Eintrag gehört zu Plan 04-18.
+4. **`pdf_raw_stream` an einem benannten Befund besteht auch auf einer Datei ohne jeden Wert** (Mutation mit `pdf_actualtext.pdf` oben): der Fall je Kanal sieht nur seinen Kanal. Dass die Datei den Wert trägt, hält der andere Kanal der Klasse, im Container also der Fall `1of2`; die Regel "jeder andere Kanal findet alles" (`finding_problems`) läuft für die Stufe A nur über Punkt 2 und den Erzeuger.
+5. **Drei `soffice.bin`-Prozesse** eines anderen Strangs (PID 9852, 16460, 7296) standen vor und nach meinem Bau; nicht angefasst. Mein Bau hat keinen Prozess hinterlassen.
+6. **Zwei Tests flackern unter Last, ohne Bezug zu diesem Nachtrag.** Beide liegen alphabetisch vor den Dateien dieses Nachtrags, laufen also vor ihnen, und keine ihrer Dateien ist angefasst. (a) `tests/test_soffice_risks.py::test_a_fork_handed_to_another_parent_is_counted_and_its_detail_says_so`, einmal rot mit `PermissionError [WinError 32]`: `_gone()` löscht die nachgestellte `stat`-Datei, während der Zählfaden (`poll_s=0.001`) sie gerade offen hat; allein 60 von 60 Mal grün. (b) `tests/test_ci_convert_corpus.py::test_positive_control_three_conversions_really_run_at_once`, einmal rot mit "six conversions of 0,2 s took 1.99 s" gegen die Grenze von 0,9 s; allein 29 von 30 Mal grün, flackert also auch für sich. Auf diesem Rechner lief währenddessen ein anderer Strang. Nicht angefasst; die Läufe stehen einzeln in der Tabelle der Tore.
+7. **Schreibweise der Commit-Texte:** die Commits dieses Plans schreiben Umlaute als ae, oe, ue; die Commits dieses Nachtrags tragen echte Umlaute, nach der globalen Regel.
+
+### Tore des dritten Nachtrags
+
+Alle Tore lokal, die Ausgabe je in eine Datei geschrieben und der echte Exit-Code gelesen. Stand `b062dfb`, der letzte Commit, der Code ändert.
+
+| Tor | Exit | Ergebnis |
+|---|---|---|
+| `uv run --frozen ruff check .` | 0 | All checks passed |
+| `uv run --frozen ruff format --check .` | 0 | 226 files already formatted (vorher 225, die eine neue Datei) |
+| `PYRIGHT_PYTHON_FORCE_VERSION=latest uv run --frozen pyright` | 0 | 0 errors, 0 warnings, 0 informations |
+| `uv run --frozen vulture` | 0 | kein Befund |
+| `uv run --frozen python ../ci/zoo/check_manifest.py ../ci/zoo --strict` | 1 | `ZOO-MANIFEST entries=23 findings=0 open=6 strict=ja`, unverändert |
+
+**Die Vollsuite, jeder Lauf dieser Sitzung, keiner ausgelassen:**
+
+| Stand | Befehl | Exit | Ergebnis |
+|---|---|---|---|
+| `9358018` (Basis, in diesem Worktree nachgemessen) | `pytest -q -rs -m "not container" -p no:cacheprovider` | 0 | 4256 passed, 154 skipped, 171 deselected |
+| `c9e6951` | derselbe | 0 | 4268 passed, 127 skipped, 198 deselected |
+| `9893e31` | derselbe | 1 | 1 failed, 4267 passed, 127 skipped, 198 deselected; rot ist der flackernde Test (a) aus Befund 6 |
+| `9893e31` | `pytest -q -rs -p no:cacheprovider` (ohne Auswahl) | 0 | 4268 passed, 325 skipped |
+| `b062dfb` | `-m "not container"` | 1 | 1 failed, 4268 passed, 127 skipped, 199 deselected; rot ist der flackernde Test (b) aus Befund 6 |
+| `b062dfb` | ohne Auswahl | 0 | 4269 passed, 326 skipped |
+
+Der Lauf nach diesem Nachtrag steht im Abschnitt "Bestätigungslauf" ganz unten.
+
+**Die Abweichung von der Basis, erklärt:**
+
+- **13 bestanden mehr** (4256 auf 4269): die zwölf Fälle des Wächters und die Regel über den Zoo-Schritt.
+- **27 übersprungen weniger** (154 auf 127): die 27 Fälle der Stufe A trugen vorher den Grund "stage A is rebuilt in every run and this run has no PII_ZOO". Mit dem Marker `container` wählt `-m "not container"` sie ab. Der Vergleich beider Skip-Listen zeigt genau diese 27 als Unterschied und keinen anderen, je Klasse so viele, wie sie Kanäle hat.
+- **28 abgewählt mehr** (171 auf 199): dieselben 27 und der eine Containerfall, der die Liste hält.
+- Ohne Auswahl sind es 326 übersprungen: die 127 und die 199 Containerfälle, die lokal "container only" tragen.
+- Kein Fall ist bestanden, der vorher rot war, und keiner ist verschwunden: 4256 + 154 + 171 = 4581, 4269 + 127 + 199 = 4595, die Differenz sind die 14 neuen Fälle.
+
+Die Zahl aus dem Hauptarbeitsbaum (4265 passed, 145 skipped) habe ich nicht nachgemessen; der Hauptarbeitsbaum ist nicht angefasst. Warum dort neun Fälle laufen, die in einem frischen Worktree übersprungen sind, ist von hier aus unbelegt.
+
+### Was erst der CI-Lauf zeigen kann
+
+- **Ob die 23 Fälle der vierzehn Klassen von Plan 04-10 im Container grün sind.** Lokal gemessen sind 12 davon, an Dateien, die LibreOffice 26.2.4.2 unter Windows geschrieben hat; im Abbild schreibt eine andere Version. Elf Fälle (vier Strukturvarianten mit je zwei Kanälen, zwei der Seitenlabels, der Bildkanal von `odt_meta_thumbnail`) haben noch nirgends ein Urteil dieses Tors bekommen, weil hier weder qpdf noch tesseract steht.
+- **Die vier Fälle von `pdf_mrc_substitute` sind dort rot**, solange kein Schritt die Datei baut (Befund 1). Das ist die erwartete Lage und kein neuer Fehler.
+- **Der Fall, der die Liste hält**, sollte grün sein: er vergleicht die Konstante mit der Tabelle des Mounts.
+- **Der Zeitbedarf.** Jeder Fall fragt `probe()` für die ganze Klasse und liest daraus seinen Kanal; bei `odt_meta_thumbnail` läuft tesseract also in zwei Fällen, bei der MRC-Klasse wären es vier Fälle mit je zwei Lesungen. Ungemessen.
+- **Die zwei nachgestellten Läufe des Wächters unter Linux** (`python.yml`). Sie starten einen pytest-Prozess mit `PII_IN_CONTAINER=1`, und dessen Sitzungsstart fährt die echte Sandbox-Sonde (`conftest.py`, `pytest_sessionstart`). Unter Windows gemessen (der Lauf geht dort durch), auf dem Linux-Runner nicht.
+
+**Woran ein Fehlschlag im Container zu erkennen wäre.** Im Protokoll des Schritts "Run the container tests" stehen `FAILED`-Zeilen mit `test_every_channel_of_every_stage_a_file_of_this_run_finds_every_slot_it_names[<Klasse>-<n>of<m>-<Kanal>]`, und die Zusammenfassung zählt 28 ausgewählte Fälle mehr als im letzten Lauf. Der Grund steht je Zeile dahinter:
+
+| Grund in der Zeile | Bedeutung |
+|---|---|
+| `the zoo of this run carries no <Datei>` | kein Schritt hat die Datei gebaut; für `pdf_mrc_substitute.pdf` erwartet, für jede andere ein Fehler des Bauschritts |
+| `is not in this image: sandbox.yml has to mount ci/ into sbx` | der Mount `/ci` oder `PII_CI` fehlt |
+| `PII_ZOO is not set` | der Aufruf nennt den Zoo nicht |
+| `open_findings.json is not readable ... or names no class` | die Liste der offenen Befunde fehlt im Mount oder ist leer |
+| `AssertionError: <Klasse> <Kanal>` | der Kanal ist an der Datei dieses Laufs stumm oder verweigert, oder ein benannter Befund stimmt nicht mehr. Für die vierzehn Klassen von Plan 04-10 endet in dem Fall schon der Bauschritt davor mit Exit 2 |
+| eine `SKIPPED`-Zeile aus `test_zoo_class_proof.py` mit "got empty parameter set" | die Fallliste ist leer; der Fall, der die Liste hält, ist dann zugleich rot |
+
+Unter Linux in `python.yml`: rot wären `test_a_container_run_with_an_empty_zoo_...` oder `test_a_container_run_without_ci_in_the_image_...` aus `test_zoo_audit_runs.py`, mit dem Ende der Ausgabe des Unterprozesses in der Meldung oder mit der Zeitgrenze von 300 Sekunden.
+
+### Unbelegt, ausdrücklich
+
+- Alles im Abschnitt darüber: es gibt keinen Containerlauf zu diesem Stand. Docker gehörte heute einem anderen Strang.
+- Die elf Fälle ohne lokales Werkzeug und die vier der MRC-Klasse: kein Urteil in irgendeiner Umgebung.
+- Die Differenz von neun Fällen zum Hauptarbeitsbaum.
+- Ob die zwei flackernden Tests aus Befund 6 auch ohne die Last dieses Tages flackern.
+
+### Was in den Baum kam
+
+**Commits des dritten Nachtrags** (alle `street1983nk`, kein Trailer, nichts gepusht, Basis `9358018`):
+
+1. `e66798f` `test(04-13)`: die Stufe-A-Hälfte des Audits läuft im Container und kann dort nicht still ausfallen.
+2. `78c204f` `test(04-13)`: ein Wächter hält, dass jeder Fall des Audits irgendwo läuft.
+3. `741acc8` `test(04-13)`: der Zoo-Schritt baut jede Datei, nach der das Container-Audit fragt, bis auf die benannte.
+4. `c9e6951` `test(04-13)`: ohne `PII_ZOO` ist eine Datei im Baum nie die Datei des Laufs (die überlebende Mutation).
+5. `9893e31` `test(04-13)`: das fehlende Kanalmodul macht einen Fall rot, dessen Datei in Ordnung ist.
+6. `b062dfb` `test(04-13)`: eine leere Fallliste ist im Container selbst ein Fehlschlag.
+
+Geändert sind drei Dateien, alle unter `backend/tests/`: `test_zoo_class_proof.py`, `test_container_zoo_build.py` und neu `test_zoo_audit_runs.py`. In `backend/src/`, in `ci/` und in `.github/` ist keine Zeile geändert.
+
+### Self-Check des dritten Nachtrags
+
+**PASSED**, gemessen:
+
+- Die sechs Commits sind Vorfahren von HEAD, Autor und Committer je `street1983nk <k.cherif@outlook.de>`, keiner trägt einen Trailer, keiner löscht eine Datei.
+- Unverändert gegenüber `9358018`: `ci/zoo/classes.json`, `ci/zoo/open_findings.json`, `.github/workflows/sandbox.yml`, alles unter `backend/src/`, `backend/pyproject.toml`, `backend/uv.lock`. `.planning/ROADMAP.md` und `.planning/STATE.md` sind nicht angefasst.
+- Nach jeder der dreizehn Mutationen war der Baum sauber (`git diff --quiet`).
+- Kein Docker-Aufruf. Jeder Aufruf von `soffice` lief mit Zeitgrenze, keiner hat einen Prozess hinterlassen, und kein fremder Prozess ist beendet worden.
 - **Nichts ist gepusht.**
