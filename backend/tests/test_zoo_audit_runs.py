@@ -293,21 +293,31 @@ def test_a_stage_a_file_that_is_missing_in_the_run_is_a_failure_and_never_a_skip
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     keys = stage_a_keys()
-    (tmp_path / "files").mkdir()
+    names = {key: f"{key}.{zoo_markers.classes()[key]['format']}" for key in keys}
+    run, tree = tmp_path / "run", tmp_path / "tree"
+    (run / "files").mkdir(parents=True)
+    (tree / "files").mkdir(parents=True)
+    for name in names.values():
+        (tree / "files" / name).write_bytes(b"a file of the tree, not of a run")
 
+    # Without PII_ZOO there is no run. A file of the same name in the tree is not its file:
+    # the fallback of the readers of stage B would judge an old file as if it were this run's.
+    monkeypatch.setattr(gate, "ZOO", tree)
     monkeypatch.delenv(gate.ZOO_ENV, raising=False)
     unnamed = {key: outcome(lambda key=key: gate.file_of_this_run(key)) for key in keys}
-    monkeypatch.setenv(gate.ZOO_ENV, str(tmp_path))
+    no_run = outcome(gate.zoo_of_this_run)
+    monkeypatch.setenv(gate.ZOO_ENV, str(run))
     missing = {key: outcome(lambda key=key: gate.file_of_this_run(key)) for key in keys}
-    for key in keys:
-        (tmp_path / "files" / f"{key}.{zoo_markers.classes()[key]['format']}").write_bytes(b"there")
-    there = {key: outcome(lambda key=key: gate.file_of_this_run(key)) for key in keys}
+    for name in names.values():
+        (run / "files" / name).write_bytes(b"there")
+    there = {key: gate.file_of_this_run(key) for key in keys}
 
     assert len(keys) == 15
+    assert no_run == "failed"
     assert unnamed == dict.fromkeys(keys, "failed")
     assert missing == dict.fromkeys(keys, "failed")
-    # Positive control: with the file in place the same call answers.
-    assert there == dict.fromkeys(keys, "passed")
+    # Positive control: with the file in place the same call answers, and with the file of the run.
+    assert there == {key: run / "files" / names[key] for key in keys}
 
 
 def test_a_run_without_the_list_of_open_findings_is_a_failure_and_never_a_skip(
