@@ -36,3 +36,22 @@ zu duenn (kleinster Vorrat vi mit 35 Vornamen mal 42 Nachnamen gleich 1470
 Paaren), eine Ergaenzung der Tabelle wuerde also nichts aendern. Zu entscheiden
 waere entweder eine andere Zahl in `sampling.json` oder mehr Personenstellen je
 Dokument; beides gehoert nicht in diesen Plan.
+
+## Aus Plan 04-17 (22.12.2026)
+
+**4. `.planning/state.json` liegt unversioniert und ungeignoriert im Baum.** Die
+Datei entsteht als Zwischenspeicher der GSD-Werkzeuge (`state.advance-plan` und
+Geschwister) und ist weder verfolgt (`git ls-files` leer) noch in `.gitignore`.
+Sie taucht damit in jedem `git status` als unbekannte Datei auf und kann
+versehentlich in einen Commit geraten. Zu entscheiden ist, ob sie in `.gitignore`
+gehoert oder mitverfolgt werden soll; beides ist eine Aenderung an der
+Repositoriumsordnung und gehoert nicht in diesen Plan.
+
+**5. `roadmap.update-plan-progress` hat 04-15 auf erledigt gesetzt.** Beim
+Fortschreiben des Phasenblocks hat das Werkzeug neben 04-17 auch die Zeile von
+04-15 auf `[x]` gesetzt, weil eine Zusammenfassungsdatei dazu existiert. Deren
+Frontmatter sagt aber `status: blocked` (Acrobat war nicht installiert, Z19 und
+Z20 stehen als offene Eintraege 5 und 6 in `WINDOWS.md`). Die Zeile ist damit zu
+optimistisch. Nicht von Hand zurueckgesetzt, weil der naechste Werkzeuglauf
+dasselbe wieder taete; zu klaeren ist, ob das Werkzeug `status: blocked` und
+`status: partial` lesen soll.
