@@ -392,6 +392,72 @@ jobs:
           python3 ci/zoo/check_manifest.py ci/zoo --files "${zoo}"
           echo "PII_ZOO=${zoo}" >> "${GITHUB_ENV}"
 
+      # The MRC substitute of the leak zoo (plan 04-14, class Z09): the one class of
+      # stage A that build_ci.py does not build. ci/zoo/build_mrc.py lets LibreOffice
+      # and tesseract of the test image write three files into the zoo of this run,
+      # the folder the step above built and named in PII_ZOO, and holds each of its
+      # nine gates at the file it just wrote: a refusal ends the run with exit 2 and
+      # says why on stderr, which the pipe below keeps in the log. It runs after stage
+      # A, because the counterpart of the class table (files/neutral_pdf.pdf) is built
+      # there and the builder probes it when it stands in the same folder, and before
+      # the server starts, like every other folder sbx mounts.
+      # The three files are written by this step and by nothing before it, so each of
+      # them is refused when it is there already: a frozen file of the same name would
+      # pass every check below without a build. The lines ZOO-MRC of the builder stand
+      # in the log, eight readings and the verdict of each file, and the line with the
+      # architecture goes into the step summary (plan 04-18 collects one per
+      # architecture). No line and no refusal carries a marker (tests/test_zoo_mrc.py).
+      # The time limit is the net for a tool that hangs: the builder ends a hung
+      # soffice itself after ten minutes and names it, and this limit lies above that,
+      # so the reason reaches the log before the runner cuts the step. A sound build is
+      # a matter of minutes: six conversions and some sixteen readings of small pictures.
+      - name: Build the leak zoo, the MRC substitute
+        timeout-minutes: 15
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          log="${RUNNER_TEMP}/zoo-mrc.log"
+          for name in pdf_mrc_substitute.pdf pdf_mrc_substitute_ocr.pdf mrc_neutral.pdf; do
+            if [ -e "${PII_ZOO}/files/${name}" ]; then
+              echo "::error::${name} stands in the zoo before the MRC builder ran"
+              exit 1
+            fi
+          done
+          if [ ! -f "${PII_ZOO}/files/neutral_pdf.pdf" ]; then
+            echo "::error::stage A left no neutral_pdf.pdf in the zoo, the counterpart the builder probes"
+            exit 1
+          fi
+          docker run --rm --network none --user 10001:10001 --entrypoint /app/.venv/bin/python \
+            -v "${GITHUB_WORKSPACE}/ci:/ci:ro" -v "${PII_ZOO}:/out" \
+            pii-sandbox:test -I /ci/zoo/build_mrc.py /out 2>&1 | tee "${log}"
+          test -f "${PII_ZOO}/zoo-build-mrc.json"
+          for name in pdf_mrc_substitute.pdf pdf_mrc_substitute_ocr.pdf mrc_neutral.pdf; do
+            test -f "${PII_ZOO}/files/${name}"
+          done
+          readings=$(awk '/^ZOO-MRC key=pdf_mrc_substitute channel=embedded_image_ocr /{n++} END{print n+0}' "${log}")
+          proved=$(awk '/^ZOO-MRC key=pdf_mrc_substitute file=files\/pdf_mrc_substitute\.pdf .* counter=clean result=ok$/{n++} END{print n+0}' "${log}")
+          total=$(awk '/^ZOO-MRC-TOTAL /{sub(/^ZOO-MRC-TOTAL /, ""); print}' "${log}")
+          tools=$(awk '/^ZOO-MRC-TOOLS /{sub(/^ZOO-MRC-TOOLS /, ""); print}' "${log}")
+          if [ "${readings}" -ne 8 ]; then
+            echo "::error::the log carries ${readings} readings of the two pictures and not 8"
+            exit 1
+          fi
+          if [ "${proved}" -ne 1 ]; then
+            echo "::error::the log carries ${proved} lines that prove pdf_mrc_substitute.pdf and not 1"
+            exit 1
+          fi
+          case "${total}" in
+            "files=2 ok=2 ms="*) ;;
+            *)
+              echo "::error::the builder closed with '${total}' and not with files=2 ok=2"
+              exit 1
+              ;;
+          esac
+          line="ZOO-MRC arch=${ARCH} readings=${readings} ${total} ${tools}"
+          echo "${line}"
+          echo "${line}" >> "${GITHUB_STEP_SUMMARY}"
+
       - name: Start the server as PID 1 without a network
         run: |
           # sbx is where the container tests run, and the tests of the leak zoo read

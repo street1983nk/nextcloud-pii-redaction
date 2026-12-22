@@ -369,6 +369,11 @@ def test_the_builder_imports_no_pdf_writer_of_its_own() -> None:
 
 SANDBOX = REPO_ROOT / ".github" / "workflows" / "sandbox.yml"
 ZOO_STEP = "      - name: Build the leak zoo, stage A"
+# The step that builds the one class of stage A build_ci.py leaves out, the MRC substitute of
+# plan 04-14. Its own rules stand in tests/test_container_zoo_mrc.py; the name stands here,
+# because the rule over the files of the audit below needs every step that writes one.
+MRC_STEP = "      - name: Build the leak zoo, the MRC substitute"
+ZOO_STEPS: Final = (ZOO_STEP, MRC_STEP)
 SERVER_STEP = "      - name: Start the server as PID 1 without a network"
 ZOO_RUN = "pii-sandbox:test -I /ci/zoo/build_ci.py /out"
 ZOO_CI_MOUNT = '-v "${GITHUB_WORKSPACE}/ci:/ci:ro"'
@@ -464,21 +469,43 @@ def test_self_the_zoo_rules_fire_on_each_part() -> None:
 
 # The classes of stage A whose file no step of sandbox.yml builds. The channel audit asks for
 # the file of every class of stage A in the zoo of the run, and a missing one is a failure
-# there and never a skip (tests/test_zoo_class_proof.py, file_of_this_run). The MRC substitute
-# is built by ci/zoo/build_mrc.py, and no step runs that builder yet: plan 04-14 named the step
-# as still to build and plan 04-18 expects its lines in the run. Until it stands, the four
-# cases of this class are RED in the container run, and that is what they are for: the class
-# is proved nowhere in CI. This name is no excuse for them and takes nothing away from the
-# run; it is the measured list of what the step leaves out, so the red is known before the
-# push and the list is empty again the day the step builds the file.
-NO_STEP_BUILDS: Final = ("pdf_mrc_substitute",)
+# there and never a skip (tests/test_zoo_class_proof.py, file_of_this_run). Until 22.12.2026
+# this list named the MRC substitute: ci/zoo/build_mrc.py was run by no workflow, and the four
+# cases of that class would have been red in the container run. The step MRC_STEP builds it
+# since, so the list is empty, as its first comment promised for that day. It stays as a name:
+# it is the measured list of what the steps leave out, and a class of stage A that the table
+# gains without a step that builds it has to be written down here before the test below is
+# green again, which is a sentence somebody has to answer for.
+NO_STEP_BUILDS: Final[tuple[str, ...]] = ()
+# The one key of stage A that plan 04-14 builds and plan 04-10 does not.
+MRC_KEY: Final = "pdf_mrc_substitute"
+
+
+def step_of(source: str, name: str) -> str:
+    """One step of the workflow, from behind its name to the next one."""
+    return source.partition(name)[2].partition("\n      - name: ")[0]
+
+
+def code_of(step: str) -> str:
+    """A step without its comment lines: no rule may be satisfied by a sentence about it.
+
+    The comment that stands above a step belongs to the text of the step before it, so a
+    rule that read comments too would find the file names of the next step in this one.
+    """
+    return "\n".join(line for line in step.splitlines() if not line.lstrip().startswith("#"))
+
+
+def without_step(source: str, name: str) -> str:
+    """The workflow without one whole step, the way the self tests of this file cut one out."""
+    head, _, rest = source.partition(name)
+    return head + "      - name: " + rest.partition("\n      - name: ")[2]
 
 
 def unbuilt_stage_a(source: str) -> list[str]:
-    """The classes of stage A whose file the zoo step does not name, so no run can carry it."""
-    step = source.partition(ZOO_STEP)[2].partition("\n      - name: ")[0]
+    """The classes of stage A whose file no building step names, so no run can carry it."""
+    steps = "\n".join(code_of(step_of(source, name)) for name in ZOO_STEPS if name in source)
     return sorted(
-        key for key, entry in classes().items() if entry["stage"] == "A" and f"{key}.{entry['format']}" not in step
+        key for key, entry in classes().items() if entry["stage"] == "A" and f"{key}.{entry['format']}" not in steps
     )
 
 
@@ -487,13 +514,21 @@ def test_the_zoo_step_builds_every_file_the_container_audit_asks_for_but_the_nam
     audited = sorted({key for key, _, _ in STAGE_A_AUDIT})
 
     unbuilt = unbuilt_stage_a(source)
-    # Positive control: a step that lost one name reports that class beside the named one.
+    # Positive controls: a step that lost one name reports that class, a run without the step
+    # of plan 04-14 reports the class that step builds, and a sentence about a file builds none.
     thinner = unbuilt_stage_a(source.replace("pdf_overlay.pdf ", ""))
+    without = unbuilt_stage_a(without_step(source, MRC_STEP))
+    sentence = ZOO_STEP + "\n        # pdf_mrc_substitute.pdf is built by a later step"
+    talked = unbuilt_stage_a(without_step(source, MRC_STEP).replace(ZOO_STEP, sentence, 1))
 
-    assert ZOO_STEP in source
+    assert [name for name in ZOO_STEPS if name not in source] == []
     assert unbuilt == list(NO_STEP_BUILDS)
-    assert [key for key in audited if key not in NO_STEP_BUILDS] == list(STAGE_A_KEYS)
-    assert thinner == ["pdf_mrc_substitute", "pdf_overlay"]
+    assert unbuilt == []
+    assert [key for key in audited if key not in NO_STEP_BUILDS and key != MRC_KEY] == list(STAGE_A_KEYS)
+    assert MRC_KEY in audited
+    assert thinner == ["pdf_overlay"]
+    assert without == [MRC_KEY]
+    assert talked == [MRC_KEY]
 
 
 # -- the proof in the container ---------------------------------------------------------------------
