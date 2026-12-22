@@ -752,3 +752,19 @@ Geändert sind drei Dateien, alle unter `backend/tests/`: `test_zoo_class_proof.
 - Nach jeder der dreizehn Mutationen war der Baum sauber (`git diff --quiet`).
 - Kein Docker-Aufruf. Jeder Aufruf von `soffice` lief mit Zeitgrenze, keiner hat einen Prozess hinterlassen, und kein fremder Prozess ist beendet worden.
 - **Nichts ist gepusht.**
+
+### Bestätigungslauf nach dem Nachtrag
+
+Stand `5d156b6`, der Commit mit diesem Nachtrag ohne diesen letzten Abschnitt; einige Tests lesen `.planning/`, deshalb alle Tore noch einmal.
+
+| Tor | Exit | Ergebnis |
+|---|---|---|
+| `ruff check .` | 0 | All checks passed |
+| `ruff format --check .` | 0 | 226 files already formatted |
+| `pyright` | 0 | 0 errors, 0 warnings, 0 informations |
+| `vulture` | 0 | kein Befund |
+| `check_manifest.py ../ci/zoo --strict` | 1 | `entries=23 findings=0 open=6`, unverändert |
+| `pytest -q -rs -m "not container" -p no:cacheprovider` | 0 | **4269 passed, 127 skipped, 199 deselected, 0 failed** |
+| `pytest -q -rs -p no:cacheprovider` | 0 | **4269 passed, 326 skipped, 0 failed** |
+
+Acht Vollläufe in dieser Sitzung, sechs davon grün, zwei mit je einem der flackernden Tests aus Befund 6 rot. Dieser Abschnitt selbst ist danach angehängt worden; nachgefahren sind für ihn nur die acht Testmodule, die `.planning/` lesen.
