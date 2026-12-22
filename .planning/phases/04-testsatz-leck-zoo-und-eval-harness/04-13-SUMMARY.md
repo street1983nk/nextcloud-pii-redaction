@@ -14,6 +14,7 @@ provides:
   - "ci/eval/e2_scan.py: Messseite der Ebene E2; scan() urteilt je Datei leckt, sauber oder ungültig, Verdict und Finding nennen Kanal, Fundort und Fingerabdruck und nie einen Wert"
   - "backend/tests/test_zoo_positive_controls.py: 19 Fälle, darunter die beiden Pflicht-Positivkontrollen P1 (Overlay) und P2 (inkrementelles Speichern), die Gegenkontrolle mit exaktem Vergleich und die Regel ungültig statt sauber"
   - "backend/tests/test_zoo_independence.py: die Importsperre läuft jetzt in beide Richtungen, mit dem Vermerk der Pflicht von LEAK-01 am Ort der Sperre"
+  - "Nachtrag 22.12.2026: ci/zoo/files/pdf_signature.pdf (Z05) eingefroren, Eintrag in ci/zoo/manifest.acrobat.json; ci/zoo/build_acrobat_base.py schreibt die drei Ausgangsdateien der Signaturrunde byteweise nach; pdf_incremental (P2) bleibt offen"
 affects: [04-15, 04-16, 04-17, 04-18, 05]
 
 # Actuals
@@ -61,6 +62,9 @@ completed: 2026-12-22
 # NICHT complete: Task 1 ist ein offenes blocking-human-Tor und Task 2 haengt daran.
 # Dieser Plan bleibt damit fuer den Pruefer offen, und das ist die richtige Lage,
 # nicht ein Haken, den niemand belegt hat (Lage wie 04-11 mit dem Word-Blocker).
+# Nachtrag 22.12.2026: Task 1 ist erledigt, Task 2 ist fuer Z05 geliefert und fuer P2
+# offen (Owner-Frage zum Kanal pdf_revisions, siehe Nachtrag am Ende). Der Plan bleibt
+# partial, jetzt aus diesem Grund und nicht mehr wegen des Tors.
 status: partial
 ---
 
@@ -215,4 +219,148 @@ Keine neue sicherheitsrelevante Oberfläche. Zum Register des Plans:
 - Die drei Commits `c523c91`, `c4e6063` und `0f26d6f` sind Vorfahren von HEAD.
 - Gegenprobe in die andere Richtung: `ci/zoo/jsignpdf.json` existiert **nicht**, und `ci/zoo/build_ci.py` sowie `ci/zoo/manifest.stage_a.json` sind gegenüber `ddebfc4` **unverändert**. Das Tor von Task 1 ist also wirklich nicht angetastet worden.
 - Gemessene Commit-Zahl: `git rev-list --count ddebfc4..0f26d6f` ergibt **3**.
+- **Nichts ist gepusht.**
+
+## Nachtrag vom 22.12.2026: Task 1 erledigt, Task 2 für Z05 geliefert, P2 offen
+
+Dieser Abschnitt schreibt die SUMMARY fort. Alles darüber ist der Stand des ersten Laufs und bleibt stehen, auch wo es inzwischen überholt ist (die Entscheidungsvorlage zu JSignPdf, die Zeile "Task 2 blockiert").
+
+### Task 1
+
+Das blocking-human-Tor von Task 1 ist durch den Owner-Entscheid D-04-02 und die vom Owner selbst geführte Handrunde vom 22.12.2026 erledigt.
+
+### Task 2: Stand je Klasse
+
+| Klasse | Stand | Beleg |
+|---|---|---|
+| Z05 `pdf_signature` | **eingefroren** | `ci/zoo/files/pdf_signature.pdf`, 82607 Byte, sha256 `661e8ce46f4ad04700e929e0f938068e5f7c3e90d461d0ea836b165c5acbb890`, Eintrag in `ci/zoo/manifest.acrobat.json` |
+| P2 `pdf_incremental` | **offen** | Die Datei der Runde existiert außerhalb des Baums (122661 Byte, sha256 `4e776d7eacae9f39c5cfe78cd753bffbc8a2bdd21ae2ee53f73d3c278c6a42c8`) und erfüllt ihren ersten Kanal nicht. Kein Eintrag, keine Datei im Baum, offene Owner-Frage |
+
+Die Form folgt D-04-02 (17.12.2026), wörtlich: *"Statt des freien Ersatzes (JSignPdf plus qpdf) wird Acrobat beschafft, damit diese Klasse mit dem Werkzeug entsteht, das Behörden tatsächlich einsetzen."* Der Plantext von Task 2 (Rezepte in `ci/zoo/build_ci.py`, Eintrag in `manifest.stage_a.json`, selbstsigniertes p12 über OpenSSL im Lauf) ist damit nicht ausgeführt worden und wird es auch nicht: eine Handrunde unter Windows lässt sich nicht in CI nachbauen. `ci/zoo/build_ci.py` und `ci/zoo/manifest.stage_a.json` sind unverändert.
+
+Werkzeug der Runde: Adobe Acrobat Pro 26.003.22210 unter Windows 11 Pro 10.0.26200. Das Signaturwörterbuch beider Dateien nennt den Build selbst (`/REx(2026.003.22210)`), an den Dateien gemessen.
+
+### Was gemessen wurde
+
+Alle Zahlen sind am 22.12.2026 mit `ci/zoo/proof.py` (Stand `eb38586`) an den Dateien der Runde nachgemessen, nicht aus dem Protokoll der Runde übernommen.
+
+**Die Messzeilen ZOO-REVISIONS**, die dieser SUMMARY bisher fehlten:
+
+```
+ZOO-REVISIONS key=pdf_signature schritt=erste_unterschrift_klein before=1 after=1 tool=Acrobat basis=signatur_basis_klein.pdf(3978) ergebnis=pdf_signature_klein.pdf(71772) basis_ist_praefix=nein
+ZOO-REVISIONS key=pdf_signature schritt=erste_unterschrift_gross before=1 after=1 tool=Acrobat basis=signatur_basis_gross.pdf(347803) ergebnis=pdf_signature_gross.pdf(118376) basis_ist_praefix=nein
+ZOO-REVISIONS key=pdf_signature schritt=zweite_unterschrift before=1 after=2 tool=Acrobat basis=pdf_signature_klein.pdf(71772) ergebnis=pdf_signature.pdf(82607) basis_ist_praefix=ja angehaengt_bytes=10835
+ZOO-REVISIONS key=pdf_incremental schritt=erste_unterschrift before=1 after=1 tool=Acrobat basis=inkrementell_basis.pdf(347809) ergebnis=inkrementell_signiert_vorher.pdf(118344) basis_ist_praefix=nein
+ZOO-REVISIONS key=pdf_incremental schritt=ueberdecken_und_speichern before=1 after=2 tool=Acrobat basis=inkrementell_signiert_vorher.pdf(118344) ergebnis=pdf_incremental.pdf(122661) basis_ist_praefix=ja angehaengt_bytes=4317 hinter_erstem_eof=4319
+```
+
+Bei P2 sind es 4317 Byte gegenüber der einfach signierten Fassung (118344 auf 122661) und 4319 Byte hinter dem ersten `%%EOF`. Bei Z05 sind 10835 Byte angehängt.
+
+**Die Kanäle, jeder einzeln gefragt:**
+
+| Datei | Kanal allein | Ergebnis |
+|---|---|---|
+| `pdf_signature.pdf` | `pdf_revisions`, zweite Revision | findet `sign_cn` und `sign_reason`, keine Verweigerung |
+| `pdf_signature.pdf` | `pdf_raw_stream` | findet `sign_cn` und `sign_reason`, Fundort `raw`, keine Verweigerung |
+| `pdf_signature.pdf` | `pdf_revisions`, erste Revision (kein Kanal der Klasse, nur Messung) | findet ebenfalls beide: schon die erste Unterschrift trug Name und Grund |
+| `pdf_incremental.pdf` | `pdf_revisions`, erste Revision | **findet nichts**, keine Verweigerung |
+| `pdf_incremental.pdf` | `pdf_raw_stream` | findet `old_revision`, Fundort `stream 3` |
+
+`probe()` mit dem ganzen Eintrag meldet für beide Dateien `missing=-` und `refused=-`. Bei Z05 stimmt das für jeden Kanal. Bei P2 verdeckt es den stummen Revisionskanal: `probe()` fragt einen späteren Kanal nur nach den Slots, die ein früherer nicht gefunden hat, und meldet die Summe; allein der Fundort `pdf_raw_stream:stream 3` verrät es.
+
+**Warum P2 seinen ersten Kanal nicht erfüllt.** Der Wert steht ausschließlich in der ersten Revision (118342 Byte bis einschließlich `%%EOF`), dort aber in einem FlateDecode-Strom (`stream 3`, Offset 2547, 833 Byte gepackt). Im angehängten Teil (4319 Byte, 7 Objekte, `/Subtype` Square, Popup, Form, XML) steht er nicht. Acrobats erste Unterschrift hat die Datei neu geschrieben und dabei komprimiert (347809 Byte werden 118344), und `pdf_revisions` sucht die Rohbytes der gewählten Revision, ohne einen Strom zu entpacken. Der Sache nach ist die Datei ein echtes P2. Ein Versuch außerhalb des Repos (kein Kanal der Tabelle): der Rohstromkanal nur auf die erste Revision angesetzt findet den Wert, nur auf den Rest angesetzt findet er nichts.
+
+**Die Messseite dieses Plans auf der Datei von P2:** `ci/eval/e2_scan.py` urteilt `leaks`, gültig, mit den Fundorten `pdf_raw_stream` (`stream 3`) und `pdf_text_two`. **`pdf_revisions` nennt sie nicht.** Auf der Z20-Datei aus Plan 04-15 nennt sie `pdf_revisions`, Revision `first`. Die Forderung von Task 3 ("nennt pdf_revisions samt der Revision") trägt die Datei von P2 also nicht; für die synthetische P2-Datei des ersten Laufs gilt sie weiter.
+
+**Hygiene von `pdf_signature.pdf`,** über Rohbytes, jeden entpackten Strom, jede dekodierte Hex-Zeichenkette (dort steht das Zertifikat) und UTF-16: kein Klarname, kein Name des Windows-Kontos, kein Handle; einzige Adresse `fachbereich3@musterbehoerde.invalid`, und sie steht nur im Zertifikat; Felder, die eine Person nennen können, tragen nur die Feldnamen `Signature2` und `Signature3` und die zwei Werte der Klasse; kein Marker einer anderen Klasse. Für `pdf_incremental.pdf` ist dasselbe außerhalb des Repos gemessen, mit einem Zusatz, der benannt gehört: die Datei trägt über `/Name` und das Zertifikat auch den Wert des Slots `sign_cn` der Klasse Z05, weil dieselbe digitale ID signiert hat.
+
+### Fünf Befunde
+
+Die ersten vier stehen im Protokoll der Runde, der fünfte kam bei der Nachmessung dazu. Ausführlich in `ci/zoo/recipes/acrobat.md`.
+
+1. **Die erste Unterschrift in Acrobat hängt nichts an.** Sie schreibt die Datei vollständig neu, bei 3978 Byte wie bei 347803 Byte: eine Revision. Damit ist Annahme A3 der Recherche und die Bedrohung T-04-37 dieses Plans gemessen, mit dem Ergebnis nein.
+2. **Auf einer bereits signierten Datei hängt Acrobat an.** Die zweite Unterschrift und eine Anmerkung mit Strg+S ergeben je eine zweite Revision, die signierte Fassung ist Byte-Präfix. Grenze, bei der Nachmessung benannt: die Runde enthält keine unsignierte Datei zwischen 6136 und 347130 Byte, die mit Strg+S gespeichert wurde, also trennt sie für Strg+S die Ursachen Größe und vorhandene Unterschrift nicht sauber.
+3. **Acrobat warnt beim Überdecken** und lässt es mit "Hervorheben fortführen" zu.
+4. **Acrobat bietet beim Signieren zuerst die digitalen IDs des Windows-Kontos an.** Sie wurden nicht benutzt.
+5. **Der Revisionskanal sieht eine komprimierte Altrevision nicht, und `probe()` verdeckt das.** Pflicht für Phase 5: der Prüfer muss die Ströme jeder Revision entpacken. Bei Z20 findet der Kanal nur, weil dort die erste Revision die von Hand gebaute Ausgangsdatei mit unkomprimiertem Text ist.
+
+### Offene Owner-Frage, an der P2 hängt
+
+Soll der Kanal `pdf_revisions` in `ci/zoo/proof.py` die Ströme der gewählten Revision entpacken? In diesem Lauf ist `ci/zoo/proof.py` **nicht** geändert und kein proof-Eintrag der Klassentabelle gelockert worden; ein Test hält die Kanäle beider Klassen als unverändert fest. Bis zur Antwort nennt `check_manifest.py --strict` die Klasse als offen, und der Kreuztest `tests/test_zoo_cross_phase3.py` überspringt sie weiter mit sichtbarem Grund.
+
+### Was in den Baum kam
+
+**Task Commits des Nachtrags** (alle `street1983nk`, nichts gepusht):
+
+1. `fedd07a` `test(04-13)`: `.gitignore` sperrt `*.pfx`, das Tor über versionierte Schlüsseldateien kennt die Endung, beide Muster sind festgehalten. Gemessen: `git ls-files '*.pfx' '*.p12'` ist leer.
+2. `52b0215` `feat(04-13)`: `ci/zoo/build_acrobat_base.py` schreibt auch die drei Ausgangsdateien der Signaturrunde. Nachgebaut und mit `cmp` byteweise gegen die Dateien der Runde verglichen, alle drei gleich; der Test hält sha256 und Byte-Zahl fest (`signatur_basis_klein.pdf` 3978, `signatur_basis_gross.pdf` 347803, `inkrementell_basis.pdf` 347809).
+3. `1474629` `feat(04-13)`: die Datei von Z05, die Klassentabelle, das Bruchstück, die Tests und das Rezept.
+
+**Klassentabelle, für beide Klassen** (D-04-02 gilt für beide, auch für die offene): `tool` und `mutation.tool` sind `Adobe Acrobat` statt `JSignPdf`, `stage` ist `B` statt `A`, das Bruchstück ist `manifest.acrobat.json`. `plan` bleibt `04-13`. `proof`, `markers` und `normalise` sind unverändert, per Vergleich vor und nach dem Schreiben belegt. Nach der Änderung nennt kein Eintrag der Tabelle JSignPdf mehr (gemessen), und es ist aus `TOOLS` und `MUTATION_TOOLS` in `backend/tests/test_zoo_manifest.py` entfernt; ein neuer Test hält beide Mengen in beide Richtungen gegen die Tabelle.
+
+**Was die Tabelle spiegelt und nachgezogen ist:** Stufe B gilt für die Pläne 04-11 und 04-15 und für die zwei Klassen aus 04-13; Plan 04-13 schreibt ins Acrobat-Bruchstück; die Acrobat-Klassen der Tabelle sind vier; der Modulkopf von `ci/zoo/check_manifest.py` nennt die neue Zuordnung.
+
+**Neue Tests zu Z05** in `backend/tests/test_zoo_acrobat.py`: der Nachweis über den ganzen Eintrag; jeder Kanal allein; die Verdeckung durch `probe()` an einer Handvoll Bytes mit einem Wächterwert; beide Slots in jeder der zwei Revisionen; die Gegenkontrolle; kein Marker einer anderen Klasse; die Hygiene mit ihrer eigenen Positivkontrolle; und die Regel, dass eine Klasse der zwei Runden entweder ganz eingefroren oder ganz offen ist.
+
+**Gegenkontrolle ohne zweite Datei.** Die einfach signierte Fassung ist nicht als eigene Datei aufgenommen worden wie `acrobat_sanitized.pdf` bei Z19. Sie ist ein Byte-Präfix der eingefrorenen Datei: der Test schneidet die ersten 71772 Byte ab, hält ihr sha256 gegen das der Datei aus der Runde (`504019f3...`) und misst daran eine Revision, die Verweigerung des Revisionskanals und den Fund beider Werte über den Rohstromkanal. Das kostet kein Byte Budget und braucht keinen Pin, und es ist dieselbe Datei, nicht eine Abschrift.
+
+**Größentore:** keine neue Ausnahme. `ci/zoo/files/` trägt 706533 Byte statt 623926, Grenze 2 MB.
+
+**`ci/zoo/check_manifest.py ci/zoo --strict`:** `ZOO-MANIFEST entries=27 findings=0 open=2 strict=ja`, offen sind `pdf_incremental` (P2) und `docx_cropped_image` (Z07). Vorher: `entries=26 findings=0 open=3`.
+
+### Tore des Nachtrags
+
+Alle Tore lokal, die Ausgabe je in eine Datei geschrieben und der echte Exit-Code gelesen, nichts durch `tail` geleitet. Stand: die drei Commits oben plus dieser Nachtrag.
+
+| Tor | Exit | Ergebnis |
+|---|---|---|
+| `uv run --frozen ruff check .` | 0 | All checks passed |
+| `uv run --frozen ruff format --check .` | 0 | 225 files already formatted |
+| `PYRIGHT_PYTHON_FORCE_VERSION=latest uv run --frozen pyright` | 0 | 0 errors, 0 warnings, 0 informations |
+| `uv run --frozen vulture` | 0 | kein Befund |
+| `uv run --frozen pytest -q -rs -m "not container" -p no:cacheprovider` | 0 | **4188 passed, 123 skipped, 0 failed**, 171 deselected, 226 s |
+
+**Ausgangswert, im selben Umfeld gemessen:** `eb38586` in einem Wegwerf-Worktree (danach entfernt) ergibt hier 4154 passed, 124 skipped, 0 failed. Der Auftrag nennt für die Hauptkopie 4163 passed und 115 skipped; die Summe ist dieselbe (4278). Die neun Fälle Unterschied sind in einem Worktree übersprungen, weil Testsatz und öffentliche Quellen außerhalb des Baums liegen: "the test set lies outside the tree and is not here" (2 und 2) und "the public sources are not fetched here" (1 und 4). Diese Zuordnung ist aus den Skip-Gründen gelesen und in der Hauptkopie **nicht nachgemessen**.
+
+**Differenz:** 34 Fälle mehr bestanden, 1 weniger übersprungen, 33 Fälle neu (4278 auf 4311): 15 in `test_zoo_acrobat.py`, 17 in `test_zoo_acrobat_base.py`, 1 in `test_zoo_manifest.py`.
+
+**Was vorher schlief und jetzt läuft**, aus dem Vergleich beider Skip-Listen: genau eine Zeile ist verschwunden, `tests/test_zoo_class_proof.py:892: pdf_signature: plan 04-13 has not built it yet`. Der Fall `test_every_delivered_entry_proves_its_class_through_its_own_channels[pdf_signature]` läuft und besteht. Keine Zeile ist dazugekommen. **Weiter übersprungen**, und zu Recht: `pdf_incremental` an derselben Stelle und in `tests/test_zoo_cross_phase3.py:128`.
+
+### Abweichungen vom Vorbild (Commit `3570846`, Plan 04-15)
+
+- **Keine Gegenkontrolldatei**, Grund oben.
+- **Nur eine der zwei Klassen eingefroren.** P2 hat den eigenen Kanal nicht erfüllt; der Lauf hat angehalten, statt den Vertrag zu lockern, und nach der Festlegung der Hauptsitzung nur Z05 geliefert.
+- **Die verbotenen Zeichenfolgen des Hygienetests stehen als Fingerabdruck im Test** (Länge und die ersten 16 Stellen des sha256), nicht im Klartext, nach dem Muster von `tests/test_public_artifacts.py`.
+- **Das Assert-Tor des Zoos läuft jetzt auch über `backend/tests/test_zoo_acrobat_base.py`;** bisher hielt es dort niemand.
+
+### Unbelegt, ausdrücklich
+
+- **2048-Bit-RSA** der digitalen ID steht im Protokoll der Runde und ist hier nicht nachgemessen.
+- **Die Handgriffe** in Acrobat (Reihenfolge, "Speichern unter", die Warnung, die angebotenen IDs) stammen aus dem Protokoll der Runde. Gemessen ist nur, was die Dateien zeigen.
+- **Der Containerlauf:** kein Push, also kein CI. Dass `pdf_signature.pdf` unter `PII_ZOO` gefunden wird, folgt aus `sandbox.yml` (der Schritt kopiert `ci/zoo/files/` vollständig) und ist nicht gemessen.
+- **Was eine Signaturkarte oder ein Zeitstempeldienst** zusätzlich in die Datei schreibt, ist nicht gemessen; die ID der Runde ist selbstsigniert.
+- **Der Titel der Klasse Z05** in `classes.json` ("die Signatur haengt eine zweite Revision an") ist unverändert und gilt nach Befund 1 nur für eine bereits signierte Datei. Eine Änderung des Titels war nicht beauftragt.
+- **Überholtes im Rezept**, nicht angefasst: der Abschnitt "Stand dieser Runde: Acrobat ist da, die Handarbeit fehlt" und die Tabellenzeile "Datum, noch offen" in `ci/zoo/recipes/acrobat.md` sowie der Kopf von `backend/tests/test_zoo_acrobat.py` ("the hand round itself has not been done") stammen aus Plan 04-15 und stimmen seit `3570846` nicht mehr.
+
+### Lücke zu Erfolgskriterium 2, Stand nach dem Nachtrag
+
+- **belegt, neu:** eine Signaturdatei aus Acrobat liegt eingefroren vor und beweist sich über beide Kanäle ihrer Klasse einzeln.
+- **weiter offen:** eine inkrementell gespeicherte Datei aus fremder Hand, an der der Revisionskanal die Altrevision selbst benennt, gibt es für P2 nicht. Die Datei der Runde wird als Leck erkannt, aber über den Rohstrom und die zwei Textausleser. Aus Plan 04-15 liegt mit Z20 eine Acrobat-Datei vor, an der der Revisionskanal findet.
+
+### Bedrohungen, Stand nach dem Nachtrag
+
+| Threat | Stand |
+|---|---|
+| T-04-35 (untergeschobenes Signierwerkzeug) | entfallen: JSignPdf wurde nie bezogen, D-04-02 hat es ersetzt |
+| T-04-37 (Annahme "Signatur hängt an" bleibt unbelegt) | **geschlossen durch Messung**, mit dem Ergebnis, dass die erste Unterschrift nicht anhängt; Messzeilen oben |
+| T-04-04 (Wert im Klartext) | gemindert: kein Marker im Rezept, in keinem Test und in keiner Commit-Nachricht; das Bruchstück trägt die Marker seiner eingefrorenen Klassen, weil `check_manifest.py` sie Wert für Wert vergleicht, und keinen der offenen Klasse |
+
+### Self-Check des Nachtrags
+
+**PASSED**, gemessen und nicht behauptet:
+
+- `ci/zoo/files/pdf_signature.pdf` liegt im Baum, sha256 aus dem Commit gelesen (`git cat-file`) gleich dem der Datei aus der Runde. `ci/zoo/files/pdf_incremental.pdf` existiert **nicht**.
+- Die drei Commits `fedd07a`, `52b0215` und `1474629` sind Vorfahren von HEAD; `git rev-list --count eb38586..HEAD` ergab vor diesem Nachtrag **3**, der Nachtrag ist der vierte. Kein Commit löscht eine Datei, keiner trägt einen Trailer.
+- Unverändert gegenüber `eb38586`: `ci/zoo/proof.py`, `ci/zoo/build_ci.py`, `ci/zoo/manifest.stage_a.json`, `ci/eval/e2_scan.py`, `.planning/ROADMAP.md` und `.planning/STATE.md`.
+- `git ls-files '*.pfx' '*.p12'` ist leer.
 - **Nichts ist gepusht.**
