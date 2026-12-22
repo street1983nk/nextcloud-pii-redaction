@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 4
+open_count: 6
 waived_count: 0
 fixed_count: 0
-total_count: 4
-last_updated: 2026-12-22T00:54:18.775Z
+total_count: 6
+last_updated: 2026-12-22T00:55:29.450Z
 ---
 
 # Broken Windows Ledger
@@ -19,6 +19,8 @@ last_updated: 2026-12-22T00:54:18.775Z
 | 2 | 04 | unrun-verify | backend/tests/test_zoo_positive_controls.py |  | Containerfall test_tesseract_reads_the_pixel_only_value_and_the_verdict_is_a_leak ist geschrieben, aber nicht gemessen: tesseract fehlt auf dieser Maschine und es wurde nicht gepusht, Beleg in Plan 04-18 | open |  | 2026-12-22T00:35:26.523Z |  |
 | 3 | 04 | unmet-truth | ci/zoo/manifest.stage_a.json |  | Zoo-Klassen pdf_signature (Z05) und pdf_incremental (P2) fehlen: Task 1 von Plan 04-13 ist ein offenes blocking-human-Tor zum Signierwerkzeug, Erfolgskriterium 2 ist nur auf der Messseite belegt | open |  | 2026-12-22T00:35:26.888Z |  |
 | 4 | 04 | unmet-truth | ci/corpus/ci_corpus.json |  | CI-Korpus traegt 11 von 12 Dokumenten: die Zelle ci/fr/pdf_scan bleibt leer, weil fra.traineddata in keinem durchsuchten Verzeichnis lag (Owner-Entscheid 22.12.: Modell beschafft, Erzeuger muss noch einmal laufen) | open |  | 2026-12-22T00:54:18.775Z |  |
+| 5 | 04 | unrun-verify | ci/zoo/manifest.acrobat.json |  | Z19 pdf_acrobat_sanitize: Acrobat-Runde nicht gelaufen, Acrobat war am 22.12.2026 nicht installiert (Owner beschafft es); Testfaelle ueberspringen mit Grund, check_manifest --strict nennt die Klasse offen | open |  | 2026-12-22T00:55:29.066Z |  |
+| 6 | 04 | unrun-verify | ci/zoo/manifest.acrobat.json |  | Z20 pdf_acrobat_incremental: Acrobat-Runde nicht gelaufen; e2_scan.py aus Plan 04-13 liegt seit dem Zusammenfuehren vor, es fehlt also nur noch die Datei aus fremder Hand | open |  | 2026-12-22T00:55:29.450Z |  |
 
 ````json
 [
@@ -71,6 +73,32 @@ last_updated: 2026-12-22T00:54:18.775Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-22T00:54:18.775Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 5,
+    "kind": "unrun-verify",
+    "phase": "04",
+    "file": "ci/zoo/manifest.acrobat.json",
+    "line": null,
+    "description": "Z19 pdf_acrobat_sanitize: Acrobat-Runde nicht gelaufen, Acrobat war am 22.12.2026 nicht installiert (Owner beschafft es); Testfaelle ueberspringen mit Grund, check_manifest --strict nennt die Klasse offen",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-22T00:55:29.066Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 6,
+    "kind": "unrun-verify",
+    "phase": "04",
+    "file": "ci/zoo/manifest.acrobat.json",
+    "line": null,
+    "description": "Z20 pdf_acrobat_incremental: Acrobat-Runde nicht gelaufen; e2_scan.py aus Plan 04-13 liegt seit dem Zusammenfuehren vor, es fehlt also nur noch die Datei aus fremder Hand",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-22T00:55:29.450Z",
     "resolved_at": null,
     "milestone": "v1.0"
   }
