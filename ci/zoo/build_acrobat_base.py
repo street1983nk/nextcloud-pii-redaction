@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The two base files of the Acrobat round (plan 04-15), written as raw PDF bytes.
+"""The base files of both Acrobat rounds (plans 04-15 and 04-13), written as raw PDF bytes.
 
 Why this exists, and why it uses no library at all. Both Acrobat classes name
 pdf_raw_stream as a proof channel on a value that stands in the drawn page text:
@@ -28,6 +28,14 @@ characters, and no code of the product touched the file.
 The owner decision of 2026-12-22 ("der sorgfaeltige Weg") chose this over the
 two cheaper options: building with PyMuPDF, or dropping the raw channel from the
 closed class table.
+
+Since the signature round of plan 04-13 (22.12.2026, owner decision D-04-02) this
+file writes five bases and not two. The three new ones are the documents that
+round started from, and they are written here so that the input of a frozen file
+can be rebuilt byte for byte instead of being remembered: two bases without any
+value for the signature class Z05, one small and one large, and one large base
+with the value of the class P2 in its drawn text. Why they look the way they do
+stands at SIGNATURE_ROUND below.
 
 The marker values are read from classes.json and never stand here (T-04-04). The
 files are written outside the repository: they are inputs of the hand round, not
@@ -71,6 +79,28 @@ ROUND: Final = (
     ("pdf_acrobat_sanitize", "marked_text", "acrobat_base_sanitize.pdf", 0),
     ("pdf_acrobat_incremental", "old_revision", "acrobat_base_incremental.pdf", 120),
 )
+# The signature round of plan 04-13, run by hand on 22.12.2026 with the same Acrobat
+# (owner decision D-04-02: Acrobat instead of JSignPdf). Same shape as ROUND, and an
+# empty key means the base carries no value at all, only the neutral text below.
+#
+# Z05 pdf_signature keeps its two values in the name of the signer and in the reason
+# of the signature, never in the page text, so its base carries none. It was built
+# twice, small and large, because the round had to measure whether the size decides
+# here as it does for Z20. It does not: the FIRST signature rewrote both files whole
+# and left one revision, at 3978 bytes as at 347803 bytes; Acrobat appends only once
+# a file is signed already. The frozen file of Z05 comes from the small base.
+#
+# P2 pdf_incremental starts from the third base, large and with its value in the
+# drawn text. That class is still open (see the recipe), and its base stands here all
+# the same, because it is the measured input of the file the open question is about.
+SIGNATURE_ROUND: Final = (
+    ("", "", "signatur_basis_klein.pdf", 0),
+    ("", "", "signatur_basis_gross.pdf", 120),
+    ("pdf_incremental", "old_revision", "inkrementell_basis.pdf", 120),
+)
+# What a base without a value carries in the sentence that names the value elsewhere.
+# It is no marker and says so, which is why it may stand here in the clear.
+NEUTRAL: Final = "OHNE KANARIENWERT"
 # Lines per annex page, and the page count the large base reaches with them. Both stand
 # here so the test can hold the size that was measured to work.
 ANNEX_LINES: Final = 28
@@ -317,8 +347,8 @@ def main(argv: list[str]) -> int:
         return 2
     table = json.loads(CLASSES.read_text(encoding="utf-8"))
     entries = {entry["key"]: entry for entry in table["entries"]}
-    for key, slot, name, annex_pages in ROUND:
-        value = entries[key]["markers"][slot]
+    for key, slot, name, annex_pages in ROUND + SIGNATURE_ROUND:
+        value = entries[key]["markers"][slot] if key else NEUTRAL
         pages = vermerk(value) + tuple(annex(1 + number * ANNEX_LINES) for number in range(annex_pages))
         blob = document(pages)
         if annex_pages and len(blob) < LARGE_ENOUGH:
@@ -328,7 +358,8 @@ def main(argv: list[str]) -> int:
             )
             return 1
         (target / name).write_bytes(blob)
-        print(f"{name}: {len(blob)} bytes, {len(pages)} pages, slot {slot} of {key}")
+        carried = f"slot {slot} of {key}" if key else "no value, the neutral text"
+        print(f"{name}: {len(blob)} bytes, {len(pages)} pages, {carried}")
     return 0
 
 

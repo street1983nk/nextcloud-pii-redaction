@@ -36,6 +36,14 @@ glyph stands inside the text frame, both reading engines give every line back
 verbatim with its umlauts, the file carries one revision and no document
 information, and every offset of its cross reference table points at its object.
 
+Since the signature round of plan 04-13 (22.12.2026, owner decision D-04-02) the
+generator writes three more bases: two without any value for the signature class
+Z05 and one with the value of the class P2. They are held differently from the
+first two, and more strictly: the files the hand round really started from lie
+outside the tree, so their sha256 and their byte count are pinned here, and a
+generator that writes one byte differently is red. The input of a frozen file
+can then be rebuilt instead of being remembered.
+
 The geometry is measured with pdfminer, not with PyMuPDF: the independence gate
 of plan 04-07 forbids pymupdf, fitz and pikepdf in a zoo test module, and that
 is the same rule that forbids PyMuPDF as the builder above. The overflow this
@@ -57,7 +65,7 @@ from pdfminer.layout import LTChar, LTContainer, LTPage
 from pypdf import PdfReader
 
 from tests.conftest import REPO_ROOT
-from tests.test_zoo_class_proof import proof
+from tests.test_zoo_class_proof import leaky_zoo_asserts, proof
 from tests.zoo_markers import classes, fingerprint
 
 THIS_FILE = Path(__file__)
@@ -72,6 +80,35 @@ CLASSES_JSON = REPO_ROOT / "ci" / "zoo" / "classes.json"
 ROUND = (("pdf_acrobat_sanitize", "marked_text", 2), ("pdf_acrobat_incremental", "old_revision", 122))
 BASE_FILES = ("acrobat_base_sanitize.pdf", "acrobat_base_incremental.pdf")
 PAGES: dict[str, int] = dict(zip(BASE_FILES, (item[2] for item in ROUND), strict=True))
+
+# The three bases of the signature round of plan 04-13, as the round used them on
+# 22.12.2026: sha256, byte count, page count, and the class key whose value the drawn
+# text carries (an empty key is a base without any value). The hashes are the ones of
+# the files in the working folder of that round, rebuilt and compared byte for byte
+# (cmp) on the same day, so this table pins the input of the frozen file of Z05 and
+# of the still open P2. A hash names no value, so it may stand here (T-04-04).
+SIGNATURE_BASES: dict[str, tuple[str, int, int, str]] = {
+    "signatur_basis_klein.pdf": (
+        "e8bb9f0434d4fe49c5d5323cf6a4420cd7fe6d5d37dd33c8cf7fcd15188da776",
+        3978,
+        2,
+        "",
+    ),
+    "signatur_basis_gross.pdf": (
+        "c8160b7452174e901b56e54287ca402d71f2ef14e892f33113d3ade8157d0687",
+        347803,
+        122,
+        "",
+    ),
+    "inkrementell_basis.pdf": (
+        "990ef6ba7af1a92a4d22e06e5d3976ba92325b3d5457ae282d9cad303cadada9",
+        347809,
+        122,
+        "pdf_incremental",
+    ),
+}
+PAGES.update({name: pinned[2] for name, pinned in SIGNATURE_BASES.items()})
+ALL_FILES = (*BASE_FILES, *SIGNATURE_BASES)
 
 # The page and the text frame of the base document, in PDF points.
 PAGE_WIDTH = 595
@@ -170,8 +207,9 @@ def xref_findings(blob: bytes) -> list[str]:
 # -- what the generator writes -------------------------------------------------------------
 
 
-def test_the_generator_writes_exactly_the_two_base_files_of_this_round(bases: dict[str, bytes]) -> None:
-    assert sorted(bases) == sorted(BASE_FILES)
+def test_the_generator_writes_exactly_the_base_files_of_both_rounds(bases: dict[str, bytes]) -> None:
+    assert sorted(bases) == sorted(ALL_FILES)
+    assert len(set(ALL_FILES)) == 5
     for name, blob in bases.items():
         assert blob.startswith(b"%PDF-1.7"), f"{name} is no PDF"
         assert blob.rstrip().endswith(b"%%EOF"), f"{name} does not end with %%EOF"
@@ -186,7 +224,7 @@ def test_two_runs_of_the_generator_give_the_same_bytes(tmp_path: Path) -> None:
     first = build_into(one)
     second = build_into(two)
 
-    assert sorted(first) == sorted(BASE_FILES)
+    assert sorted(first) == sorted(ALL_FILES)
     assert {name: hashlib.sha256(blob).hexdigest() for name, blob in first.items()} == {
         name: hashlib.sha256(blob).hexdigest() for name, blob in second.items()
     }
@@ -277,7 +315,7 @@ def test_the_search_still_answers_when_the_value_is_taken_out(bases: dict[str, b
 # -- the document itself -------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("name", BASE_FILES)
+@pytest.mark.parametrize("name", ALL_FILES)
 def test_the_document_has_its_pages_and_no_document_information(
     name: str, bases: dict[str, bytes], tmp_path: Path
 ) -> None:
@@ -347,7 +385,7 @@ def test_both_reading_engines_give_every_line_back_with_its_umlauts(
     assert line.replace(" ", "") in from_pdfminer.replace(" ", "").replace("\n", "")
 
 
-@pytest.mark.parametrize("name", BASE_FILES)
+@pytest.mark.parametrize("name", ALL_FILES)
 def test_every_offset_of_the_cross_reference_table_points_at_its_object(name: str, bases: dict[str, bytes]) -> None:
     """A table written by hand is wrong in silence: a reader repairs it and says nothing."""
     blob = bases[name]
@@ -358,6 +396,81 @@ def test_every_offset_of_the_cross_reference_table_points_at_its_object(name: st
 
     assert findings == []
     assert shifted != []
+
+
+# -- the three bases of the signature round of plan 04-13 ------------------------------------
+
+
+@pytest.mark.parametrize("name", sorted(SIGNATURE_BASES))
+def test_every_base_of_the_signature_round_is_the_file_the_round_started_from(
+    name: str, bases: dict[str, bytes]
+) -> None:
+    """Byte for byte: the hash is the one of the file Acrobat was handed on 22.12.2026."""
+    wanted_hash, wanted_size, _, _ = SIGNATURE_BASES[name]
+    blob = bases[name]
+    # Positive control: the comparison is not deaf, one changed byte gives another hash.
+    forged = hashlib.sha256(blob[:-1] + b"X").hexdigest()
+
+    assert len(blob) == wanted_size
+    assert hashlib.sha256(blob).hexdigest() == wanted_hash
+    assert forged != wanted_hash
+
+
+@pytest.mark.parametrize("name", sorted(SIGNATURE_BASES))
+def test_every_base_of_the_signature_round_carries_its_own_value_or_none_at_all(
+    name: str, bases: dict[str, bytes]
+) -> None:
+    """Z05 keeps its values in the signature, so its two bases carry no marker of the table.
+
+    That is what makes the frozen file of Z05 readable later: every marker found in it
+    was put there by the signature and by nothing the base brought along. The third
+    base carries the one value of its own class and no other. An empty result is held
+    against a search that answers: the neutral text of the two empty bases is found by
+    the same channel (owner rule, no happy path).
+    """
+    own = SIGNATURE_BASES[name][3]
+    blob = bases[name]
+    every = {f"{key}/{slot}": value for key, item in classes().items() for slot, value in item["markers"].items()}
+
+    found = sorted(proof().pdf_raw_stream({"kind": "pdf_raw_stream"}, blob, every).where)
+    canary = blob.count(str(json.loads(CLASSES_JSON.read_text(encoding="utf-8"))["canary"]).encode("ascii"))
+    neutral = proof().pdf_raw_stream({"kind": "pdf_raw_stream"}, blob, {"neutral": builder().NEUTRAL})
+    # Slot names only: the table is read here and not in the assert, so a failure can
+    # never print a value (the rule of leaky_zoo_asserts, held below over this file).
+    wanted = [f"{own}/{slot}" for slot in sorted(classes()[own]["markers"])] if own else []
+
+    assert found == wanted
+    assert canary == (1 if own else 0)
+    assert sorted(neutral.where) == ([] if own else ["neutral"])
+
+
+@pytest.mark.parametrize("name", sorted(SIGNATURE_BASES))
+def test_every_base_of_the_signature_round_has_one_revision_and_no_signature(
+    name: str, bases: dict[str, bytes]
+) -> None:
+    """One revision and no signature now, so both are Acrobat's doing later (T-04-37)."""
+    blob = bases[name]
+
+    assert proof().revisions(blob) == 1
+    assert b"/Sig" not in blob
+    assert b"/ByteRange" not in blob
+
+
+def test_the_large_bases_of_the_signature_round_are_as_large_as_the_one_of_z20(
+    bases: dict[str, bytes],
+) -> None:
+    """The size question of Z20 was asked again for a signature, on bases of the same size.
+
+    Measured 22.12.2026: the first signature rewrote the small base (3978 bytes) and the
+    large one (347803 bytes) alike and left one revision each. Size does not decide
+    here; an existing signature does. That answer is only worth something because the
+    large base really is of the size at which Acrobat appended for Z20.
+    """
+    large = [len(bases[name]) for name in ("signatur_basis_gross.pdf", "inkrementell_basis.pdf")]
+
+    assert min(large) >= builder().LARGE_ENOUGH
+    assert len(bases["inkrementell_basis.pdf"]) == len(bases[BASE_FILES[1]])
+    assert len(bases["signatur_basis_klein.pdf"]) < 100_000
 
 
 # -- the hygiene of this module itself -------------------------------------------------------
@@ -373,6 +486,16 @@ def test_no_marker_of_the_table_stands_in_the_clear_in_this_module() -> None:
 
     assert here == []
     assert len(table) == len(set(every))
+
+
+def test_the_assert_gate_of_the_zoo_passes_this_file() -> None:
+    forged = "def t(marker):\n    assert marker in data\n    assert ok, fingerprint(marker)\n"
+
+    fired = leaky_zoo_asserts(forged)
+    clean = leaky_zoo_asserts(THIS_FILE.read_text(encoding="utf-8"))
+
+    assert fired == [2]
+    assert clean == []
 
 
 def test_the_generator_names_the_measurement_that_forced_it() -> None:
