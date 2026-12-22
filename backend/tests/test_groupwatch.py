@@ -657,6 +657,60 @@ async def test_an_exception_of_the_count_never_leaves_the_watch(caplog: pytest.L
     assert (word, killed) == (groupwatch.WATCH_FAILED, [LEADER])
     (record,) = caplog.records
     assert record.levelno == logging.ERROR
+    # The line names the class of what the count raised; an error without a number names none.
+    assert record.msg == "child group watch failed"
+    assert (record.exc_type, record.errno) == ("RuntimeError", None)  # pyright: ignore[reportAttributeAccessIssue]
+
+
+async def test_the_line_of_a_count_that_broke_names_its_error_and_never_its_text(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The same diagnosis as for a loss of sight (quick 261222-q5o): class and number, no text.
+
+    "child group watch failed" used to say nothing about what broke, like
+    "child group not observable" before quick 261222-owa. The text of the
+    error stays out: it names a path, here one with a file name in it.
+    """
+    killed, kill = _kills()
+    broke = OSError(errno.EMFILE, os.strerror(errno.EMFILE), f"/proc/{LEADER}/{NAME_IN_ERROR}")
+    assert NAME_IN_ERROR in str(broke), "the error of this test carries no path: nothing was measured"
+
+    with caplog.at_level(logging.DEBUG):
+        word = await groupwatch.watch(LEADER, profile="render", limit=64, size=_Counts(broke), kill=kill)
+
+    assert (word, killed) == (groupwatch.WATCH_FAILED, [LEADER])
+    (record,) = caplog.records
+    assert record.msg == "child group watch failed"
+    assert (record.exc_type, record.errno) == ("OSError", errno.EMFILE)  # pyright: ignore[reportAttributeAccessIssue]
+    line = logs.JsonFormatter().format(record)
+    written = json.loads(line)
+    assert {key: written[key] for key in ("child", "group_limit", "exc_type", "errno")} == {
+        "child": "render",
+        "group_limit": 64,
+        "exc_type": "OSError",
+        "errno": errno.EMFILE,
+    }
+    assert "lost_at" not in written, "a count that broke lost its sight nowhere: it never answered"
+    assert NAME_IN_ERROR not in line
+    assert "/" not in line
+
+
+async def test_a_number_that_is_no_number_is_not_written_as_the_errno_of_a_broken_count(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # An exception may carry anything under the name errno; only a real number is passed on.
+    class Odd(Exception):
+        errno = "/proc/100/stat"
+
+    killed, kill = _kills()
+
+    with caplog.at_level(logging.DEBUG):
+        word = await groupwatch.watch(LEADER, profile="render", limit=64, size=_Counts(Odd()), kill=kill)
+
+    assert (word, killed) == (groupwatch.WATCH_FAILED, [LEADER])
+    (record,) = caplog.records
+    assert (record.exc_type, record.errno) == ("Odd", None)  # pyright: ignore[reportAttributeAccessIssue]
+    assert "/" not in logs.JsonFormatter().format(record)
 
 
 async def test_the_log_lines_of_the_watch_carry_nothing_but_the_six_allowed_keys(
