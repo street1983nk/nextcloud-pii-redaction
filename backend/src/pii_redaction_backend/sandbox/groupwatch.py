@@ -158,9 +158,14 @@ class SightLost:
     errno: int | None
 
 
+def _errno(error: BaseException) -> int | None:
+    """The number of an error where it carries one that is a number; an exception may hold anything there."""
+    number = getattr(error, "errno", None)
+    return number if isinstance(number, int) else None
+
+
 def _lost(at: str, error: OSError) -> SightLost:
-    number = error.errno
-    return SightLost(at, type(error).__name__, number if isinstance(number, int) else None)
+    return SightLost(at, type(error).__name__, _errno(error))
 
 
 def _read_text(path: Path) -> str:
@@ -308,7 +313,8 @@ async def watch(
       names the place and the error of a SightLost. A count that answers
       anything else that is no number (None from an injected count) is a loss
       of sight as well, with a line that names no error,
-    - watch_failed: the count itself raised.
+    - watch_failed: the count itself raised; the line names the class of what
+      it raised and its errno where it has one, never its text.
 
     It gives None back only where it never ran into any of the three, which is
     the normal case: run_child cancels it when the child is done. A
@@ -321,9 +327,17 @@ async def watch(
         except asyncio.CancelledError:
             raise
         # A watch that dies quietly is worse than any error it could hide here.
-        except Exception:
+        except Exception as error:
             killer(pgid)
-            LOGGER.error("child group watch failed", extra={"child": profile, "group_limit": limit})
+            LOGGER.error(
+                "child group watch failed",
+                extra={
+                    "child": profile,
+                    "group_limit": limit,
+                    "exc_type": type(error).__name__,
+                    "errno": _errno(error),
+                },
+            )
             return WATCH_FAILED
         if isinstance(counted, SightLost):
             killer(pgid)
