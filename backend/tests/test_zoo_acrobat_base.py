@@ -87,6 +87,8 @@ SENTINEL = "ZOOACROBATBASESENTINEL"
 VERBATIM = (
     "Musterbehörde der Freien und Hansestadt",
     "Betreff: Akteneinsicht, Herausgabe in Kopie, Prüfung auf personenbezogene Daten",
+    "sichtbaren Flächentext der Seite, nicht in einer Anmerkung und nicht in den",
+    "Metadaten. Sie ist der einzige Wert dieses Dokuments, der geschützt gehört.",
     "Mit freundlichen Grüßen",
     "Anlage 1: Übersicht der geprüften Unterlagen",
 )
