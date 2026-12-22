@@ -190,7 +190,7 @@ def test_the_rewritten_file_of_the_same_build_is_clean_because_the_revision_is_g
 
 
 def test_a_value_that_only_stands_in_the_document_properties_is_a_leak() -> None:
-    value = marker("docx_properties", "doc_property")
+    value = marker("docx_properties", "core_creator")
 
     verdict = e2().scan(properties_pdf(value), [value], original=properties_free_pdf(value))
 
@@ -200,7 +200,7 @@ def test_a_value_that_only_stands_in_the_document_properties_is_a_leak() -> None
 
 
 def test_a_value_that_only_stands_in_a_package_part_is_a_leak() -> None:
-    value = marker("docx_properties", "doc_property")
+    value = marker("docx_properties", "core_creator")
 
     verdict = e2().scan(member_docx(value), [value], original=member_free_docx(value))
 
@@ -215,7 +215,7 @@ def test_a_value_that_only_stands_in_a_package_part_is_a_leak() -> None:
 def test_a_value_that_only_stands_as_pixels_is_void_without_tesseract_and_never_clean(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    value = marker("pdf_mrc_substitute", "image_text")
+    value = marker("pdf_mrc_substitute", "image_only")
     monkeypatch.setattr(proof(), "TESSERACT", "tesseract-not-here-04-13")
 
     verdict = e2().scan(image_pdf(f"{BITMAP_WORD}{value}"), [value], original=plain_pdf(f"Vermerk {value}"))
@@ -228,7 +228,7 @@ def test_a_value_that_only_stands_as_pixels_is_void_without_tesseract_and_never_
 
 @pytest.mark.container
 def test_tesseract_reads_the_pixel_only_value_and_the_verdict_is_a_leak() -> None:
-    value = marker("pdf_mrc_substitute", "image_text")
+    value = marker("pdf_mrc_substitute", "image_only")
     assert E2_SCAN.is_file(), f"{E2_SCAN} is not in this image: sandbox.yml has to mount ci/ into sbx"
 
     verdict = e2().scan(image_pdf(f"{BITMAP_WORD}{value}"), [value], original=plain_pdf(f"Vermerk {value}"))
@@ -320,7 +320,7 @@ def test_no_verdict_and_no_refusal_ever_carries_a_value_in_the_clear() -> None:
         (overlay_pdf(), marker("pdf_overlay", "covered_text")),
         (incremental_pdf(), marker("pdf_incremental", "old_revision")),
         (glyph_pdf(), marker("pdf_rare_glyphs", "glyph_run")),
-        (member_docx(marker("docx_properties", "doc_property")), marker("docx_properties", "doc_property")),
+        (member_docx(marker("docx_properties", "core_creator")), marker("docx_properties", "core_creator")),
     ]
 
     reports = [repr(e2().scan(blob, [value], original=plain_pdf(f"Vermerk {value}"))) for blob, value in pairs]
