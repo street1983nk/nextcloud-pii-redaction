@@ -1280,3 +1280,30 @@ def test_a_loss_of_sight_is_one_token_in_a_measure_line() -> None:
     assert gw_container.lost_word(named) == "lost/listing/FileNotFoundError/2"
     assert gw_container.lost_word(unnamed) == "lost/leader/OSError/-"
     assert " " not in gw_container.lost_word(named)
+
+
+# -- the words of the measurement l_02_01_exit_hidden (quick 261222-q5o), guarded where it runs everywhere
+
+
+def test_the_answer_of_the_kernel_is_one_token_in_a_measure_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Through the question of the module, which the fixture answers with "gone" unless the test says otherwise.
+    assert gw_container._asked(LEADER) == gw_container.READ_AFTER_COLLECT == "ProcessLookupError/3"
+    monkeypatch.setattr(groupwatch, "_probe", _Alive())
+    assert gw_container._asked(LEADER) == gw_container.THERE
+    monkeypatch.setattr(groupwatch, "_probe", _Asked(errno.EPERM))
+    assert gw_container._asked(LEADER) == f"PermissionError/{errno.EPERM}"
+
+
+def test_the_word_the_measurement_expects_for_a_hidden_leader_is_the_one_the_count_gives(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # HIDDEN_WORD is asserted in the container only; here it is held against the real count, so a
+    # renamed place or class turns this test red and not the first sandbox run.
+    monkeypatch.setattr(groupwatch, "_probe", _Alive())
+    blind = tmp_path / "not-proc"
+    blind.mkdir()
+
+    counted = groupwatch.group_size(LEADER, limit=64, proc=blind)
+
+    assert gw_container._count_word(counted) == gw_container.HIDDEN_WORD
+    assert gw_container._count_word(3) == 3

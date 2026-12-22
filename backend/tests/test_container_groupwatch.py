@@ -82,6 +82,13 @@ ESRCH at the entry of a collected leader for a loss of sight.
 (h) l_02_01_exit_product: the same through run_child, with the real watch
     counting without a pause. Expected: every child a success, no answer of
     the watch, no line.
+(i) l_02_01_exit_hidden (quick 261222-q5o): a missing entry is "gone" only
+    where the kernel says so as well. A folder that is no /proc stands in for
+    a /proc that is not mounted: for a living child and for a zombie the count
+    is a loss of sight (hidden), for a collected child it is 0. Then a leader
+    that ends while a descendant of its group lives: the kernel knows no
+    process with its pid, and the count is 0. And what a count on the way of a
+    missing entry costs, the only way that asks the kernel a second time.
 
     AR-MEASURE ar=L-02-01 key=l_02_01_exit_kernel kernel=<release> live=<state> count_live=<n>
         zombie=<state> count_zombie=<n> exit=<n> read_after_collect=<class/errno>
@@ -89,6 +96,10 @@ ESRCH at the entry of a collected leader for a loss of sight.
     AR-MEASURE ar=L-02-01 key=l_02_01_exit_race children=<n> exit_codes=<codes> counts=<n>
         live=<n> gone=<n> lost=<words|-> leader_ok=<n> enoent=<n> esrch=<n> other=<words|->
         ms=<n> budget_s=<s> most=<n>
+    AR-MEASURE ar=L-02-01 key=l_02_01_exit_hidden kernel=<release> asked_live=<there|class/errno>
+        blind_live=<word> asked_zombie=<...> blind_zombie=<word> exit=<n> asked_gone=<class/errno>
+        blind_gone=<n> real_gone=<n> orphans=<n> asked_orphaned=<class/errno> count_orphaned=<n>
+        left=<n> gone_ms=<ms> calls=<n>
     AR-MEASURE ar=L-02-01 key=l_02_01_exit_product profile=<p> children=<n> failures=<words|->
         watch=<word|-> log=<n> counts=<n> live=<n> gone=<n> lost=<words|-> leader_ok=<n>
         enoent=<n> esrch=<n> other=<words|-> zombies=<n> ms=<n> budget_s=<s> most=<n>
@@ -1245,6 +1256,128 @@ def test_l_02_01_a_child_that_ends_is_never_a_loss_of_sight_for_the_count(
     assert exit_race_problems(race, children, EXIT_RACE_FLOOR) == [], line
 
 
+# What the kernel answered to the question whether a process is there, where it had no error.
+THERE: Final = "there"
+# The count for a child whose entry is missing while the kernel says it is there.
+HIDDEN_WORD: Final = "lost/hidden/FileNotFoundError/2"
+
+
+def _asked(pid: int) -> str:
+    """The answer of the kernel to the question of the product, as one token."""
+    try:
+        groupwatch._probe(pid)
+    except OSError as error:
+        return error_word(error)
+    return THERE
+
+
+def _count_word(counted: int | groupwatch.SightLost) -> int | str:
+    return lost_word(counted) if isinstance(counted, groupwatch.SightLost) else counted
+
+
+def test_l_02_01_a_missing_entry_is_gone_only_where_the_kernel_says_so_as_well(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The second witness of quick 261222-q5o, asked of the kernel of this runner.
+
+    Until then a missing entry alone was "gone": without a /proc the watch
+    counted 0 at every poll for a child that was alive. /proc cannot be taken
+    away from a running test, so a folder that holds no entry stands in for
+    it; what is real here is the child, its end, and the kernel's answer to
+    signal 0. The second half is the case the decision of quick 261222-owa
+    names: the leader is collected, a descendant of its group still lives.
+    The kernel then knows no process with the pid of the leader, although the
+    group still carries it, and the count stays 0; the descendant is ended by
+    the collector, as reap_group does in the product.
+    """
+    if sys.platform == "win32":
+        pytest.fail("this measurement needs the Linux kernel")
+    assert become_subreaper()
+    limit = groupwatch.GROUP_LIMIT
+    blind = tmp_path / "not-proc"
+    blind.mkdir()
+    held = _held_child()
+    try:
+        asked_live = _asked(held.pid)
+        blind_live = _count_word(groupwatch.group_size(held.pid, limit=limit, proc=blind))
+        _let_end(held)
+        # Ended and not collected: WNOWAIT leaves the zombie where it is.
+        os.waitid(os.P_PID, held.pid, os.WEXITED | os.WNOWAIT)
+        asked_zombie = _asked(held.pid)
+        blind_zombie = _count_word(groupwatch.group_size(held.pid, limit=limit, proc=blind))
+        code = held.wait(timeout=EXIT_WAIT_S)
+    finally:
+        _put_away(held)
+    asked_gone = _asked(held.pid)
+    blind_gone = _count_word(groupwatch.group_size(held.pid, limit=limit, proc=blind))
+    real_gone = _count_word(groupwatch.group_size(held.pid, limit=limit))
+
+    started = time.perf_counter()
+    for _ in range(COUNT_CALLS):
+        groupwatch.group_size(held.pid, limit=limit)
+    gone_ms = (time.perf_counter() - started) * 1000 / COUNT_CALLS
+
+    shell = shutil.which("sh")
+    assert shell is not None, "no sh in the image"
+    leader = subprocess.Popen(  # noqa: S603 - a fixed tool with a fixed script
+        [shell, "-c", "sleep 30 & exit 0"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    try:
+        leader_code = leader.wait(timeout=EXIT_WAIT_S)
+        # Counted with the full listing of test_container_ar_risks.py, not with the count of the watcher.
+        orphans = len(_group(leader.pid))
+        asked_orphaned = _asked(leader.pid)
+        count_orphaned = _count_word(groupwatch.group_size(leader.pid, limit=limit))
+    finally:
+        _collect_group(leader.pid)
+    left = settled_group(leader.pid)
+
+    fields: dict[str, object] = {
+        "key": "l_02_01_exit_hidden",
+        "kernel": os.uname().release,
+        "asked_live": asked_live,
+        "blind_live": blind_live,
+        "asked_zombie": asked_zombie,
+        "blind_zombie": blind_zombie,
+        "exit": code,
+        "asked_gone": asked_gone,
+        "blind_gone": blind_gone,
+        "real_gone": real_gone,
+        "leader_exit": leader_code,
+        "orphans": orphans,
+        "asked_orphaned": asked_orphaned,
+        "count_orphaned": count_orphaned,
+        "left": len(left),
+        "gone_ms": round(gone_ms, 3),
+        "calls": COUNT_CALLS,
+    }
+    line = measure_line(MEASURE, fields)
+    _say(capsys, line)
+    record_measurement("l_02_01_exit_hidden", fields)
+
+    # A child that is there, alive or a zombie: the kernel says so, and a missing entry is a loss of sight.
+    assert (asked_live, blind_live) == (THERE, HIDDEN_WORD), line
+    assert (asked_zombie, blind_zombie) == (THERE, HIDDEN_WORD), line
+    assert code == 0, line
+    # A child that was collected: the kernel knows no such process, and the count is the honest 0,
+    # with a /proc that shows nothing as well as with the real one.
+    assert asked_gone == READ_AFTER_COLLECT, line
+    assert (blind_gone, real_gone) == (0, 0), line
+    # The leader is collected and a descendant of its group lives (positive control: it was
+    # really there). The kernel answers for the pid of the leader, not for the group.
+    assert leader_code == 0, line
+    assert orphans >= 1, line
+    assert asked_orphaned == READ_AFTER_COLLECT, line
+    assert count_orphaned == 0, line
+    assert left == [], line
+    # The way of a missing entry is the only one that asks the kernel twice; it stays far under the gate.
+    assert gone_ms < COUNT_COST_GATE_MS, line
+
+
 async def test_l_02_01_a_child_that_ends_under_a_watch_without_a_pause_is_a_success(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -1316,6 +1449,7 @@ def test_l_02_01_the_module_writes_every_key_the_plan_asks_for() -> None:
     wanted = {
         "l_02_01_count_cost",
         "l_02_01_count_cross",
+        "l_02_01_exit_hidden",
         "l_02_01_exit_kernel",
         "l_02_01_exit_product",
         "l_02_01_exit_race",
