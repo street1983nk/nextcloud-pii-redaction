@@ -439,14 +439,23 @@ second revision"), der Rohstromkanal findet beide Werte trotzdem. Die Verweigeru
 also an der Revision und nicht an einer Datei, die niemand lesen kann. Dazu die
 Gegenkontrolle aller Acrobat-Klassen gegen `stage_b_neutral.pdf` wie oben.
 
-**Hygiene, gemessen.** In der Datei steht kein Klarname, keine echte Adresse und kein Name
-des Windows-Kontos: roh, in jedem entpackten Strom, in jeder dekodierten Hex-Zeichenkette
-(dort steht das Zertifikat) und in UTF-16. Die einzige Adresse ist
-`fachbereich3@musterbehoerde.invalid`, und sie steht nur im Zertifikat. Felder, die eine
-Person nennen koennen (`/T`, `/Name`, `/Reason`, `/ContactInfo`, `/Location`, `/Author` und
-weitere), tragen nur die zwei Feldnamen und die zwei Werte der Klasse. Der Test
-`test_the_signed_file_names_no_real_person_no_real_address_and_no_account` haelt das, mit
-den verbotenen Zeichenfolgen als Fingerabdruck statt im Klartext.
+**Hygiene, als Positivliste gemessen.** Der Test fragt nicht, ob ein bestimmter Name fehlt,
+sondern ob alles, was da steht, bekannt ist. Er sammelt jeden Text, der eine Person nennen
+kann: die Personenschluessel jedes Woerterbuchs (`/T`, `/Name`, `/Author`, `/Creator`,
+`/Producer`, `/ContactInfo`, `/Location`, `/Reason`, `/Title`, `/Subject`, `/Keywords`) als
+Literal und als Hex-Zeichenkette, roh und in jedem entpackten Strom, dazu `dc:creator` der
+XMP-Metadaten und jede Zeichenkette jedes Signaturbehaelters (`/Contents`), das sind Subject
+und Issuer jedes Zertifikats samt Adresse. Erlaubt sind die Kanarienwerte der Tabelle, die
+Feldnamen `Signature` mit Nummer, `Sachbearbeitung Fachbereich 3`, die Adresse
+`fachbereich3@musterbehoerde.invalid`, das Land `DE` der digitalen ID und der leere Wert.
+
+Gemessen an dieser Datei: die Felder tragen `Signature2`, `Signature3` und die zwei Werte der
+Klasse; das Zertifikat traegt den Wert von `sign_cn`, die Adresse und `DE`; ein `dc:creator`
+gibt es nicht. Die Adresse ist die einzige der Datei und steht in keinem Rohbyte, nur im
+dekodierten Zertifikat. Im Test steht kein Name und kein Fingerabdruck eines Namens. Die
+Positivkontrolle pflanzt einen fremden Text in jedes dieser Felder, in beiden Schreibweisen,
+in die Metadaten und in ein Zertifikat, und jedes Mal ist die Liste rot
+(`test_a_foreign_text_planted_in_any_person_field_makes_the_list_red`).
 
 **Grenze.** Die Datei belegt, dass eine **zweite** Unterschrift anhaengt und dass Name und
 Grund danach lesbar in der Datei stehen. Sie belegt nicht, dass eine Unterschrift von sich
@@ -501,6 +510,7 @@ Was die eingefrorene Datei traegt, gemessen am 22.12.2026 (122661 Byte, sha256 i
 | Messseite `ci/eval/e2_scan.py` | urteilt `leaks` und nennt `pdf_revisions` mit der Revision `first`, dazu `pdf_raw_stream` und `pdf_text_two` |
 | Fremder Marker | die Datei traegt ueber `/Name` und das Zertifikat auch den Wert des Slots `sign_cn` der Klasse Z05, weil dieselbe digitale ID signiert hat. Das ist benannt und per Test gehalten, kein anderer Marker der Tabelle steht in ihr |
 | Verfasser der Anmerkung | `Sachbearbeitung Fachbereich 3` |
+| Personenfelder (Positivliste wie bei Z05) | `Signature2`, der Verfasser der Anmerkung und der Wert von `sign_cn`; im Zertifikat derselbe Wert, die Adresse und `DE`; kein `/Reason`, kein `dc:creator` |
 
 **Ein Tag offen, und warum.** Am Vormittag des 22.12.2026 fand `pdf_revisions` in dieser
 Datei nichts: der Kanal zaehlte `%%EOF` und suchte in den Rohbytes der gewaehlten Revision,

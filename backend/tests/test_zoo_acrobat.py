@@ -132,26 +132,32 @@ APPENDED_BY_SAVE = 4317
 BEHIND_FIRST_EOF = 4319
 # The one address the digital id of the round carries; .invalid never resolves (RFC 2606).
 NEUTRAL_ADDRESS = "fachbereich3@musterbehoerde.invalid"
-# The names Acrobat gave the two signature fields. Anything else in a field that can name a
-# person has to be a value of the class itself.
-FIELD_NAMES = ("Signature2", "Signature3")
-PERSON_FIELD = re.compile(
-    rb"/(?:T|Name|Reason|ContactInfo|Location|Author|Creator|Producer|Title|Subject)\s*\(([^)]*)\)"
-)
+# The names Acrobat gives its signature fields: the word and a number.
+FIELD_NAME = re.compile(r"Signature\d+")
+# The keys of a PDF dictionary whose value can name a person: who wrote the document, who signed
+# it and why and where, who drew an annotation. Read as a literal string and as a hex string.
+PERSON_KEYS = rb"T|Name|Author|Creator|Producer|ContactInfo|Location|Reason|Title|Subject|Keywords"
+PERSON_LITERAL = re.compile(rb"/(?:" + PERSON_KEYS + rb")\s*\(((?:\\.|[^\\)])*)\)", re.S)
+PERSON_HEX = re.compile(rb"/(?:" + PERSON_KEYS + rb")\s*<([0-9A-Fa-f\s]*)>")
+XMP_CREATOR = re.compile(rb"<dc:creator>(.*?)</dc:creator>", re.S)
+XMP_ITEM = re.compile(rb"<rdf:li[^>]*>(.*?)</rdf:li>", re.S)
+# The container of a signature: the certificate with its subject and its issuer stands there,
+# DER coded, as one hex string.
+SIGNATURE_CONTENTS = re.compile(rb"/Contents\s*<([0-9A-Fa-f\s]+)>")
+# The string types of DER and how each is read. Subject and issuer of a certificate, the
+# address among them, are strings of these types and nothing else in the container is.
+DER_TEXT = {0x0C: "utf-8", 0x13: "ascii", 0x14: "latin-1", 0x16: "ascii", 0x1A: "ascii", 0x1E: "utf-16-be"}
+ESCAPES = {b"n": b"\n", b"r": b"\r", b"t": b"\t", b"b": b"\b", b"f": b"\f"}
 ADDRESS = re.compile(rb"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 HEX_STRING = re.compile(rb"<([0-9A-Fa-f\s]{8,})>")
-# Who must never stand in a frozen file: both halves of the name of the owner, the name of
-# the Windows account of the producer machine and the handle this repository is published
-# under. Lower case, by length and fingerprint only, because a test that spelled them out
-# would carry what it keeps out (the pattern of tests/test_public_artifacts.py).
-FORBIDDEN: dict[int, frozenset[str]] = {
-    6: frozenset({"6df95ad0a252c668", "e77f74c08fb58594"}),
-    7: frozenset({"264c8c381bf16c98"}),
-    12: frozenset({"167cf6083edd4e83"}),
-}
-# A word that does stand in the certificate, for the positive control of that search.
-KNOWN_WORD = "musterbehoerde"
-WORD_START = frozenset(b"abcdefghijklmnopqrstuvwxyz0123456789")
+# What a person field of a frozen file of the signature round may say, besides a value of the
+# class table and the name of a signature field: nothing at all, the neutral author the owner
+# set on every annotation, the address of the digital id, and its country. This is a list of
+# what is allowed and not of who is forbidden: a test that names nobody cannot leak anybody,
+# and a text nobody thought of is red instead of unseen.
+ALLOWED_TEXTS = frozenset({"", "Sachbearbeitung Fachbereich 3", NEUTRAL_ADDRESS, "DE"})
+# A text that is on no list, for the positive control. A sentinel and no name.
+FOREIGN = "ZOOFREMDEZEICHENKETTE"
 
 # What the recipe section of a class without an entry has to carry: where its limit
 # lies, and which gate keeps it visible until it falls.
@@ -307,23 +313,96 @@ def readable_pieces(blob: bytes) -> list[bytes]:
     return pieces
 
 
-def windows_hit(pieces: list[bytes], wanted: dict[int, frozenset[str]]) -> list[str]:
-    """Which of the wanted fingerprints stand anywhere in the pieces, in any case.
+def pdf_text(raw: bytes) -> str:
+    """A PDF string as text: escapes undone, UTF-16 with its mark decoded, the rest as Latin-1."""
 
-    A window of every wanted length is slid over every piece and hashed, so a forbidden
-    word is found inside a longer one too, and no word has to be spelled out to be found.
+    def undo(match: re.Match[bytes]) -> bytes:
+        body = match.group(1)
+        if body[:1].isdigit():
+            return bytes([int(body, 8) & 0xFF])
+        return ESCAPES.get(body, body)
+
+    plain = re.sub(rb"\\([0-7]{1,3}|.)", undo, raw, flags=re.S)
+    if plain.startswith(b"\xfe\xff"):
+        return plain[2:].decode("utf-16-be", "replace")
+    return plain.decode("latin-1")
+
+
+def der_texts(data: bytes, depth: int = 0) -> list[str]:
+    """Every string of a DER structure, however deep; a broken structure ends the walk quietly.
+
+    No certificate parser and no library: the walk reads tag and length, steps into what
+    is constructed and keeps what is a string. Subject and issuer are sets of such
+    strings, so everything a certificate says about a person comes back, and so would
+    anything a signing tool put beside it. The signature itself is an octet string and
+    is not read as text.
     """
-    hits: set[str] = set()
+    out: list[str] = []
+    position = 0
+    while position + 2 <= len(data) and depth < 32:
+        tag, first = data[position], data[position + 1]
+        position += 2
+        if tag == 0:
+            break
+        length = first
+        if first & 0x80:
+            count = first & 0x7F
+            if count == 0 or count > 4 or position + count > len(data):
+                break
+            length = int.from_bytes(data[position : position + count], "big")
+            position += count
+        body = data[position : position + length]
+        if len(body) < length:
+            break
+        position += length
+        if tag & 0x20:
+            out.extend(der_texts(body, depth + 1))
+        elif tag in DER_TEXT:
+            out.append(body.decode(DER_TEXT[tag], "replace"))
+    return out
+
+
+def person_texts(blob: bytes) -> dict[str, set[str]]:
+    """Every text of a file that can name a person, by where it stands.
+
+    field         the person keys of every dictionary, in the raw bytes and in every
+                  stream that unpacks (object streams keep annotations and form fields)
+    xmp           dc:creator of every metadata packet
+    certificate   every string of every signature container, which is subject, issuer
+                  and address of every certificate in it
+    """
+    module = proof()
+    pieces = [piece for _, piece in module.unpacked_pieces(blob)]
+    field = {pdf_text(match) for piece in pieces for match in PERSON_LITERAL.findall(piece)}
     for piece in pieces:
-        low = piece.lower()
-        for length, prints in wanted.items():
-            for start in range(len(low) - length + 1):
-                if low[start] not in WORD_START:
-                    continue
-                found = hashlib.sha256(low[start : start + length]).hexdigest()[:16]
-                if found in prints:
-                    hits.add(found)
-    return sorted(hits)
+        for digits in PERSON_HEX.findall(piece):
+            clean = re.sub(rb"\s", b"", digits)
+            field.add(pdf_text(binascii.unhexlify(clean[: len(clean) // 2 * 2]).replace(b"\\", b"\\\\")))
+    xmp: set[str] = set()
+    for piece in pieces:
+        for creator in XMP_CREATOR.findall(piece):
+            items = XMP_ITEM.findall(creator) or [creator]
+            xmp.update(re.sub(rb"<[^>]+>", b"", item).decode("utf-8", "replace").strip() for item in items)
+    certificate: set[str] = set()
+    for digits in SIGNATURE_CONTENTS.findall(blob):
+        clean = re.sub(rb"\s", b"", digits)
+        certificate.update(der_texts(binascii.unhexlify(clean[: len(clean) // 2 * 2])))
+    return {"field": field, "xmp": xmp, "certificate": certificate}
+
+
+def unlisted(texts: dict[str, set[str]], values: set[str]) -> list[str]:
+    """The person texts that are on no list, by place and length and never by content.
+
+    A text passes when it is a value of the class table, the name of a signature field
+    or one of ALLOWED_TEXTS. Everything else is a complaint, and the complaint does not
+    repeat the text: if it were a name, a job log would be the last place for it.
+    """
+    return sorted(
+        f"{place}: an unlisted text of {len(one)} characters"
+        for place, found in texts.items()
+        for one in found
+        if one.strip() not in values and one.strip() not in ALLOWED_TEXTS and not FIELD_NAME.fullmatch(one.strip())
+    )
 
 
 # -- what the table says about this round ------------------------------------------------------
@@ -936,49 +1015,106 @@ def test_the_signed_file_carries_the_values_of_its_own_class_and_of_no_other() -
     assert found == wanted
 
 
-def test_the_signed_file_names_no_real_person_no_real_address_and_no_account() -> None:
+@pytest.mark.parametrize("key", [SIGNED, SAVED])
+def test_every_person_field_of_a_signature_file_carries_an_allowed_text_only(key: str) -> None:
     """Acrobat signs with whatever identity it is given, and offers the ones of the account first.
 
     Measured in the round of 22.12.2026: the dialog offered the digital ids of the Windows
-    account before any other, and they were not used. The id that was used is self signed,
-    its name is a value of the class and its address ends in .invalid. This case holds
-    that over everything a reader can get out of the file: raw bytes, every inflated
-    stream, and the certificate, which stands hex coded in /Contents and nowhere else.
+    account before any other, and they were not used; and an annotation takes the name of
+    the signed in user unless it is changed by hand. So every text of the file that can
+    name a person is collected (the person keys of every dictionary, dc:creator of the
+    metadata, subject and issuer of every certificate) and held against a list of what is
+    allowed. Nobody is named here, and no fingerprint of anybody: the question is not
+    whether a certain name is absent, it is whether everything present is known.
     """
-    path = file_of(SIGNED)
-    blob = path.read_bytes()
-    own = set(classes()[SIGNED]["markers"].values())
-    pieces = readable_pieces(blob)
-    known = fingerprint(KNOWN_WORD)
+    blob = file_of(key).read_bytes()
+    values = {value for item in classes().values() for value in item["markers"].values()}
 
-    addresses = sorted({match.decode("latin-1") for piece in pieces for match in ADDRESS.findall(piece)})
-    fields = {match.decode("latin-1") for piece in pieces for match in PERSON_FIELD.findall(piece)}
-    strange = sorted(fingerprint(value) for value in fields if value not in own and value not in FIELD_NAMES)
-    hits = windows_hit(pieces, {**FORBIDDEN, len(KNOWN_WORD): frozenset({known})})
-    # Positive controls: the address is in no raw byte, so finding it proves the certificate
-    # was decoded; the field names stand in an object stream, so finding them proves the
-    # streams were unpacked; the one known word is found by the search for the forbidden ones.
-    address_in_raw = NEUTRAL_ADDRESS.encode() in blob
+    texts = person_texts(blob)
+    strange = unlisted(texts, values)
+    addresses = sorted({match.decode("latin-1") for piece in readable_pieces(blob) for match in ADDRESS.findall(piece)})
+    names = sorted(one for one in texts["field"] if FIELD_NAME.fullmatch(one))
+    plain = sorted(one for one in texts["field"] | texts["certificate"] if one in ALLOWED_TEXTS)
 
-    assert addresses == [NEUTRAL_ADDRESS]
-    assert address_in_raw is False
-    assert sorted(fields & set(FIELD_NAMES)) == sorted(FIELD_NAMES)
     assert strange == []
-    assert hits == [known]
+    # The one address of the file is the one of the digital id, wherever it stands and however coded.
+    assert addresses == [NEUTRAL_ADDRESS]
+    # Positive controls: every source the round filled really answered. The field names stand in
+    # an object stream, the address and the country only in the decoded certificate, and the
+    # author of the rectangle only in the file that has one.
+    assert names == (["Signature2", "Signature3"] if key == SIGNED else ["Signature2"])
+    assert plain == sorted({"DE", NEUTRAL_ADDRESS} | ({"Sachbearbeitung Fachbereich 3"} if key == SAVED else set()))
+    assert NEUTRAL_ADDRESS.encode() not in blob, (
+        "the address would stand in a raw byte, and the decoding proved nothing"
+    )
 
 
-def test_the_search_for_forbidden_words_finds_one_inside_a_longer_word_and_in_utf16() -> None:
-    """The control of the control: the window search on bytes it has to answer on."""
-    word = "zooacrobatforbidden"
-    wanted = {len(word): frozenset({fingerprint(word)})}
+def a_der_string(tag: int, value: str) -> bytes:
+    """SEQUENCE { SET { SEQUENCE { string } } }: the nesting an attribute of a subject has."""
+    body = bytes([tag, len(value)]) + value.encode("ascii")
+    for outer in (0x30, 0x31, 0x30):
+        body = bytes([outer, len(body)]) + body
+    return body
 
-    inside = windows_hit([b"xx" + word.upper().encode() + b"yy"], wanted)
-    wide = windows_hit(readable_pieces(b"%PDF " + word.encode("utf-16-be")), wanted)
-    absent = windows_hit([b"nothing of the kind stands here"], wanted)
 
-    assert inside == [fingerprint(word)]
-    assert wide == [fingerprint(word)]
-    assert absent == []
+PLANTED = {
+    **{
+        f"field /{name}": b"\n990 0 obj\n<< /" + name.encode() + b" (" + FOREIGN.encode() + b") >>\nendobj\n"
+        for name in PERSON_KEYS.decode().split("|")
+    },
+    "field as a hex string in UTF-16": b"\n991 0 obj\n<< /T <FEFF"
+    + FOREIGN.encode("utf-16-be").hex().encode()
+    + b"> >>\nendobj\n",
+    "field with an escaped bracket": b"\n992 0 obj\n<< /Author (" + FOREIGN.encode() + rb"\)\050) >>" + b"\nendobj\n",
+    "xmp": b"\n<dc:creator><rdf:Seq><rdf:li>" + FOREIGN.encode() + b"</rdf:li></rdf:Seq></dc:creator>\n",
+    "certificate as a UTF-8 string": b"\n/Contents <" + a_der_string(0x0C, FOREIGN).hex().encode() + b">\n",
+    "certificate as an IA5 string": b"\n/Contents <" + a_der_string(0x16, FOREIGN).hex().encode() + b">\n",
+}
+
+
+@pytest.mark.parametrize("how", sorted(PLANTED))
+def test_a_foreign_text_planted_in_any_person_field_makes_the_list_red(how: str) -> None:
+    """The positive control of the list, on the frozen file itself with one field added.
+
+    Every key the list reads, both spellings of a PDF string, the metadata and both string
+    types of a certificate: a text that is on no list is named by its place, whichever
+    way it came in, and the complaint carries its length and never the text.
+    """
+    blob = file_of(SIGNED).read_bytes()
+    values = {value for item in classes().values() for value in item["markers"].values()}
+    place = how.split(" ", 1)[0]
+    length = len(FOREIGN) + (2 if "bracket" in how else 0)
+
+    clean = unlisted(person_texts(blob), values)
+    planted = unlisted(person_texts(blob + PLANTED[how]), values)
+
+    assert clean == []
+    assert planted == [f"{place}: an unlisted text of {length} characters"]
+    assert FOREIGN not in " ".join(planted)
+
+
+def test_a_second_address_in_a_signature_file_is_seen() -> None:
+    """The address rule is a list of one, so its control is one address more."""
+    blob = file_of(SIGNED).read_bytes()
+    other = b"jemand@" + FOREIGN.lower().encode() + b".example"
+
+    found = sorted(
+        {match.decode("latin-1") for piece in readable_pieces(blob + b"\n" + other) for match in ADDRESS.findall(piece)}
+    )
+
+    assert found == sorted([NEUTRAL_ADDRESS, other.decode()])
+
+
+def test_the_walk_over_a_certificate_ends_quietly_on_a_broken_one() -> None:
+    """A container that is cut or garbled yields what was whole and raises nothing."""
+    whole = a_der_string(0x0C, FOREIGN)
+
+    assert der_texts(whole) == [FOREIGN]
+    assert der_texts(whole[:-5]) == []
+    assert der_texts(b"\x30\x84\xff\xff\xff\xff" + whole) == []
+    assert der_texts(b"") == []
+    assert pdf_text(rb"a\(b\)\101\\") == "a(b)A\\"
+    assert pdf_text(b"\xfe\xff\x00D\x00E") == "DE"
 
 
 # -- the hygiene of this module itself -------------------------------------------------------------
