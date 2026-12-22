@@ -14,7 +14,10 @@ the limit kills the group, a count under it leaves the child alone.
 """
 
 import asyncio
+import contextlib
+import errno
 import logging
+import os
 import time
 import types
 from collections.abc import Callable, Mapping
@@ -64,7 +67,7 @@ def _tree(root: Path, members: Mapping[int, int], comm: str = "python3") -> Path
     return root
 
 
-def _reader(reads: list[str], *, fails: Mapping[str, type[OSError]] | None = None) -> Callable[[Path], str]:
+def _reader(reads: list[str], *, fails: Mapping[str, type[OSError] | OSError] | None = None) -> Callable[[Path], str]:
     """A reader that records every path it opened and raises where the caller asked for it."""
 
     def read(path: Path) -> str:
@@ -124,6 +127,59 @@ def test_positive_control_a_group_leader_that_is_gone_counts_zero(tmp_path: Path
     read = _reader([], fails={str(LEADER): FileNotFoundError})
 
     assert groupwatch.group_size(LEADER, limit=64, proc=proc, read=read) == 0
+
+
+def _os_error(number: int) -> OSError:
+    """The error the kernel hands back for this errno, in the class Python picks for it."""
+    return OSError(number, os.strerror(number))
+
+
+def test_a_group_leader_that_vanishes_between_open_and_read_counts_zero(tmp_path: Path) -> None:
+    # The race of quick 261222-owa. The entry of the leader was opened while
+    # the leader was still there, and the read came after the server had
+    # collected it. The kernel answers that read with ESRCH (fs/proc/base.c,
+    # proc_single_show: "task = get_pid_task(pid, PIDTYPE_PID); if (!task)
+    # return -ESRCH;"), and Python raises errno 3 as ProcessLookupError: an
+    # OSError that is no FileNotFoundError, and still nothing but "the child
+    # has ended".
+    proc = _tree(tmp_path, {**GROUP, **FOREIGN})
+    gone = _os_error(errno.ESRCH)
+    assert isinstance(gone, ProcessLookupError), "errno 3 is no ProcessLookupError here: this measures another error"
+    assert not isinstance(gone, FileNotFoundError)
+    read = _reader([], fails={str(LEADER): gone})
+
+    assert groupwatch.group_size(LEADER, limit=64, proc=proc, read=read) == 0
+
+
+def test_only_the_two_errors_of_a_leader_that_is_gone_count_zero(tmp_path: Path) -> None:
+    """Every errno this platform knows, at the entry of the leader: two mean "gone", every other one is a loss of sight.
+
+    ENOENT is the open of an entry that is no longer there, ESRCH the read of
+    an entry whose task was collected in between. EACCES and EPERM (hidepid),
+    EIO, EMFILE, ENFILE and ENOMEM are among the rest: there the leader may
+    well be alive and the watcher simply does not see it. The control runs
+    over the whole table instead of a hand picked list, so a fix that widens
+    "gone" by one class too many fails here whatever class it is.
+    """
+    proc = _tree(tmp_path, {**GROUP, **FOREIGN})
+    answers: dict[int, int | None] = {}
+    for number in sorted(errno.errorcode):
+        read = _reader([], fails={str(LEADER): _os_error(number)})
+        answers[number] = groupwatch.group_size(LEADER, limit=64, proc=proc, read=read)
+
+    gone = {errno.errorcode[number] for number, counted in answers.items() if counted == 0}
+    lost = {errno.errorcode[number] for number, counted in answers.items() if counted is None}
+    assert gone == {"ENOENT", "ESRCH"}
+    assert {"EACCES", "EPERM", "EIO", "EMFILE", "ENFILE", "ENOMEM"} <= lost
+    assert len(gone) + len(lost) == len(answers), "an answer that is neither 0 nor a loss of sight"
+
+
+def test_an_error_without_a_number_at_the_group_leader_is_a_loss_of_sight(tmp_path: Path) -> None:
+    # Whatever cannot be named as "gone" is not gone: a bare OSError carries no errno at all.
+    proc = _tree(tmp_path, {**GROUP, **FOREIGN})
+    read = _reader([], fails={str(LEADER): OSError("no number")})
+
+    assert groupwatch.group_size(LEADER, limit=64, proc=proc, read=read) is None
 
 
 def test_a_listing_that_cannot_be_read_is_a_loss_of_sight(tmp_path: Path) -> None:
@@ -250,6 +306,48 @@ async def test_the_log_lines_of_the_watch_carry_nothing_but_the_three_allowed_ke
         assert "/" not in str(record.msg), "a message with a path would carry a file name"
     assert seen == allowed
     assert killed == [LEADER, LEADER, LEADER], "each of the three ways out kills the group once"
+
+
+async def test_a_leader_that_ended_while_its_entry_was_read_is_no_loss_of_sight_for_the_watch(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The real count under the real watch, with a leader whose entry answers ESRCH (quick 261222-owa).
+
+    That is what the three red sandbox runs showed: a child that ended on its
+    own, the line "child group not observable", and a job that failed. The
+    watch has to take the 0 of such a count like any other count under the
+    limit: no kill, no line, and it counts again until run_child cancels it.
+    """
+    proc = _tree(tmp_path, {**GROUP, **FOREIGN})
+    read = _reader([], fails={str(LEADER): _os_error(errno.ESRCH)})
+    killed, kill = _kills()
+    counts: list[int | None] = []
+    enough = asyncio.Event()
+    loop = asyncio.get_running_loop()
+
+    def size(pgid: int, *, limit: int) -> int | None:
+        counted = groupwatch.group_size(pgid, limit=limit, proc=proc, read=read)
+        counts.append(counted)
+        if len(counts) >= COUNTS_WANTED:
+            loop.call_soon_threadsafe(enough.set)
+        return counted
+
+    with caplog.at_level(logging.DEBUG):
+        watcher = asyncio.ensure_future(
+            groupwatch.watch(LEADER, profile="precheck", limit=64, poll_s=0.01, size=size, kill=kill)
+        )
+        waiter = asyncio.ensure_future(enough.wait())
+        await asyncio.wait({watcher, waiter}, timeout=10, return_when=asyncio.FIRST_COMPLETED)
+        answered = watcher.result() if watcher.done() else None
+        waiter.cancel()
+        watcher.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await watcher
+
+    assert answered is None, "the watch took a child that had ended for a loss of sight"
+    assert killed == []
+    assert counts[:COUNTS_WANTED] == [0] * COUNTS_WANTED
+    assert caplog.records == []
 
 
 async def test_the_first_count_comes_at_once_and_waits_for_no_tick() -> None:

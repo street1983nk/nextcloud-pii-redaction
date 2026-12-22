@@ -6,12 +6,14 @@ environment, argument and profile rules are checked everywhere.
 """
 
 import asyncio
+import errno
 import functools
 import json
 import logging
 import os
 import sys
 import time
+import types
 from pathlib import Path
 from typing import Any
 
@@ -570,6 +572,93 @@ async def test_a_child_that_won_the_race_against_the_kill_is_still_a_failure(
 
     assert (failure.value.exit_code, failure.value.signal) == (-9, 9)
     assert fake.killed == [WATCH_PID]
+
+
+class _LeaderEntry:
+    """A reader for the entry of the group leader: every read raises what the test names.
+
+    The child of these tests has ended in the kernel already, with the exit
+    code the test names; what the tests decide is when the server learns of it.
+    With ends_at the server learns of it at that read (1 is the first), so
+    after the watch had its chance to judge the count before. Without it the
+    child is released by the kill of the watcher alone, as everywhere in this
+    section. That keeps the order of the two events out of the hands of the
+    event loop: a count that is still in flight when run_child cancels the
+    watch is dropped, by design, and a test that left that order open would
+    measure the loop and not the count.
+    """
+
+    def __init__(self, error: OSError, *, ends_at: int | None = None) -> None:
+        self.error = error
+        self.ends_at = ends_at
+        self.loop = asyncio.get_running_loop()
+        self.read_pids: list[int] = []
+        self.end: asyncio.Event | None = None
+
+    def __call__(self, path: Path) -> str:
+        assert self.end is not None, "the reader was called before the child existed"
+        self.read_pids.append(int(path.parent.name))
+        if len(self.read_pids) == self.ends_at:
+            # The count runs in a worker thread of to_thread.
+            self.loop.call_soon_threadsafe(self.end.set)
+        raise self.error
+
+
+def _counted_by_the_product(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, read: _LeaderEntry, *, exit_code: int
+) -> _WatchedStart:
+    """A fake child whose group is counted by the real group_size, through the reader of the test."""
+    # /proc is a Linux thing; the platform of the test machine must not decide the count.
+    monkeypatch.setattr(groupwatch, "sys", types.SimpleNamespace(platform="linux"))
+    size = functools.partial(groupwatch.group_size, proc=tmp_path, read=read)
+    fake = _WatchedStart(monkeypatch, size, exit_code=exit_code)
+    read.end = fake.release
+    return fake
+
+
+async def test_a_child_that_ended_while_its_group_was_counted_keeps_its_success(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A child that ended with 0 between the open and the read of its entry is a success (quick 261222-owa).
+
+    Sandbox run 50503541045 (arm64) shows the defect in one traceback: a
+    precheck child ended with 0, the watch answered not_observable, and
+    run_child raised ChildFailed(-9) in its branch "watched is not None". The
+    read of the entry of a collected leader answers ESRCH, and that is the
+    child being done, not the watcher being blind. Here the server learns of
+    the end at the second read, so the watch has judged the first count by
+    then: a watch that takes ESRCH for a loss of sight kills at the first.
+    """
+    read = _LeaderEntry(OSError(errno.ESRCH, os.strerror(errno.ESRCH)), ends_at=2)
+    fake = _counted_by_the_product(monkeypatch, tmp_path, read, exit_code=0)
+
+    with caplog.at_level(logging.DEBUG):
+        await child.run_child(["a"], profile="precheck", cwd=tmp_path)
+
+    assert len(read.read_pids) >= 2, "the watch never counted a second time: nothing was measured"
+    assert set(read.read_pids) == {WATCH_PID}
+    assert fake.killed == [], "the watcher killed the group of a child that had ended on its own"
+    assert fake.reaped == [WATCH_PID]
+    assert [record.message for record in caplog.records] == []
+
+
+@pytest.mark.parametrize("number", [errno.EACCES, errno.EPERM, errno.EIO, errno.EMFILE])
+async def test_counter_control_a_child_whose_group_is_really_out_of_sight_is_a_failure_even_with_exit_0(
+    number: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The same child and the same exit code, with an error that does not say
+    # "gone": the watcher saw nothing and stepped in, so the run is never a
+    # success, exit 0 or not.
+    read = _LeaderEntry(OSError(number, os.strerror(number)))
+    fake = _counted_by_the_product(monkeypatch, tmp_path, read, exit_code=0)
+
+    with pytest.raises(child.ChildFailed) as failure:
+        await child.run_child(["a"], profile="precheck", cwd=tmp_path)
+
+    assert (failure.value.exit_code, failure.value.signal) == (-9, 9)
+    assert read.read_pids == [WATCH_PID], "the watch counted again after it had lost its sight"
+    assert fake.killed == [WATCH_PID]
+    assert fake.reaped == [WATCH_PID]
 
 
 async def test_positive_control_a_short_child_under_the_limit_ends_with_success(
