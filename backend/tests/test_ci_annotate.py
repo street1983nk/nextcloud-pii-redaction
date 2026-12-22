@@ -18,15 +18,23 @@ aendert, macht diesen Test rot, und das ist der Punkt: eine Aenderung ist
 holdout.v2.txt, nie eine Korrektur an v1.
 """
 
+import ast
+import dataclasses
+import functools
 import hashlib
+import importlib.util
 import json
 import re
+import urllib.parse
+import urllib.request
+import zipfile
 from pathlib import Path
+from types import ModuleType
 from typing import Any, Final
 
 import pytest
 
-from tests.conftest import CI_ROOT
+from tests.conftest import BACKEND_ROOT, CI_ROOT
 
 ANNOTATE: Final = CI_ROOT / "annotate"
 PROMPT: Final = ANNOTATE / "prompts" / "holdout.v1.txt"
@@ -211,3 +219,819 @@ def test_schema_is_json_with_unix_line_ends_and_no_trailing_space() -> None:
 def test_both_files_lie_under_ci_annotate(path: Path) -> None:
     assert path.is_file()
     assert ANNOTATE in path.parents
+
+
+# -- der Lauf: Werkzeug fuer die trockene Pruefung -------------------------------------------
+
+
+ASK: Final = ANNOTATE / "ask_models.py"
+MERGE: Final = ANNOTATE / "merge.py"
+#: Die Skripte dieses Pakets, die das Importtor abgeht.
+SCRIPTS: Final = (ASK,)
+FIXTURES: Final = Path(__file__).resolve().parent / "fixtures" / "annotate"
+#: Der Text, an dem gemessen wird. Kunstpersonen, und "Anna Beispiel" steht zweimal
+#: darin: genau daran zeigt sich, ob der linke Kontext die Mehrdeutigkeit loest.
+SAMPLE_TEXT: Final = (
+    "Vorgang 7/2026\n"
+    "Sehr geehrte Frau Anna Beispiel, Ihr Antrag wird beschieden.\n"
+    "Die Erstattung geht an Anna Beispiel, Musterweg 3, 20095 Hamburg.\n"
+)
+
+
+@functools.cache
+def ask() -> ModuleType:
+    """ci/annotate/ask_models.py als Modul, im Test geladen und nie beim Einsammeln."""
+    spec = importlib.util.spec_from_file_location("ci_annotate_ask_models", ASK)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class Answer:
+    """Eine Antwort des eingesetzten Openers; zaehlt mit, wie viele Bytes gelesen wurden."""
+
+    def __init__(self, data: bytes, url: str) -> None:
+        self.data = data
+        self.url = url
+        self.taken = 0
+
+    def read(self, size: int | None = -1) -> bytes:
+        del size
+        self.taken += len(self.data)
+        return self.data
+
+    def geturl(self) -> str:
+        return self.url
+
+    def __enter__(self) -> "Answer":
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        return None
+
+
+class FakeOpener:
+    """Antwortet jedem Aufruf mit der eingefrorenen Antwort seines Modells; merkt sich alles."""
+
+    def __init__(self, bodies: dict[str, bytes] | None = None) -> None:
+        self.bodies = bodies or frozen_answers()
+        self.asked: list[urllib.request.Request] = []
+
+    def open(self, req: urllib.request.Request, timeout: float) -> Answer:
+        assert timeout > 0
+        self.asked.append(req)
+        host = urllib.parse.urlsplit(req.get_full_url()).hostname or ""
+        return Answer(self.bodies[host], req.get_full_url())
+
+    @property
+    def sent(self) -> int:
+        return len(self.asked)
+
+
+def sent_bodies(opener: FakeOpener) -> list[bytes]:
+    """Der Koerper jeder Anfrage, die wirklich hinausging."""
+    return [data for req in opener.asked if isinstance(data := req.data, bytes)]
+
+
+def frozen_answers() -> dict[str, bytes]:
+    """Die beiden eingefrorenen Beispielantworten, je Host des Modells."""
+    return {model.host: (FIXTURES / f"response.{model.name}.json").read_bytes() for model in ask().MODELS}
+
+
+def row(**changes: Any) -> dict[str, Any]:
+    """Eine Manifestzeile, wie local_manifest.py sie schreibt; nur die Felder des Tors."""
+    made = {
+        "path": "documents/de-hol-txt-bescheid-01.txt",
+        "sha256": "",
+        "bytes": 0,
+        "doc_id": "de-hol-txt-bescheid-01",
+        "part": "holdout",
+        "language": "de",
+        "format": "docx",
+        "doctype": "bescheid",
+        "source_id": "de-bescheid-01",
+        "structure_source": "self_written",
+        "derivative_may_be_published": True,
+        "verbatim_share": 0.0,
+        "personal_data": "none",
+        "public": True,
+        "gold_spans": 4,
+    }
+    made.update(changes)
+    return made
+
+
+def make_testset(folder: Path, texts: dict[str, str], **changes: Any) -> dict[str, Any]:
+    """Ein Testsatz auf der Platte plus das Manifest dazu, sha256 aus den Dateien gemessen."""
+    (folder / "documents").mkdir(parents=True, exist_ok=True)
+    rows: list[dict[str, Any]] = []
+    for name, text in texts.items():
+        target = folder / "documents" / name
+        target.write_text(text, encoding="utf-8", newline="\n")
+        raw = target.read_bytes()
+        rows.append(
+            row(
+                path=f"documents/{name}",
+                sha256=hashlib.sha256(raw).hexdigest(),
+                bytes=len(raw),
+                doc_id=name.rsplit(".", 1)[0],
+                format=name.rsplit(".", 1)[-1],
+                **changes,
+            )
+        )
+    return {"documents": len(rows), "files": rows}
+
+
+def with_manifest(monkeypatch: pytest.MonkeyPatch, folder: Path, held: dict[str, Any]) -> Path:
+    """Das Manifest neben den Testsatz legen und das Modul darauf zeigen lassen."""
+    target = folder / "local_manifest.json"
+    target.write_text(json.dumps(held, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
+    monkeypatch.setattr(ask(), "LOCAL_MANIFEST", target)
+    return target
+
+
+def with_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    for model in ask().MODELS:
+        monkeypatch.setenv(model.key_var, f"not-a-real-key-{model.name}")
+
+
+def plain_reader(path: Path) -> str:
+    """Der Leser der Tests: die Datei als Text, ohne jede Dokumentbibliothek."""
+    return path.read_text(encoding="utf-8")
+
+
+def run(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    texts: dict[str, str] | None = None,
+    opener: Any = None,
+    **changes: Any,
+) -> tuple[int, Any]:
+    """Ein ganzer Lauf gegen einen eingesetzten Opener; gibt Exit-Code und Opener zurueck."""
+    folder = tmp_path / "testset"
+    runs = tmp_path / "runs"
+    held = make_testset(folder, texts or {"de-hol-txt-bescheid-01.txt": SAMPLE_TEXT}, **changes)
+    with_manifest(monkeypatch, folder, held)
+    with_keys(monkeypatch)
+    used = FakeOpener() if opener is None else opener
+    code = ask().main([str(folder), str(runs)], opener=used, reader=plain_reader)
+    return (code, used)
+
+
+def only_run(runs: Path) -> Path:
+    found = sorted(path for path in runs.iterdir() if path.is_dir())
+    assert len(found) == 1, found
+    return found[0]
+
+
+# -- das Tor vor dem Versand ----------------------------------------------------------------
+
+
+def test_the_gate_restates_the_public_rule_instead_of_trusting_the_flag() -> None:
+    """Befund aus Plan 04-16, hier selbst nachgemessen und deshalb hier abgebildet.
+
+    public steht in allen 380 Zeilen auf true, aber nicht wegen der Lizenz: in 144
+    Zeilen steht derivative_may_be_published auf false, und ihre Oeffentlichkeit
+    haengt allein am gemessenen verbatim_share von 0,0. Steigt der in einem
+    spaeteren Lauf, kippen genau diese Zeilen. Ein Tor, das nur public liest,
+    behauptete eine Rechtsaussage, die es nicht prueft: deshalb rechnet es die
+    Regel aus ihren drei Eingaengen nach und verlangt, dass beides uebereinstimmt.
+    """
+    module = ask()
+
+    # Eine Zeile, die allein am gemessenen woertlichen Anteil haengt: heute oeffentlich.
+    carried = row(derivative_may_be_published=False, verbatim_share=0.0)
+    assert module.public_by_the_rule(carried) is True
+    # Dieselbe Zeile, nachdem ein spaeterer Lauf einen woertlichen Anteil gemessen hat.
+    tipped = row(derivative_may_be_published=False, verbatim_share=0.2)
+    assert module.public_by_the_rule(tipped) is False
+    # Und ein stehengebliebenes public: true faellt dann auf, statt still zu gelten.
+    with pytest.raises(module.Refused, match="verbatim_share"):
+        module.gate(tipped, b"")
+
+
+def test_the_measured_shape_of_the_real_manifest_is_the_one_the_gate_assumes() -> None:
+    """Gegen das echte Manifest gemessen, nicht gegen die Beschreibung des Plans."""
+    held = json.loads(read_bytes(LOCAL_MANIFEST).decode("utf-8"))
+    rows = list(held["files"])
+    module = ask()
+
+    assert len(rows) == held["documents"]
+    # Jede Zeile traegt jedes Feld, das das Tor liest.
+    assert [str(entry["path"]) for entry in rows if [f for f in module.GATE_FIELDS if f not in entry]] == []
+    # Und jede Zeile besteht die nachgerechnete Regel, nicht nur ihr eigenes Flag.
+    assert [str(entry["path"]) for entry in rows if bool(entry["public"]) != module.public_by_the_rule(entry)] == []
+    # Die Zahl, an der die Oeffentlichkeit allein am gemessenen Anteil haengt.
+    only_measured = [entry for entry in rows if not entry["derivative_may_be_published"]]
+    assert len(only_measured) == 144
+    assert {float(entry["verbatim_share"]) for entry in only_measured} == {0.0}
+
+
+@pytest.mark.parametrize("field", ["public", "personal_data", "derivative_may_be_published", "verbatim_share"])
+def test_a_missing_field_is_a_refusal_and_never_counts_as_none(field: str) -> None:
+    module = ask()
+    broken = row()
+    broken.pop(field)
+
+    with pytest.raises(module.Refused, match=field):
+        module.gate(broken, b"")
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"personal_data": "contains"},
+        {"public": False},
+        {"personal_data": "unknown"},
+    ],
+)
+def test_a_row_that_may_not_leave_this_machine_is_refused(changes: dict[str, Any]) -> None:
+    module = ask()
+
+    with pytest.raises(module.Refused):
+        module.gate(row(**changes), b"")
+
+
+def test_a_file_whose_digest_differs_from_the_manifest_is_refused() -> None:
+    module = ask()
+    raw = b"other bytes than the manifest knows"
+    carried = row(sha256=hashlib.sha256(b"the bytes of the manifest").hexdigest())
+
+    with pytest.raises(module.Refused, match="sha256"):
+        module.gate(carried, raw)
+    # Positivkontrolle: mit den richtigen Bytes laesst dasselbe Tor die Zeile durch.
+    module.gate(row(sha256=hashlib.sha256(raw).hexdigest()), raw)
+
+
+def test_a_document_without_a_manifest_row_is_never_sent(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    folder = tmp_path / "testset"
+    held = make_testset(folder, {"de-hol-txt-bescheid-01.txt": SAMPLE_TEXT})
+    (folder / "documents" / "stray.txt").write_text(SAMPLE_TEXT, encoding="utf-8", newline="\n")
+    with_manifest(monkeypatch, folder, held)
+    with_keys(monkeypatch)
+    opener = FakeOpener()
+
+    code = ask().main([str(folder), str(tmp_path / "runs")], opener=opener, reader=plain_reader)
+
+    assert code == 2
+    assert opener.sent == 0
+
+
+def test_one_of_ten_that_may_not_leave_stops_the_whole_run_before_any_call(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Die Gegenkontrolle des Tors: es sieht nicht nur hin, es haelt auch an.
+
+    Der Plan erwartete hier neun versandte Dokumente und einen Abbruch beim zehnten.
+    Dieser Lauf schickt NULL. Das Tor laeuft ueber den ganzen Satz, bevor der erste
+    Aufruf hinausgeht, und ein einziges gesperrtes Dokument haelt alles an. Der
+    Unterschied ist kein Detail: mit dem Abbruch mitten im Lauf waeren neun
+    Dokumente und ihre Kosten schon draussen, und die Kostenanzeige vor dem Lauf
+    (die denselben Satz voraussetzt) waere eine Zahl ueber einen Satz, den es so nie
+    gab. Fail closed vor dem ersten Byte ist das engere Tor, also gilt es.
+    """
+    folder = tmp_path / "testset"
+    texts = {f"de-hol-txt-bescheid-{number:02d}.txt": SAMPLE_TEXT for number in range(1, 11)}
+    held = make_testset(folder, texts)
+    held["files"][-1]["public"] = False
+    with_manifest(monkeypatch, folder, held)
+    with_keys(monkeypatch)
+    opener = FakeOpener()
+
+    code = ask().main([str(folder), str(tmp_path / "runs")], opener=opener, reader=plain_reader)
+
+    assert code == 2
+    assert opener.sent == 0
+    said = capsys.readouterr()
+    # Neun Zeilen "ok", dann der Abbruch: das Tor hat wirklich jedes Dokument gesehen.
+    assert len([line for line in said.out.splitlines() if line.startswith("ANNOTATE-GATE")]) == 9
+    assert "public false" in said.err
+    assert "ANNOTATE-COST" not in said.out
+
+
+# -- Schluessel und Netzziele -----------------------------------------------------------------
+
+
+def test_without_a_key_the_run_stops_and_names_plan_04_19(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = tmp_path / "testset"
+    with_manifest(monkeypatch, folder, make_testset(folder, {"de-hol-txt-bescheid-01.txt": SAMPLE_TEXT}))
+    for model in ask().MODELS:
+        monkeypatch.delenv(model.key_var, raising=False)
+    opener = FakeOpener()
+
+    code = ask().main([str(folder), str(tmp_path / "runs")], opener=opener, reader=plain_reader)
+
+    assert code == 2
+    assert opener.sent == 0
+    said = capsys.readouterr()
+    assert "04-19" in said.err
+    assert all(model.key_var in said.err for model in ask().MODELS)
+
+
+def test_the_key_is_taken_from_the_environment_and_never_written_anywhere(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    secret = "sk-this-value-must-never-be-printed"  # noqa: S105 - ein Testwert, nie ein echter Schluessel
+    folder = tmp_path / "testset"
+    runs = tmp_path / "runs"
+    with_manifest(monkeypatch, folder, make_testset(folder, {"de-hol-txt-bescheid-01.txt": SAMPLE_TEXT}))
+    for model in ask().MODELS:
+        monkeypatch.setenv(model.key_var, secret)
+    opener = FakeOpener()
+
+    code = ask().main([str(folder), str(runs)], opener=opener, reader=plain_reader)
+
+    assert code == 0
+    said = capsys.readouterr()
+    assert secret not in said.out + said.err
+    written = "".join(path.read_text(encoding="utf-8") for path in only_run(runs).rglob("*") if path.is_file())
+    assert secret not in written
+    # Positivkontrolle: der Schluessel stand wirklich im Kopf jeder Anfrage.
+    heads = [str(req.headers) for req in opener.asked]
+    assert [head for head in heads if secret not in head] == []
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://generativelanguage.googleapis.com/v1beta/x",
+        "https://evil.example/v1beta/x",
+        "https://generativelanguage.googleapis.com.evil.example/v1beta/x",
+        "https://generativelanguage.googleapis.com:8443/v1beta/x",
+        "https://user@generativelanguage.googleapis.com/v1beta/x",
+    ],
+)
+def test_only_the_two_api_hosts_over_https_are_allowed(url: str) -> None:
+    assert ask().host_allowed(url) is False
+
+
+def test_every_model_url_is_allowed_and_the_two_hosts_are_the_allowlist() -> None:
+    module = ask()
+
+    assert len(module.MODELS) == 2
+    assert {model.host for model in module.MODELS} == set(module.ALLOWED_HOSTS)
+    for model in module.MODELS:
+        assert module.host_allowed(model.url), model.url
+
+
+def test_a_target_outside_the_two_hosts_ends_the_run_with_two(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    module = ask()
+    moved = (dataclasses.replace(module.MODELS[0], url="https://evil.example/v1/x"), module.MODELS[1])
+    monkeypatch.setattr(module, "MODELS", moved)
+    opener = FakeOpener({"evil.example": b"{}", module.MODELS[1].host: frozen_answers()[module.MODELS[1].host]})
+
+    code, used = run(monkeypatch, tmp_path, opener=opener)
+
+    assert code == 2
+    assert used.sent == 0
+
+
+# -- der Anfragekoerper ----------------------------------------------------------------------
+
+
+def test_the_body_names_model_parameters_and_schema_and_is_byte_identical_twice() -> None:
+    module = ask()
+    model = module.MODELS[0]
+    prompt = module.prompt_for("de")
+
+    first = module.body_bytes(model, prompt, SAMPLE_TEXT)
+    second = module.body_bytes(model, prompt, SAMPLE_TEXT)
+
+    assert first == second
+    held = json.loads(first.decode("utf-8"))
+    assert model.name in first.decode("utf-8")
+    assert json.dumps(module.schema(), sort_keys=True) in json.dumps(held, sort_keys=True)
+    assert SAMPLE_TEXT in held["contents"][0]["parts"][0]["text"]
+    # Eine andere Sprache ergibt andere Bytes: der Prompt steckt wirklich darin.
+    assert module.body_bytes(model, module.prompt_for("fr"), SAMPLE_TEXT) != first
+
+
+def test_both_models_get_a_body_of_their_own_shape_with_temperature_zero() -> None:
+    module = ask()
+
+    for model in module.MODELS:
+        held = module.body(model, module.prompt_for("de"), SAMPLE_TEXT)
+        flat = json.dumps(held, sort_keys=True)
+        assert model.name in flat
+        assert '"temperature": 0' in flat or '"temperature":0' in flat
+        assert "PERSON" in flat, "das Schema steckt nicht im Koerper"
+
+
+def test_the_request_record_carries_the_prompt_digest_and_every_document_digest(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    runs = tmp_path / "runs"
+    code, _ = run(monkeypatch, tmp_path)
+
+    assert code == 0
+    held = json.loads((only_run(runs) / "request.json").read_text(encoding="utf-8"))
+    assert held["prompt_sha256"] == PROMPT_SHA256
+    assert held["prompt_file"] == "prompt.v1.txt"
+    assert sorted(model["name"] for model in held["models"]) == sorted(m.name for m in ask().MODELS)
+    assert [doc for doc in held["documents"] if not re.fullmatch(r"[0-9a-f]{64}", doc["sha256"])] == []
+    assert [doc for doc in held["documents"] if "body_sha256" not in doc["requests"][0]] == []
+    # Kein Zeitstempel: das Artefakt bleibt zwischen zwei gleichen Laeufen byteweise gleich.
+    assert [key for key in held if key.endswith("_at") or key in ("at", "date", "created")] == []
+    assert re.search(r"\d{4}-\d{2}-\d{2}", json.dumps(held)) is None
+
+
+# -- Stueckelung -------------------------------------------------------------------------
+
+
+def test_a_long_document_is_cut_with_an_overlap_that_carries_every_span() -> None:
+    module = ask()
+    text = "a" * (module.CHUNK_CHARS * 2 + 11)
+
+    pieces = module.chunks(text)
+
+    assert len(pieces) > 2
+    assert pieces[0][0] == 0
+    assert "".join(piece for _, piece in pieces[:1]) == text[: module.CHUNK_CHARS]
+    # Jedes Stueck sitzt an der Stelle, die es nennt, und keines ist laenger als erlaubt.
+    assert [start for start, piece in pieces if text[start : start + len(piece)] != piece] == []
+    assert [piece for _, piece in pieces if len(piece) > module.CHUNK_CHARS] == []
+    # Die Ueberlappung ist wirklich da und traegt mehr als jeden erwarteten Wert.
+    assert pieces[1][0] == module.CHUNK_CHARS - module.OVERLAP_CHARS
+    assert module.OVERLAP_CHARS > module.LONGEST_VALUE_CHARS + CONTEXT_CHARS
+    # Und das letzte Stueck endet am Text, nicht davor.
+    assert pieces[-1][0] + len(pieces[-1][1]) == len(text)
+
+
+def test_a_span_cut_by_a_chunk_border_is_whole_in_the_next_chunk() -> None:
+    """Wozu die Ueberlappung da ist: die Spanne, die Stueck eins zerschneidet, steht ganz in Stueck zwei."""
+    module = ask()
+    filler = "x" * (module.CHUNK_CHARS - 10)
+    text = f"{filler}Anna Beispiel wohnt dort. " + "y" * module.CHUNK_CHARS
+
+    pieces = module.chunks(text)
+
+    # Stueck eins zerschneidet den Namen wirklich; ohne Ueberlappung waere er verloren.
+    assert "Anna Beispiel" not in pieces[0][1]
+    assert pieces[0][1].endswith("Anna Beisp")
+    assert [piece for _, piece in pieces if "Anna Beispiel" in piece] != []
+
+
+def test_a_span_inside_the_overlap_is_counted_once_and_not_twice() -> None:
+    module = ask()
+    # Mitten in die Ueberlappung gesetzt: beide Stuecke tragen sie ganz.
+    filler = "x" * (module.CHUNK_CHARS - module.OVERLAP_CHARS // 2)
+    text = f"{filler}Anna Beispiel wohnt dort. " + "y" * module.CHUNK_CHARS
+    finding = {"text": "Anna Beispiel", "category": "PERSON", "left_context": filler[-CONTEXT_CHARS:]}
+
+    pieces = module.chunks(text)
+    found = [piece for _, piece in pieces if "Anna Beispiel" in piece]
+    spans, wrong = module.spans_of("doc", "model", text, [finding, finding])
+
+    # Die Spanne steht in zwei Stuecken, wird aber genau einmal gezaehlt.
+    assert len(found) == 2
+    assert wrong == []
+    assert len(spans) == 1
+    assert (spans[0].start, spans[0].end) == (len(filler), len(filler) + len("Anna Beispiel"))
+
+
+# -- stilles Abschneiden ---------------------------------------------------------------------
+
+
+def test_a_finish_reason_other_than_the_success_value_fails_the_run() -> None:
+    module = ask()
+    for model in module.MODELS:
+        raw = json.loads((FIXTURES / f"response.{model.name}.json").read_text(encoding="utf-8"))
+        broken = json.loads(json.dumps(raw).replace(model.success, "MAX_TOKENS").replace("completed", "incomplete"))
+
+        with pytest.raises(module.RunFailed):
+            module.answer_of(model, broken)
+        # Positivkontrolle: unveraendert geht dieselbe Antwort durch.
+        assert module.answer_of(model, raw)["truncated"] is False
+
+
+def test_truncated_true_fails_the_run_and_its_findings_are_not_used(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    bodies = {
+        host: raw.replace(b'"truncated": false', b'"truncated": true').replace(
+            b'\\"truncated\\": false', b'\\"truncated\\": true'
+        )
+        for host, raw in frozen_answers().items()
+    }
+
+    code, used = run(monkeypatch, tmp_path, opener=FakeOpener(bodies))
+
+    assert code == 2
+    assert used.sent >= 1, "der Abbruch kam erst nach der Antwort, nicht vor dem Aufruf"
+    assert not (tmp_path / "runs").exists() or list((tmp_path / "runs").iterdir()) == []
+
+
+def test_a_body_that_is_cut_off_mid_json_fails_instead_of_counting_short(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    bodies = {host: raw[: len(raw) // 2] for host, raw in frozen_answers().items()}
+
+    code, _ = run(monkeypatch, tmp_path, opener=FakeOpener(bodies))
+
+    assert code == 2
+
+
+def test_a_chunk_longer_than_the_limit_is_refused_before_it_is_sent() -> None:
+    module = ask()
+    model = module.MODELS[0]
+
+    with pytest.raises(module.Refused, match="Zeichen"):
+        module.body(model, module.prompt_for("de"), "a" * (module.CHUNK_CHARS + 1))
+
+
+# -- die lokale Suche ------------------------------------------------------------------------
+
+
+def test_the_string_is_searched_locally_and_the_context_resolves_the_ambiguity() -> None:
+    module = ask()
+    findings = [
+        {"text": "Anna Beispiel", "category": "PERSON", "left_context": "Sehr geehrte Frau "},
+        {"text": "Anna Beispiel", "category": "PERSON", "left_context": "ung geht an "},
+    ]
+
+    spans, wrong = module.spans_of("doc", "model", SAMPLE_TEXT, findings)
+
+    assert wrong == []
+    assert len(spans) == 2
+    assert [SAMPLE_TEXT[span.start : span.end] for span in spans] == ["Anna Beispiel", "Anna Beispiel"]
+    assert spans[0].start != spans[1].start
+
+
+def test_a_string_that_is_not_in_the_document_counts_as_a_contradiction_not_a_hit() -> None:
+    module = ask()
+    findings = [{"text": "Bernd Erfunden", "category": "PERSON", "left_context": "an "}]
+
+    spans, wrong = module.spans_of("doc", "model", SAMPLE_TEXT, findings)
+
+    assert spans == []
+    assert len(wrong) == 1
+    assert wrong[0].reason == "not_found"
+    assert wrong[0].category == "PERSON"
+
+
+def test_a_context_that_does_not_resolve_the_ambiguity_is_a_contradiction_too() -> None:
+    module = ask()
+    findings = [{"text": "Anna Beispiel", "category": "PERSON", "left_context": ""}]
+
+    spans, wrong = module.spans_of("doc", "model", SAMPLE_TEXT, findings)
+
+    assert spans == []
+    assert [entry.reason for entry in wrong] == ["ambiguous"]
+
+
+def test_a_category_outside_the_fixed_list_is_a_contradiction() -> None:
+    module = ask()
+    findings = [{"text": "Anna Beispiel", "category": "NICKNAME", "left_context": "Sehr geehrte Frau "}]
+
+    spans, wrong = module.spans_of("doc", "model", SAMPLE_TEXT, findings)
+
+    assert spans == []
+    assert [entry.reason for entry in wrong] == ["category"]
+
+
+# -- die Artefakte ---------------------------------------------------------------------------
+
+
+def test_the_run_writes_every_artefact_and_its_sums_are_right(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    runs = tmp_path / "runs"
+
+    code, used = run(monkeypatch, tmp_path)
+
+    assert code == 0
+    assert used.sent == len(ask().MODELS)
+    folder = only_run(runs)
+    names = sorted(path.name for path in folder.iterdir())
+    assert "request.json" in names
+    assert "prompt.v1.txt" in names
+    assert "SHA256SUMS" in names
+    assert sorted(name for name in names if name.startswith("response.")) == [
+        f"response.{model.name}.de-hol-txt-bescheid-01.01.json" for model in ask().MODELS
+    ]
+    assert (folder / "prompt.v1.txt").read_bytes() == read_bytes(PROMPT)
+    assert ask().verify_sums(folder) == []
+
+
+def test_a_changed_answer_file_is_caught_by_the_sums(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    runs = tmp_path / "runs"
+    code, _ = run(monkeypatch, tmp_path)
+    assert code == 0
+    folder = only_run(runs)
+    target = next(path for path in folder.iterdir() if path.name.startswith("response."))
+
+    target.write_bytes(target.read_bytes().replace(b"Anna Beispiel", b"Anna Beispiei"))
+
+    assert ask().verify_sums(folder) == [target.name]
+
+
+def test_the_run_folder_is_never_inside_the_repository(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Antworten des Modells werden nie als Datensatz aufgehoben (Anti-Pattern aus Muster 9)."""
+    module = ask()
+    folder = tmp_path / "testset"
+    with_manifest(monkeypatch, folder, make_testset(folder, {"de-hol-txt-bescheid-01.txt": SAMPLE_TEXT}))
+    with_keys(monkeypatch)
+    inside = module.REPO_ROOT / "ci" / "annotate" / "runs"
+    opener = FakeOpener()
+
+    code = module.main([str(folder), str(inside)], opener=opener, reader=plain_reader)
+
+    assert code == 2
+    assert opener.sent == 0
+    assert not inside.exists()
+
+
+def test_the_run_log_carries_no_document_text(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, _ = run(monkeypatch, tmp_path)
+
+    assert code == 0
+    said = capsys.readouterr()
+    assert "Anna Beispiel" not in said.out + said.err
+    assert "Musterweg" not in said.out + said.err
+    # Positivkontrolle: das Log sagt trotzdem etwas ueber den Lauf.
+    assert "ANNOTATE-TOTAL" in said.out
+
+
+# -- der Wiedergabemodus ----------------------------------------------------------------------
+
+
+def test_replay_reads_a_frozen_run_and_gives_the_same_spans_without_the_network(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    runs = tmp_path / "runs"
+    code, _ = run(monkeypatch, tmp_path)
+    assert code == 0
+    folder = only_run(runs)
+
+    first = ask().replay(folder, tmp_path / "testset", reader=plain_reader)
+
+    assert [(span.model, span.start, span.end, span.category) for span in first.spans] != []
+    assert list(first.failed) == []
+    # Zweimal wiedergegeben ergibt dasselbe, und kein Opener war je im Spiel.
+    second = ask().replay(folder, tmp_path / "testset", reader=plain_reader)
+    assert [dataclasses.astuple(span) for span in second.spans] == [dataclasses.astuple(span) for span in first.spans]
+
+
+def test_replay_refuses_a_run_whose_answers_were_changed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    runs = tmp_path / "runs"
+    code, _ = run(monkeypatch, tmp_path)
+    assert code == 0
+    folder = only_run(runs)
+    target = next(path for path in folder.iterdir() if path.name.startswith("response."))
+    target.write_bytes(target.read_bytes().replace(b"PERSON", b"CITY  "))
+
+    with pytest.raises(ask().Refused, match="SHA256SUMS"):
+        ask().replay(folder, tmp_path / "testset", reader=plain_reader)
+
+
+def test_replay_refuses_a_document_that_is_no_longer_the_one_of_the_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    runs = tmp_path / "runs"
+    code, _ = run(monkeypatch, tmp_path)
+    assert code == 0
+    changed = tmp_path / "testset" / "documents" / "de-hol-txt-bescheid-01.txt"
+    changed.write_text(SAMPLE_TEXT.replace("Anna", "Anne"), encoding="utf-8", newline="\n")
+
+    with pytest.raises(ask().Refused, match="sha256"):
+        ask().replay(only_run(runs), tmp_path / "testset", reader=plain_reader)
+
+
+# -- die Kostenanzeige ------------------------------------------------------------------------
+
+
+def test_the_cost_of_a_full_run_is_the_number_of_plan_04_08() -> None:
+    """Nachgerechnet, nicht geschaetzt: 120 Holdout-Dokumente zu je 4.000 Eingabe-Token."""
+    module = ask()
+
+    held = module.estimate([16_000] * 120, documents=120)
+
+    assert held["gemini-3.1-pro-preview"]["input_tokens"] == 480_000
+    assert held["gemini-3.1-pro-preview"]["output_tokens"] == 240_000
+    assert held["gemini-3.1-pro-preview"]["usd"] == pytest.approx(3.84)
+    assert held["gpt-6.1-sol"]["usd"] == pytest.approx(3.36)
+    assert held["total"]["usd"] == pytest.approx(7.20)
+
+
+def test_the_cost_is_computed_from_the_real_character_count() -> None:
+    module = ask()
+
+    small = module.estimate([4_000], documents=1)
+    large = module.estimate([40_000], documents=1)
+
+    assert large["gemini-3.1-pro-preview"]["input_tokens"] == 10 * small["gemini-3.1-pro-preview"]["input_tokens"]
+    assert large["total"]["usd"] > small["total"]["usd"]
+    assert module.CHARS_PER_TOKEN == 4
+
+
+def test_the_cost_line_stands_before_the_first_call(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, used = run(monkeypatch, tmp_path)
+
+    assert code == 0
+    assert used.sent > 0
+    lines = capsys.readouterr().out.splitlines()
+    cost = [number for number, line in enumerate(lines) if line.startswith("ANNOTATE-COST ")]
+    calls = [number for number, line in enumerate(lines) if line.startswith("ANNOTATE-CALL ")]
+    assert len(cost) == len(ask().MODELS)
+    assert calls, "kein einziger Aufruf im Log"
+    assert max(cost) < min(calls)
+    for model in ask().MODELS:
+        assert [line for line in lines if line.startswith("ANNOTATE-COST ") and f"model={model.name}" in line]
+    assert [line for line in lines if line.startswith("ANNOTATE-COST ") and "usd=" not in line] == []
+
+
+# -- keine Produktabhaengigkeit ------------------------------------------------------------------
+
+
+def test_neither_script_imports_the_product_or_a_document_library() -> None:
+    forbidden = ("pii_redaction_backend", "fitz", "pymupdf", "pikepdf", "pypdf", "pdfminer", "cryptography")
+
+    for path in SCRIPTS:
+        imported: list[str] = []
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                imported.extend(alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                imported.append(node.module)
+        assert [name for name in imported if name.split(".")[0] in forbidden] == [], path.name
+
+
+def test_no_product_file_imports_this_package() -> None:
+    """Das AST-Tor in die andere Richtung: der Messteil bleibt aus dem Produkt heraus."""
+    sources = sorted((BACKEND_ROOT / "src").rglob("*.py"))
+    assert len(sources) > 5, len(sources)
+    words = ("ask_models", "annotate")
+
+    named = {path.name: word for path in sources for word in words if word in path.read_text(encoding="utf-8")}
+
+    assert named == {}
+    # Positivkontrolle: dieselbe Suche findet die Woerter dort, wo sie stehen.
+    assert [word for word in words if word not in ASK.read_text(encoding="utf-8") + str(SCRIPTS)] == []
+
+
+# -- der trockene Durchgang und der eigene Leser -------------------------------------------------
+
+
+def test_check_only_walks_the_whole_gate_without_a_key_and_without_a_call(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Was Plan 04-20 vor dem echten Lauf fahren kann: das Tor allein."""
+    folder = tmp_path / "testset"
+    texts = {f"de-hol-txt-bescheid-{number:02d}.txt": SAMPLE_TEXT for number in range(1, 4)}
+    with_manifest(monkeypatch, folder, make_testset(folder, texts))
+    for model in ask().MODELS:
+        monkeypatch.delenv(model.key_var, raising=False)
+    opener = FakeOpener()
+
+    code = ask().main([str(folder), str(tmp_path / "runs"), "--check"], opener=opener, reader=plain_reader)
+
+    assert code == 0
+    assert opener.sent == 0
+    said = capsys.readouterr().out
+    assert len([line for line in said.splitlines() if line.startswith("ANNOTATE-GATE")]) == 3
+    assert "ANNOTATE-CALL" not in said
+    assert not (tmp_path / "runs").exists()
+
+
+def test_the_own_reader_reads_a_real_docx_without_a_document_library(tmp_path: Path) -> None:
+    """Positivkontrolle des mitgelieferten Lesers an einem echten Paket, mit zipfile gebaut."""
+    target = tmp_path / "de-hol-docx-bescheid-01.docx"
+    with zipfile.ZipFile(target, "w") as archive:
+        archive.writestr(
+            "word/document.xml",
+            '<?xml version="1.0"?><w:document xmlns:w="x"><w:p><w:r><w:t>Sehr geehrte Frau '
+            "Anna Beispiel</w:t></w:r></w:p></w:document>",
+        )
+        archive.writestr("docProps/core.xml", "<cp:coreProperties>Geheim</cp:coreProperties>")
+
+    text = ask().document_text(target)
+
+    assert "Anna Beispiel" in text
+    # docProps bleibt draussen, so wie bei der Positivkontrolle des Erzeugers.
+    assert "Geheim" not in text
+    # Und ein Format ohne mitgelieferten Leser wird benannt, nicht geraten.
+    with pytest.raises(ask().Refused, match="04-20"):
+        ask().document_text(tmp_path / "x.pdf")
+
+
+def test_the_run_reads_only_the_holdout_part(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    folder = tmp_path / "testset"
+    held = make_testset(folder, {"de-hol-txt-bescheid-01.txt": SAMPLE_TEXT, "de-dev-txt-bescheid-01.txt": SAMPLE_TEXT})
+    held["files"][1]["part"] = "development"
+    with_manifest(monkeypatch, folder, held)
+    with_keys(monkeypatch)
+    opener = FakeOpener()
+
+    code = ask().main([str(folder), str(tmp_path / "runs")], opener=opener, reader=plain_reader)
+
+    assert code == 0
+    # Nur das Holdout-Dokument ging hinaus, an beide Modelle.
+    assert opener.sent == len(ask().MODELS)
+    sent = b"".join(sent_bodies(opener))
+    assert sent.count(b"Vorgang 7/2026") == len(ask().MODELS)

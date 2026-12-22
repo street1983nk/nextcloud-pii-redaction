@@ -1,0 +1,24 @@
+{
+ "id": "resp_kunstbeleg_0001",
+ "object": "response",
+ "status": "completed",
+ "model": "gpt-6.1-sol",
+ "output": [
+  {
+   "type": "message",
+   "role": "assistant",
+   "status": "completed",
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{\"truncated\": false, \"findings\": [{\"text\": \"Anna Beispiel\", \"category\": \"PERSON\", \"left_context\": \"Sehr geehrte Frau \"}, {\"text\": \"Anna Beispiel\", \"category\": \"PERSON\", \"left_context\": \"ung geht an \"}, {\"text\": \"Musterweg\", \"category\": \"STREET\", \"left_context\": \"Anna Beispiel, \"}, {\"text\": \"20095\", \"category\": \"PLZ\", \"left_context\": \"Musterweg 3, \"}]}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 212,
+  "output_tokens": 118,
+  "total_tokens": 330
+ }
+}

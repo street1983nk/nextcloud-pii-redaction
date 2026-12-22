@@ -1,0 +1,22 @@
+{
+ "candidates": [
+  {
+   "content": {
+    "parts": [
+     {
+      "text": "{\"truncated\": false, \"findings\": [{\"text\": \"Anna Beispiel\", \"category\": \"PERSON\", \"left_context\": \"Sehr geehrte Frau \"}, {\"text\": \"Anna Beispiel\", \"category\": \"PERSON\", \"left_context\": \"ung geht an \"}, {\"text\": \"Musterweg\", \"category\": \"STREET\", \"left_context\": \"Anna Beispiel, \"}, {\"text\": \"20095\", \"category\": \"PLZ\", \"left_context\": \"Musterweg 3, \"}]}"
+     }
+    ],
+    "role": "model"
+   },
+   "finishReason": "STOP",
+   "index": 0
+  }
+ ],
+ "modelVersion": "gemini-3.1-pro-preview",
+ "usageMetadata": {
+  "promptTokenCount": 212,
+  "candidatesTokenCount": 118,
+  "totalTokenCount": 330
+ }
+}
