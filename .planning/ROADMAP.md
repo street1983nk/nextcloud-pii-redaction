@@ -234,7 +234,7 @@ Plans:
   3. Der Harness berichtet Leckrate (Zeichen), Anteil Dokumente mit Leck, Recall je Kategorie, Format und Dokumenttyp sowie Recall nach Namensherkunft; ein Holdout-Teil stammt von anderer Hand und wird nur zum Gate geöffnet.
   4. Ein kleines lizenzfreies CI-Korpus liegt im Repo, große Korpora nur lokal mit sha256-Manifest.
 
-**Plans**: 13/23 plans executed in 11 Wellen
+**Plans**: 14/23 plans executed in 11 Wellen
 
 Plans:
 - [x] 04-11-PLAN.md
@@ -253,7 +253,7 @@ Plans:
 - [ ] 04-13-PLAN.md: Erfolgskriterium 2: die beiden Positivkontrollen des Spikes (Checkpoint)
 - [x] 04-14-PLAN.md: MRC-Klasse ersatzweise pruefbar machen (kein Scanner, AR-04-01)
 - [ ] 04-15-PLAN.md: Leckklassen aus Acrobat, dem Werkzeug der Behoerden (Checkpoint)
-- [ ] 04-16-PLAN.md: Erfolgskriterium 4: kleines Korpus im Repo, grosse nur lokal
+- [x] 04-16-PLAN.md: Erfolgskriterium 4: kleines Korpus im Repo, grosse nur lokal
 - [ ] 04-17-PLAN.md: Fremdmodell-Lauf bauen und trocken belegen
 - [ ] 04-18-PLAN.md: Erster Push der Phase und Containerbelege auf beiden Architekturen (Checkpoint)
 - [ ] 04-19-PLAN.md: O-04-01 entscheiden, Holdout ziehen und versiegeln (Checkpoint)
@@ -450,7 +450,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 →
 | 1. Zwei-App-Gerüst und Integrationsbeweis | 21/21 | Complete | 2026-11-15 |
 | 2. Sicherer Dateieingang und Kindprozess-Sandbox | 41/41 | In Progress|  |
 | 3. Positionsindex und Dokumentmodell | 17/18 | In Progress|  |
-| 4. Testsatz, Leck-Zoo und Eval-Harness | 13/23 | In Progress | - |
+| 4. Testsatz, Leck-Zoo und Eval-Harness | 14/23 | In Progress | - |
 | 5. Unabhängiger Leck-Prüfer | 0/TBD | Not started | - |
 | 6. Echte Schwärzung Text-PDF | 0/TBD | Not started | - |
 | 7. Echte Schwärzung DOCX/ODT und Ausgabe-PDF | 0/TBD | Not started | - |
