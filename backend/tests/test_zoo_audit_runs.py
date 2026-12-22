@@ -341,23 +341,36 @@ def run_case(key: str, index: int, label: str) -> str:
 def test_a_run_without_the_class_table_or_the_channel_module_is_red_in_every_case(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Each of the two files alone: without the channel module the case fails by name, without the table it errors."""
+    """Each of the two files alone: without the channel module the case fails by name, without the table it errors.
+
+    One class has a file here that carries its values, so its case is green while ci/ is
+    whole: what turns it red below is the missing file of ci/ and nothing else.
+    """
+    sound = ("odt_conditional_text", 0, "odf_content_raw")
+    (tmp_path / "files").mkdir()
+    (tmp_path / "files" / "odt_conditional_text.odt").write_bytes(gate.conditional_odt())
     monkeypatch.setenv(gate.ZOO_ENV, str(tmp_path))
+
+    whole = run_case(*sound)
     with monkeypatch.context() as patch:
         patch.setattr(gate, "PROOF", tmp_path / "proof.py")
-        no_module = Counter(run_case(*case) for case in gate.STAGE_A_AUDIT)
+        no_module = {case: run_case(*case) for case in gate.STAGE_A_AUDIT}
     with monkeypatch.context() as patch:
         patch.setattr(zoo_markers, "CLASSES_JSON", tmp_path / "classes.json")
         zoo_markers._source.cache_clear()
         try:
-            no_table = Counter(run_case(*case) for case in gate.STAGE_A_AUDIT)
+            no_table = {case: run_case(*case) for case in gate.STAGE_A_AUDIT}
         finally:
             zoo_markers._source.cache_clear()
 
-    assert no_module == {"failed": 27}
-    assert no_table == {"error FileNotFoundError": 27}
+    assert whole == "passed"
+    assert no_module[sound] == "failed"
+    assert no_table[sound] == "error FileNotFoundError"
+    assert Counter(no_module.values()) == {"failed": 27}
+    assert Counter(no_table.values()) == {"error FileNotFoundError": 27}
     # The table is back for every test after this one.
     assert len(zoo_markers.classes()) == 29
+    assert run_case(*sound) == "passed"
 
 
 def test_the_container_case_passes_on_a_file_that_carries_its_values_and_is_red_on_one_that_does_not(
