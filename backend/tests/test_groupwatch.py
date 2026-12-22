@@ -22,15 +22,16 @@ import logging
 import os
 import time
 import types
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Generator, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
 from pii_redaction_backend import logs
 from pii_redaction_backend.sandbox import groupwatch
 from pii_redaction_backend.workers import child
+from tests import conftest
 from tests.test_container_groupwatch import WatchLog
 
 LEADER = 100
@@ -644,3 +645,86 @@ async def test_the_lowered_threshold_reaches_only_the_profile_it_names(
     assert killed == [11, 22]
     assert watched.pgids == [11, 22]
     assert watched.reasons == [groupwatch.OVER_LIMIT, groupwatch.OVER_LIMIT]
+
+
+# -- what a red test shows of the watcher: the line of the product in its report ----------
+
+
+class _ReportItem:
+    """Only what the hook uses of a pytest item."""
+
+    def __init__(self) -> None:
+        self.sections: list[tuple[str, str, str]] = []
+
+    def add_report_section(self, when: str, key: str, content: str) -> None:
+        self.sections.append((when, key, content))
+
+
+def _around_a_test(item: _ReportItem) -> Generator[None, object, object]:
+    return conftest.pytest_runtest_call(cast("pytest.Item", item))
+
+
+def test_the_hook_listens_to_the_logger_of_the_watcher() -> None:
+    assert groupwatch.LOGGER.name == conftest.WATCH_LOGGER
+
+
+async def test_the_report_of_a_test_carries_the_line_of_a_loss_of_sight_with_its_error() -> None:
+    """What pytest prints of a record is its message; the report section carries the error behind it.
+
+    The hook is driven by hand here, with a made item: the test that runs this
+    is under the same hook, but its own section would only be printed if it
+    failed. That pytest prints the section of a failed test was measured once
+    by hand and stands in FINDINGS.md of quick 261222-owa.
+    """
+    item = _ReportItem()
+    before = list(groupwatch.LOGGER.handlers)
+    killed, kill = _kills()
+    named = groupwatch.SightLost(groupwatch.AT_LEADER, "PermissionError", errno.EACCES)
+
+    hook = _around_a_test(item)
+    next(hook)
+    await groupwatch.watch(LEADER, profile="soffice", limit=64, size=_Counts(named), kill=kill)
+    with pytest.raises(StopIteration):
+        hook.send(None)
+
+    ((when, key, content),) = item.sections
+    assert (when, key) == ("call", conftest.WATCH_SECTION)
+    written = json.loads(content)
+    assert (written["msg"], written["level"]) == ("child group not observable", "error")
+    assert (written["lost_at"], written["exc_type"], written["errno"]) == ("leader", "PermissionError", errno.EACCES)
+    assert (written["child"], written["group_limit"]) == ("soffice", 64)
+    assert killed == [LEADER]
+    assert list(groupwatch.LOGGER.handlers) == before, "the hook left its handler on the logger"
+
+
+async def test_the_report_carries_the_lines_of_a_test_that_raised_as_well() -> None:
+    # The case the section is made for: the test body fails, and its lines are kept all the same.
+    item = _ReportItem()
+    before = list(groupwatch.LOGGER.handlers)
+    killed, kill = _kills()
+
+    hook = _around_a_test(item)
+    next(hook)
+    await groupwatch.watch(LEADER, profile="render", limit=64, size=_Counts(65), kill=kill)
+    with pytest.raises(AssertionError, match="the body of the test failed"):
+        hook.throw(AssertionError("the body of the test failed"))
+
+    ((when, key, content),) = item.sections
+    assert (when, key) == ("call", conftest.WATCH_SECTION)
+    assert (json.loads(content)["msg"], json.loads(content)["group_size"]) == ("child group over the limit", 65)
+    assert killed == [LEADER]
+    assert list(groupwatch.LOGGER.handlers) == before
+
+
+def test_positive_control_a_test_without_a_line_of_the_watcher_gets_no_section() -> None:
+    item = _ReportItem()
+
+    hook = _around_a_test(item)
+    next(hook)
+    # Below WARNING, and from another logger: neither belongs into the section.
+    groupwatch.LOGGER.info("not a line of an intervention")
+    logging.getLogger("pii_redaction_backend.runner.runner").error("task failed")
+    with pytest.raises(StopIteration):
+        hook.send(None)
+
+    assert item.sections == []

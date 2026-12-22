@@ -5,9 +5,10 @@ import base64
 import functools
 import importlib.util
 import json
+import logging
 import os
 import sys
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterator, Mapping
 from pathlib import Path
 from types import ModuleType
 
@@ -227,6 +228,48 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         reason = skip_reason(frozenset(mark.name for mark in item.iter_markers()), sys.platform, os.environ)
         if reason is not None:
             item.add_marker(pytest.mark.skip(reason=reason))
+
+
+# -- the lines of the group watcher in the report of a failed test ------------------------
+#
+# pytest shows a captured log record as level, logger, place and message. The
+# message of this application is a literal (tests/test_log_calls.py), and what
+# a line really says stands in its allowed keys, which pytest does not print.
+# Three red sandbox runs therefore showed "child group not observable" and
+# nothing else, and the error behind it had to be guessed (quick 261222-owa).
+# So every line of the group watcher from WARNING on goes into the report of
+# the test that caused it, as the very JSON line the product writes: with
+# lost_at, exc_type and errno for a loss of sight. A passing test gets no
+# section, and pytest prints sections of failed tests only.
+
+WATCH_LOGGER = "pii_redaction_backend.sandbox.groupwatch"
+WATCH_SECTION = "group watcher"
+
+
+class WatchLines(logging.Handler):
+    """Keeps the lines of the group watcher from WARNING on, each as the JSON line of the product."""
+
+    def __init__(self) -> None:
+        super().__init__(level=logging.WARNING)
+        self.lines: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        from pii_redaction_backend import logs
+
+        self.lines.append(logs.JsonFormatter().format(record))
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_call(item: pytest.Item) -> Generator[None, object, object]:
+    handler = WatchLines()
+    logger = logging.getLogger(WATCH_LOGGER)
+    logger.addHandler(handler)
+    try:
+        return (yield)
+    finally:
+        logger.removeHandler(handler)
+        if handler.lines:
+            item.add_report_section("call", WATCH_SECTION, "\n".join(handler.lines))
 
 
 # -- measurements of the container runs ---------------------------------------------------
