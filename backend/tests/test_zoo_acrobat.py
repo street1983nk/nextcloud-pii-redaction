@@ -2,9 +2,16 @@
 
 Z19 pdf_acrobat_sanitize and Z20 pdf_acrobat_incremental are built by hand with
 Acrobat on the Windows machine (owner decision D-04-02), after the protocol in
-ci/zoo/recipes/acrobat.md. Acrobat is not installed on the producer machine
-(measured 22.12.2026, the three checks stand in the recipe), so the round has not
-run and ci/zoo/manifest.acrobat.json carries no entry yet.
+ci/zoo/recipes/acrobat.md. Acrobat Pro 26.003.22210 was installed on 22.12.2026
+and measured, not taken from a report (the two checks stand in the recipe), but
+the hand round itself has not been done, so ci/zoo/manifest.acrobat.json carries
+no entry yet. The licence is a trial and ends on 29.12.2026.
+
+The base files both classes start from are no longer built with Word or
+LibreOffice: measured on 22.12.2026, neither writes the body text readably into
+the content stream, so pdf_raw_stream could never reach the value. They come
+from ci/zoo/build_acrobat_base.py, which writes raw PDF bytes with a base-14
+font and no library at all, and tests/test_zoo_acrobat_base.py holds it.
 
 This module is built so that the open round blocks nobody and hides nothing:
 

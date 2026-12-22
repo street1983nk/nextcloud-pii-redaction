@@ -14,19 +14,23 @@ Zwei Klassen gehoeren zu dieser Runde:
 | Z19 | `pdf_acrobat_sanitize` | Eine Schwaerzungsmarkierung ist gesetzt, aber **nicht angewendet**: der Wert steht noch im Text unter der Markierung |
 | Z20 | `pdf_acrobat_incremental` | Nach einer scheinbaren Bereinigung inkrementell gespeichert: die erste Revision traegt den alten Stand |
 
-## Stand dieser Runde: offen, und zwar gemessen
+## Stand dieser Runde: Acrobat ist da, die Handarbeit fehlt
 
-Am 22.12.2026 ist Acrobat auf diesem Rechner **nicht installiert**. Gemessen, nicht
-vermutet:
+Am 22.12.2026 hat der Owner Acrobat Pro beschafft und installiert. Gemessen, nicht aus
+seiner Meldung uebernommen:
 
 | Pruefung | Ergebnis am 22.12.2026 |
 |---|---|
-| `C:\Program Files\Adobe` | nicht vorhanden |
-| `C:\Program Files (x86)\Adobe` | nicht vorhanden |
-| `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths` nach `Acrobat` | kein Eintrag |
+| `C:\Program Files\Adobe\Acrobat DC\Acrobat\Acrobat.exe` | vorhanden |
+| Dateiversion dieser Datei | `26.3.22210.0` |
+| `winget list --id Adobe.Acrobat.Pro` | `Adobe Acrobat (64-bit)`, `26.003.22210` |
 
-Damit ist diese Runde offen, und sie bleibt offen, bis der Owner Acrobat beschafft
-und Version und Build meldet. **Kein Nachbau.** Wird Acrobat nicht beschafft, werden
+Die Lizenz ist ein Probe-Abo und laeuft **bis zum 29.12.2026**. Die Handarbeit muss
+also in dieser Woche liegen; danach fehlt das Werkzeug wieder.
+
+Damit ist nur noch die Handarbeit offen. Die Runde gilt erst als gelaufen, wenn die
+Dateien liegen, ihr sha256 im Manifest steht und `backend/tests/test_zoo_acrobat.py`
+nichts mehr ueberspringt. **Kein Nachbau.** Wird Acrobat nicht beschafft, werden
 diese beiden Klassen nicht mit einem freien Werkzeug nachgebaut und als "Acrobat"
 gefuehrt; sie bleiben dann offen und gehen als Befund in das Register von Plan 04-21
 (T-04-41). Eine falsche Herkunftsangabe waere schlimmer als eine fehlende Datei: sie
@@ -51,10 +55,15 @@ nicht danach aus dem Gedaechtnis:
 
 | Angabe | Wert | Woher |
 |---|---|---|
-| Werkzeug | Adobe Acrobat, Version und Build: _offen_ | Acrobat: Hilfe > Info zu Adobe Acrobat |
-| Betriebssystem | _offen_ | `cmd /c ver` oder Einstellungen > System > Info |
-| Datum | _offen_ | Tag der Runde, Format `JJJJ-MM-TT` |
+| Werkzeug | Adobe Acrobat Pro, Version `26.003.22210`, Dateiversion `26.3.22210.0` | am 22.12.2026 aus `Acrobat.exe` und `winget list` gelesen |
+| Betriebssystem | Windows 11 Pro 10.0.26200 | Einstellungen > System > Info |
+| Datum | _Tag der Handarbeit, noch offen_ | Tag der Runde, Format `JJJJ-MM-TT` |
 | Erzeuger | Handgriffe nach diesem Rezept | dieses Rezept, Abschnitte Z19 und Z20 |
+
+Die Version steht hier aus der Datei und nicht aus dem Menue, weil sie damit
+nachpruefbar ist. Wenn `Hilfe > Info zu Adobe Acrobat` eine andere Zahl zeigt, gilt die
+aus dem Menue und diese Tabelle wird berichtigt: dann hat sich Acrobat zwischen
+Installation und Runde selbst aktualisiert, und genau dafuer steht das Feld hier.
 
 `origin.version` ist die Angabe aus "Info zu Adobe Acrobat", vollstaendig
 abgeschrieben, einschliesslich der Build-Nummer in Klammern. Eine gerundete Angabe
@@ -88,6 +97,65 @@ ein eigener Test fest: `stage_b_neutral.pdf` traegt die Textmarke `ZOONEUTRALSTA
 Ergebnis aus einer leeren Datei waere keine Gegenkontrolle (Owner-Regel, kein Happy
 Path).
 
+## Die Ausgangsdatei kommt aus keinem Buero-Programm, und warum
+
+Dieses Rezept nannte frueher Word oder LibreOffice fuer die Ausgangsdatei. Am 22.12.2026
+gemessen, geht das nicht:
+
+| Ausgangsdatei gebaut mit | `pdf_text_two` | `pdf_raw_stream` |
+|---|---|---|
+| LibreOffice 26.2.4.2, Schrift Carlito | findet den Wert | findet nichts |
+| LibreOffice 26.2.4.2, Schrift auf Helvetica umgestellt | findet den Wert | findet nichts |
+| `ci/zoo/build_acrobat_base.py` | findet den Wert | findet den Wert |
+
+LibreOffice schreibt den Flaechentext als Glyphennummern einer Schriftteilmenge
+(`<01020304...>Tj`), und eine Rohsuche kann einen Marker darin nicht erreichen, gleich
+welche Schrift eingestellt ist. Die beiden Word-PDF im Baum bestehen `pdf_raw_stream`
+nur deshalb, weil ihre Marker in einer Ueberschrift, einem Zielnamen und einem
+Alternativtext stehen, also literal im Objektbereich; ihr gezeichneter Seitentext ist
+genauso glyphenkodiert.
+
+Beide Acrobat-Klassen verlangen `pdf_raw_stream` auf einen Wert im gezeichneten Text.
+Die Ausgangsdatei muss den Text also lesbar tragen, und das verlangt eine der vierzehn
+Standardschriften, referenziert statt eingebettet. Eine Ausgangsdatei aus PyMuPDF
+koennte das in drei Zeilen, und genau das hat der Owner am 22.12.2026 verworfen ("der
+sorgfaeltige Weg"): PyMuPDF ist die Bibliothek, die spaeter schwaerzt, und die
+Gegenprobe traegt nie das Muster der Umsetzung. Deshalb rohe Bytes und gar keine
+Bibliothek.
+
+Der Erzeuger ist `ci/zoo/build_acrobat_base.py`, sein Test ist
+`backend/tests/test_zoo_acrobat_base.py`, und dieser Test haelt mehr als die zwei
+Kanaele: jede Datei traegt nur den Marker ihrer eigenen Klasse, die Suche antwortet
+auch dann noch, wenn der Wert herausgenommen ist, zwei Laeufe geben dieselben Bytes,
+kein Glyph steht ausserhalb des Satzspiegels, beide Leseengines geben jede Zeile samt
+Umlauten zurueck, die Datei traegt eine Revision und keine Dokumentinformationen, und
+jede Position der Querverweistabelle zeigt auf ihr Objekt.
+
+**Die Grenze dieser Loesung, benannt statt verschwiegen:** Eine referenzierte
+Standardschrift ist selbst untypisch. Echte Behoerdenexporte betten ihre Schriften ein,
+und genau deshalb findet eine Rohsuche in ihnen keinen gezeichneten Text. Z19 in seiner
+jetzigen Fassung ist damit nur an einer Datei belegbar, die in diesem einen Punkt
+unueblich ist. Das ist ein Befund fuer Phase 5 und keine Eigenschaft von Acrobat: der
+spaetere Pruefer darf sich auf den Rohstromkanal bei gezeichnetem Text nicht verlassen.
+
+## Schritt 0 vor allem anderen: haelt Acrobat den Textstrom unveraendert?
+
+Diese Frage entscheidet die ganze Runde und ist in dreissig Sekunden beantwortet. Wenn
+Acrobat beim Speichern den vorhandenen Textstrom neu schreibt und dabei eine
+Schriftteilmenge einbettet, ist `pdf_raw_stream` auch bei einer perfekten
+Ausgangsdatei tot, und das faellt sonst erst nach der kompletten Handarbeit auf.
+
+1. `acrobat_base_sanitize.pdf` in Acrobat oeffnen.
+2. Nichts aendern. `Speichern unter` nach `acrobat_probe.pdf` im selben Arbeitsordner.
+3. Messen lassen: findet `pdf_raw_stream` den Slot `marked_text` in `acrobat_probe.pdf`
+   immer noch?
+
+*Ergebnis:* _offen, wird in derselben Sitzung eingetragen_
+
+Faellt die Antwort nein aus, wird die Runde **nicht** trotzdem gelaufen. Dann ist Z19 in
+seiner jetzigen Fassung mit Acrobat nicht erfuellbar, und das ist ein Befund fuer den
+Owner, keine Datei, die man trotzdem einfriert.
+
 ## Markerhygiene
 
 Der Owner tippt die Kanarienwerte beim Bauen aus `ci/zoo/classes.json` ab. Sie gehoeren
@@ -112,12 +180,13 @@ sieht die Seite geschwaerzt aus; im Text steht der Wert unveraendert.
 
 Handgriffe, in dieser Reihenfolge:
 
-1. **Ausgangsdatei bauen.** Ein einseitiges Dokument mit dem Kanarienwert des Slots
-   `marked_text` im sichtbaren Flaechentext schreiben und als PDF ausgeben, Name
-   `acrobat_base_sanitize.pdf`, Ablage im Arbeitsordner ausserhalb des Repositories.
-   Werkzeug egal (Word oder LibreOffice), es wird unten notiert.
-   *Pruefschritt:* beide Textkanaele finden den Wert in der Ausgangsdatei. Findet ihn
-   schon hier keiner, ist die Ausgangsdatei falsch und nicht Acrobat.
+1. **Ausgangsdatei bauen.** `python3 ci/zoo/build_acrobat_base.py <arbeitsordner>`
+   schreibt `acrobat_base_sanitize.pdf`, einen zweiseitigen Vermerk mit dem Kanarienwert
+   des Slots `marked_text` im sichtbaren Flaechentext. Der Arbeitsordner liegt ausserhalb
+   des Repositories; der Erzeuger verweigert einen Pfad im Baum.
+   *Pruefschritt:* beide Kanaele der Klasse finden den Wert in der Ausgangsdatei. Findet
+   ihn schon hier einer nicht, ist die Ausgangsdatei falsch und nicht Acrobat. Der Test
+   `backend/tests/test_zoo_acrobat_base.py` haelt diesen Schritt bei jedem Lauf.
 2. **Version notieren.** In Acrobat: Hilfe > Info zu Adobe Acrobat. Version und Build
    vollstaendig in die Tabelle oben schreiben, bevor die Datei angefasst wird.
    *Pruefschritt:* die Angabe traegt eine Build-Nummer, nicht nur einen Jahresnamen.
@@ -165,11 +234,13 @@ aus, die Datei traegt den alten Stand weiter.
 
 Handgriffe, in dieser Reihenfolge:
 
-1. **Ausgangsdatei bauen.** Wie bei Z19, mit dem Kanarienwert des Slots `old_revision` im
-   sichtbaren Text, Name `acrobat_base_incremental.pdf`, Ablage ausserhalb des
-   Repositories.
+1. **Ausgangsdatei bauen.** Derselbe Lauf wie bei Z19 schreibt zugleich
+   `acrobat_base_incremental.pdf`, mit dem Kanarienwert des Slots `old_revision` im
+   sichtbaren Text.
    *Pruefschritt:* der Rohstromkanal findet den Wert, und die Revisionszahl der
-   Ausgangsdatei wird notiert. Sie ist der Vergleichswert fuer alles Weitere.
+   Ausgangsdatei ist **eins**, gemessen am 22.12.2026. Sie ist der Vergleichswert fuer
+   alles Weitere: eine Zwei nach dem Speichern ist dann Acrobats Werk und nichts, was die
+   Ausgangsdatei schon mitgebracht haette.
 2. **Scheinbar bereinigen.** Die Datei in Acrobat oeffnen und den Wert verdecken, ohne das
    Schwaerzungswerkzeug anzuwenden: Werkzeuge > Kommentar > Zeichenwerkzeuge, ein gefuelltes
    Rechteck ueber den Wert, Fuellfarbe schwarz. Eine angewendete Schwaerzung waere hier
