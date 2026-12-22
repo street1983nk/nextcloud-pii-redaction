@@ -71,6 +71,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import shutil
 import sys
 import time
 from collections.abc import Iterable, Mapping, Sequence
@@ -125,7 +126,10 @@ ABOUT: Final = (
     "Der Grundlauf des Eval-Harness ueber zwei echte Korpora (Plan 04-22): zwei Basislinien und eine "
     "Obergrenze, je Zahl die Messebene, die Besetzung n, das Wilson-Intervall und der Zustand. Das "
     "CI-Korpus steht vollstaendig darin, der Entwicklungsteil nur als Aggregat mit Zellenbesetzung. "
-    "Keine Gold-Werte, keine Dokumenttexte, keine Dateinamen (Ausgabe-Tor aus Plan 04-06)."
+    "Keine Gold-Werte, keine Dokumenttexte, keine Dateinamen (Ausgabe-Tor aus Plan 04-06). Das Feld "
+    "commit ist bei einem lokalen Lauf leer, weil ein lokaler Lauf keinen hat (ci/eval/report.py); was "
+    "gemessen wurde, steht genauer als jeder Commit in inputs, naemlich als sha256 je Eingabe und je "
+    "Modul. Im CI-Lauf traegt das Feld GITHUB_SHA."
 )
 
 
@@ -411,6 +415,19 @@ def verdict_of(row: Mapping[str, Any], folder: Path | None = None) -> dict[str, 
     }
 
 
+def ocr_engine() -> bool:
+    """Whether the picture channel of the measuring side can run here at all.
+
+    It stands in the report because the number of refusals below depends on it:
+    without the engine the picture channel of every document that carries a
+    picture refuses, the verdict of such a document is valid only if another
+    channel found the value, and a reader of the report has to be able to tell
+    the two situations apart. The name of the binary comes from the channel
+    module, so this file does not keep a second one.
+    """
+    return shutil.which(scanning().channels().TESSERACT) is not None
+
+
 def e2_run(manifest: Mapping[str, Any], folder: Path | None = None) -> dict[str, Any]:
     """The E2 baseline over a whole corpus, per cell of language times format."""
     words = scanning().WORDS
@@ -433,7 +450,13 @@ def e2_run(manifest: Mapping[str, Any], folder: Path | None = None) -> dict[str,
     spans = sum(row["gold_spans"] if "gold_spans" in row else len(row["gold"]) for row in rows)
     share = metrics().Rate(k=counted[LEAKS], n=len(rows), level=LEVEL_E2, unit="docs", spans=spans)
     return {
-        "meta": {"level": LEVEL_E2, "documents": len(rows), "refusals": refusals, **counted},
+        "meta": {
+            "level": LEVEL_E2,
+            "documents": len(rows),
+            "refusals": refusals,
+            "ocr_engine": ocr_engine(),
+            **counted,
+        },
         "leak_share": number(share),
         "cells": cells,
     }
@@ -568,12 +591,19 @@ def occupancy_of(report_body: Mapping[str, Any]) -> dict[str, Any]:
     This is what the development part carries instead of its full tables: 84 grid
     cells times four numbers is a file nobody reads, and the question the part has
     to answer here is the occupancy, not the single cell.
+
+    No document count stands here, and that is measured and not an omission: a
+    document carries gold spans of several categories and several name origins at
+    once, so the documents of the cells of those axes add up to more than the
+    corpus holds (on the CI corpus to 132 of 11 on the category axis). The number
+    of gold spans is exact on every axis, because a span lies in exactly one cell
+    of each, and how many cells hold a document at all is exact as well.
     """
     aggregate: dict[str, Any] = {}
     for name, cells in (*report_body["tables"].items(), ("grid", report_body["grid"])):
         aggregate[name] = {
             "cells": len(cells),
-            "documents": sum(cell["documents"] for cell in cells.values()),
+            "cells_with_documents": len([cell for cell in cells.values() if cell["documents"]]),
             "spans": sum(cell["spans"] for cell in cells.values()),
             "occupancy": _counted(cell["occupancy"] for cell in cells.values()),
             "state": _counted(cell["state"] for cell in cells.values()),
@@ -769,19 +799,22 @@ def main(argv: Sequence[str]) -> int:
                 with_e2=False,
             )
             runs[DEVELOPMENT] = body
+        for finding in red:
+            say(f"BASELINE-CHECK-FAILED {finding}")
+        if code != 0:
+            return code
+        # The writing stands inside the same guard: a report that cannot be written
+        # is a refused run with a named reason and never a traceback over a half
+        # written file.
+        artifact = {"about": ABOUT, "plan": "04-22", "created": created, "commit": commit, "runs": runs}
+        if options.json is not None:
+            options.json.write_text(json.dumps(artifact, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")
+        if options.text is not None:
+            options.text.write_text(text_of(runs), encoding="utf-8", newline="\n")
     except (BaselineError, OSError, KeyError, ValueError) as error:
         say(f"BASELINE-REFUSED reason={type(error).__name__}")
         print(error, file=sys.stderr)
         return 1
-    for finding in red:
-        say(f"BASELINE-CHECK-FAILED {finding}")
-    if code != 0:
-        return code
-    artifact = {"about": ABOUT, "plan": "04-22", "created": created, "commit": commit, "runs": runs}
-    if options.json is not None:
-        options.json.write_text(json.dumps(artifact, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")
-    if options.text is not None:
-        options.text.write_text(text_of(runs), encoding="utf-8", newline="\n")
     say(
         f"BASELINE-TOTAL parts={len(runs)} documents={sum(run['corpus']['documents'] for run in runs.values())} "
         f"spans={sum(run['corpus']['spans'] for run in runs.values())} checks={len(CHECKS)} "

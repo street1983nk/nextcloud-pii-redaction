@@ -65,6 +65,8 @@ WORKFLOW = REPO_ROOT / ".github" / "workflows" / "python.yml"
 STEP = "Baseline report of the eval harness"
 #: The step the baseline has to stand behind: a report of a broken harness proves nothing.
 AFTER = "Tests"
+#: The name the report carries both in the run line and in the upload of the workflow.
+REPORT_NAME = "04-BASELINE-ci"
 #: A moment that makes two runs comparable; it is provenance and never a measurement.
 MOMENT = "2026-12-22T09:00:00Z"
 
@@ -519,11 +521,13 @@ def workflow_findings(source: str) -> list[str]:
         return [f"the workflow carries no step {STEP!r}"]
     if AFTER not in names or names.index(AFTER) > names.index(STEP):
         findings.append(f"the step {STEP!r} does not stand behind {AFTER!r}")
-    body = source.split(f"- name: {STEP}", 1)[1].split("- name:", 1)[0]
-    if "ci/eval/run_baseline.py" not in body:
+    behind = source.split(f"- name: {STEP}", 1)[1]
+    if "ci/eval/run_baseline.py" not in behind.split("- name:", 1)[0]:
         findings.append("the step does not run the baseline of the eval harness")
-    if "upload-artifact" not in body:
-        findings.append("the step does not upload the report")
+    # The upload is a step of its own behind it, so that a red run still hands the
+    # report out: everything that follows the baseline step is searched for it.
+    if "upload-artifact" not in behind or REPORT_NAME not in behind:
+        findings.append("the report is not uploaded behind the step")
     return findings
 
 
@@ -539,3 +543,5 @@ def test_the_workflow_rule_fires_on_a_mutated_copy_of_the_real_file() -> None:
     assert workflow_findings(without) == [f"the workflow carries no step {STEP!r}"]
     renamed = source.replace(f"- name: {AFTER}\n", "- name: Something else\n")
     assert f"the step {STEP!r} does not stand behind {AFTER!r}" in workflow_findings(renamed)
+    unpublished = source.replace("upload-artifact", "download-artifact")
+    assert "the report is not uploaded behind the step" in workflow_findings(unpublished)
