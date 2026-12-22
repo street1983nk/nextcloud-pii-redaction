@@ -36,3 +36,29 @@ zu duenn (kleinster Vorrat vi mit 35 Vornamen mal 42 Nachnamen gleich 1470
 Paaren), eine Ergaenzung der Tabelle wuerde also nichts aendern. Zu entscheiden
 waere entweder eine andere Zahl in `sampling.json` oder mehr Personenstellen je
 Dokument; beides gehoert nicht in diesen Plan.
+
+**4. Die zwoelfte Zelle des CI-Korpus (`ci/fr/pdf_scan`) ist jetzt baubar.**
+Befund aus Plan 04-22, gemessen am 22.12.2026. Das eingecheckte Korpus traegt
+elf Dokumente statt zwoelf, weil `fra.traineddata` beim Bau in Plan 04-16 in
+keinem durchsuchten Verzeichnis lag; der Grund steht als `blocked_cells` im
+Manifest und der Grundlauf weist die Zelle sauber als `gap` aus. Die Sprachdatei
+ist seit dem 22.12. beschafft (deu, eng, fra, osd unter
+`C:\Users\Student\AppData\Local\Tesseract-OCR\tessdata`, Fassung 4.1.0 wie im
+Bild), ein erneuter Lauf von `ci/corpus/build_ci_corpus.py` wuerde die Zelle also
+fuellen. Er aendert aber eingecheckte Dateien, ihre sha256 und das Groessenbudget
+(`backend/tests/test_ci_corpus_budget.py`) und gehoert damit zu Plan 04-16, nicht
+hierher. Wirkung auf die Zahlen dieses Plans: keine, der Grundlauf misst, was da
+ist, und nennt die leere Zelle.
+
+**5. Das Texterkennungs-Binary ist auf diesem Rechner nicht ueber seinen Namen
+erreichbar.** Befund aus Plan 04-22, gemessen am 22.12.2026. `TESSDATA_PREFIX`
+steht dauerhaft in der Benutzerumgebung und die vier Sprachdateien liegen dort,
+aber `C:\Program Files\Tesseract-OCR` steht weder in der Benutzer- noch in der
+Maschinen-`Path`; `shutil.which("tesseract")` scheitert damit in jeder
+gewoehnlichen Sitzung, und jeder Kanal, der das Binary aufruft, verweigert
+weiterhin. Gemessen am E2-Grundlauf ueber das CI-Korpus: mit der Ergaenzung des
+Suchpfads 0 Verweigerungen, ohne sie 6 (die drei odt-Dokumente tragen ein Bild,
+der Bildkanal verweigert zweimal je Dokument). Das Urteil "leckt" steht in beiden
+Faellen fuer alle elf Dokumente, der Lauf wird also nicht rot, und der Bericht
+nennt den Zustand als `ocr_engine` neben der Zahl der Verweigerungen. Zu tun
+waere eine Pfad-Ergaenzung auf dem Rechner, keine Aenderung im Baum.

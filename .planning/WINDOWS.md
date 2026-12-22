@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 6
+open_count: 7
 waived_count: 0
 fixed_count: 0
-total_count: 6
-last_updated: 2026-12-22T00:55:29.450Z
+total_count: 7
+last_updated: 2026-12-22T01:49:34.479Z
 ---
 
 # Broken Windows Ledger
@@ -21,6 +21,7 @@ last_updated: 2026-12-22T00:55:29.450Z
 | 4 | 04 | unmet-truth | ci/corpus/ci_corpus.json |  | CI-Korpus traegt 11 von 12 Dokumenten: die Zelle ci/fr/pdf_scan bleibt leer, weil fra.traineddata in keinem durchsuchten Verzeichnis lag (Owner-Entscheid 22.12.: Modell beschafft, Erzeuger muss noch einmal laufen) | open |  | 2026-12-22T00:54:18.775Z |  |
 | 5 | 04 | unrun-verify | ci/zoo/manifest.acrobat.json |  | Z19 pdf_acrobat_sanitize: Acrobat-Runde nicht gelaufen, Acrobat war am 22.12.2026 nicht installiert (Owner beschafft es); Testfaelle ueberspringen mit Grund, check_manifest --strict nennt die Klasse offen | open |  | 2026-12-22T00:55:29.066Z |  |
 | 6 | 04 | unrun-verify | ci/zoo/manifest.acrobat.json |  | Z20 pdf_acrobat_incremental: Acrobat-Runde nicht gelaufen; e2_scan.py aus Plan 04-13 liegt seit dem Zusammenfuehren vor, es fehlt also nur noch die Datei aus fremder Hand | open |  | 2026-12-22T00:55:29.450Z |  |
+| 7 | 04 | unrun-verify | .github/workflows/python.yml |  | Schritt 'Baseline report of the eval harness' (Plan 04-22) ist nur lokal nachgestellt, nie auf einem GitHub-Laeufer gelaufen: nichts ist gepusht | open |  | 2026-12-22T01:49:34.479Z |  |
 
 ````json
 [
@@ -99,6 +100,19 @@ last_updated: 2026-12-22T00:55:29.450Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-22T00:55:29.450Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 7,
+    "kind": "unrun-verify",
+    "phase": "04",
+    "file": ".github/workflows/python.yml",
+    "line": null,
+    "description": "Schritt 'Baseline report of the eval harness' (Plan 04-22) ist nur lokal nachgestellt, nie auf einem GitHub-Laeufer gelaufen: nichts ist gepusht",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-22T01:49:34.479Z",
     "resolved_at": null,
     "milestone": "v1.0"
   }
