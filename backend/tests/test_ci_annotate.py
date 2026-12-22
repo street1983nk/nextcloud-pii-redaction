@@ -227,7 +227,7 @@ def test_both_files_lie_under_ci_annotate(path: Path) -> None:
 ASK: Final = ANNOTATE / "ask_models.py"
 MERGE: Final = ANNOTATE / "merge.py"
 #: Die Skripte dieses Pakets, die das Importtor abgeht.
-SCRIPTS: Final = (ASK,)
+SCRIPTS: Final = (ASK, MERGE)
 FIXTURES: Final = Path(__file__).resolve().parent / "fixtures" / "annotate"
 #: Der Text, an dem gemessen wird. Kunstpersonen, und "Anna Beispiel" steht zweimal
 #: darin: genau daran zeigt sich, ob der linke Kontext die Mehrdeutigkeit loest.
@@ -966,13 +966,14 @@ def test_no_product_file_imports_this_package() -> None:
     """Das AST-Tor in die andere Richtung: der Messteil bleibt aus dem Produkt heraus."""
     sources = sorted((BACKEND_ROOT / "src").rglob("*.py"))
     assert len(sources) > 5, len(sources)
-    words = ("ask_models", "annotate")
+    words = ("ask_models", "annotate", "merge.py")
 
     named = {path.name: word for path in sources for word in words if word in path.read_text(encoding="utf-8")}
 
     assert named == {}
     # Positivkontrolle: dieselbe Suche findet die Woerter dort, wo sie stehen.
-    assert [word for word in words if word not in ASK.read_text(encoding="utf-8") + str(SCRIPTS)] == []
+    searched = ASK.read_text(encoding="utf-8") + "".join(path.name for path in SCRIPTS)
+    assert [word for word in words if word not in searched] == []
 
 
 # -- der trockene Durchgang und der eigene Leser -------------------------------------------------
@@ -1035,3 +1036,208 @@ def test_the_run_reads_only_the_holdout_part(monkeypatch: pytest.MonkeyPatch, tm
     assert opener.sent == len(ask().MODELS)
     sent = b"".join(sent_bodies(opener))
     assert sent.count(b"Vorgang 7/2026") == len(ask().MODELS)
+
+
+# -- die Zusammenfuehrung ---------------------------------------------------------------------
+
+
+@functools.cache
+def fuse() -> ModuleType:
+    """ci/annotate/merge.py als Modul, im Test geladen und nie beim Einsammeln."""
+    spec = importlib.util.spec_from_file_location("ci_annotate_merge", MERGE)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def mark(
+    start: int,
+    end: int,
+    category: str = "PERSON",
+    text: str = "Anna Beispiel",
+    context: str = "Sehr geehrte Frau ",
+    doc_id: str = "de-hol-docx-bescheid-01",
+) -> dict[str, Any]:
+    """Eine Nennung, so wie ask_models.py sie weiterreicht."""
+    return {
+        "doc_id": doc_id,
+        "start": start,
+        "end": end,
+        "category": category,
+        "text": text,
+        "left_context": context,
+    }
+
+
+def two_models(first: list[dict[str, Any]], second: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    return {model.name: held for model, held in zip(ask().MODELS, (first, second), strict=True)}
+
+
+def test_two_models_that_agree_make_a_gold_candidate_with_both_proofs() -> None:
+    module = fuse()
+    named = mark(18, 31)
+
+    held = module.merge(two_models([named], [dict(named)]), gold=[])
+
+    assert len(held.candidates) == 1
+    assert held.candidates[0].category == "PERSON"
+    assert sorted(held.candidates[0].models) == sorted(model.name for model in ask().MODELS)
+    assert held.conflicts == ()
+
+
+def test_only_one_model_makes_a_row_in_the_conflict_list_for_the_owner() -> None:
+    module = fuse()
+    named = mark(18, 31)
+
+    held = module.merge(two_models([named], []), gold=[])
+
+    assert held.candidates == ()
+    assert len(held.conflicts) == 1
+    conflict = held.conflicts[0]
+    assert conflict.doc_id == "de-hol-docx-bescheid-01"
+    assert conflict.category == "PERSON"
+    assert conflict.left_context == "Sehr geehrte Frau "
+    assert conflict.models == (ask().MODELS[0].name,)
+    assert conflict.reason == "one_model"
+
+
+def test_two_models_that_name_different_categories_are_a_conflict_not_a_candidate() -> None:
+    module = fuse()
+
+    held = module.merge(two_models([mark(18, 31)], [mark(18, 31, category="CITY")]), gold=[])
+
+    assert held.candidates == ()
+    assert [entry.reason for entry in held.conflicts] == ["category_differs"]
+    assert sorted(held.conflicts[0].models) == sorted(model.name for model in ask().MODELS)
+
+
+def test_a_span_the_construction_gold_knows_is_confirmed_and_no_new_candidate() -> None:
+    module = fuse()
+    named = mark(18, 31)
+    gold = [{"doc_id": named["doc_id"], "start": 18, "end": 31, "category": "PERSON", "text": "Anna Beispiel"}]
+
+    held = module.merge(two_models([named], [dict(named)]), gold=gold)
+
+    assert held.candidates == ()
+    assert len(held.confirmed) == 1
+    assert held.confirmed[0].category == "PERSON"
+    # Auch eine verschobene Grenze bestaetigt: Ueberlappung derselben Kategorie genuegt.
+    shifted = mark(13, 31, text="Frau Anna Beispiel")
+    moved = module.merge(two_models([shifted], [dict(shifted)]), gold=gold)
+    assert moved.candidates == ()
+    assert len(moved.confirmed) == 1
+
+
+def test_a_gold_span_no_model_names_stays_gold() -> None:
+    """Die Modelle sind Gegenprobe, nicht Quelle: ihr Schweigen loescht kein Gold."""
+    module = fuse()
+    gold = [{"doc_id": "d", "start": 5, "end": 7, "category": "PERSON", "text": "A."}]
+
+    held = module.merge(two_models([], []), gold=gold)
+
+    assert held.candidates == ()
+    assert held.confirmed == ()
+    assert held.gold_only == (("d", 5, 7, "PERSON"),)
+
+
+def test_the_agreement_rate_is_reported_per_category() -> None:
+    module = fuse()
+    both = [mark(10 * number, 10 * number + 5, category="EMAIL", text="a@b.example") for number in range(1, 5)]
+    alone = [mark(500, 505, category="PLZ", text="20095")]
+
+    held = module.merge(two_models(both + alone, list(both)), gold=[])
+
+    assert held.agreement["EMAIL"].named == 4
+    assert held.agreement["EMAIL"].agreed == 4
+    assert held.agreement["EMAIL"].rate == pytest.approx(1.0)
+    assert held.agreement["PLZ"].named == 1
+    assert held.agreement["PLZ"].agreed == 0
+    assert held.agreement["PLZ"].rate == pytest.approx(0.0)
+    # Unter dreissig Nennungen traegt eine Zelle keinen belastbaren Wert (wie metrics.py).
+    assert held.agreement["EMAIL"].state == "zu_wenig"
+
+
+def test_a_difficult_category_near_full_agreement_carries_a_warning() -> None:
+    """Pitfall 4: zwei Modelle derselben Generation teilen ihre Schwaechen."""
+    module = fuse()
+    both = [mark(10 * number, 10 * number + 5) for number in range(1, 5)]
+    easy = [mark(900 + number, 905 + number, category="EMAIL", text="a@b.example") for number in range(1, 5)]
+
+    held = module.merge(two_models(both + easy, list(both) + list(easy)), gold=[])
+
+    assert "PERSON" in module.DIFFICULT_CATEGORIES
+    assert "EMAIL" not in module.DIFFICULT_CATEGORIES
+    warned = [line for line in held.warnings if "PERSON" in line]
+    assert len(warned) == 1
+    assert "73" in warned[0], "die Warnung nennt die gemessene Spike-Zahl nicht"
+    # Und die leichte Kategorie mit derselben Rate bekommt keine Warnung.
+    assert [line for line in held.warnings if "EMAIL" in line] == []
+
+
+def test_both_models_sharing_a_weakness_shows_up_in_the_rate(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Die Gegenkontrolle: beide uebersehen dieselben Initialen, die Rate steht trotzdem auf eins."""
+    module = fuse()
+    both = [mark(10 * number, 10 * number + 13) for number in range(1, 5)]
+    missed = [
+        {
+            "doc_id": "de-hol-docx-bescheid-01",
+            "start": 500 + number,
+            "end": 502 + number,
+            "category": "PERSON",
+            "text": "A.",
+        }
+        for number in range(3)
+    ]
+    gold = [
+        {
+            "doc_id": entry["doc_id"],
+            "start": entry["start"],
+            "end": entry["end"],
+            "category": "PERSON",
+            "text": entry["text"],
+        }
+        for entry in both
+    ] + missed
+
+    held = module.merge(two_models(both, list(both)), gold=gold)
+
+    # Volle Uebereinstimmung, und trotzdem fehlen drei Gold-Spannen: genau das Warnzeichen.
+    assert held.agreement["PERSON"].rate == pytest.approx(1.0)
+    assert len(held.gold_only) == 3
+    assert [line for line in held.warnings if "PERSON" in line] != []
+    for line in module.log_lines(held):
+        print(line)
+    said = capsys.readouterr().out
+    assert "ANNOTATE-MERGE category=PERSON" in said
+    assert "gold_only=3" in said
+
+
+def test_the_log_form_carries_numbers_and_category_names_and_no_span_text() -> None:
+    module = fuse()
+    named = mark(18, 31)
+    held = module.merge(two_models([named], []), gold=[])
+
+    written = "\n".join(module.log_lines(held)) + json.dumps(module.log_report(held), ensure_ascii=False)
+
+    assert "Anna Beispiel" not in written
+    assert "Sehr geehrte Frau" not in written
+    assert "de-hol-docx-bescheid-01" not in written
+    # Positivkontrolle: dieselben Zahlen stehen darin, und die Owner-Vorlage traegt den Wortlaut.
+    assert "PERSON" in written
+    template = json.dumps(module.owner_template(held), ensure_ascii=False)
+    assert "Anna Beispiel" in template
+    assert "Sehr geehrte Frau" in template
+    assert "de-hol-docx-bescheid-01" in template
+
+
+def test_the_module_head_states_that_the_marks_are_never_training_data() -> None:
+    text = MERGE.read_text(encoding="utf-8").lower()
+
+    assert "trainingsdaten" in text
+    assert "gegenprobe" in text
+    # Und es behauptet nicht, die Nutzungsbedingungen seien in diesem Plan gelesen worden.
+    assert "nicht gelesen" in text
