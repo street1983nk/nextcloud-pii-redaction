@@ -1,0 +1,57 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "pii-holdout-annotation-v1",
+ "description": "Die Antwortform beider Fremdmodelle, festgeschrieben als v1 (Plan 04-17). Eine Aenderung ist v2, nie eine Korrektur an v1.",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "truncated",
+  "findings"
+ ],
+ "properties": {
+  "truncated": {
+   "type": "boolean",
+   "description": "true, wenn der uebergebene Text abgeschnitten erscheint; dann gilt der Lauf als fehlgeschlagen."
+  },
+  "findings": {
+   "type": "array",
+   "description": "Je Vorkommen ein Eintrag; dieselbe Stelle so oft, wie sie im Text steht.",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "text",
+     "category",
+     "left_context"
+    ],
+    "properties": {
+     "text": {
+      "type": "string",
+      "description": "Die woertliche Zeichenkette, Zeichen fuer Zeichen wie im Dokument."
+     },
+     "category": {
+      "type": "string",
+      "enum": [
+       "PERSON",
+       "STREET",
+       "HOUSE_NUMBER",
+       "PLZ",
+       "CITY",
+       "IBAN",
+       "TAX_ID",
+       "ID_CARD",
+       "SOCIAL_NUMBER",
+       "EMAIL",
+       "PHONE",
+       "DATE_OF_BIRTH"
+      ]
+     },
+     "left_context": {
+      "type": "string",
+      "description": "Die 20 Zeichen unmittelbar vor der Stelle; am Textanfang entsprechend weniger."
+     }
+    }
+   }
+  }
+ }
+}

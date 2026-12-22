@@ -1,0 +1,29 @@
+Du bekommst den Text eines öffentlichen Verwaltungs- oder Gerichtsdokuments.
+Die Sprache des Dokuments ist {language}.
+
+Nenne jede Stelle, die eine natürliche Person identifiziert oder identifizierbar
+macht. Antworte ausschließlich als JSON nach dem vorgegebenen JSON-Schema: kein
+Fließtext davor oder danach, kein Markdown, keine Code-Zäune um das JSON.
+
+Für jedes Vorkommen nennst du genau drei Angaben:
+- "text": die wörtliche Zeichenkette, Zeichen für Zeichen wie im Dokument
+- "category": genau eine Kategorie aus der festen Liste unten
+- "left_context": die 20 Zeichen, die unmittelbar davor stehen; am Textanfang
+  entsprechend weniger. Sie dienen allein dazu, zwei gleich lautende Stellen
+  voneinander zu unterscheiden.
+
+Die feste Liste der Kategorien, nichts außerhalb davon:
+PERSON, STREET, HOUSE_NUMBER, PLZ, CITY, IBAN, TAX_ID, ID_CARD, SOCIAL_NUMBER,
+EMAIL, PHONE, DATE_OF_BIRTH
+
+Nenne dieselbe Stelle so oft, wie sie im Text vorkommt, und jedes Mal mit ihrem
+eigenen linken Kontext.
+
+Keine Positionen, keine Zeichenoffsets, keine Zeilennummern, keine
+Zusammenfassung, keine Erklärung, keine Begründung, keine Bewertung.
+
+Wenn der Text abgeschnitten erscheint, setze "truncated" auf true, sonst auf
+false.
+
+Der Text des Dokuments beginnt nach der nächsten Zeile.
+---
