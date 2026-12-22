@@ -14,6 +14,19 @@ Zwei Klassen gehoeren zu dieser Runde:
 | Z19 | `pdf_acrobat_sanitize` | Eine Schwaerzungsmarkierung ist gesetzt, aber **nicht angewendet**: der Wert steht noch im Text unter der Markierung |
 | Z20 | `pdf_acrobat_incremental` | Nach einer scheinbaren Bereinigung inkrementell gespeichert: die erste Revision traegt den alten Stand |
 
+Seit der Signaturrunde vom selben Tag stehen zwei weitere Klassen in diesem Rezept. Sie
+gehoeren zu Plan 04-13 und nicht zu 04-15, und sie stehen hier, weil der Owner-Entscheid
+D-04-02 vom 17.12.2026 sie demselben Werkzeug und derselben Handrunde gegeben hat
+("Statt des freien Ersatzes (JSignPdf plus qpdf) wird Acrobat beschafft, damit diese
+Klasse mit dem Werkzeug entsteht, das Behoerden tatsaechlich einsetzen."):
+
+| Klasse | Schluessel | Stand | Was die Datei belegt |
+|---|---|---|---|
+| Z05 | `pdf_signature` | eingefroren am 22.12.2026 | Name und Grund der Unterschrift tragen den Wert, und die zweite Unterschrift haengt eine Revision an |
+| P2 | `pdf_incremental` | **offen** | Positivkontrolle inkrementelles Speichern; die Datei existiert ausserhalb des Baums und erfuellt ihren ersten Kanal nicht |
+
+Ihre Abschnitte stehen hinter Z20, ihre Befunde hinter den drei Befunden der ersten Runde.
+
 ## Stand dieser Runde: Acrobat ist da, die Handarbeit fehlt
 
 Am 22.12.2026 hat der Owner Acrobat Pro beschafft und installiert. Gemessen, nicht aus
@@ -295,9 +308,190 @@ Handgriffe, in dieser Reihenfolge:
 
 **Grenze.** Solange Schritt 3 nicht gelaufen ist, gibt es diese Klasse nicht. Die
 Positivkontrolle P2 aus Plan 04-13 (inkrementelles Speichern wird als Leck erkannt) haengt
-nur dann an dieser Datei, wenn JSignPdf dort nicht angehaengt hat; steht P2 schon auf
-JSignPdf, ist diese Klasse zusaetzlich und nicht ersatzweise. Der Eintrag entsteht in Plan
+nicht an JSignPdf: D-04-02 hat JSignPdf durch Acrobat ersetzt, das Werkzeug wurde nie
+bezogen und hat nie etwas angehaengt. P2 ist eine eigene Klasse der Signaturrunde (Abschnitt
+P2 unten) und seit dem 22.12.2026 offen. Bis sie entschieden ist, ist Z20 die einzige
+eingefrorene Datei, an der der Revisionskanal eine stehengebliebene Altrevision aus Acrobat
+belegt; Z20 ist damit zusaetzlich zu P2 da und nicht ersatzweise. Der Eintrag entsteht in Plan
 04-15, das Vollstaendigkeitstor in Plan 04-21 fuehrt die Klasse bis dahin als offen.
+
+## Die Signaturrunde vom 22.12.2026: Z05 und P2 aus Plan 04-13
+
+Dieselbe Sitzung, dasselbe Acrobat Pro 26.003.22210 unter Windows 11 Pro 10.0.26200. Das
+Signaturwoerterbuch beider Dateien nennt den Build selbst: `/Prop_Build` traegt
+`/REx(2026.003.22210)` und als Anwendung `Adobe Acrobat (64-bit)`, gemessen an den Dateien
+und nicht aus dem Menue abgeschrieben.
+
+Die digitale ID der Runde ist selbstsigniert und liegt in einer Datei (PKCS#12, Acrobat
+schreibt sie mit der Endung `.pfx`). Ihr Name ist der Kanarienwert des Slots `sign_cn`, ihre
+E-Mail-Adresse `fachbereich3@musterbehoerde.invalid`. Laut Protokoll der Runde ist es ein
+2048-Bit-RSA-Schluessel; das ist hier **nicht nachgemessen**. Die `.pfx`-Datei gehoert nie
+ins Repository: `.gitignore` sperrt `*.pfx`, und `backend/tests/test_public_artifacts.py`
+fuehrt die Endung unter den verbotenen.
+
+Die Messzeilen der Runde, im Format von Plan 04-13. Sie folgen dem Protokoll der Runde; am
+selben Tag an den Dateien nachgemessen und dabei um zwei Angaben ergaenzt (die angehaengten
+Byte der zweiten Unterschrift, und die Trennung der zwei Zahlen bei P2):
+
+```
+ZOO-REVISIONS key=pdf_signature schritt=erste_unterschrift_klein before=1 after=1 tool=Acrobat basis=signatur_basis_klein.pdf(3978) ergebnis=pdf_signature_klein.pdf(71772) basis_ist_praefix=nein
+ZOO-REVISIONS key=pdf_signature schritt=erste_unterschrift_gross before=1 after=1 tool=Acrobat basis=signatur_basis_gross.pdf(347803) ergebnis=pdf_signature_gross.pdf(118376) basis_ist_praefix=nein
+ZOO-REVISIONS key=pdf_signature schritt=zweite_unterschrift before=1 after=2 tool=Acrobat basis=pdf_signature_klein.pdf(71772) ergebnis=pdf_signature.pdf(82607) basis_ist_praefix=ja angehaengt_bytes=10835
+ZOO-REVISIONS key=pdf_incremental schritt=erste_unterschrift before=1 after=1 tool=Acrobat basis=inkrementell_basis.pdf(347809) ergebnis=inkrementell_signiert_vorher.pdf(118344) basis_ist_praefix=nein
+ZOO-REVISIONS key=pdf_incremental schritt=ueberdecken_und_speichern before=1 after=2 tool=Acrobat basis=inkrementell_signiert_vorher.pdf(118344) ergebnis=pdf_incremental.pdf(122661) basis_ist_praefix=ja angehaengt_bytes=4317 hinter_erstem_eof=4319
+```
+
+Bei P2 sind es 4317 Byte gegenueber der einfach signierten Fassung (118344 auf 122661) und
+4319 Byte hinter dem ersten `%%EOF`: die signierte Fassung endet zwei Byte hinter ihrem
+`%%EOF`. Beide Zahlen stimmen, sie messen Verschiedenes.
+
+Die Kanaele, **jeder einzeln gefragt** und nicht nur ueber `probe()` mit dem ganzen Eintrag:
+
+```
+PROBE key=pdf_signature datei=pdf_signature.pdf kanal=pdf_revisions:second found=sign_cn,sign_reason missing=- refused=-
+PROBE key=pdf_signature datei=pdf_signature.pdf kanal=pdf_raw_stream found=sign_cn,sign_reason missing=- refused=- ort=raw
+PROBE key=pdf_signature datei=pdf_signature.pdf kanal=pdf_revisions:first found=sign_cn,sign_reason missing=- refused=-
+PROBE key=pdf_incremental datei=pdf_incremental.pdf kanal=pdf_revisions:first found=- missing=old_revision refused=-
+PROBE key=pdf_incremental datei=pdf_incremental.pdf kanal=pdf_raw_stream found=old_revision missing=- refused=- ort=stream 3
+```
+
+Warum einzeln: `probe()` fragt einen spaeteren Kanal nur nach den Slots, die ein frueherer
+nicht gefunden hat, und meldet die Summe. Mit dem ganzen Eintrag kommt P2 als
+`found=old_revision missing=- refused=-` zurueck, und nur der Fundort verraet, dass der
+Revisionskanal stumm geblieben ist. Das ist Befund 5 unten.
+
+Die Ausgangsdateien schreibt `ci/zoo/build_acrobat_base.py` mit, und
+`backend/tests/test_zoo_acrobat_base.py` haelt sha256 und Byte-Zahl jeder der drei fest:
+`signatur_basis_klein.pdf` (3978 Byte, 2 Seiten) und `signatur_basis_gross.pdf` (347803 Byte,
+122 Seiten) tragen keinen Wert, `inkrementell_basis.pdf` (347809 Byte, 122 Seiten) traegt den
+Wert des Slots `old_revision` im gezeichneten Text.
+
+## Z05 `pdf_signature`: zweimal signiert, die zweite Unterschrift haengt an
+
+Werkzeug: Adobe Acrobat. Kanaele der Klasse: `pdf_revisions` auf die **zweite** Revision und
+`pdf_raw_stream`, beide auf die Slots `sign_reason` und `sign_cn`. `normalise` ist `false`,
+aus demselben Grund wie bei Z20.
+
+Ursache in der Wirklichkeit: Eine Unterschrift bringt Angaben in die Datei, die auf keiner
+Seite stehen. Der Name des Unterzeichners steht im Signaturwoerterbuch und im Zertifikat,
+der Grund im Signaturwoerterbuch. Wer die Seiten schwaerzt und die Unterschrift stehen
+laesst, gibt beides weiter.
+
+Handgriffe, in dieser Reihenfolge:
+
+1. **Ausgangsdatei bauen.** `python3 ci/zoo/build_acrobat_base.py <arbeitsordner>` schreibt
+   `signatur_basis_klein.pdf`. Sie traegt keinen Wert: beide Werte dieser Klasse kommen aus
+   der Unterschrift.
+   *Pruefschritt:* eine Revision, keine Signatur, kein Marker der Tabelle. Der Test
+   `backend/tests/test_zoo_acrobat_base.py` haelt das.
+2. **Digitale ID anlegen.** Selbstsigniert, in einer Datei, Name = Wert des Slots `sign_cn`
+   aus `ci/zoo/classes.json`, E-Mail `fachbereich3@musterbehoerde.invalid`. **Nicht** eine
+   der digitalen IDs nehmen, die Acrobat zuerst anbietet: das sind die des Windows-Kontos
+   (Befund 4).
+   *Pruefschritt:* die `.pfx`-Datei liegt im Arbeitsordner und nicht im Baum.
+3. **Erste Unterschrift.** Die Ausgangsdatei mit dieser ID signieren, Grund = Wert des Slots
+   `sign_reason`, Ergebnis `pdf_signature_klein.pdf`.
+   *Pruefschritt:* Revisionen vorher und nachher zaehlen. Gemessen: 1 und 1, die Datei ist
+   neu geschrieben (3978 werden 71772 Byte, die Ausgangsdatei ist kein Byte-Praefix). Die
+   erste Unterschrift allein ergibt die Klasse also **nicht** (Befund 1).
+4. **Zweite Unterschrift.** Die signierte Datei ein zweites Mal signieren, dieselbe ID,
+   derselbe Grund, Speichern unter `pdf_signature.pdf`.
+   *Pruefschritt:* Revisionen 1 und 2, die einfach signierte Fassung ist Byte fuer Byte der
+   Anfang der neuen Datei, 10835 Byte sind angehaengt. Danach beide Kanaele der Klasse
+   **einzeln** fragen.
+5. **Datei ablegen.** Unveraendert als `pdf_signature.pdf` nach `ci/zoo/files/` kopieren, nie
+   mit qpdf, pypdf oder PyMuPDF anfassen.
+   *Pruefschritt:* sha256 und Byte-Zahl in den Manifesteintrag, danach
+   `ci/zoo/check_manifest.py`.
+
+Was die eingefrorene Datei traegt, gemessen am 22.12.2026 (82607 Byte, sha256 im Manifest):
+
+| Messung | Ergebnis |
+|---|---|
+| Revisionen | 2, die erste 71770 Byte bis einschliesslich `%%EOF` |
+| `pdf_revisions` auf die zweite Revision, allein | findet `sign_cn` und `sign_reason` |
+| `pdf_raw_stream`, allein | findet `sign_cn` und `sign_reason`, Fundort `raw` |
+| `pdf_revisions` auf die erste Revision, allein | findet ebenfalls beide: schon die erste Unterschrift trug Name und Grund |
+| Form der Werte | `sign_reason` als Klartext im Signaturwoerterbuch; `sign_cn` als Klartext dort und hex-kodiert im Zertifikat (`/Contents`) |
+| Signaturwoerterbuecher (`/Type /Sig`) | 2, davon 1 in der zweiten Revision |
+| Signaturfelder | `Signature2` und `Signature3` |
+| Marker anderer Klassen | keiner |
+
+**Gegenkontrolle, ohne zweite Datei.** Die einfach signierte Fassung braucht keinen eigenen
+Platz im Baum: sie ist die ersten 71772 Byte der eingefrorenen Datei. Der Test schneidet
+sie ab, haelt ihr sha256 gegen das der Datei aus der Runde, und misst an ihr das Bild der
+ersten Unterschrift: eine Revision, der Revisionskanal verweigert ("the file carries no
+second revision"), der Rohstromkanal findet beide Werte trotzdem. Die Verweigerung liegt
+also an der Revision und nicht an einer Datei, die niemand lesen kann. Dazu die
+Gegenkontrolle aller Acrobat-Klassen gegen `stage_b_neutral.pdf` wie oben.
+
+**Hygiene, gemessen.** In der Datei steht kein Klarname, keine echte Adresse und kein Name
+des Windows-Kontos: roh, in jedem entpackten Strom, in jeder dekodierten Hex-Zeichenkette
+(dort steht das Zertifikat) und in UTF-16. Die einzige Adresse ist
+`fachbereich3@musterbehoerde.invalid`, und sie steht nur im Zertifikat. Felder, die eine
+Person nennen koennen (`/T`, `/Name`, `/Reason`, `/ContactInfo`, `/Location`, `/Author` und
+weitere), tragen nur die zwei Feldnamen und die zwei Werte der Klasse. Der Test
+`test_the_signed_file_names_no_real_person_no_real_address_and_no_account` haelt das, mit
+den verbotenen Zeichenfolgen als Fingerabdruck statt im Klartext.
+
+**Grenze.** Die Datei belegt, dass eine **zweite** Unterschrift anhaengt und dass Name und
+Grund danach lesbar in der Datei stehen. Sie belegt nicht, dass eine Unterschrift von sich
+aus anhaengt: gemessen tut die erste das nicht. Der Titel der Klasse in der Klassentabelle
+("die Signatur haengt eine zweite Revision an") gilt also nur fuer eine bereits signierte
+Datei. Ausserdem ist die ID selbstsigniert und liegt in einer Datei; was eine
+Signaturkarte oder ein Zeitstempeldienst zusaetzlich in die Datei schreibt, ist nicht
+gemessen.
+
+## P2 `pdf_incremental`: offen, die Datei erfuellt ihren ersten Kanal nicht
+
+Werkzeug: Adobe Acrobat. Kanaele der Klasse: `pdf_revisions` auf die **erste** Revision und
+`pdf_raw_stream`, beide auf den Slot `old_revision`. `normalise` ist `false`.
+
+Die Handrunde ist gelaufen, die Datei liegt vor, und sie ist **nicht** eingefroren. Die
+Handgriffe der Runde:
+
+1. **Ausgangsdatei bauen.** `inkrementell_basis.pdf` aus demselben Erzeuger, 347809 Byte,
+   mit dem Wert des Slots `old_revision` im sichtbaren Text.
+2. **Einmal signieren**, dieselbe digitale ID wie bei Z05, ohne Grund. Ergebnis
+   `inkrementell_signiert_vorher.pdf`, 118344 Byte, eine Revision: Acrobat schreibt auch
+   diese Datei beim ersten Signieren neu und packt dabei ihre Stroeme.
+3. **Ueberdecken.** Ein gefuelltes schwarzes Rechteck ueber den Wert, Verfasser auf
+   `Sachbearbeitung Fachbereich 3` gestellt. Acrobat warnt und laesst es mit `Hervorheben
+   fortfuehren` zu (Befund 3).
+4. **Speichern mit Strg+S.** Ergebnis `pdf_incremental.pdf`, 122661 Byte, zwei Revisionen,
+   die signierte Fassung ist Byte-Praefix.
+
+Was an der Datei gemessen ist (sha256
+`4e776d7eacae9f39c5cfe78cd753bffbc8a2bdd21ae2ee53f73d3c278c6a42c8`, sie liegt ausserhalb des
+Baums):
+
+| Messung | Ergebnis |
+|---|---|
+| Revisionen | 2, die erste 118342 Byte bis einschliesslich `%%EOF` |
+| Wo der Wert steht | nur in der ersten Revision, in einem FlateDecode-Strom (`stream 3`, Offset 2547, 833 Byte gepackt) |
+| Angehaengter Teil | 4319 Byte, 7 Objekte, `/Subtype` Square, Popup, Form und XML; der Wert steht dort nicht |
+| `pdf_raw_stream`, allein | findet `old_revision`, Fundort `stream 3` |
+| `pdf_revisions` auf die erste Revision, allein | **findet nichts**, verweigert nichts |
+| Rohstromkanal nur auf die erste Revision angesetzt (Versuch, kein Kanal der Tabelle) | findet den Wert |
+| Messseite `ci/eval/e2_scan.py` | urteilt `leaks`, nennt `pdf_raw_stream` und `pdf_text_two`, **nicht** `pdf_revisions` |
+| Fremder Marker | die Datei traegt ueber `/Name` und das Zertifikat auch den Wert des Slots `sign_cn` der Klasse Z05, weil dieselbe digitale ID signiert hat |
+| Verfasser der Anmerkung | `Sachbearbeitung Fachbereich 3` |
+
+Der Sache nach ist das ein echtes P2: der alte Stand steht vollstaendig vor dem angehaengten
+Teil, und wer die Stroeme der ersten Revision entpackt, liest den Wert. Der Kanal
+`pdf_revisions` entpackt aber nicht. Er zaehlt `%%EOF` und sucht in den Rohbytes der
+gewaehlten Revision, und Acrobats erste Unterschrift hat genau diese Revision komprimiert
+(347809 Byte werden 118344). Bei Z20 faellt das nicht auf, weil dort die erste Revision die
+von Hand gebaute Ausgangsdatei mit unkomprimiertem Text ist.
+
+**Grenze.** Die Klasse bleibt offen, bis der Owner entschieden hat, ob der Kanal
+`pdf_revisions` die Stroeme der gewaehlten Revision entpacken soll. Bis dahin ist weder
+`ci/zoo/proof.py` geaendert noch ein Kanal der Klassentabelle gelockert, die Datei liegt
+nicht im Baum, und `ci/zoo/manifest.acrobat.json` traegt keinen Eintrag, nur den Grund in
+seiner Notiz. `ci/zoo/check_manifest.py --strict` nennt die Klasse als offen, und das
+Vollstaendigkeitstor in Plan 04-21 fuehrt sie so lange weiter. Der Eintrag entsteht in Plan
+04-13, sobald die Frage beantwortet ist. Eine Datei einzufrieren, die ihren ersten Kanal
+nicht erfuellt, hiesse eine Eigenschaft zu belegen, die das Messgeraet nicht sieht.
 
 ## Was die freien Werkzeuge messbar anders machen
 
@@ -372,6 +566,58 @@ unter `Ausgeblendete Informationen` die Option `Ueberlappende Inhalte beim Berei
 eines Dokuments nicht entfernen`, die ausgeblendete Informationen ausdruecklich stehen
 laesst. Unsere App soll an dieser Stelle nicht warnen, sondern nachmessen: ein Hinweis,
 den man wegklicken kann, ist keine Zusicherung.
+
+## Fuenf Befunde der Signaturrunde
+
+Die ersten vier stehen so im Protokoll der Runde vom 22.12.2026, der fuenfte kam bei der
+Nachmessung am selben Tag dazu.
+
+**1. Die erste Unterschrift haengt nichts an.** Die ERSTE Unterschrift in Acrobat haengt
+nichts an. Sie schreibt die Datei vollstaendig neu, klein (3978 B) wie gross (347803 B):
+eine Revision. Die Annahme "eine digitale Unterschrift haengt zwingend eine Revision an"
+ist fuer die erste Unterschrift falsch. Das war Annahme A3 der Recherche und die offene
+Bedrohung T-04-37 von Plan 04-13; sie ist jetzt gemessen, und zwar mit dem Ergebnis nein.
+
+**2. Auf einer signierten Datei haengt Acrobat an.** Ist die Datei bereits signiert, haengt
+Acrobat an: die zweite Unterschrift (Speichern unter) und eine Anmerkung mit Strg+S ergeben
+je eine zweite Revision, die signierte Fassung ist Byte fuer Byte der Anfang der neuen
+Datei. Anders als bei Z20 entscheidet hier nicht die Dateigroesse, sondern die vorhandene
+Unterschrift.
+
+*Grenze dieses Befundes, bei der Nachmessung benannt:* Die Runde enthaelt keine unsignierte
+Datei zwischen 6136 und 347130 Byte, die mit Strg+S gespeichert wurde, und die signierten
+Dateien sind 71772 und 118344 Byte gross. Fuer das Speichern mit Strg+S trennt die Messung
+die zwei Ursachen, Groesse und vorhandene Unterschrift, deshalb nicht sauber. Gemessen ist:
+das erste Signieren schreibt auch bei 347803 Byte neu, also bei einer Groesse, bei der
+Strg+S angehaengt hat; und jedes Speichern auf einer bereits signierten Datei hat
+angehaengt.
+
+**3. Acrobat warnt und laesst es zu.** Acrobat warnt beim Ueberdecken ("fuehrt nicht zu
+einer dauerhaften Loeschung"), laesst es mit "Hervorheben fortfuehren" aber zu.
+
+**4. Acrobat bietet zuerst die Identitaet des Kontos an.** Acrobat bietet beim Signieren
+zuerst die digitalen IDs des Windows-Kontos an (GUID-Namen). Sie wurden NICHT benutzt. Wer
+hier ohne hinzusehen bestaetigt, schreibt eine Identitaet seines Rechners in die Datei.
+
+**5. Der Revisionskanal sieht eine komprimierte Altrevision nicht.** `pdf_revisions`
+zaehlt `%%EOF` und sucht in den Rohbytes der gewaehlten Revision, ohne einen Strom zu
+entpacken. Acrobat komprimiert, sobald es eine Datei neu schreibt (gemessen: 347809 Byte
+werden beim ersten Signieren 118344). In der Datei von P2 steht der Wert deshalb nur
+gepackt in der ersten Revision, und der Kanal findet ihn nicht: einzeln gefragt `found=-`,
+keine Verweigerung, waehrend `pdf_raw_stream` ihn in `stream 3` findet. Zwei Dinge folgen
+daraus, und keines ist eine Eigenschaft von Acrobat:
+
+- **`probe()` verdeckt einen stummen Kanal.** Es fragt einen spaeteren Kanal nach dem, was
+  ein frueherer nicht gefunden hat, und meldet die Summe. Ein Nachweis ueber mehrere Kanaele
+  ist deshalb erst einer, wenn jeder Kanal einzeln gefragt wurde. Die Tests von Z05 tun das,
+  und `test_probe_hides_a_mute_channel_and_asking_it_alone_shows_it` zeigt die Verdeckung an
+  einer Handvoll Bytes.
+- **Pflicht fuer Phase 5:** Der Pruefer darf eine Altrevision nicht ueber die Rohbytes
+  beurteilen. Er muss die Stroeme jeder Revision entpacken. Der einzige Grund, warum der
+  Revisionskanal bei Z20 findet, ist die von Hand gebaute Ausgangsdatei mit unkomprimiertem
+  Text; das ist dieselbe Unueblichkeit, die oben fuer den Rohstromkanal benannt ist.
+
+Ob der Kanal selbst entpacken soll, ist eine Frage an den Owner und haelt P2 offen.
 
 ## Was nach der Runde zu tun ist
 

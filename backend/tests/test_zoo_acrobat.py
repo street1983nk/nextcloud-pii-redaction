@@ -13,6 +13,17 @@ the content stream, so pdf_raw_stream could never reach the value. They come
 from ci/zoo/build_acrobat_base.py, which writes raw PDF bytes with a base-14
 font and no library at all, and tests/test_zoo_acrobat_base.py holds it.
 
+Since the signature round of the same day this module also holds the two classes
+of plan 04-13, which owner decision D-04-02 took away from JSignPdf and gave to the
+same Acrobat. Z05 pdf_signature is frozen and proves itself here, channel by channel.
+P2 pdf_incremental is open, and the reason is a measurement: its file exists outside
+the tree and carries the value in its first revision only, but the first signature of
+Acrobat compressed that revision, and pdf_revisions searches the raw bytes of a
+revision without unpacking a stream. Asked alone, that channel finds nothing. probe()
+does not show it, because it asks a later channel for whatever an earlier one missed
+and reports the sum; so every channel of Z05 is asked alone below, and a control made
+of a handful of bytes shows the masking itself.
+
 This module is built so that the open round blocks nobody and hides nothing:
 
     the open cases      every case that needs an Acrobat file skips with a visible
@@ -42,8 +53,11 @@ stands here (tests/test_zoo_independence.py is the gate), and ci/zoo/proof.py is
 loaded as a file, not as a package.
 """
 
+import binascii
 import hashlib
 import json
+import re
+import zlib
 from pathlib import Path
 from typing import Any
 
@@ -64,6 +78,13 @@ E2_SCAN = REPO_ROOT / "ci" / "eval" / "e2_scan.py"
 PLAN = "04-15"
 PLAN_KEYS = ("pdf_acrobat_sanitize", "pdf_acrobat_incremental")
 TOOL = "Adobe Acrobat"
+# The second round of the same day belongs to another plan. Owner decision D-04-02 took the
+# signature class and the incremental one away from JSignPdf and gave them to the Acrobat
+# hand round, so plan 04-13 still delivers them, and they are frozen files like Z19 and Z20.
+SIGNATURE_PLAN = "04-13"
+SIGNATURE_KEYS = ("pdf_signature", "pdf_incremental")
+# Every class the table gives to Acrobat, and every key its fragment may ever carry.
+ROUND_KEYS = PLAN_KEYS + SIGNATURE_KEYS
 # The counter file of step 5 of Z19: the apply-and-sanitize version of the same round.
 # It carries no manifest key, because the class table does not grow, so it will need a
 # pin in HELD_BACK_PINS of tests/test_zoo_stage_b.py once it exists.
@@ -82,6 +103,41 @@ NEUTRAL = "stage_b_neutral.pdf"
 SENTINEL = "ZOONEUTRALSTAGEB"
 # The sentinel of the byte image below, also no marker and never written to a file.
 FIRST_ONLY = "ZOOACROBATFIRSTREVISION"
+# The sentinel of the second byte image: it stands in the first revision as well, but only
+# inside a deflated stream, which is the shape Acrobat gave the file of P2.
+PACKED_ONLY = "ZOOACROBATPACKEDREVISION"
+
+# Z05, the frozen file of the signature round.
+SIGNED = "pdf_signature"
+# The once signed state of the same document, as Acrobat wrote it before the second signature
+# (pdf_signature_klein.pdf of the round of 22.12.2026): sha256 and byte count. It is no file
+# of the tree and needs none, because it is a byte prefix of the frozen file; the hash proves
+# that the prefix cut below is that file and not merely something of its length.
+ONCE_SIGNED = ("504019f344c13059751f45a794f00cb0efaf4bfdcc08c648b4843b233367d808", 71772)
+# What the second signature appended behind it, in bytes.
+APPENDED = 10835
+# The one address the digital id of the round carries; .invalid never resolves (RFC 2606).
+NEUTRAL_ADDRESS = "fachbereich3@musterbehoerde.invalid"
+# The names Acrobat gave the two signature fields. Anything else in a field that can name a
+# person has to be a value of the class itself.
+FIELD_NAMES = ("Signature2", "Signature3")
+PERSON_FIELD = re.compile(
+    rb"/(?:T|Name|Reason|ContactInfo|Location|Author|Creator|Producer|Title|Subject)\s*\(([^)]*)\)"
+)
+ADDRESS = re.compile(rb"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+HEX_STRING = re.compile(rb"<([0-9A-Fa-f\s]{8,})>")
+# Who must never stand in a frozen file: both halves of the name of the owner, the name of
+# the Windows account of the producer machine and the handle this repository is published
+# under. Lower case, by length and fingerprint only, because a test that spelled them out
+# would carry what it keeps out (the pattern of tests/test_public_artifacts.py).
+FORBIDDEN: dict[int, frozenset[str]] = {
+    6: frozenset({"6df95ad0a252c668", "e77f74c08fb58594"}),
+    7: frozenset({"264c8c381bf16c98"}),
+    12: frozenset({"167cf6083edd4e83"}),
+}
+# A word that does stand in the certificate, for the positive control of that search.
+KNOWN_WORD = "musterbehoerde"
+WORD_START = frozenset(b"abcdefghijklmnopqrstuvwxyz0123456789")
 
 # What the recipe section of a class without an entry has to carry: where its limit
 # lies, and which gate keeps it visible until it falls.
@@ -149,9 +205,9 @@ def section(text: str, key: str) -> str:
 
 
 def open_keys() -> list[str]:
-    """The keys of this plan the fragment does not carry yet."""
+    """The keys of both rounds the fragment does not carry yet."""
     delivered = entries()
-    return [key for key in PLAN_KEYS if key not in delivered]
+    return [key for key in ROUND_KEYS if key not in delivered]
 
 
 def file_of(key: str) -> Path:
@@ -187,16 +243,95 @@ def revision_probe(revision: str) -> dict[str, Any]:
     }
 
 
+def one_channel(entry: dict[str, Any], channel: dict[str, Any]) -> dict[str, Any]:
+    """The entry of a class cut down to one of its channels.
+
+    probe() asks a later channel only for the slots an earlier one missed and reports the
+    sum, so a channel that finds nothing is invisible as long as another one finds the slot
+    (measured 22.12.2026 on the file of P2). Asked alone, a channel answers for itself.
+    """
+    return {"tool": entry["tool"], "markers": entry["markers"], "proof": [channel]}
+
+
+def channel_of(entry: dict[str, Any], kind: str) -> dict[str, Any]:
+    found: dict[str, Any] = next(channel for channel in entry["proof"] if channel["kind"] == kind)
+    return found
+
+
+def packed_first_revision_blob() -> bytes:
+    """Two revisions again, and the sentinel stands in the first one only, but deflated.
+
+    This is the file of P2 in a handful of bytes: the old state is all there in front of
+    the appended part, and a reader that unpacks streams gets it back, while the raw bytes
+    of the first revision do not carry it. The text is repeated so that the packer really
+    packs it, and the test holds that premise instead of trusting it.
+    """
+    packed = zlib.compress(b"BT " + b" ".join(b"(" + PACKED_ONLY.encode() + b") Tj" for _ in range(4)) + b" ET")
+    head = b"1 0 obj\n<< /Length " + str(len(packed)).encode() + b" /Filter /FlateDecode >>\nstream\n"
+    first = b"%PDF-1.7\n" + head + packed + b"\nendstream\nendobj\nstartxref\n0\n%%EOF\n"
+    second = b"2 0 obj\n<< /Subtype /Square >>\nendobj\ntrailer\n<< /Prev 0 >>\nstartxref\n9\n%%EOF\n"
+    return first + second
+
+
+def readable_pieces(blob: bytes) -> list[bytes]:
+    """Everything a reader gets out of a file without a parser, the certificate included.
+
+    The raw bytes, every stream that inflates, and every hex string decoded: the
+    certificate of a signature stands in /Contents as one long hex string and nowhere
+    else. UTF-16 is covered without a decoder, by the same pieces with every NUL taken out.
+    """
+    module = proof()
+    pieces = [blob]
+    pieces.extend(out for _, payload in module.streams(blob) if (out := module.inflate(payload)) is not None)
+    decoded = []
+    for piece in pieces:
+        for match in HEX_STRING.finditer(piece):
+            digits = re.sub(rb"\s", b"", match.group(1))
+            decoded.append(binascii.unhexlify(digits[: len(digits) // 2 * 2]))
+    pieces.extend(decoded)
+    pieces.extend([piece.replace(b"\x00", b"") for piece in pieces if b"\x00" in piece])
+    return pieces
+
+
+def windows_hit(pieces: list[bytes], wanted: dict[int, frozenset[str]]) -> list[str]:
+    """Which of the wanted fingerprints stand anywhere in the pieces, in any case.
+
+    A window of every wanted length is slid over every piece and hashed, so a forbidden
+    word is found inside a longer one too, and no word has to be spelled out to be found.
+    """
+    hits: set[str] = set()
+    for piece in pieces:
+        low = piece.lower()
+        for length, prints in wanted.items():
+            for start in range(len(low) - length + 1):
+                if low[start] not in WORD_START:
+                    continue
+                found = hashlib.sha256(low[start : start + length]).hexdigest()[:16]
+                if found in prints:
+                    hits.add(found)
+    return sorted(hits)
+
+
 # -- what the table says about this round ------------------------------------------------------
 
 
-def test_the_two_classes_of_this_plan_are_the_acrobat_classes_of_the_table() -> None:
+def test_the_four_acrobat_classes_of_the_table_are_the_ones_of_the_two_rounds() -> None:
+    """Two plans and one tool: D-04-02 gave both classes of plan 04-13 to the Acrobat hand round.
+
+    The plan of an entry says who delivers it, and that did not change; the tool and the
+    stage say how the file is made, and that did. Phase 5 puts the value of those two
+    classes back by appending a revision, so the tool of their mutation follows as well.
+    """
     table = classes()
     named = sorted(key for key, item in table.items() if item["tool"] == TOOL)
+    plans = dict.fromkeys(PLAN_KEYS, PLAN) | dict.fromkeys(SIGNATURE_KEYS, SIGNATURE_PLAN)
+    remade = sorted(key for key in SIGNATURE_KEYS if table[key]["mutation"]["tool"] == TOOL)
 
-    assert named == sorted(PLAN_KEYS)
-    for key in PLAN_KEYS:
-        assert table[key]["plan"] == PLAN, f"{key} is built under plan {table[key]['plan']}"
+    assert named == sorted(ROUND_KEYS)
+    assert len(named) == 4
+    assert remade == sorted(SIGNATURE_KEYS)
+    for key in ROUND_KEYS:
+        assert table[key]["plan"] == plans[key], f"{key} is built under plan {table[key]['plan']}"
         assert table[key]["stage"] == "B", f"{key} is stage {table[key]['stage']} and not a frozen file"
         assert table[key]["format"] == "pdf"
 
@@ -209,13 +344,23 @@ def test_the_incremental_class_is_never_normalised_and_the_other_one_is() -> Non
 
     assert table["pdf_acrobat_incremental"]["normalise"] is False
     assert table["pdf_acrobat_sanitize"]["normalise"] is True
+    # Both classes of plan 04-13 are made of a revision as well.
+    assert table["pdf_signature"]["normalise"] is False
+    assert table["pdf_incremental"]["normalise"] is False
 
 
 def test_the_channels_of_both_classes_are_the_ones_this_module_holds() -> None:
-    kinds = {key: [channel["kind"] for channel in classes()[key]["proof"]] for key in PLAN_KEYS}
+    kinds = {key: [channel["kind"] for channel in classes()[key]["proof"]] for key in ROUND_KEYS}
+    asked = {key: [channel.get("revision") for channel in classes()[key]["proof"]] for key in SIGNATURE_KEYS}
 
     assert kinds["pdf_acrobat_sanitize"] == ["pdf_raw_stream", "pdf_text_two"]
     assert kinds["pdf_acrobat_incremental"] == ["pdf_revisions", "pdf_raw_stream"]
+    assert kinds["pdf_signature"] == ["pdf_revisions", "pdf_raw_stream"]
+    assert kinds["pdf_incremental"] == ["pdf_revisions", "pdf_raw_stream"]
+    # The contract of both classes of plan 04-13 is the one they had before the round. The
+    # file of P2 does not meet its first channel, and the answer to that was to leave the
+    # class open, not to loosen the channel (22.12.2026).
+    assert asked == {"pdf_signature": ["second", None], "pdf_incremental": ["first", None]}
 
 
 # -- the fragment ------------------------------------------------------------------------------
@@ -229,14 +374,34 @@ def test_the_fragment_is_a_table_with_a_note_and_a_list_of_entries() -> None:
     assert [line for line in content["note"] if PLAN in line] != []
 
 
-def test_the_fragment_carries_no_key_of_another_plan() -> None:
-    stranger = sorted(key for key in entries() if key not in PLAN_KEYS)
+def test_the_fragment_carries_no_key_outside_the_two_acrobat_rounds() -> None:
+    stranger = sorted(key for key in entries() if key not in ROUND_KEYS)
 
-    # Positive control: the two keys this plan owns are really in the class table.
-    known = sorted(key for key in PLAN_KEYS if key in classes())
+    # Positive control: the four keys of the two rounds are really in the class table.
+    known = sorted(key for key in ROUND_KEYS if key in classes())
 
-    assert known == sorted(PLAN_KEYS)
+    assert known == sorted(ROUND_KEYS)
     assert stranger == []
+
+
+def test_every_class_of_the_two_rounds_is_either_frozen_whole_or_open_whole() -> None:
+    """No half state: an entry without its file, or a file in the tree that no entry names.
+
+    An open class has neither, and the note of the fragment names it, so the gap is a
+    stated one. Until 22.12.2026 the open class of this fragment is P2: its file exists
+    outside the tree, and it stays there until the owner has decided about the channel.
+    """
+    delivered = entries()
+    note = " ".join(fragment()["note"])
+
+    without_file = sorted(key for key in delivered if not (ZOO / str(delivered[key]["file"])).is_file())
+    stray = sorted(key for key in open_keys() if (FILES / f"{key}.pdf").exists())
+    unnamed = sorted(key for key in open_keys() if key not in note)
+
+    assert without_file == []
+    assert stray == []
+    assert unnamed == []
+    assert sorted(delivered) + open_keys() != []
 
 
 @pytest.mark.parametrize("key", entry_params())
@@ -281,7 +446,7 @@ def test_the_recipe_names_the_build_number_of_every_entry() -> None:
 def test_the_recipe_accounts_for_every_class_of_this_plan() -> None:
     text = RECIPE.read_text(encoding="utf-8")
 
-    unnamed = sorted(key for key in PLAN_KEYS if key not in text)
+    unnamed = sorted(key for key in ROUND_KEYS if key not in text)
     # Positive control of the search: a key nobody wrote is not in the recipe either.
     invented = [one for one in ("pdf_acrobat_invented",) if one in text]
 
@@ -335,7 +500,9 @@ def test_the_recipe_carries_no_marker_in_the_clear_while_the_fragment_has_to() -
     absence of content, so the case is split here and each half says what it holds.
     """
     every = [value for item in classes().values() for value in item["markers"].values()]
-    mine = [value for key in PLAN_KEYS for value in classes()[key]["markers"].values()]
+    # The markers of the classes that have an entry; an open class has none, so its marker
+    # is a stranger here like the one of any other plan.
+    mine = [value for key in entries() for value in classes()[key]["markers"].values()]
 
     leaking = sorted({fingerprint(value) for value in every if value in RECIPE.read_text(encoding="utf-8")})
     fragment_text = FRAGMENT.read_text(encoding="utf-8")
@@ -370,8 +537,8 @@ def test_the_neutral_file_of_the_counter_check_is_really_built_and_really_read()
     assert result.refused == ()
 
 
-@pytest.mark.parametrize("key", PLAN_KEYS)
-def test_the_channels_of_both_acrobat_classes_find_nothing_in_the_neutral_file(key: str) -> None:
+@pytest.mark.parametrize("key", ROUND_KEYS)
+def test_the_channels_of_every_acrobat_class_find_nothing_in_the_neutral_file(key: str) -> None:
     path = FILES / NEUTRAL
     if not path.is_file():
         pytest.fail(f"{NEUTRAL} is missing, so the counter check of {key} cannot be run")
@@ -485,6 +652,183 @@ def test_the_measuring_side_judges_the_incremental_version_a_leak() -> None:
     verdict = proof().probe(classes()["pdf_acrobat_incremental"], path.read_bytes())
 
     assert sorted(verdict.found) != []
+
+
+# -- Z05, the signature round of plan 04-13 --------------------------------------------------------
+
+
+def test_the_signed_version_proves_itself_over_the_whole_entry() -> None:
+    """Z05: name and reason of the signature carry the values, and the second revision has both."""
+    path = file_of(SIGNED)
+    entry = classes()[SIGNED]
+    blob = path.read_bytes()
+
+    result = proof().probe(entry, blob)
+    places = sorted(set(result.where.values()))
+
+    assert proof().revisions(blob) == 2
+    assert sorted(result.missing) == []
+    assert result.refused == ()
+    assert sorted(result.found) == sorted(entry["markers"])
+    assert places == ["pdf_revisions:second"]
+
+
+@pytest.mark.parametrize("kind", ["pdf_revisions", "pdf_raw_stream"])
+def test_every_channel_of_the_signature_class_finds_both_slots_when_asked_alone(kind: str) -> None:
+    """The proof of Z05 is two answers, not one sum.
+
+    The case above cannot tell them apart: once pdf_revisions has found both slots, probe()
+    never asks pdf_raw_stream at all, and had pdf_revisions found nothing, the raw pass
+    would have filled the gap silently. So each channel gets the file alone, and each has
+    to find every slot it promises and name itself as the place.
+    """
+    path = file_of(SIGNED)
+    entry = classes()[SIGNED]
+    channel = channel_of(entry, kind)
+
+    result = proof().probe(one_channel(entry, channel), path.read_bytes())
+    places = sorted({place.partition(":")[0] for place in result.where.values()})
+
+    assert sorted(result.found) == sorted(channel["slots"])
+    assert sorted(result.missing) == []
+    assert result.refused == ()
+    assert places == [kind]
+
+
+def test_probe_hides_a_mute_channel_and_asking_it_alone_shows_it() -> None:
+    """The measurement that keeps P2 open, on a sentinel instead of on the file of P2.
+
+    Measured 22.12.2026 on pdf_incremental.pdf of the signature round: the whole entry
+    came back with the slot found, nothing missing and nothing refused, and the place was
+    pdf_raw_stream, stream 3. Asked alone, pdf_revisions with revision first ran, refused
+    nothing and found nothing, because Acrobat's first signature had compressed the first
+    revision and this channel searches raw bytes. The byte image below has that shape.
+    """
+    blob = packed_first_revision_blob()
+    entry = {
+        "tool": TOOL,
+        "proof": [
+            {"kind": "pdf_revisions", "revision": "first", "slots": ["sentinel"]},
+            {"kind": "pdf_raw_stream", "slots": ["sentinel"]},
+        ],
+        "markers": {"sentinel": PACKED_ONLY},
+    }
+
+    whole = proof().probe(entry, blob)
+    alone = proof().probe(one_channel(entry, entry["proof"][0]), blob)
+    # The premise of the image: two revisions, and the sentinel is in no raw byte of it.
+    readable = PACKED_ONLY.encode() in blob
+
+    assert proof().revisions(blob) == 2
+    assert readable is False
+    assert sorted(whole.found) == ["sentinel"]
+    assert sorted(whole.missing) == []
+    assert whole.refused == ()
+    assert whole.where == {"sentinel": "pdf_raw_stream:stream 0"}
+    assert sorted(alone.found) == []
+    assert sorted(alone.missing) == ["sentinel"]
+    assert alone.refused == (), "the channel ran and found nothing, it did not step aside"
+
+
+@pytest.mark.parametrize("revision", ["first", "second"])
+def test_both_slots_of_the_signature_stand_in_each_of_its_two_revisions(revision: str) -> None:
+    """Measured 22.12.2026: the first signature carried name and reason already.
+
+    The file was signed twice with one digital id and one reason, so the first revision
+    holds both values and the second holds them again. The class asks for the second, and
+    that is the appended one; the first is named here so that nobody reads the proof as
+    "the values came with the append".
+    """
+    path = file_of(SIGNED)
+    entry = classes()[SIGNED]
+    channel = {"kind": "pdf_revisions", "revision": revision, "slots": sorted(entry["markers"])}
+
+    result = proof().probe(one_channel(entry, channel), path.read_bytes())
+
+    assert sorted(result.found) == sorted(entry["markers"])
+    assert result.refused == ()
+
+
+def test_the_once_signed_state_is_a_byte_prefix_and_the_revision_channel_steps_aside_on_it() -> None:
+    """The counter check of Z05 needs no second file: it is the first 71772 bytes of this one.
+
+    Acrobat appended the second signature, so the once signed document it had written
+    before stands unchanged in front. Its sha256 is the one of the file of the round, and
+    on it the picture is the one the round measured for a FIRST signature: one revision,
+    the channel of the class steps aside, and the raw pass still finds both values, so
+    the refusal is about the revision and not about a file nobody can read.
+    """
+    path = file_of(SIGNED)
+    entry = classes()[SIGNED]
+    blob = path.read_bytes()
+    wanted_hash, wanted_size = ONCE_SIGNED
+    once = blob[:wanted_size]
+
+    by_revision = proof().probe(one_channel(entry, channel_of(entry, "pdf_revisions")), once)
+    by_raw = proof().probe(one_channel(entry, channel_of(entry, "pdf_raw_stream")), once)
+
+    assert hashlib.sha256(once).hexdigest() == wanted_hash
+    assert len(blob) - len(once) == APPENDED
+    assert proof().revisions(once) == 1
+    assert sorted(by_revision.found) == []
+    assert [one for one in by_revision.refused if "second revision" in one] != []
+    assert sorted(by_raw.found) == sorted(entry["markers"])
+
+
+def test_the_signed_file_carries_the_values_of_its_own_class_and_of_no_other() -> None:
+    path = file_of(SIGNED)
+    table = classes()
+    every = {f"{key}/{slot}": value for key, item in table.items() for slot, value in item["markers"].items()}
+    wanted = sorted(f"{SIGNED}/{slot}" for slot in table[SIGNED]["markers"])
+
+    found = sorted(proof().pdf_raw_stream({"kind": "pdf_raw_stream"}, path.read_bytes(), every).where)
+
+    assert found == wanted
+
+
+def test_the_signed_file_names_no_real_person_no_real_address_and_no_account() -> None:
+    """Acrobat signs with whatever identity it is given, and offers the ones of the account first.
+
+    Measured in the round of 22.12.2026: the dialog offered the digital ids of the Windows
+    account before any other, and they were not used. The id that was used is self signed,
+    its name is a value of the class and its address ends in .invalid. This case holds
+    that over everything a reader can get out of the file: raw bytes, every inflated
+    stream, and the certificate, which stands hex coded in /Contents and nowhere else.
+    """
+    path = file_of(SIGNED)
+    blob = path.read_bytes()
+    own = set(classes()[SIGNED]["markers"].values())
+    pieces = readable_pieces(blob)
+    known = fingerprint(KNOWN_WORD)
+
+    addresses = sorted({match.decode("latin-1") for piece in pieces for match in ADDRESS.findall(piece)})
+    fields = {match.decode("latin-1") for piece in pieces for match in PERSON_FIELD.findall(piece)}
+    strange = sorted(fingerprint(value) for value in fields if value not in own and value not in FIELD_NAMES)
+    hits = windows_hit(pieces, {**FORBIDDEN, len(KNOWN_WORD): frozenset({known})})
+    # Positive controls: the address is in no raw byte, so finding it proves the certificate
+    # was decoded; the field names stand in an object stream, so finding them proves the
+    # streams were unpacked; the one known word is found by the search for the forbidden ones.
+    address_in_raw = NEUTRAL_ADDRESS.encode() in blob
+
+    assert addresses == [NEUTRAL_ADDRESS]
+    assert address_in_raw is False
+    assert sorted(fields & set(FIELD_NAMES)) == sorted(FIELD_NAMES)
+    assert strange == []
+    assert hits == [known]
+
+
+def test_the_search_for_forbidden_words_finds_one_inside_a_longer_word_and_in_utf16() -> None:
+    """The control of the control: the window search on bytes it has to answer on."""
+    word = "zooacrobatforbidden"
+    wanted = {len(word): frozenset({fingerprint(word)})}
+
+    inside = windows_hit([b"xx" + word.upper().encode() + b"yy"], wanted)
+    wide = windows_hit(readable_pieces(b"%PDF " + word.encode("utf-16-be")), wanted)
+    absent = windows_hit([b"nothing of the kind stands here"], wanted)
+
+    assert inside == [fingerprint(word)]
+    assert wide == [fingerprint(word)]
+    assert absent == []
 
 
 # -- the hygiene of this module itself -------------------------------------------------------------

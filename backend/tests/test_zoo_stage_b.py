@@ -119,7 +119,9 @@ MAX_TOTAL_BYTES = 2 * 1024 * 1024
 # made of that append, so its file cannot be shrunk below a threshold nobody has measured
 # without another hand round with Acrobat. The exception names this one file, so every
 # other file still stands under 200 kB, and the total budget is untouched: the frozen set
-# is 624 kB of the 2 MB (owner approval 22.12.2026).
+# was 624 kB of the 2 MB then (owner approval 22.12.2026). Since the signed file of Z05
+# came in on the same day (plan 04-13, 82607 bytes, under the limit and no exception) the
+# folder carries 706533 bytes, 707 kB of the 2 MB.
 OVER_BUDGET = {"files/pdf_acrobat_incremental.pdf": 400 * 1024}
 
 
@@ -178,7 +180,8 @@ def every_frozen_size() -> dict[str, int]:
     held back file stands under the same limit as one with an entry. Without them a
     pinned file could grow to any size and still pass both gates (checker of 2026-12-18
     on plan quick-261218-smu). The Acrobat fragment of plan 04-15 rides along for the
-    same reason: its two files are frozen exactly like these.
+    same reason: its files are frozen exactly like these, the two of plan 04-15 and the
+    signed file of plan 04-13.
     """
     sizes = {record["file"]: (ZOO / record["file"]).stat().st_size for record in fragment()["entries"]}
     acrobat = json.loads((ZOO / "manifest.acrobat.json").read_text(encoding="utf-8"))
@@ -203,6 +206,11 @@ def test_the_size_budget_covers_the_acrobat_round_and_its_exception_is_no_blanke
 
     # The Acrobat files are weighed, not forgotten.
     counted = sorted(name for name in sizes if "acrobat" in name)
+    # So is every file of the Acrobat fragment whatever it is called: the signed file of
+    # plan 04-13 (Z05) carries no "acrobat" in its name and would slip through the line above.
+    acrobat = json.loads((ZOO / "manifest.acrobat.json").read_text(encoding="utf-8"))
+    named = sorted(str(record["file"]) for record in acrobat["entries"])
+    unweighed = sorted(name for name in named if name not in sizes)
     # The exception is for one file and does not lift the limit for the rest.
     others = sorted(name for name, size in sizes.items() if name not in OVER_BUDGET and size > MAX_FILE_BYTES)
     # Positive control: the gate fires on a file that passes even the raised limit.
@@ -216,6 +224,8 @@ def test_the_size_budget_covers_the_acrobat_round_and_its_exception_is_no_blanke
     ]
     assert others == []
     assert fires == ["files/pdf_acrobat_incremental.pdf"]
+    assert "files/pdf_signature.pdf" in named
+    assert unweighed == []
 
 
 def test_no_file_name_of_this_stage_carries_a_marker() -> None:

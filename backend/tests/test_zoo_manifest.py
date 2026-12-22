@@ -49,12 +49,18 @@ GITATTRIBUTES = REPO_ROOT / ".gitattributes"
 ROADMAP = REPO_ROOT / ".planning" / "ROADMAP.md"
 
 # Which producer plan writes which fragment: no two plans of one wave write the same file.
+# Plan 04-13 writes into the Acrobat fragment and no longer into the one of stage A: owner
+# decision D-04-02 replaced JSignPdf by the Acrobat hand round, so its two classes are frozen
+# files with a hash, and a fragment of stage A carries none.
 FRAGMENTS = {
-    "stage_a": frozenset({"04-10", "04-13"}),
+    "stage_a": frozenset({"04-10"}),
     "stage_b": frozenset({"04-11"}),
     "mrc": frozenset({"04-14"}),
-    "acrobat": frozenset({"04-15"}),
+    "acrobat": frozenset({"04-15", "04-13"}),
 }
+# The two classes plan 04-13 delivers, and all it owns in the table: the rest of that plan is
+# the measuring side, which is code and carries no entry.
+SIGNATURE_ROUND_KEYS = ("pdf_signature", "pdf_incremental")
 
 # The 29 keys of the closed table, in the order of plan 04-02, and nothing else.
 EXPECTED_KEYS = (
@@ -120,7 +126,11 @@ CRITERION_LINE = "Der Leck-Zoo enthält je Leckklasse"
 
 FORMATS = frozenset({"pdf", "docx", "odt"})
 STAGES = frozenset({"A", "B"})
-TOOLS = frozenset({"Microsoft Word", "LibreOffice", "LibreOffice und Tesseract", "JSignPdf", "qpdf", "Adobe Acrobat"})
+# JSignPdf stood here until 22.12.2026. Owner decision D-04-02 replaced it by Acrobat, it was
+# never fetched, and since the signature round no entry of the table names it any more; the
+# test below holds both sets against the table in both directions, so it cannot come back
+# unnoticed and no other name can linger here without an entry.
+TOOLS = frozenset({"Microsoft Word", "LibreOffice", "LibreOffice und Tesseract", "qpdf", "Adobe Acrobat"})
 # The channels of plan 04-07, and the parameters each of them needs.
 CHANNELS = {
     "zip_member_raw": ({"members"}, {"recursive_into"}),
@@ -141,7 +151,7 @@ MUTATIONS = {
     "pdf_revision_append": set(),
     "image_layer_insert": set(),
 }
-MUTATION_TOOLS = frozenset({"ZIP-Ersetzung", "qpdf", "JSignPdf", "Adobe Acrobat", "LibreOffice und Tesseract"})
+MUTATION_TOOLS = frozenset({"ZIP-Ersetzung", "qpdf", "Adobe Acrobat", "LibreOffice und Tesseract"})
 PLAN = re.compile(r"^04-[0-9]{2}$")
 MARKER_SUFFIX = re.compile(r"^Z[A-Z0-9]{6}$")
 
@@ -222,13 +232,33 @@ def test_every_entry_names_a_producing_plan_a_format_a_stage_and_a_tool() -> Non
         assert item["proof"], f"{key} names no proof channel"
 
 
+def test_the_tool_sets_are_exactly_the_tools_the_table_names() -> None:
+    # Measured on 22.12.2026 after the signature round: five building tools and four ways to put
+    # a value back. A set that is wider than the table would let a tool nobody uses pass.
+    used = {item["tool"] for item in classes().values()}
+    remade = {item["mutation"]["tool"] for item in classes().values() if item["mutation"] is not None}
+
+    assert used == TOOLS
+    assert remade == MUTATION_TOOLS
+
+
 def test_stage_b_is_exactly_what_a_windows_round_produces() -> None:
-    # Stage B is built once by hand on Windows (Word in plan 04-11, Acrobat in 04-15); everything
-    # else is rebuilt in CI. A new stage B entry under another plan would be a frozen file nobody
-    # can rebuild, so the two belong together.
-    for key, item in classes().items():
-        windows = item["plan"] in {"04-11", "04-15"}
-        assert (item["stage"] == "B") == windows, f"{key} is stage {item['stage']} under plan {item['plan']}"
+    # Stage B is built once by hand on Windows: with Word in plan 04-11, with Acrobat in plan
+    # 04-15, and with the same Acrobat for the two classes of plan 04-13, which owner decision
+    # D-04-02 took away from JSignPdf. Everything else is rebuilt in CI. A new stage B entry
+    # anywhere else would be a frozen file nobody can rebuild, so the two belong together.
+    table = classes()
+    hand_round = {key for key, item in table.items() if item["plan"] in {"04-11", "04-15"}} | set(SIGNATURE_ROUND_KEYS)
+    of_plan_13 = sorted(key for key, item in table.items() if item["plan"] == "04-13")
+    by_acrobat = sorted(key for key in SIGNATURE_ROUND_KEYS if table[key]["tool"] == "Adobe Acrobat")
+
+    for key, item in table.items():
+        assert (item["stage"] == "B") == (key in hand_round), (
+            f"{key} is stage {item['stage']} under plan {item['plan']}"
+        )
+    # The plan of an entry says who delivers it, and that did not change with the tool.
+    assert of_plan_13 == sorted(SIGNATURE_ROUND_KEYS)
+    assert by_acrobat == sorted(SIGNATURE_ROUND_KEYS)
 
 
 def test_the_revision_classes_are_never_normalised() -> None:
@@ -555,7 +585,7 @@ def test_a_contradiction_about_the_normalisation_is_refused(tmp_path: Path) -> N
     target = zoo_dir(tmp_path)
     record = manifest_entry("pdf_signature", target)
     record["normalise"] = True
-    write_fragment(target, "stage_a", [record])
+    write_fragment(target, "acrobat", [record])
 
     code, _, err = run(target)
 

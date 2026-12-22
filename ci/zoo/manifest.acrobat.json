@@ -17,7 +17,24 @@
   "carries 122 pages while the base of Z19 carries two.",
   "The counter file of Z19, files/acrobat_sanitized.pdf, carries no key here: the class",
   "table is closed and does not grow. It is pinned in HELD_BACK_PINS of",
-  "backend/tests/test_zoo_stage_b.py instead."
+  "backend/tests/test_zoo_stage_b.py instead.",
+  "Since the signature round of the same day (plan 04-13, the same Acrobat, the same decision",
+  "D-04-02, which replaced JSignPdf by this hand round) the fragment also carries",
+  "pdf_signature (Z05). Its file is one document signed twice with one self signed digital",
+  "id. The first signature rewrote the file whole and left one revision, at 3978 bytes as",
+  "at 347803 bytes, so a signature does not append by itself; only the second one was",
+  "appended, 10835 bytes behind the once signed state of 71772 bytes, which is a byte",
+  "prefix of the frozen file. Both slots stand in the first revision already and again in",
+  "the second. The signature dictionary names the build as REx 2026.003.22210.",
+  "pdf_incremental (P2) belongs to the same round and has NO entry here: the class stays",
+  "open. Its file exists outside the tree (122661 bytes, sha256",
+  "4e776d7eacae9f39c5cfe78cd753bffbc8a2bdd21ae2ee53f73d3c278c6a42c8) and is a real P2 in",
+  "substance, because the value stands in the first revision only. But the first signature",
+  "of Acrobat compressed that revision, and the channel pdf_revisions searches the raw bytes",
+  "of a revision without unpacking a stream: asked alone it finds nothing, while",
+  "pdf_raw_stream finds the value in stream 3. Whether that channel has to unpack is a",
+  "question for the owner. Until it is answered neither the file nor an entry is frozen,",
+  "and no channel of the class table was loosened to make the file fit."
  ],
  "entries": [
   {
@@ -87,6 +104,44 @@
    },
    "licence": "written for this repository, AGPL-3.0-or-later like the repository",
    "personal_data": "none (no real person, invented text only; the annotation author is the neutral Sachbearbeitung Fachbereich 3)",
+   "normalise": false
+  },
+  {
+   "key": "pdf_signature",
+   "file": "files/pdf_signature.pdf",
+   "sha256": "661e8ce46f4ad04700e929e0f938068e5f7c3e90d461d0ea836b165c5acbb890",
+   "bytes": 82607,
+   "markers": {
+    "sign_reason": "PIIKANARIE7Q4XZ9ZSIGRSN",
+    "sign_cn": "PIIKANARIE7Q4XZ9ZSIGCNX"
+   },
+   "proof": [
+    {
+     "kind": "pdf_revisions",
+     "revision": "second",
+     "slots": [
+      "sign_reason",
+      "sign_cn"
+     ]
+    },
+    {
+     "kind": "pdf_raw_stream",
+     "slots": [
+      "sign_reason",
+      "sign_cn"
+     ]
+    }
+   ],
+   "origin": {
+    "stage": "B",
+    "tool": "Adobe Acrobat",
+    "version": "26.003.22210",
+    "os": "Microsoft Windows 11 Pro 10.0.26200",
+    "built": "2026-12-22",
+    "recipe": "recipes/acrobat.md"
+   },
+   "licence": "written for this repository, AGPL-3.0-or-later like the repository",
+   "personal_data": "none (no real person, invented text only; the name of the signer and the reason of the signature are canary values, and the certificate carries the address fachbereich3@musterbehoerde.invalid)",
    "normalise": false
   }
  ]

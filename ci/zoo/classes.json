@@ -177,8 +177,8 @@
    "class": "Z05",
    "title_de": "Signatur: Signaturgrund und CN tragen die Kanarie, die Signatur haengt eine zweite Revision an",
    "format": "pdf",
-   "stage": "A",
-   "tool": "JSignPdf",
+   "stage": "B",
+   "tool": "Adobe Acrobat",
    "proof": [
     {
      "kind": "pdf_revisions",
@@ -204,7 +204,7 @@
    "plan": "04-13",
    "mutation": {
     "kind": "pdf_revision_append",
-    "tool": "JSignPdf",
+    "tool": "Adobe Acrobat",
     "slots": [
      "sign_reason"
     ]
@@ -899,8 +899,8 @@
    "class": "P2",
    "title_de": "Positivkontrolle inkrementelles Speichern: die erste Revision traegt den alten Stand",
    "format": "pdf",
-   "stage": "A",
-   "tool": "JSignPdf",
+   "stage": "B",
+   "tool": "Adobe Acrobat",
    "proof": [
     {
      "kind": "pdf_revisions",
@@ -923,7 +923,7 @@
    "plan": "04-13",
    "mutation": {
     "kind": "pdf_revision_append",
-    "tool": "JSignPdf",
+    "tool": "Adobe Acrobat",
     "slots": [
      "old_revision"
     ]

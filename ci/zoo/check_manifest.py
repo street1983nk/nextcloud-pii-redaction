@@ -3,9 +3,11 @@
 usage: python3 ci/zoo/check_manifest.py <zoodir> [--strict] [--files <dir>]
 
 The producer plans never write a common manifest: each of them writes its own
-fragment (manifest.stage_a.json for plans 04-10 and 04-13, manifest.stage_b.json
-for 04-11, manifest.mrc.json for 04-14, manifest.acrobat.json for 04-15), so two
-plans of one wave never write the same file. This script is the only place that
+fragment (manifest.stage_a.json for plan 04-10, manifest.stage_b.json for 04-11,
+manifest.mrc.json for 04-14, manifest.acrobat.json for 04-15 and for the two
+classes of 04-13, which owner decision D-04-02 moved from JSignPdf to the Acrobat
+hand round), so two plans of one wave never write the same file at the same
+time. This script is the only place that
 puts the fragments back together and holds them against classes.json.
 
 Without --strict it checks form and consistency only: every entry knows its
