@@ -603,22 +603,95 @@ def test_the_body_names_model_parameters_and_schema_and_is_byte_identical_twice(
 
     assert first == second
     held = json.loads(first.decode("utf-8"))
-    assert model.name in first.decode("utf-8")
+    # Bei Gemini nennt die Adresse das Modell und der Koerper nicht: so stehen die
+    # REST-Beispiele des Anbieters, und ein zweites Mal im Koerper waere eine Annahme.
+    assert model.kind == "gemini"
+    assert model.name in model.url
+    assert "model" not in held
     assert json.dumps(module.schema(), sort_keys=True) in json.dumps(held, sort_keys=True)
     assert SAMPLE_TEXT in held["contents"][0]["parts"][0]["text"]
     # Eine andere Sprache ergibt andere Bytes: der Prompt steckt wirklich darin.
     assert module.body_bytes(model, module.prompt_for("fr"), SAMPLE_TEXT) != first
 
 
-def test_both_models_get_a_body_of_their_own_shape_with_temperature_zero() -> None:
+def test_both_models_get_a_body_of_their_own_shape_and_the_schema_in_it() -> None:
+    module = ask()
+    by_kind = {model.kind: module.body(model, module.prompt_for("de"), SAMPLE_TEXT) for model in module.MODELS}
+
+    gemini, openai = by_kind["gemini"], by_kind["openai"]
+
+    # Gemini: der heutige Weg der Anbieterdoku, nicht das abgekuendigte responseSchema.
+    assert gemini["generationConfig"] == {
+        "responseFormat": {"text": {"mimeType": "APPLICATION_JSON", "schema": module.schema()}}
+    }
+    # OpenAI: das Modell steht im Koerper, das Schema im strikten Format.
+    assert openai["model"] == "gpt-6.1-sol"
+    assert openai["text"]["format"]["type"] == "json_schema"
+    assert openai["text"]["format"]["strict"] is True
+    assert openai["text"]["format"]["schema"] == module.schema()
+    for held in by_kind.values():
+        assert "PERSON" in json.dumps(held, sort_keys=True), "das Schema steckt nicht im Koerper"
+
+
+#: Felder, die laut Anbieterdoku vom 22.12.2026 nicht in den Koerper gehoeren
+#: (04-API-FORM.md): gpt-6.1-sol nimmt temperature nicht an, fuer Gemini 3 sollen die
+#: Stichprobenparameter aus jeder Anfrage heraus, candidateCount wird dort nicht
+#: unterstuetzt, und responseSchema samt responseMimeType ist abgekuendigt.
+REFUSED_BY_THE_PROVIDERS: Final = (
+    "temperature",
+    "top_p",
+    "topP",
+    "top_k",
+    "topK",
+    "top_logprobs",
+    "candidateCount",
+    "responseSchema",
+    "responseMimeType",
+)
+
+
+def keys_of(held: Any) -> set[str]:
+    """Jeder Schluessel eines Koerpers, in jeder Tiefe; das Antwortschema ist nicht Teil der Frage."""
+    if isinstance(held, dict):
+        found = set(held)
+        for name, value in held.items():
+            if name != "schema":
+                found |= keys_of(value)
+        return found
+    if isinstance(held, list):
+        return set().union(*(keys_of(item) for item in held)) if held else set()
+    return set()
+
+
+def test_no_body_carries_a_parameter_the_provider_refuses_or_has_retired() -> None:
     module = ask()
 
     for model in module.MODELS:
         held = module.body(model, module.prompt_for("de"), SAMPLE_TEXT)
-        flat = json.dumps(held, sort_keys=True)
-        assert model.name in flat
-        assert '"temperature": 0' in flat or '"temperature":0' in flat
-        assert "PERSON" in flat, "das Schema steckt nicht im Koerper"
+        assert sorted(keys_of(held) & set(REFUSED_BY_THE_PROVIDERS)) == [], model.name
+
+
+def test_no_body_lets_the_provider_keep_the_request() -> None:
+    # Beide Schnittstellen speichern ohne dieses Feld: OpenAI mindestens 30 Tage, Gemini bei
+    # neuen Projekten 55 Tage (04-TERMS.md Abschnitt 2). False muss dastehen; ein fehlendes
+    # Feld waere die Vorgabe des Anbieters, und die heisst speichern.
+    module = ask()
+
+    for model in module.MODELS:
+        held = module.body(model, module.prompt_for("de"), SAMPLE_TEXT)
+        assert held.get("store") is False, model.name
+
+
+def test_the_request_record_names_the_storage_setting_and_no_sampling_parameter(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    runs = tmp_path / "runs"
+    code, _ = run(monkeypatch, tmp_path)
+
+    assert code == 0
+    held = json.loads((only_run(runs) / "request.json").read_text(encoding="utf-8"))
+    assert [model["name"] for model in held["models"] if model.get("store") is not False] == []
+    assert [model["name"] for model in held["models"] if "temperature" in model] == []
 
 
 def test_the_request_record_carries_the_prompt_digest_and_every_document_digest(

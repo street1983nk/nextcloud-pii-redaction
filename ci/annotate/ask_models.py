@@ -127,7 +127,9 @@ OVERLAP_CHARS: Final = 400
 #: benannt: gemessen wird der Zeichenumfang, nicht der Tokenumfang.
 CHARS_PER_TOKEN: Final = 4
 #: Ausgabe-Token je Dokument, aus der Rechnung der Recherche uebernommen (Muster 9).
-#: Ebenfalls eine Annahme; die Eingabeseite dagegen ist gerechnet.
+#: Ebenfalls eine Annahme; die Eingabeseite dagegen ist gerechnet. Die Zahl meint die
+#: sichtbare Antwort. Beide Anbieter rechnen die Denk-Token zur Ausgabe, die Kosten
+#: liegen also darueber, um wie viel, ist ungemessen (04-API-FORM.md).
 OUTPUT_TOKENS_PER_DOCUMENT: Final = 2_000
 PER_MILLION: Final = 1_000_000
 
@@ -165,8 +167,10 @@ class Model:
 
 
 #: Die beiden Modelle, festgeschrieben (Owner 07.11.2026). Die Preise stehen in der
-#: Recherche: gpt-6.1-sol 2 $ / 10 $ aus der Preistabelle des Anbieters (HIGH),
-#: gemini-3.1-pro-preview 2 $ / 12 $ nur ueber Aggregatoren (LOW, Stand 17.12.2026).
+#: Recherche: gpt-6.1-sol 2 $ / 10 $ aus der Preistabelle des Anbieters (HIGH).
+#: gemini-3.1-pro-preview 2 $ / 12 $ stand am 17.12.2026 nur bei Aggregatoren und ist
+#: seit dem 22.12.2026 aus der Preisseite des Anbieters belegt (Anfragen bis 200.000
+#: Token, 04-API-FORM.md). Bei beiden zaehlen die Denk-Token zur Ausgabe.
 MODELS: Final = (
     Model(
         name="gemini-3.1-pro-preview",
@@ -371,7 +375,23 @@ def chunks(text: str) -> list[tuple[int, str]]:
 
 
 def body(model: Model, prompt: str, chunk: str) -> dict[str, Any]:
-    """Der Koerper einer Anfrage: Modell-Id, Parameter, Schema und der Prompt mit dem Text."""
+    """Der Koerper einer Anfrage: Schema, Speicherverbot und der Prompt mit dem Text.
+
+    Die Form ist am 22.12.2026 gegen die Unterlagen beider Anbieter gelesen worden
+    (04-API-FORM.md im Phasenordner), nicht gegen eine echte Antwort gemessen. Was
+    daraus folgt und warum es so dasteht:
+
+    - Kein Stichprobenparameter. gpt-6.1-sol nimmt temperature nicht an, und fuer
+      Gemini 3 sagt der Anbieter, sie aus jeder Anfrage zu entfernen. Die
+      Wiederholbarkeit hing nie daran: sie kommt aus dem eingefrorenen Artefakt.
+    - Gemini bekommt das Schema ueber responseFormat.text. responseSchema ist
+      abgekuendigt und kennt zwei Schluessel unseres Schemas nicht; candidateCount
+      wird von Gemini 3 nicht unterstuetzt und war ohnehin die Vorgabe.
+    - Das Modell steht bei Gemini in der Adresse und nicht im Koerper, so wie in
+      den REST-Beispielen des Anbieters.
+    - "store": false bei beiden. Ohne das Feld speichern beide Schnittstellen die
+      Anfrage (04-TERMS.md Abschnitt 2), und das ist nicht, was D-04-05 zusagt.
+    """
     if len(chunk) > CHUNK_CHARS:
         raise Refused(f"ein Stueck von {len(chunk)} Zeichen ueber der Grenze von {CHUNK_CHARS} Zeichen")
     asked = f"{prompt}\n{chunk}"
@@ -379,17 +399,14 @@ def body(model: Model, prompt: str, chunk: str) -> dict[str, Any]:
         return {
             "contents": [{"parts": [{"text": asked}], "role": "user"}],
             "generationConfig": {
-                "candidateCount": 1,
-                "responseMimeType": "application/json",
-                "responseSchema": schema(),
-                "temperature": 0,
+                "responseFormat": {"text": {"mimeType": "APPLICATION_JSON", "schema": schema()}},
             },
-            "model": model.name,
+            "store": False,
         }
     return {
         "input": [{"content": [{"text": asked, "type": "input_text"}], "role": "user"}],
         "model": model.name,
-        "temperature": 0,
+        "store": False,
         "text": {
             "format": {
                 "name": "pii_holdout_annotation_v1",
@@ -414,9 +431,10 @@ def body_bytes(model: Model, prompt: str, chunk: str) -> bytes:
 def answer_of(model: Model, raw: Mapping[str, Any]) -> dict[str, Any]:
     """Die Nutzlast einer Rohantwort, oder RunFailed.
 
-    Die Form beider Antworten ist aus den Anbieterunterlagen uebernommen und NICHT
-    gegen eine echte Antwort gemessen; ohne Schluessel geht kein Aufruf hinaus
-    (Plan 04-19). Faellt sie anders aus, faellt dieser Leser auf, nicht still durch.
+    Die Form beider Antworten ist aus den Anbieterunterlagen uebernommen, am
+    22.12.2026 dort nachgelesen (04-API-FORM.md) und NICHT gegen eine echte Antwort
+    gemessen; ohne Schluessel geht kein Aufruf hinaus (Plan 04-19). Faellt sie anders
+    aus, faellt dieser Leser auf, nicht still durch.
     """
     if model.kind == "gemini":
         candidates = list(raw.get("candidates") or [])
@@ -784,7 +802,7 @@ def request_record(documents: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
             {
                 "name": model.name,
                 "url": model.url,
-                "temperature": 0,
+                "store": False,
                 "key_header": model.key_header,
                 "success": model.success,
             }

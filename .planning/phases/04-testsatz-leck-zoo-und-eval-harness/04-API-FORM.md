@@ -64,3 +64,16 @@ So, wie `body()` heute steht, wäre der erste echte Aufruf bei OpenAI nach der D
 - https://developers.openai.com/api/docs/guides/structured-outputs
 - https://developers.openai.com/api/docs/guides/text
 - https://developers.openai.com/api/reference/resources/responses/methods/create
+
+## Nachtrag vom selben Tag: umgesetzt nach Owner-Freigabe
+
+Der Owner hat die sechs belegten Änderungen am 22.12.2026 freigegeben ("wie du empfiehlst, aber genau prüfen und nicht vermuten"). Vor der Umsetzung ist jeder Punkt in den abgelegten Doku-Texten noch einmal selbst nachgelesen worden, nicht aus dem Bericht übernommen. Dabei haben sich zwei Dinge geschärft:
+
+- **Feld `model` bei Gemini: weggelassen.** Die API-Beschreibung führt `model` als Pfadparameter mit dem Muster `^models/[^/]+$`, und das REST-Beispiel des Anbieters zu strukturierten Ausgaben trägt es im Körper nicht. Ob ein zweites Mal im Körper angenommen würde, sagt keine Seite, also steht es dort nicht mehr. Der Laufordner nennt das Modell weiterhin in `request.json` und je Anfrage.
+- **Klein geschriebene Typnamen: belegt.** Dasselbe REST-Beispiel schreibt `"type": "object"` und `"type": "string"` unter `responseFormat.text.schema`. Dieser Punkt ist damit keine Vermutung mehr.
+
+Stand im Code (`ci/annotate/ask_models.py`): kein Stichprobenparameter in beiden Körpern, Gemini über `responseFormat.text` mit `mimeType` `APPLICATION_JSON`, kein `candidateCount`, `"store": false` in beiden Körpern und in `request.json`, Preis- und Kostenkommentar nachgezogen. `OUTPUT_TOKENS_PER_DOCUMENT` ist bewusst unverändert: Die Zahl ist eine Annahme, und eine andere Zahl wäre nur eine andere Annahme.
+
+Drei neue Tests in `backend/tests/test_ci_annotate.py` halten das fest: kein vom Anbieter abgelehntes oder abgekündigtes Feld in irgendeiner Tiefe des Körpers, `store` steht ausdrücklich auf `false`, und das Laufprotokoll nennt die Speichereinstellung. Erst rot gesehen (fünf Fehlschläge), dann grün. Vollsuite 4163 passed, 115 skipped, 0 failed.
+
+Unverändert offen bleiben die übrigen Vermutungen oben (`$schema` und `title` bei OpenAI im strikten Modus, erste Nachricht in `answer_of()`, Schlüsselreihenfolge durch `sort_keys`). Sie brauchen den ersten echten Aufruf.
