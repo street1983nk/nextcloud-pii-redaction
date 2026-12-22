@@ -136,7 +136,8 @@ MAX_TOTAL_BYTES = 2 * 1024 * 1024
 # other file still stands under 200 kB, and the total budget is untouched: the frozen set
 # was 624 kB of the 2 MB then (owner approval 22.12.2026). Since the signed file of Z05
 # came in on the same day (plan 04-13, 82607 bytes, under the limit and no exception) the
-# folder carries 706533 bytes, 707 kB of the 2 MB.
+# folder carried 706533 bytes, and with the file of P2 (122661 bytes, no exception either) it
+# carries 829194 bytes, 829 kB of the 2 MB.
 OVER_BUDGET = {"files/pdf_acrobat_incremental.pdf": 400 * 1024}
 
 

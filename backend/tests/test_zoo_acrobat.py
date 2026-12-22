@@ -16,13 +16,15 @@ font and no library at all, and tests/test_zoo_acrobat_base.py holds it.
 Since the signature round of the same day this module also holds the two classes
 of plan 04-13, which owner decision D-04-02 took away from JSignPdf and gave to the
 same Acrobat. Z05 pdf_signature is frozen and proves itself here, channel by channel.
-P2 pdf_incremental is open, and the reason is a measurement: its file exists outside
-the tree and carries the value in its first revision only, but the first signature of
-Acrobat compressed that revision, and pdf_revisions searches the raw bytes of a
-revision without unpacking a stream. Asked alone, that channel finds nothing. probe()
-does not show it, because it asks a later channel for whatever an earlier one missed
-and reports the sum; so every channel of Z05 is asked alone below, and a control made
-of a handful of bytes shows the masking itself.
+P2 pdf_incremental is frozen as well, after one day open. Its file carries the value in
+its first revision only, and the first signature of Acrobat had compressed that
+revision: pdf_revisions searched raw bytes then and, asked alone, found nothing, while
+probe() asked a later channel for whatever an earlier one missed and reported the sum.
+Both were repaired on 22.12.2026 with the owner's approval (the channel unpacks the
+streams of its revision, probe() asks every channel for every slot), no channel of the
+table was changed, and the file came into the tree after that. Every channel of both
+classes is asked alone below, and a control made of a handful of bytes shows that
+probe() names a mute channel itself now.
 
 This module is built so that the open round blocks nobody and hides nothing:
 
@@ -65,6 +67,7 @@ import pytest
 
 from tests.conftest import REPO_ROOT
 from tests.test_zoo_class_proof import leaky_zoo_asserts, proof
+from tests.test_zoo_positive_controls import e2
 from tests.zoo_markers import classes, fingerprint
 
 THIS_FILE = Path(__file__)
@@ -116,6 +119,17 @@ SIGNED = "pdf_signature"
 ONCE_SIGNED = ("504019f344c13059751f45a794f00cb0efaf4bfdcc08c648b4843b233367d808", 71772)
 # What the second signature appended behind it, in bytes.
 APPENDED = 10835
+
+# P2, the frozen file of the incremental save of the same round.
+SAVED = "pdf_incremental"
+# The signed state Acrobat had written before the rectangle was drawn and the file saved
+# (inkrementell_signiert_vorher.pdf of the round): sha256 and byte count. A byte prefix of
+# the frozen file again, so it needs no place of its own in the tree.
+SIGNED_BEFORE = ("f52291688158d54dcb99b4dd94d28cb429e129fddf6f4bb4735c828309facd7c", 118344)
+# What Ctrl+S appended behind it: 4317 bytes behind the signed file, which ends two bytes
+# behind its %%EOF, so 4319 bytes behind the first %%EOF.
+APPENDED_BY_SAVE = 4317
+BEHIND_FIRST_EOF = 4319
 # The one address the digital id of the round carries; .invalid never resolves (RFC 2606).
 NEUTRAL_ADDRESS = "fachbereich3@musterbehoerde.invalid"
 # The names Acrobat gave the two signature fields. Anything else in a field that can name a
@@ -358,8 +372,9 @@ def test_the_channels_of_both_classes_are_the_ones_this_module_holds() -> None:
     assert kinds["pdf_signature"] == ["pdf_revisions", "pdf_raw_stream"]
     assert kinds["pdf_incremental"] == ["pdf_revisions", "pdf_raw_stream"]
     # The contract of both classes of plan 04-13 is the one they had before the round. The
-    # file of P2 does not meet its first channel, and the answer to that was to leave the
-    # class open, not to loosen the channel (22.12.2026).
+    # file of P2 did not meet its first channel on 22.12.2026, and the answer to that was to
+    # leave the class open until the channel could read a packed revision, never to loosen
+    # what the table asks of it.
     assert asked == {"pdf_signature": ["second", None], "pdf_incremental": ["first", None]}
 
 
@@ -388,8 +403,8 @@ def test_every_class_of_the_two_rounds_is_either_frozen_whole_or_open_whole() ->
     """No half state: an entry without its file, or a file in the tree that no entry names.
 
     An open class has neither, and the note of the fragment names it, so the gap is a
-    stated one. Until 22.12.2026 the open class of this fragment is P2: its file exists
-    outside the tree, and it stays there until the owner has decided about the channel.
+    stated one. For one day, 22.12.2026, the open class of this fragment was P2: its file
+    stayed outside the tree until the channel that could not read it had been repaired.
     """
     delivered = entries()
     note = " ".join(fragment()["note"])
@@ -783,6 +798,131 @@ def test_the_once_signed_state_is_a_byte_prefix_and_the_revision_channel_steps_a
     assert sorted(by_revision.found) == []
     assert [one for one in by_revision.refused if "second revision" in one] != []
     assert sorted(by_raw.found) == sorted(entry["markers"])
+
+
+# -- P2, the incremental save of the signature round ------------------------------------------------
+
+
+def test_the_saved_version_proves_itself_over_the_whole_entry() -> None:
+    """P2: signed, covered with a rectangle, saved; the old state stands packed in front."""
+    path = file_of(SAVED)
+    entry = classes()[SAVED]
+    blob = path.read_bytes()
+
+    result = proof().probe(entry, blob)
+
+    assert proof().revisions(blob) == 2
+    assert sorted(result.missing) == []
+    assert result.refused == ()
+    assert result.proved is True
+    assert result.mute == {}
+    assert sorted(result.found) == sorted(entry["markers"])
+    assert result.where == {"old_revision": "pdf_revisions:first stream 3"}
+
+
+@pytest.mark.parametrize(
+    ("kind", "place"),
+    [("pdf_revisions", "pdf_revisions:first stream 3"), ("pdf_raw_stream", "pdf_raw_stream:stream 3")],
+)
+def test_every_channel_of_the_incremental_class_finds_the_slot_when_asked_alone(kind: str, place: str) -> None:
+    """Two answers, not one sum, and the first of them is the one that was missing for a day.
+
+    pdf_revisions finds the value in the first revision, in the unpacked stream 3: no raw
+    byte of that revision carries it, because the first signature of Acrobat deflated the
+    document. The raw stream pass finds it in the same stream over the whole file.
+    """
+    path = file_of(SAVED)
+    entry = classes()[SAVED]
+    blob = path.read_bytes()
+    channel = channel_of(entry, kind)
+    in_raw_bytes = proof().raw_hit(blob, entry["markers"]["old_revision"])[0]
+
+    result = proof().probe(one_channel(entry, channel), blob)
+
+    assert sorted(result.found) == ["old_revision"]
+    assert sorted(result.missing) == []
+    assert result.refused == ()
+    assert result.where == {"old_revision": place}
+    assert in_raw_bytes is False, "the value would stand in a raw byte, and this would be no packed revision"
+
+
+def test_the_appended_part_of_the_saved_version_does_not_carry_the_value() -> None:
+    """The other direction: what Ctrl+S appended is the rectangle, raw and packed, and not the value."""
+    path = file_of(SAVED)
+    entry = classes()[SAVED]
+    blob = path.read_bytes()
+    module = proof()
+    appended = blob[len(module.first_revision(blob)) :]
+
+    as_second = module.probe(one_channel(entry, {**channel_of(entry, "pdf_revisions"), "revision": "second"}), blob)
+    by_raw = module.pdf_raw_stream({"kind": "pdf_raw_stream"}, appended, entry["markers"])
+    # Positive control: the appended part is really read. It carries the annotation that covers
+    # the value, and one of its streams unpacks.
+    pieces = module.unpacked_pieces(appended)
+    drawn = [number for number, piece in pieces if b"/Square" in piece]
+
+    assert len(appended) == BEHIND_FIRST_EOF
+    assert sorted(as_second.found) == []
+    assert as_second.refused == ()
+    assert sorted(by_raw.where) == []
+    assert drawn != [], "the appended part does not carry the rectangle, so it is not the save of the round"
+    assert len(pieces) > 1, "no stream of the appended part was unpacked"
+
+
+def test_the_signed_state_is_a_byte_prefix_and_the_revision_channel_steps_aside_on_it() -> None:
+    """The counter check of P2 is the first 118344 bytes of the file: signed, and not yet saved over."""
+    path = file_of(SAVED)
+    entry = classes()[SAVED]
+    blob = path.read_bytes()
+    wanted_hash, wanted_size = SIGNED_BEFORE
+    before = blob[:wanted_size]
+
+    by_revision = proof().probe(one_channel(entry, channel_of(entry, "pdf_revisions")), before)
+    by_raw = proof().probe(one_channel(entry, channel_of(entry, "pdf_raw_stream")), before)
+
+    assert hashlib.sha256(before).hexdigest() == wanted_hash
+    assert len(blob) - len(before) == APPENDED_BY_SAVE
+    assert proof().revisions(before) == 1
+    assert sorted(by_revision.found) == []
+    assert [one for one in by_revision.refused if "second revision" in one] != []
+    assert sorted(by_raw.found) == ["old_revision"]
+
+
+def test_the_saved_file_carries_its_own_value_and_the_signer_name_of_z05_and_no_other() -> None:
+    """Named, not hidden: the digital id that signed this file is the one of the signature class.
+
+    Its name is the value of the slot sign_cn of pdf_signature, and it stands in /Name and
+    in the certificate of this file as well. The reason of a signature was left empty here,
+    so sign_reason does not. A reader who finds sign_cn in the file of P2 has found a fact
+    of the round and not a mix-up of two classes.
+    """
+    path = file_of(SAVED)
+    table = classes()
+    every = {f"{key}/{slot}": value for key, item in table.items() for slot, value in item["markers"].items()}
+
+    found = sorted(proof().pdf_raw_stream({"kind": "pdf_raw_stream"}, path.read_bytes(), every).where)
+
+    assert found == ["pdf_incremental/old_revision", "pdf_signature/sign_cn"]
+
+
+def test_the_measuring_side_judges_the_saved_version_a_leak_and_names_the_first_revision() -> None:
+    """Success criterion 2 on a file from a foreign hand: the harness names the revision.
+
+    On the morning of 22.12.2026 the verdict over this file was a leak as well, but it
+    named the raw stream pass and the two extractors and not pdf_revisions. The control
+    is the signed state in front of it, the same document before the value was covered.
+    """
+    path = file_of(SAVED)
+    blob = path.read_bytes()
+    value = classes()[SAVED]["markers"]["old_revision"]
+
+    verdict = e2().scan(blob, [value], original=blob[: SIGNED_BEFORE[1]])
+    by_revision = [finding for finding in verdict.findings if finding.channel == "pdf_revisions"]
+
+    assert verdict.valid is True
+    assert verdict.leaks is True
+    assert sorted({finding.revision for finding in by_revision}) == ["first"]
+    assert sorted({finding.place for finding in by_revision}) == ["first stream 3"]
 
 
 def test_the_signed_file_carries_the_values_of_its_own_class_and_of_no_other() -> None:

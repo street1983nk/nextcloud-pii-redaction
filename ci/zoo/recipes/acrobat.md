@@ -23,7 +23,7 @@ Klasse mit dem Werkzeug entsteht, das Behoerden tatsaechlich einsetzen."):
 | Klasse | Schluessel | Stand | Was die Datei belegt |
 |---|---|---|---|
 | Z05 | `pdf_signature` | eingefroren am 22.12.2026 | Name und Grund der Unterschrift tragen den Wert, und die zweite Unterschrift haengt eine Revision an |
-| P2 | `pdf_incremental` | **offen** | Positivkontrolle inkrementelles Speichern; die Datei existiert ausserhalb des Baums und erfuellt ihren ersten Kanal nicht |
+| P2 | `pdf_incremental` | eingefroren am 22.12.2026, nach einem Tag offen | Positivkontrolle inkrementelles Speichern: der alte Stand steht gepackt in der ersten Revision |
 
 Ihre Abschnitte stehen hinter Z20, ihre Befunde hinter den drei Befunden der ersten Runde.
 
@@ -310,9 +310,9 @@ Handgriffe, in dieser Reihenfolge:
 Positivkontrolle P2 aus Plan 04-13 (inkrementelles Speichern wird als Leck erkannt) haengt
 nicht an JSignPdf: D-04-02 hat JSignPdf durch Acrobat ersetzt, das Werkzeug wurde nie
 bezogen und hat nie etwas angehaengt. P2 ist eine eigene Klasse der Signaturrunde (Abschnitt
-P2 unten) und seit dem 22.12.2026 offen. Bis sie entschieden ist, ist Z20 die einzige
-eingefrorene Datei, an der der Revisionskanal eine stehengebliebene Altrevision aus Acrobat
-belegt; Z20 ist damit zusaetzlich zu P2 da und nicht ersatzweise. Der Eintrag entsteht in Plan
+P2 unten). Z20 und P2 belegen dieselbe Leckklasse an zwei verschiedenen Dateien: bei Z20
+steht der alte Stand unkomprimiert vor dem angehaengten Teil, bei P2 gepackt. Z20 ist damit
+zusaetzlich zu P2 da und nicht ersatzweise. Der Eintrag entsteht in Plan
 04-15, das Vollstaendigkeitstor in Plan 04-21 fuehrt die Klasse bis dahin als offen.
 
 ## Die Signaturrunde vom 22.12.2026: Z05 und P2 aus Plan 04-13
@@ -345,7 +345,8 @@ Bei P2 sind es 4317 Byte gegenueber der einfach signierten Fassung (118344 auf 1
 4319 Byte hinter dem ersten `%%EOF`: die signierte Fassung endet zwei Byte hinter ihrem
 `%%EOF`. Beide Zahlen stimmen, sie messen Verschiedenes.
 
-Die Kanaele, **jeder einzeln gefragt** und nicht nur ueber `probe()` mit dem ganzen Eintrag:
+Die Kanaele, **jeder einzeln gefragt**. Zuerst der Stand vom Vormittag des 22.12.2026, mit dem
+Messgeraet, wie es bis dahin war:
 
 ```
 PROBE key=pdf_signature datei=pdf_signature.pdf kanal=pdf_revisions:second found=sign_cn,sign_reason missing=- refused=-
@@ -355,10 +356,23 @@ PROBE key=pdf_incremental datei=pdf_incremental.pdf kanal=pdf_revisions:first fo
 PROBE key=pdf_incremental datei=pdf_incremental.pdf kanal=pdf_raw_stream found=old_revision missing=- refused=- ort=stream 3
 ```
 
-Warum einzeln: `probe()` fragt einen spaeteren Kanal nur nach den Slots, die ein frueherer
-nicht gefunden hat, und meldet die Summe. Mit dem ganzen Eintrag kommt P2 als
-`found=old_revision missing=- refused=-` zurueck, und nur der Fundort verraet, dass der
-Revisionskanal stumm geblieben ist. Das ist Befund 5 unten.
+Und dieselbe Datei von P2, nachdem der Revisionskanal die Stroeme seiner Revision entpackt
+(Owner-Freigabe vom selben Tag, Befund 5 unten). Fuer Z05 und Z20 hat sich nichts geaendert:
+
+```
+PROBE key=pdf_incremental datei=pdf_incremental.pdf kanal=pdf_revisions:first found=old_revision missing=- refused=- ort=first stream 3
+PROBE key=pdf_incremental datei=pdf_incremental.pdf kanal=pdf_raw_stream found=old_revision missing=- refused=- ort=stream 3
+PROBE key=pdf_incremental datei=pdf_incremental.pdf kanal=pdf_revisions:second found=- missing=old_revision refused=-
+```
+
+Die dritte Zeile ist kein Kanal der Klasse, sondern die Gegenrichtung: im angehaengten Teil
+steht der Wert nicht, weder roh noch gepackt.
+
+Warum einzeln: `probe()` fragte bis zum 22.12.2026 einen spaeteren Kanal nur nach den Slots,
+die ein frueherer nicht gefunden hatte, und meldete die Summe. Mit dem ganzen Eintrag kam P2
+als `found=old_revision missing=- refused=-` zurueck, und nur der Fundort verriet, dass der
+Revisionskanal stumm geblieben war. Seitdem fragt `probe()` jeden Kanal nach allen seinen
+Slots und sagt je Kanal, was er fand. Das ist Befund 5 unten.
 
 Die Ausgangsdateien schreibt `ci/zoo/build_acrobat_base.py` mit, und
 `backend/tests/test_zoo_acrobat_base.py` haelt sha256 und Byte-Zahl jeder der drei fest:
@@ -442,56 +456,72 @@ Datei. Ausserdem ist die ID selbstsigniert und liegt in einer Datei; was eine
 Signaturkarte oder ein Zeitstempeldienst zusaetzlich in die Datei schreibt, ist nicht
 gemessen.
 
-## P2 `pdf_incremental`: offen, die Datei erfuellt ihren ersten Kanal nicht
+## P2 `pdf_incremental`: signiert, ueberdeckt, gespeichert; der alte Stand steht gepackt davor
 
 Werkzeug: Adobe Acrobat. Kanaele der Klasse: `pdf_revisions` auf die **erste** Revision und
 `pdf_raw_stream`, beide auf den Slot `old_revision`. `normalise` ist `false`.
 
-Die Handrunde ist gelaufen, die Datei liegt vor, und sie ist **nicht** eingefroren. Die
-Handgriffe der Runde:
+Ursache in der Wirklichkeit: dieselbe wie bei Z20, an einer Datei, wie sie wirklich vorkommt.
+Eine signierte Akte wird nachtraeglich "geschwaerzt", indem jemand ein schwarzes Rechteck
+ueber die Stelle zieht und speichert. Acrobat haengt das an, und der Stand mit dem lesbaren
+Wert bleibt vollstaendig davor stehen.
+
+Handgriffe, in dieser Reihenfolge:
 
 1. **Ausgangsdatei bauen.** `inkrementell_basis.pdf` aus demselben Erzeuger, 347809 Byte,
    mit dem Wert des Slots `old_revision` im sichtbaren Text.
+   *Pruefschritt:* eine Revision, der Wert steht roh im Inhaltsstrom.
 2. **Einmal signieren**, dieselbe digitale ID wie bei Z05, ohne Grund. Ergebnis
-   `inkrementell_signiert_vorher.pdf`, 118344 Byte, eine Revision: Acrobat schreibt auch
-   diese Datei beim ersten Signieren neu und packt dabei ihre Stroeme.
+   `inkrementell_signiert_vorher.pdf`, 118344 Byte.
+   *Pruefschritt:* Revisionen vorher und nachher 1 und 1. Acrobat schreibt auch diese Datei
+   beim ersten Signieren neu und packt dabei ihre Stroeme: ab hier traegt kein Rohbyte den
+   Wert mehr.
 3. **Ueberdecken.** Ein gefuelltes schwarzes Rechteck ueber den Wert, Verfasser auf
    `Sachbearbeitung Fachbereich 3` gestellt. Acrobat warnt und laesst es mit `Hervorheben
    fortfuehren` zu (Befund 3).
-4. **Speichern mit Strg+S.** Ergebnis `pdf_incremental.pdf`, 122661 Byte, zwei Revisionen,
-   die signierte Fassung ist Byte-Praefix.
+   *Pruefschritt:* die Seite zeigt keinen Wert mehr.
+4. **Speichern mit Strg+S.** Ergebnis `pdf_incremental.pdf`, 122661 Byte.
+   *Pruefschritt:* Revisionen 1 und 2, die signierte Fassung ist Byte-Praefix, 4317 Byte
+   sind angehaengt. Danach beide Kanaele der Klasse **einzeln** fragen.
+5. **Datei ablegen.** Unveraendert nach `ci/zoo/files/` kopieren, nie mit qpdf, pypdf oder
+   PyMuPDF anfassen.
+   *Pruefschritt:* sha256 und Byte-Zahl in den Manifesteintrag, danach
+   `ci/zoo/check_manifest.py`.
 
-Was an der Datei gemessen ist (sha256
-`4e776d7eacae9f39c5cfe78cd753bffbc8a2bdd21ae2ee53f73d3c278c6a42c8`, sie liegt ausserhalb des
-Baums):
+Was die eingefrorene Datei traegt, gemessen am 22.12.2026 (122661 Byte, sha256 im Manifest):
 
 | Messung | Ergebnis |
 |---|---|
 | Revisionen | 2, die erste 118342 Byte bis einschliesslich `%%EOF` |
-| Wo der Wert steht | nur in der ersten Revision, in einem FlateDecode-Strom (`stream 3`, Offset 2547, 833 Byte gepackt) |
-| Angehaengter Teil | 4319 Byte, 7 Objekte, `/Subtype` Square, Popup, Form und XML; der Wert steht dort nicht |
+| Wo der Wert steht | nur in der ersten Revision, in einem FlateDecode-Strom (`stream 3`, Offset 2547, 833 Byte gepackt); kein Rohbyte der Datei traegt ihn |
+| Angehaengter Teil | 4319 Byte hinter dem ersten `%%EOF`, 7 Objekte, `/Subtype` Square, Popup, Form und XML; der Wert steht dort nicht, weder roh noch gepackt |
+| `pdf_revisions` auf die erste Revision, allein | findet `old_revision`, Fundort `first stream 3` |
 | `pdf_raw_stream`, allein | findet `old_revision`, Fundort `stream 3` |
-| `pdf_revisions` auf die erste Revision, allein | **findet nichts**, verweigert nichts |
-| Rohstromkanal nur auf die erste Revision angesetzt (Versuch, kein Kanal der Tabelle) | findet den Wert |
-| Messseite `ci/eval/e2_scan.py` | urteilt `leaks`, nennt `pdf_raw_stream` und `pdf_text_two`, **nicht** `pdf_revisions` |
-| Fremder Marker | die Datei traegt ueber `/Name` und das Zertifikat auch den Wert des Slots `sign_cn` der Klasse Z05, weil dieselbe digitale ID signiert hat |
+| `pdf_revisions` auf die zweite Revision (Gegenrichtung, kein Kanal der Klasse) | findet nichts, verweigert nichts |
+| Messseite `ci/eval/e2_scan.py` | urteilt `leaks` und nennt `pdf_revisions` mit der Revision `first`, dazu `pdf_raw_stream` und `pdf_text_two` |
+| Fremder Marker | die Datei traegt ueber `/Name` und das Zertifikat auch den Wert des Slots `sign_cn` der Klasse Z05, weil dieselbe digitale ID signiert hat. Das ist benannt und per Test gehalten, kein anderer Marker der Tabelle steht in ihr |
 | Verfasser der Anmerkung | `Sachbearbeitung Fachbereich 3` |
 
-Der Sache nach ist das ein echtes P2: der alte Stand steht vollstaendig vor dem angehaengten
-Teil, und wer die Stroeme der ersten Revision entpackt, liest den Wert. Der Kanal
-`pdf_revisions` entpackt aber nicht. Er zaehlt `%%EOF` und sucht in den Rohbytes der
-gewaehlten Revision, und Acrobats erste Unterschrift hat genau diese Revision komprimiert
-(347809 Byte werden 118344). Bei Z20 faellt das nicht auf, weil dort die erste Revision die
-von Hand gebaute Ausgangsdatei mit unkomprimiertem Text ist.
+**Ein Tag offen, und warum.** Am Vormittag des 22.12.2026 fand `pdf_revisions` in dieser
+Datei nichts: der Kanal zaehlte `%%EOF` und suchte in den Rohbytes der gewaehlten Revision,
+und Acrobats erste Unterschrift hatte genau diese Revision komprimiert (347809 Byte werden
+118344). Die Datei wurde deshalb nicht eingefroren und kein Kanal der Tabelle gelockert. Der
+Owner hat am selben Tag freigegeben, dass der Kanal die Stroeme seiner Revision entpackt, mit
+der begrenzten Stromlese des Rohstromkanals. Erst danach kam die Datei in den Baum. Die
+Kanaele der Klasse in `classes.json` sind unveraendert.
 
-**Grenze.** Die Klasse bleibt offen, bis der Owner entschieden hat, ob der Kanal
-`pdf_revisions` die Stroeme der gewaehlten Revision entpacken soll. Bis dahin ist weder
-`ci/zoo/proof.py` geaendert noch ein Kanal der Klassentabelle gelockert, die Datei liegt
-nicht im Baum, und `ci/zoo/manifest.acrobat.json` traegt keinen Eintrag, nur den Grund in
-seiner Notiz. `ci/zoo/check_manifest.py --strict` nennt die Klasse als offen, und das
-Vollstaendigkeitstor in Plan 04-21 fuehrt sie so lange weiter. Der Eintrag entsteht in Plan
-04-13, sobald die Frage beantwortet ist. Eine Datei einzufrieren, die ihren ersten Kanal
-nicht erfuellt, hiesse eine Eigenschaft zu belegen, die das Messgeraet nicht sieht.
+**Gegenkontrolle, ohne zweite Datei.** Wie bei Z05: die einfach signierte Fassung sind die
+ersten 118344 Byte der eingefrorenen Datei, der Test haelt ihr sha256 gegen das der Datei aus
+der Runde und misst an ihr eine Revision, die Verweigerung des Revisionskanals und den Fund
+ueber den Rohstromkanal. Dazu die Gegenrichtung am angehaengten Teil, mit der Kontrolle, dass
+er wirklich gelesen wird (er traegt die Anmerkung).
+
+**Grenze.** Die Datei belegt eine Altrevision, die **gepackt** vor dem angehaengten Teil
+steht. Sie belegt sie an einer Datei, deren erste Revision Acrobat selbst geschrieben hat,
+und das unterscheidet sie von Z20. Gezaehlt wird die Revision weiter byteweise am ersten
+`%%EOF`: eine Datei, in deren gepacktem Strom diese fuenf Bytes zufaellig stehen, wuerde an
+der falschen Stelle geschnitten, und der Kanal verweigert dann, weil der Strom nicht endet.
+`ci/zoo/check_manifest.py --strict` nennt die Klasse seit dem 22.12.2026 nicht mehr als offen.
 
 ## Was die freien Werkzeuge messbar anders machen
 
@@ -599,25 +629,40 @@ einer dauerhaften Loeschung"), laesst es mit "Hervorheben fortfuehren" aber zu.
 zuerst die digitalen IDs des Windows-Kontos an (GUID-Namen). Sie wurden NICHT benutzt. Wer
 hier ohne hinzusehen bestaetigt, schreibt eine Identitaet seines Rechners in die Datei.
 
-**5. Der Revisionskanal sieht eine komprimierte Altrevision nicht.** `pdf_revisions`
-zaehlt `%%EOF` und sucht in den Rohbytes der gewaehlten Revision, ohne einen Strom zu
-entpacken. Acrobat komprimiert, sobald es eine Datei neu schreibt (gemessen: 347809 Byte
-werden beim ersten Signieren 118344). In der Datei von P2 steht der Wert deshalb nur
-gepackt in der ersten Revision, und der Kanal findet ihn nicht: einzeln gefragt `found=-`,
-keine Verweigerung, waehrend `pdf_raw_stream` ihn in `stream 3` findet. Zwei Dinge folgen
-daraus, und keines ist eine Eigenschaft von Acrobat:
+**5. Der Revisionskanal sah eine komprimierte Altrevision nicht, und der Sammelaufruf
+verdeckte es.** `pdf_revisions` zaehlte `%%EOF` und suchte in den Rohbytes der gewaehlten
+Revision, ohne einen Strom zu entpacken. Acrobat komprimiert, sobald es eine Datei neu
+schreibt (gemessen: 347809 Byte werden beim ersten Signieren 118344). In der Datei von P2
+steht der Wert deshalb nur gepackt in der ersten Revision, und der Kanal fand ihn nicht:
+einzeln gefragt `found=-`, keine Verweigerung, waehrend `pdf_raw_stream` ihn in `stream 3`
+fand. Zwei Dinge folgten daraus, und keines ist eine Eigenschaft von Acrobat:
 
-- **`probe()` verdeckt einen stummen Kanal.** Es fragt einen spaeteren Kanal nach dem, was
-  ein frueherer nicht gefunden hat, und meldet die Summe. Ein Nachweis ueber mehrere Kanaele
-  ist deshalb erst einer, wenn jeder Kanal einzeln gefragt wurde. Die Tests von Z05 tun das,
-  und `test_probe_hides_a_mute_channel_and_asking_it_alone_shows_it` zeigt die Verdeckung an
-  einer Handvoll Bytes.
-- **Pflicht fuer Phase 5:** Der Pruefer darf eine Altrevision nicht ueber die Rohbytes
-  beurteilen. Er muss die Stroeme jeder Revision entpacken. Der einzige Grund, warum der
-  Revisionskanal bei Z20 findet, ist die von Hand gebaute Ausgangsdatei mit unkomprimiertem
-  Text; das ist dieselbe Unueblichkeit, die oben fuer den Rohstromkanal benannt ist.
+- **`probe()` verdeckte einen stummen Kanal.** Es fragte einen spaeteren Kanal nach dem, was
+  ein frueherer nicht gefunden hatte, und meldete die Summe. Ein Nachweis ueber mehrere
+  Kanaele ist erst einer, wenn jeder Kanal einzeln gefragt wurde.
+- **Pflicht fuer Phase 5:** Echte Altrevisionen sind in der Regel komprimiert. Ein Pruefer,
+  der Rohbytes zaehlt oder vergleicht, uebersieht sie. Er muss die Stroeme jeder Revision
+  entpacken. Der einzige Grund, warum der Revisionskanal bei Z20 schon vorher fand, ist die
+  von Hand gebaute Ausgangsdatei mit unkomprimiertem Text; das ist dieselbe Unueblichkeit,
+  die oben fuer den Rohstromkanal benannt ist.
 
-Ob der Kanal selbst entpacken soll, ist eine Frage an den Owner und haelt P2 offen.
+**Was daraufhin am Messgeraet geaendert wurde** (Owner-Freigabe vom 22.12.2026):
+
+1. `pdf_revisions` liest auch die gepackten Stroeme seiner Revision, mit der begrenzten
+   Stromlese des Rohstromkanals und ohne zweite Entpackroutine. Was es in der Revision nicht
+   lesen kann, ist eine Verweigerung mit Stromnummer und nie ein stilles "nicht gefunden".
+2. `probe()` fragt jeden Kanal nach allen Slots, die er nennt, und das Ergebnis traegt je
+   Kanal, was er fand. Eine Klasse gilt nur als bewiesen, wenn jeder Kanal jeden seiner Slots
+   findet. Der Test, der die Verdeckung zeigte, heisst jetzt
+   `test_probe_shows_a_mute_channel_itself` und haelt das Gegenteil.
+3. Jeder Kanal jeder Klassendatei wird bei jedem Lauf einzeln gefragt
+   (`test_every_channel_of_every_class_file_finds_every_slot_it_names`).
+
+Das Audit dazu, am 22.12.2026: von 20 Kanaelen der Klassendateien im Baum waren 4 stumm.
+Einer war dieser, einer ist die Bild-OCR von Z07 ohne Leseengine auf diesem Rechner, und zwei
+sind Kanaele, die ihren Slot in einer Word-Datei nie finden koennen (Z01 und Z04). Dazu
+kommen drei der Stufe A (Z02, Z06, P1). Die fuenf letzten stehen als benannte offene Befunde
+in `ci/zoo/open_findings.json`; die Rezepte `stage_b.md` und `stage_a.md` nennen je den Grund.
 
 ## Was nach der Runde zu tun ist
 

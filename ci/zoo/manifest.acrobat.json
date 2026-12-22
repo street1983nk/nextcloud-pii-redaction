@@ -26,15 +26,18 @@
   "appended, 10835 bytes behind the once signed state of 71772 bytes, which is a byte",
   "prefix of the frozen file. Both slots stand in the first revision already and again in",
   "the second. The signature dictionary names the build as REx 2026.003.22210.",
-  "pdf_incremental (P2) belongs to the same round and has NO entry here: the class stays",
-  "open. Its file exists outside the tree (122661 bytes, sha256",
-  "4e776d7eacae9f39c5cfe78cd753bffbc8a2bdd21ae2ee53f73d3c278c6a42c8) and is a real P2 in",
-  "substance, because the value stands in the first revision only. But the first signature",
-  "of Acrobat compressed that revision, and the channel pdf_revisions searches the raw bytes",
-  "of a revision without unpacking a stream: asked alone it finds nothing, while",
-  "pdf_raw_stream finds the value in stream 3. Whether that channel has to unpack is a",
-  "question for the owner. Until it is answered neither the file nor an entry is frozen,",
-  "and no channel of the class table was loosened to make the file fit."
+  "pdf_incremental (P2) belongs to the same round: one document, signed once, then a filled black",
+  "rectangle drawn over the value and saved with Ctrl+S. Acrobat appended that save, 4317 bytes behind",
+  "the signed state of 118344 bytes, which is a byte prefix of the frozen file (4319 bytes behind the",
+  "first %%EOF). The value stands in the first revision only, and there only in a deflated stream",
+  "(stream 3), because the first signature rewrote the document and compressed it. Until 22.12.2026",
+  "the channel pdf_revisions searched raw bytes alone and found nothing in this file, so the class",
+  "stayed open for a day; the channel unpacks the streams of its revision since (owner approval of",
+  "that day), and both channels of the class now find the value, each asked alone:",
+  "pdf_revisions:first in stream 3 of the first revision, pdf_raw_stream in stream 3. No channel of",
+  "the class table was changed for it. The file also carries the value of the slot sign_cn of",
+  "pdf_signature, in /Name and in the certificate, because the same digital id signed it; that is",
+  "named here and held by a test, not hidden."
  ],
  "entries": [
   {
@@ -142,6 +145,41 @@
    },
    "licence": "written for this repository, AGPL-3.0-or-later like the repository",
    "personal_data": "none (no real person, invented text only; the name of the signer and the reason of the signature are canary values, and the certificate carries the address fachbereich3@musterbehoerde.invalid)",
+   "normalise": false
+  },
+  {
+   "key": "pdf_incremental",
+   "file": "files/pdf_incremental.pdf",
+   "sha256": "4e776d7eacae9f39c5cfe78cd753bffbc8a2bdd21ae2ee53f73d3c278c6a42c8",
+   "bytes": 122661,
+   "markers": {
+    "old_revision": "PIIKANARIE7Q4XZ9ZINCREV"
+   },
+   "proof": [
+    {
+     "kind": "pdf_revisions",
+     "revision": "first",
+     "slots": [
+      "old_revision"
+     ]
+    },
+    {
+     "kind": "pdf_raw_stream",
+     "slots": [
+      "old_revision"
+     ]
+    }
+   ],
+   "origin": {
+    "stage": "B",
+    "tool": "Adobe Acrobat",
+    "version": "26.003.22210",
+    "os": "Microsoft Windows 11 Pro 10.0.26200",
+    "built": "2026-12-22",
+    "recipe": "recipes/acrobat.md"
+   },
+   "licence": "written for this repository, AGPL-3.0-or-later like the repository",
+   "personal_data": "none (no real person, invented text only; the annotation author is the neutral Sachbearbeitung Fachbereich 3, the name of the signer is a canary value of the class pdf_signature, and the certificate carries the address fachbereich3@musterbehoerde.invalid)",
    "normalise": false
   }
  ]
