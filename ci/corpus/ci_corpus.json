@@ -1,0 +1,2504 @@
+{
+ "about": "Das kleine lizenzklare Korpus des CI-Laufs (Plan 04-16), gebaut von ci/corpus/build_ci_corpus.py. Jede Datei steht auf einer selbst verfassten Struktur, deshalb liegt sie unter der Lizenz dieses Repositories und darf im Baum liegen. Das Gold steht hier MIT seinem Wert, weil es Kunstpersonen in selbst verfassten Texten sind; in Testmeldungen stehen trotzdem nur Fingerabdruecke und Kategorien. Das Groessenbudget dieses Verzeichnisses ist eine Zahl und ein Test: backend/tests/test_ci_corpus_budget.py.",
+ "plan": "04-16",
+ "licence": "AGPL-3.0-or-later",
+ "built_on": "2026-12-22",
+ "seed": 20261218,
+ "tools": {
+  "libreoffice": "LibreOffice 26.2.4.2 0229ac93fcf0d7cbc6376066c6f35021cef002dc",
+  "tesseract": "tesseract v5.4.0.20240606"
+ },
+ "scan_page_pixels": [
+  1240,
+  1754
+ ],
+ "languages": [
+  "de",
+  "en",
+  "fr"
+ ],
+ "formats": [
+  "pdf_text",
+  "pdf_scan",
+  "docx",
+  "odt"
+ ],
+ "doctypes": [
+  "bescheid",
+  "urteil",
+  "ifg_antwort",
+  "buergerbrief"
+ ],
+ "documents": 11,
+ "gold_spans": 198,
+ "bytes": 486107,
+ "blocked_cells": {
+  "ci/fr/pdf_scan": "fra.traineddata liegt in keinem der durchsuchten Verzeichnisse (C:\\Users\\Student\\AppData\\Local\\Temp\\claude\\s\\233331658081\\scratchpad\\tessdata, \\usr\\share\\tesseract-ocr\\5\\tessdata)"
+ },
+ "files": [
+  {
+   "name": "ci-de-docx-ifg_antwort.docx",
+   "doc_id": "ci-de-docx-ifg_antwort",
+   "sha256": "07d7b98e8b4cd1b6f08581c3a9751423168290be2986020a36c5aa022de54317",
+   "bytes": 8830,
+   "licence": "AGPL-3.0-or-later",
+   "language": "de",
+   "format": "docx",
+   "doctype": "ifg_antwort",
+   "part": "ci",
+   "origin": {
+    "stage": "A",
+    "plan": "04-16",
+    "structure_source": "self_written",
+    "source_id": "self-written-de-ifg_antwort",
+    "tool": "libreoffice"
+   },
+   "gold_spans": 18,
+   "gold_counts": {
+    "CITY": 1,
+    "DATE_OF_BIRTH": 1,
+    "EMAIL": 1,
+    "HOUSE_NUMBER": 1,
+    "IBAN": 1,
+    "ID_CARD": 1,
+    "PERSON": 7,
+    "PHONE": 1,
+    "PLZ": 1,
+    "SOCIAL_NUMBER": 1,
+    "STREET": 1,
+    "TAX_ID": 1
+   },
+   "origin_counts": {
+    "it": 2,
+    "ru_latin": 3,
+    "tr": 13
+   },
+   "trap_counts": {
+    "authority_address": 1,
+    "court_file_number": 1,
+    "deadline_date": 1,
+    "iban_bad_checksum": 1,
+    "official": 3,
+    "postcode_without_address": 1
+   },
+   "gold": [
+    {
+     "start": 87,
+     "end": 92,
+     "text": "Aydin",
+     "category": "PERSON",
+     "origin": "tr"
+    },
+    {
+     "start": 98,
+     "end": 107,
+     "text": "Can Aydin",
+     "category": "PERSON",
+     "origin": "tr"
+    },
+    {
+     "start": 108,
+     "end": 121,
+     "text": "Erfundenallee",
+     "category": "STREET",
+     "origin": "tr"
+    },
+    {
+     "start": 122,
+     "end": 124,
+     "text": "33",
+     "category": "HOUSE_NUMBER",
+     "origin": "tr"
+    },
+    {
+     "start": 125,
+     "end": 130,
+     "text": "19528",
+     "category": "PLZ",
+     "origin": "tr"
+    },
+    {
+     "start": 131,
+     "end": 141,
+     "text": "Musterheim",
+     "category": "CITY",
+     "origin": "tr"
+    },
+    {
+     "start": 208,
+     "end": 213,
+     "text": "Aydin",
+     "category": "PERSON",
+     "origin": "tr"
+    },
+    {
+     "start": 307,
+     "end": 329,
+     "text": "DE79742832639845735914",
+     "category": "IBAN",
+     "origin": "tr"
+    },
+    {
+     "start": 442,
+     "end": 453,
+     "text": "13570268598",
+     "category": "TAX_ID",
+     "origin": "tr"
+    },
+    {
+     "start": 492,
+     "end": 504,
+     "text": "26050865A491",
+     "category": "SOCIAL_NUMBER",
+     "origin": "tr"
+    },
+    {
+     "start": 557,
+     "end": 587,
+     "text": "can.aydin@erfundenheim.example",
+     "category": "EMAIL",
+     "origin": "tr"
+    },
+    {
+     "start": 596,
+     "end": 609,
+     "text": "07762 5554791",
+     "category": "PHONE",
+     "origin": "tr"
+    },
+    {
+     "start": 817,
+     "end": 827,
+     "text": "11.09.1943",
+     "category": "DATE_OF_BIRTH",
+     "origin": "tr"
+    },
+    {
+     "start": 978,
+     "end": 992,
+     "text": "Davide Fontana",
+     "category": "PERSON",
+     "origin": "it"
+    },
+    {
+     "start": 1023,
+     "end": 1033,
+     "text": "H627120162",
+     "category": "ID_CARD",
+     "origin": "ru_latin"
+    },
+    {
+     "start": 1038,
+     "end": 1048,
+     "text": "Igor Popow",
+     "category": "PERSON",
+     "origin": "ru_latin"
+    },
+    {
+     "start": 1167,
+     "end": 1169,
+     "text": "P.",
+     "category": "PERSON",
+     "origin": "ru_latin"
+    },
+    {
+     "start": 1187,
+     "end": 1194,
+     "text": "Fontana",
+     "category": "PERSON",
+     "origin": "it"
+    }
+   ],
+   "traps": [
+    {
+     "start": 40,
+     "end": 75,
+     "target": "officials",
+     "trap": "official"
+    },
+    {
+     "start": 611,
+     "end": 658,
+     "target": "traps",
+     "trap": "postcode_without_address"
+    },
+    {
+     "start": 659,
+     "end": 701,
+     "target": "traps",
+     "trap": "deadline_date"
+    },
+    {
+     "start": 783,
+     "end": 799,
+     "target": "traps",
+     "trap": "court_file_number"
+    },
+    {
+     "start": 925,
+     "end": 960,
+     "target": "officials",
+     "trap": "official"
+    },
+    {
+     "start": 1072,
+     "end": 1132,
+     "target": "traps",
+     "trap": "iban_bad_checksum"
+    },
+    {
+     "start": 1219,
+     "end": 1254,
+     "target": "officials",
+     "trap": "official"
+    },
+    {
+     "start": 1255,
+     "end": 1305,
+     "target": "traps",
+     "trap": "authority_address"
+    }
+   ]
+  },
+  {
+   "name": "ci-de-odt-buergerbrief.odt",
+   "doc_id": "ci-de-odt-buergerbrief",
+   "sha256": "427c891613f9052c6a3e63f0cec5692a9b1c401d6a884a62828ab44770cbfd4b",
+   "bytes": 25405,
+   "licence": "AGPL-3.0-or-later",
+   "language": "de",
+   "format": "odt",
+   "doctype": "buergerbrief",
+   "part": "ci",
+   "origin": {
+    "stage": "A",
+    "plan": "04-16",
+    "structure_source": "self_written",
+    "source_id": "self-written-de-buergerbrief",
+    "tool": "libreoffice"
+   },
+   "gold_spans": 18,
+   "gold_counts": {
+    "CITY": 1,
+    "DATE_OF_BIRTH": 1,
+    "EMAIL": 1,
+    "HOUSE_NUMBER": 1,
+    "IBAN": 1,
+    "ID_CARD": 1,
+    "PERSON": 7,
+    "PHONE": 1,
+    "PLZ": 1,
+    "SOCIAL_NUMBER": 1,
+    "STREET": 1,
+    "TAX_ID": 1
+   },
+   "origin_counts": {
+    "ar_latin": 2,
+    "de": 3,
+    "vi": 13
+   },
+   "trap_counts": {
+    "authority_address": 1,
+    "court_file_number": 1,
+    "deadline_date": 1,
+    "iban_bad_checksum": 1,
+    "official": 3,
+    "postcode_without_address": 1
+   },
+   "gold": [
+    {
+     "start": 75,
+     "end": 78,
+     "text": "Bùi",
+     "category": "PERSON",
+     "origin": "vi"
+    },
+    {
+     "start": 84,
+     "end": 93,
+     "text": "Giang Bùi",
+     "category": "PERSON",
+     "origin": "vi"
+    },
+    {
+     "start": 94,
+     "end": 103,
+     "text": "Probering",
+     "category": "STREET",
+     "origin": "vi"
+    },
+    {
+     "start": 104,
+     "end": 106,
+     "text": "30",
+     "category": "HOUSE_NUMBER",
+     "origin": "vi"
+    },
+    {
+     "start": 107,
+     "end": 112,
+     "text": "43409",
+     "category": "PLZ",
+     "origin": "vi"
+    },
+    {
+     "start": 113,
+     "end": 128,
+     "text": "Platzhalterfeld",
+     "category": "CITY",
+     "origin": "vi"
+    },
+    {
+     "start": 178,
+     "end": 181,
+     "text": "Bùi",
+     "category": "PERSON",
+     "origin": "vi"
+    },
+    {
+     "start": 261,
+     "end": 283,
+     "text": "DE40679875830796293205",
+     "category": "IBAN",
+     "origin": "vi"
+    },
+    {
+     "start": 396,
+     "end": 407,
+     "text": "58650792313",
+     "category": "TAX_ID",
+     "origin": "vi"
+    },
+    {
+     "start": 446,
+     "end": 458,
+     "text": "23100340B160",
+     "category": "SOCIAL_NUMBER",
+     "origin": "vi"
+    },
+    {
+     "start": 511,
+     "end": 539,
+     "text": "giang.bui@fiktivheim.example",
+     "category": "EMAIL",
+     "origin": "vi"
+    },
+    {
+     "start": 548,
+     "end": 561,
+     "text": "07279 5552516",
+     "category": "PHONE",
+     "origin": "vi"
+    },
+    {
+     "start": 769,
+     "end": 779,
+     "text": "08.01.1996",
+     "category": "DATE_OF_BIRTH",
+     "origin": "vi"
+    },
+    {
+     "start": 918,
+     "end": 930,
+     "text": "Hanane Zayed",
+     "category": "PERSON",
+     "origin": "ar_latin"
+    },
+    {
+     "start": 961,
+     "end": 971,
+     "text": "R462852680",
+     "category": "ID_CARD",
+     "origin": "de"
+    },
+    {
+     "start": 976,
+     "end": 986,
+     "text": "Luca Meier",
+     "category": "PERSON",
+     "origin": "de"
+    },
+    {
+     "start": 1105,
+     "end": 1107,
+     "text": "M.",
+     "category": "PERSON",
+     "origin": "de"
+    },
+    {
+     "start": 1125,
+     "end": 1130,
+     "text": "Zayed",
+     "category": "PERSON",
+     "origin": "ar_latin"
+    }
+   ],
+   "traps": [
+    {
+     "start": 40,
+     "end": 63,
+     "target": "officials",
+     "trap": "official"
+    },
+    {
+     "start": 563,
+     "end": 610,
+     "target": "traps",
+     "trap": "postcode_without_address"
+    },
+    {
+     "start": 611,
+     "end": 653,
+     "target": "traps",
+     "trap": "deadline_date"
+    },
+    {
+     "start": 735,
+     "end": 751,
+     "target": "traps",
+     "trap": "court_file_number"
+    },
+    {
+     "start": 877,
+     "end": 900,
+     "target": "officials",
+     "trap": "official"
+    },
+    {
+     "start": 1010,
+     "end": 1070,
+     "target": "traps",
+     "trap": "iban_bad_checksum"
+    },
+    {
+     "start": 1155,
+     "end": 1178,
+     "target": "officials",
+     "trap": "official"
+    },
+    {
+     "start": 1179,
+     "end": 1227,
+     "target": "traps",
+     "trap": "authority_address"
+    }
+   ]
+  },
+  {
+   "name": "ci-de-pdf_scan-urteil.pdf",
+   "doc_id": "ci-de-pdf_scan-urteil",
+   "sha256": "f0c4f0a1936a596e8064f554fefc713e29f2c829c5ac1265d675bfac87931f69",
+   "bytes": 139565,
+   "licence": "AGPL-3.0-or-later",
+   "language": "de",
+   "format": "pdf_scan",
+   "doctype": "urteil",
+   "part": "ci",
+   "origin": {
+    "stage": "A",
+    "plan": "04-16",
+    "structure_source": "self_written",
+    "source_id": "self-written-de-urteil",
+    "tool": "tesseract"
+   },
+   "gold_spans": 18,
+   "gold_counts": {
+    "CITY": 1,
+    "DATE_OF_BIRTH": 1,
+    "EMAIL": 1,
+    "HOUSE_NUMBER": 1,
+    "IBAN": 1,
+    "ID_CARD": 1,
+    "PERSON": 7,
+    "PHONE": 1,
+    "PLZ": 1,
+    "SOCIAL_NUMBER": 1,
+    "STREET": 1,
+    "TAX_ID": 1
+   },
+   "origin_counts": {
+    "fr": 3,
+    "ru_latin": 13,
+    "tr": 2
+   },
+   "trap_counts": {
+    "authority_address": 1,
+    "court_file_number": 1,
+    "deadline_date": 1,
+    "iban_bad_checksum": 1,
+    "official": 3,
+    "postcode_without_address": 1
+   },
+   "gold": [
+    {
+     "start": 86,
+     "end": 94,
+     "text": "Borissow",
+     "category": "PERSON",
+     "origin": "ru_latin"
+    },
+    {
+     "start": 100,
+     "end": 117,
+     "text": "Wladimir Borissow",
+     "category": "PERSON",
+     "origin": "ru_latin"
+    },
+    {
+     "start": 118,
+     "end": 131,
+     "text": "Erfundengasse",
+     "category": "STREET",
+     "origin": "ru_latin"
+    },
+    {
+     "start": 132,
+     "end": 134,
+     "text": "61",
+     "category": "HOUSE_NUMBER",
+     "origin": "ru_latin"
+    },
+    {
+     "start": 135,
+     "end": 140,
+     "text": "26157",
+     "category": "PLZ",
+     "origin": "ru_latin"
+    },
+    {
+     "start": 141,
+     "end": 152,
+     "text": "Nirgendfeld",
+     "category": "CITY",
+     "origin": "ru_latin"
+    },
+    {
+     "start": 232,
+     "end": 240,
+     "text": "Borissow",
+     "category": "PERSON",
+     "origin": "ru_latin"
+    },
+    {
+     "start": 320,
+     "end": 342,
+     "text": "DE33964246061059044109",
+     "category": "IBAN",
+     "origin": "ru_latin"
+    },
+    {
+     "start": 455,
+     "end": 466,
+     "text": "27069983518",
+     "category": "TAX_ID",
+     "origin": "ru_latin"
+    },
+    {
+     "start": 505,
+     "end": 517,
+     "text": "78120686B449",
+     "category": "SOCIAL_NUMBER",
+     "origin": "ru_latin"
+    },
+    {
+     "start": 570,
+     "end": 606,
+     "text": "wladimir.borissow@fiktivheim.example",
+     "category": "EMAIL",
+     "origin": "ru_latin"
+    },
+    {
+     "start": 615,
+     "end": 628,
+     "text": "04387 5556121",
+     "category": "PHONE",
+     "origin": "ru_latin"
+    },
+    {
+     "start": 837,
+     "end": 847,
+     "text": "18.03.1961",
+     "category": "DATE_OF_BIRTH",
+     "origin": "ru_latin"
+    },
+    {
+     "start": 997,
+     "end": 1009,
+     "text": "Sultan Aydin",
+     "category": "PERSON",
+     "origin": "tr"
+    },
+    {
+     "start": 1040,
+     "end": 1050,
+     "text": "M305384678",
+     "category": "ID_CARD",
+     "origin": "fr"
+    },
+    {
+     "start": 1055,
+     "end": 1067,
+     "text": "Céline Favre",
+     "category": "PERSON",
+     "origin": "fr"
+    },
+    {
+     "start": 1186,
+     "end": 1188,
+     "text": "F.",
+     "category": "PERSON",
+     "origin": "fr"
+    },
+    {
+     "start": 1206,
+     "end": 1211,
+     "text": "Aydin",
+     "category": "PERSON",
+     "origin": "tr"
+    }
+   ],
+   "traps": [
+    {
+     "start": 40,
+     "end": 74,
+     "target": "officials",
+     "trap": "official"
+    },
+    {
+     "start": 630,
+     "end": 677,
+     "target": "traps",
+     "trap": "postcode_without_address"
+    },
+    {
+     "start": 678,
+     "end": 720,
+     "target": "traps",
+     "trap": "deadline_date"
+    },
+    {
+     "start": 802,
+     "end": 819,
+     "target": "traps",
+     "trap": "court_file_number"
+    },
+    {
+     "start": 945,
+     "end": 979,
+     "target": "officials",
+     "trap": "official"
+    },
+    {
+     "start": 1091,
+     "end": 1151,
+     "target": "traps",
+     "trap": "iban_bad_checksum"
+    },
+    {
+     "start": 1236,
+     "end": 1270,
+     "target": "officials",
+     "trap": "official"
+    },
+    {
+     "start": 1271,
+     "end": 1325,
+     "target": "traps",
+     "trap": "authority_address"
+    }
+   ]
+  },
+  {
+   "name": "ci-de-pdf_text-bescheid.pdf",
+   "doc_id": "ci-de-pdf_text-bescheid",
+   "sha256": "24f9447607e418dface007b499756c031c30977af570bbc97c178ce9bb4dcf1b",
+   "bytes": 39181,
+   "licence": "AGPL-3.0-or-later",
+   "language": "de",
+   "format": "pdf_text",
+   "doctype": "bescheid",
+   "part": "ci",
+   "origin": {
+    "stage": "A",
+    "plan": "04-16",
+    "structure_source": "self_written",
+    "source_id": "self-written-de-bescheid",
+    "tool": "libreoffice"
+   },
+   "gold_spans": 18,
+   "gold_counts": {
+    "CITY": 1,
+    "DATE_OF_BIRTH": 1,
+    "EMAIL": 1,
+    "HOUSE_NUMBER": 1,
+    "IBAN": 1,
+    "ID_CARD": 1,
+    "PERSON": 7,
+    "PHONE": 1,
+    "PLZ": 1,
+    "SOCIAL_NUMBER": 1,
+    "STREET": 1,
+    "TAX_ID": 1
+   },
+   "origin_counts": {
+    "ar_latin": 2,
+    "de": 3,
+    "vi": 13
+   },
+   "trap_counts": {
+    "authority_address": 1,
+    "court_file_number": 1,
+    "deadline_date": 1,
+    "iban_bad_checksum": 1,
+    "official": 3,
+    "postcode_without_address": 1
+   },
+   "gold": [
+    {
+     "start": 85,
+     "end": 87,
+     "text": "Lý",
+     "category": "PERSON",
+     "origin": "vi"
+    },
+    {
+     "start": 93,
+     "end": 99,
+     "text": "Hoa Lý",
+     "category": "PERSON",
+     "origin": "vi"
+    },
+    {
+     "start": 100,
+     "end": 114,
+     "text": "Beispielstraße",
+     "category": "STREET",
+     "origin": "vi"
+    },
+    {
+     "start": 115,
+     "end": 117,
+     "text": "86",
+     "category": "HOUSE_NUMBER",
+     "origin": "vi"
+    },
+    {
+     "start": 118,
+     "end": 123,
+     "text": "71792",
+     "category": "PLZ",
+     "origin": "vi"
+    },
+    {
+     "start": 124,
+     "end": 140,
+     "text": "Platzhalterbrück",
+     "category": "CITY",
+     "origin": "vi"
+    },
+    {
+     "start": 201,
+     "end": 203,
+     "text": "Lý",
+     "category": "PERSON",
+     "origin": "vi"
+    },
+    {
+     "start": 291,
+     "end": 313,
+     "text": "DE20755611210559786142",
+     "category": "IBAN",
+     "origin": "vi"
+    },
+    {
+     "start": 426,
+     "end": 437,
+     "text": "41385766295",
+     "category": "TAX_ID",
+     "origin": "vi"
+    },
+    {
+     "start": 476,
+     "end": 488,
+     "text": "65190188L496",
+     "category": "SOCIAL_NUMBER",
+     "origin": "vi"
+    },
+    {
+     "start": 541,
+     "end": 566,
+     "text": "hoa.ly@fiktivheim.example",
+     "category": "EMAIL",
+     "origin": "vi"
+    },
+    {
+     "start": 575,
+     "end": 588,
+     "text": "00461 5554416",
+     "category": "PHONE",
+     "origin": "vi"
+    },
+    {
+     "start": 793,
+     "end": 803,
+     "text": "10.03.1955",
+     "category": "DATE_OF_BIRTH",
+     "origin": "vi"
+    },
+    {
+     "start": 952,
+     "end": 963,
+     "text": "Zahra Fares",
+     "category": "PERSON",
+     "origin": "ar_latin"
+    },
+    {
+     "start": 994,
+     "end": 1004,
+     "text": "J452359160",
+     "category": "ID_CARD",
+     "origin": "de"
+    },
+    {
+     "start": 1009,
+     "end": 1017,
+     "text": "J. König",
+     "category": "PERSON",
+     "origin": "de"
+    },
+    {
+     "start": 1136,
+     "end": 1138,
+     "text": "K.",
+     "category": "PERSON",
+     "origin": "de"
+    },
+    {
+     "start": 1156,
+     "end": 1161,
+     "text": "Fares",
+     "category": "PERSON",
+     "origin": "ar_latin"
+    }
+   ],
+   "traps": [
+    {
+     "start": 40,
+     "end": 73,
+     "target": "officials",
+     "trap": "official"
+    },
+    {
+     "start": 590,
+     "end": 637,
+     "target": "traps",
+     "trap": "postcode_without_address"
+    },
+    {
+     "start": 638,
+     "end": 680,
+     "target": "traps",
+     "trap": "deadline_date"
+    },
+    {
+     "start": 762,
+     "end": 775,
+     "target": "traps",
+     "trap": "court_file_number"
+    },
+    {
+     "start": 901,
+     "end": 934,
+     "target": "officials",
+     "trap": "official"
+    },
+    {
+     "start": 1041,
+     "end": 1101,
+     "target": "traps",
+     "trap": "iban_bad_checksum"
+    },
+    {
+     "start": 1186,
+     "end": 1219,
+     "target": "officials",
+     "trap": "official"
+    },
+    {
+     "start": 1220,
+     "end": 1280,
+     "target": "traps",
+     "trap": "authority_address"
+    }
+   ]
+  },
+  {
+   "name": "ci-en-docx-buergerbrief.docx",
+   "doc_id": "ci-en-docx-buergerbrief",
+   "sha256": "99e9f443ef8b94831270fe6c1883c22c0c57afc88810afbdd5422b223b7a20b7",
+   "bytes": 8760,
+   "licence": "AGPL-3.0-or-later",
+   "language": "en",
+   "format": "docx",
+   "doctype": "buergerbrief",
+   "part": "ci",
+   "origin": {
+    "stage": "A",
+    "plan": "04-16",
+    "structure_source": "self_written",
+    "source_id": "self-written-en-buergerbrief",
+    "tool": "libreoffice"
+   },
+   "gold_spans": 18,
+   "gold_counts": {
+    "CITY": 1,
+    "DATE_OF_BIRTH": 1,
+    "EMAIL": 1,
+    "HOUSE_NUMBER": 1,
+    "IBAN": 1,
+    "ID_CARD": 1,
+    "PERSON": 7,
+    "PHONE": 1,
+    "PLZ": 1,
+    "SOCIAL_NUMBER": 1,
+    "STREET": 1,
+    "TAX_ID": 1
+   },
+   "origin_counts": {
+    "de": 13,
+    "pl": 3,
+    "vi": 2
+   },
+   "trap_counts": {
+    "authority_address": 1,
+    "court_file_number": 1,
+    "deadline_date": 1,
+    "iban_bad_checksum": 1,
+    "official": 3,
+    "postcode_without_address": 1
+   },
+   "gold": [
+    {
+     "start": 70,
+     "end": 77,
+     "text": "Neumann",
+     "category": "PERSON",
+     "origin": "de"
+    },
+    {
+     "start": 81,
+     "end": 96,
+     "text": "Johanna Neumann",
+     "category": "PERSON",
+     "origin": "de"
+    },
+    {
+     "start": 97,
+     "end": 99,
+     "text": "48",
+     "category": "HOUSE_NUMBER",
+     "origin": "de"
+    },
+    {
+     "start": 100,
+     "end": 112,
+     "text": "Pattern Lane",
+     "category": "STREET",
+     "origin": "de"
+    },
+    {
+     "start": 113,
+     "end": 123,
+     "text": "Samplewick",
+     "category": "CITY",
+     "origin": "de"
+    },
+    {
+     "start": 124,
+     "end": 132,
+     "text": "ZZ86 6CD",
+     "category": "PLZ",
+     "origin": "de"
+    },
+    {
+     "start": 176,
+     "end": 183,
+     "text": "Neumann",
+     "category": "PERSON",
+     "origin": "de"
+    },
+    {
+     "start": 275,
+     "end": 297,
+     "text": "GB06PTXS55910036318555",
+     "category": "IBAN",
+     "origin": "de"
+    },
+    {
+     "start": 378,
+     "end": 388,
+     "text": "4440899843",
+     "category": "TAX_ID",
+     "origin": "de"
+    },
+    {
+     "start": 446,
+     "end": 459,
+     "text": "GZ 27 63 61 B",
+     "category": "SOCIAL_NUMBER",
+     "origin": "de"
+    },
+    {
+     "start": 512,
+     "end": 549,
+     "text": "johanna.neumann@fictionalbury.example",
+     "category": "EMAIL",
+     "origin": "de"
+    },
+    {
+     "start": 556,
+     "end": 568,
+     "text": "01632 960824",
+     "category": "PHONE",
+     "origin": "de"
+    },
+    {
+     "start": 788,
+     "end": 801,
+     "text": "10 April 1964",
+     "category": "DATE_OF_BIRTH",
+     "origin": "de"
+    },
+    {
+     "start": 942,
+     "end": 950,
+     "text": "Quân Ngô",
+     "category": "PERSON",
+     "origin": "vi"
+    },
+    {
+     "start": 981,
+     "end": 990,
+     "text": "393992095",
+     "category": "ID_CARD",
+     "origin": "pl"
+    },
+    {
+     "start": 994,
+     "end": 1006,
+     "text": "Ewa Zalewski",
+     "category": "PERSON",
+     "origin": "pl"
+    },
+    {
+     "start": 1130,
+     "end": 1132,
+     "text": "Z.",
+     "category": "PERSON",
+     "origin": "pl"
+    },
+    {
+     "start": 1148,
+     "end": 1151,
+     "text": "Ngô",
+     "category": "PERSON",
+     "origin": "vi"
+    }
+   ],
+   "traps": [
+    {
+     "start": 28,
+     "end": 59,
+     "target": "officials",
+     "trap": "official"
+    },
+    {
+     "start": 570,
+     "end": 620,
+     "target": "traps",
+     "trap": "postcode_without_address"
+    },
+    {
+     "start": 621,
+     "end": 672,
+     "target": "traps",
+     "trap": "deadline_date"
+    },
+    {
+     "start": 738,
+     "end": 769,
+     "target": "traps",
+     "trap": "court_file_number"
+    },
+    {
+     "start": 894,
+     "end": 925,
+     "target": "officials",
+     "trap": "official"
+    },
+    {
+     "start": 1036,
+     "end": 1099,
+     "target": "traps",
+     "trap": "iban_bad_checksum"
+    },
+    {
+     "start": 1168,
+     "end": 1199,
+     "target": "officials",
+     "trap": "official"
+    },
+    {
+     "start": 1200,
+     "end": 1264,
+     "target": "traps",
+     "trap": "authority_address"
+    }
+   ]
+  },
+  {
+   "name": "ci-en-odt-bescheid.odt",
+   "doc_id": "ci-en-odt-bescheid",
+   "sha256": "0e9ba9fc556f3e67f527e07c7b16177fdda319e32606abb903f60f48d0ac3956",
+   "bytes": 25695,
+   "licence": "AGPL-3.0-or-later",
+   "language": "en",
+   "format": "odt",
+   "doctype": "bescheid",
+   "part": "ci",
+   "origin": {
+    "stage": "A",
+    "plan": "04-16",
+    "structure_source": "self_written",
+    "source_id": "self-written-en-bescheid",
+    "tool": "libreoffice"
+   },
+   "gold_spans": 18,
+   "gold_counts": {
+    "CITY": 1,
+    "DATE_OF_BIRTH": 1,
+    "EMAIL": 1,
+    "HOUSE_NUMBER": 1,
+    "IBAN": 1,
+    "ID_CARD": 1,
+    "PERSON": 7,
+    "PHONE": 1,
+    "PLZ": 1,
+    "SOCIAL_NUMBER": 1,
+    "STREET": 1,
+    "TAX_ID": 1
+   },
+   "origin_counts": {
+    "ar_latin": 2,
+    "de": 3,
+    "vi": 13
+   },
+   "trap_counts": {
+    "authority_address": 1,
+    "court_file_number": 1,
+    "deadline_date": 1,
+    "iban_bad_checksum": 1,
+    "official": 3,
+    "postcode_without_address": 1
+   },
+   "gold": [
+    {
+     "start": 76,
+     "end": 82,
+     "text": "Nguyen",
+     "category": "PERSON",
+     "origin": "vi"
+    },
+    {
+     "start": 86,
+     "end": 99,
+     "text": "Phương Nguyen",
+     "category": "PERSON",
+     "origin": "vi"
+    },
+    {
+     "start": 100,
+     "end": 102,
+     "text": "84",
+     "category": "HOUSE_NUMBER",
+     "origin": "vi"
+    },
+    {
+     "start": 103,
+     "end": 118,
+     "text": "Template Avenue",
+     "category": "STREET",
+     "origin": "vi"
+    },
+    {
+     "start": 119,
+     "end": 129,
+     "text": "Patternham",
+     "category": "CITY",
+     "origin": "vi"
+    },
+    {
+     "start": 130,
+     "end": 138,
+     "text": "ZZ20 4QR",
+     "category": "PLZ",
+     "origin": "vi"
+    },
+    {
+     "start": 178,
+     "end": 184,
+     "text": "Nguyen",
+     "category": "PERSON",
+     "origin": "vi"
+    },
+    {
+     "start": 293,
+     "end": 315,
+     "text": "IE12TGCO81624719589780",
+     "category": "IBAN",
+     "origin": "vi"
+    },
+    {
+     "start": 396,
+     "end": 406,
+     "text": "5992262296",
+     "category": "TAX_ID",
+     "origin": "vi"
+    },
+    {
+     "start": 464,
+     "end": 477,
+     "text": "EX 05 59 80 C",
+     "category": "SOCIAL_NUMBER",
+     "origin": "vi"
+    },
+    {
+     "start": 530,
+     "end": 565,
+     "text": "phuong.nguyen@nowherebridge.example",
+     "category": "EMAIL",
+     "origin": "vi"
+    },
+    {
+     "start": 572,
+     "end": 584,
+     "text": "01632 960402",
+     "category": "PHONE",
+     "origin": "vi"
+    },
+    {
+     "start": 801,
+     "end": 813,
+     "text": "1 April 1965",
+     "category": "DATE_OF_BIRTH",
+     "origin": "vi"
+    },
+    {
+     "start": 960,
+     "end": 976,
+     "text": "Chaimae Abdallah",
+     "category": "PERSON",
+     "origin": "ar_latin"
+    },
+    {
+     "start": 1007,
+     "end": 1016,
+     "text": "888225740",
+     "category": "ID_CARD",
+     "origin": "de"
+    },
+    {
+     "start": 1020,
+     "end": 1031,
+     "text": "Maria Frank",
+     "category": "PERSON",
+     "origin": "de"
+    },
+    {
+     "start": 1155,
+     "end": 1157,
+     "text": "F.",
+     "category": "PERSON",
+     "origin": "de"
+    },
+    {
+     "start": 1173,
+     "end": 1181,
+     "text": "Abdallah",
+     "category": "PERSON",
+     "origin": "ar_latin"
+    }
+   ],
+   "traps": [
+    {
+     "start": 28,
+     "end": 65,
+     "target": "officials",
+     "trap": "official"
+    },
+    {
+     "start": 586,
+     "end": 636,
+     "target": "traps",
+     "trap": "postcode_without_address"
+    },
+    {
+     "start": 637,
+     "end": 686,
+     "target": "traps",
+     "trap": "deadline_date"
+    },
+    {
+     "start": 752,
+     "end": 782,
+     "target": "traps",
+     "trap": "court_file_number"
+    },
+    {
+     "start": 906,
+     "end": 943,
+     "target": "officials",
+     "trap": "official"
+    },
+    {
+     "start": 1061,
+     "end": 1124,
+     "target": "traps",
+     "trap": "iban_bad_checksum"
+    },
+    {
+     "start": 1198,
+     "end": 1235,
+     "target": "officials",
+     "trap": "official"
+    },
+    {
+     "start": 1236,
+     "end": 1300,
+     "target": "traps",
+     "trap": "authority_address"
+    }
+   ]
+  },
+  {
+   "name": "ci-en-pdf_scan-ifg_antwort.pdf",
+   "doc_id": "ci-en-pdf_scan-ifg_antwort",
+   "sha256": "fe8951ccb84c51267c56fdfdd946603110dd9574987d0afd5673702587a9ca85",
+   "bytes": 125928,
+   "licence": "AGPL-3.0-or-later",
+   "language": "en",
+   "format": "pdf_scan",
+   "doctype": "ifg_antwort",
+   "part": "ci",
+   "origin": {
+    "stage": "A",
+    "plan": "04-16",
+    "structure_source": "self_written",
+    "source_id": "self-written-en-ifg_antwort",
+    "tool": "tesseract"
+   },
+   "gold_spans": 18,
+   "gold_counts": {
+    "CITY": 1,
+    "DATE_OF_BIRTH": 1,
+    "EMAIL": 1,
+    "HOUSE_NUMBER": 1,
+    "IBAN": 1,
+    "ID_CARD": 1,
+    "PERSON": 7,
+    "PHONE": 1,
+    "PLZ": 1,
+    "SOCIAL_NUMBER": 1,
+    "STREET": 1,
+    "TAX_ID": 1
+   },
+   "origin_counts": {
+    "ar_latin": 2,
+    "de": 3,
+    "vi": 13
+   },
+   "trap_counts": {
+    "authority_address": 1,
+    "court_file_number": 1,
+    "deadline_date": 1,
+    "iban_bad_checksum": 1,
+    "official": 3,
+    "postcode_without_address": 1
+   },
+   "gold": [
+    {
+     "start": 73,
+     "end": 76,
+     "text": "Lại",
+     "category": "PERSON",
+     "origin": "vi"
+    },
+    {
+     "start": 80,
+     "end": 87,
+     "text": "Văn Lại",
+     "category": "PERSON",
+     "origin": "vi"
+    },
+    {
+     "start": 88,
+     "end": 90,
+     "text": "96",
+     "category": "HOUSE_NUMBER",
+     "origin": "vi"
+    },
+    {
+     "start": 91,
+     "end": 103,
+     "text": "Example Road",
+     "category": "STREET",
+     "origin": "vi"
+    },
+    {
+     "start": 104,
+     "end": 115,
+     "text": "Inventedham",
+     "category": "CITY",
+     "origin": "vi"
+    },
+    {
+     "start": 116,
+     "end": 124,
+     "text": "ZZ62 5AB",
+     "category": "PLZ",
+     "origin": "vi"
+    },
+    {
+     "start": 183,
+     "end": 186,
+     "text": "Lại",
+     "category": "PERSON",
+     "origin": "vi"
+    },
+    {
+     "start": 286,
+     "end": 308,
+     "text": "GB20LPHJ48559200402675",
+     "category": "IBAN",
+     "origin": "vi"
+    },
+    {
+     "start": 389,
+     "end": 399,
+     "text": "3457466555",
+     "category": "TAX_ID",
+     "origin": "vi"
+    },
+    {
+     "start": 457,
+     "end": 470,
+     "text": "OB 33 41 79 B",
+     "category": "SOCIAL_NUMBER",
+     "origin": "vi"
+    },
+    {
+     "start": 523,
+     "end": 555,
+     "text": "van.lai@fictionalminster.example",
+     "category": "EMAIL",
+     "origin": "vi"
+    },
+    {
+     "start": 562,
+     "end": 574,
+     "text": "01632 960128",
+     "category": "PHONE",
+     "origin": "vi"
+    },
+    {
+     "start": 792,
+     "end": 803,
+     "text": "8 June 1968",
+     "category": "DATE_OF_BIRTH",
+     "origin": "vi"
+    },
+    {
+     "start": 947,
+     "end": 958,
+     "text": "Mehdi Saïdi",
+     "category": "PERSON",
+     "origin": "ar_latin"
+    },
+    {
+     "start": 989,
+     "end": 998,
+     "text": "726221335",
+     "category": "ID_CARD",
+     "origin": "de"
+    },
+    {
+     "start": 1002,
+     "end": 1016,
+     "text": "Horst Bergmann",
+     "category": "PERSON",
+     "origin": "de"
+    },
+    {
+     "start": 1140,
+     "end": 1142,
+     "text": "B.",
+     "category": "PERSON",
+     "origin": "de"
+    },
+    {
+     "start": 1158,
+     "end": 1163,
+     "text": "Saïdi",
+     "category": "PERSON",
+     "origin": "ar_latin"
+    }
+   ],
+   "traps": [
+    {
+     "start": 28,
+     "end": 62,
+     "target": "officials",
+     "trap": "official"
+    },
+    {
+     "start": 576,
+     "end": 625,
+     "target": "traps",
+     "trap": "postcode_without_address"
+    },
+    {
+     "start": 626,
+     "end": 676,
+     "target": "traps",
+     "trap": "deadline_date"
+    },
+    {
+     "start": 742,
+     "end": 773,
+     "target": "traps",
+     "trap": "court_file_number"
+    },
+    {
+     "start": 896,
+     "end": 930,
+     "target": "officials",
+     "trap": "official"
+    },
+    {
+     "start": 1046,
+     "end": 1109,
+     "target": "traps",
+     "trap": "iban_bad_checksum"
+    },
+    {
+     "start": 1180,
+     "end": 1214,
+     "target": "officials",
+     "trap": "official"
+    },
+    {
+     "start": 1215,
+     "end": 1277,
+     "target": "traps",
+     "trap": "authority_address"
+    }
+   ]
+  },
+  {
+   "name": "ci-en-pdf_text-urteil.pdf",
+   "doc_id": "ci-en-pdf_text-urteil",
+   "sha256": "fe1d2d39bb7eb1ad1d050675536ffaf9cc57f5b77f1ce60da61447282fc12ed7",
+   "bytes": 38606,
+   "licence": "AGPL-3.0-or-later",
+   "language": "en",
+   "format": "pdf_text",
+   "doctype": "urteil",
+   "part": "ci",
+   "origin": {
+    "stage": "A",
+    "plan": "04-16",
+    "structure_source": "self_written",
+    "source_id": "self-written-en-urteil",
+    "tool": "libreoffice"
+   },
+   "gold_spans": 18,
+   "gold_counts": {
+    "CITY": 1,
+    "DATE_OF_BIRTH": 1,
+    "EMAIL": 1,
+    "HOUSE_NUMBER": 1,
+    "IBAN": 1,
+    "ID_CARD": 1,
+    "PERSON": 7,
+    "PHONE": 1,
+    "PLZ": 1,
+    "SOCIAL_NUMBER": 1,
+    "STREET": 1,
+    "TAX_ID": 1
+   },
+   "origin_counts": {
+    "it": 2,
+    "ru_latin": 3,
+    "tr": 13
+   },
+   "trap_counts": {
+    "authority_address": 1,
+    "court_file_number": 1,
+    "deadline_date": 1,
+    "iban_bad_checksum": 1,
+    "official": 3,
+    "postcode_without_address": 1
+   },
+   "gold": [
+    {
+     "start": 67,
+     "end": 73,
+     "text": "Yildiz",
+     "category": "PERSON",
+     "origin": "tr"
+    },
+    {
+     "start": 77,
+     "end": 88,
+     "text": "Emir Yildiz",
+     "category": "PERSON",
+     "origin": "tr"
+    },
+    {
+     "start": 89,
+     "end": 91,
+     "text": "19",
+     "category": "HOUSE_NUMBER",
+     "origin": "tr"
+    },
+    {
+     "start": 92,
+     "end": 109,
+     "text": "Placeholder Close",
+     "category": "STREET",
+     "origin": "tr"
+    },
+    {
+     "start": 110,
+     "end": 124,
+     "text": "Inventedbridge",
+     "category": "CITY",
+     "origin": "tr"
+    },
+    {
+     "start": 125,
+     "end": 133,
+     "text": "ZZ27 9AB",
+     "category": "PLZ",
+     "origin": "tr"
+    },
+    {
+     "start": 203,
+     "end": 209,
+     "text": "Yildiz",
+     "category": "PERSON",
+     "origin": "tr"
+    },
+    {
+     "start": 312,
+     "end": 334,
+     "text": "GB95LMUN15091985896297",
+     "category": "IBAN",
+     "origin": "tr"
+    },
+    {
+     "start": 415,
+     "end": 425,
+     "text": "5151637850",
+     "category": "TAX_ID",
+     "origin": "tr"
+    },
+    {
+     "start": 483,
+     "end": 496,
+     "text": "ZX 30 59 69 C",
+     "category": "SOCIAL_NUMBER",
+     "origin": "tr"
+    },
+    {
+     "start": 549,
+     "end": 580,
+     "text": "emir.yildiz@samplefield.example",
+     "category": "EMAIL",
+     "origin": "tr"
+    },
+    {
+     "start": 587,
+     "end": 599,
+     "text": "01632 960518",
+     "category": "PHONE",
+     "origin": "tr"
+    },
+    {
+     "start": 817,
+     "end": 832,
+     "text": "25 January 1964",
+     "category": "DATE_OF_BIRTH",
+     "origin": "tr"
+    },
+    {
+     "start": 970,
+     "end": 984,
+     "text": "Luigi Lombardi",
+     "category": "PERSON",
+     "origin": "it"
+    },
+    {
+     "start": 1015,
+     "end": 1024,
+     "text": "147668124",
+     "category": "ID_CARD",
+     "origin": "ru_latin"
+    },
+    {
+     "start": 1028,
+     "end": 1042,
+     "text": "Swetlana Iljin",
+     "category": "PERSON",
+     "origin": "ru_latin"
+    },
+    {
+     "start": 1166,
+     "end": 1168,
+     "text": "I.",
+     "category": "PERSON",
+     "origin": "ru_latin"
+    },
+    {
+     "start": 1184,
+     "end": 1192,
+     "text": "Lombardi",
+     "category": "PERSON",
+     "origin": "it"
+    }
+   ],
+   "traps": [
+    {
+     "start": 28,
+     "end": 56,
+     "target": "officials",
+     "trap": "official"
+    },
+    {
+     "start": 601,
+     "end": 651,
+     "target": "traps",
+     "trap": "postcode_without_address"
+    },
+    {
+     "start": 652,
+     "end": 700,
+     "target": "traps",
+     "trap": "deadline_date"
+    },
+    {
+     "start": 766,
+     "end": 798,
+     "target": "traps",
+     "trap": "court_file_number"
+    },
+    {
+     "start": 925,
+     "end": 953,
+     "target": "officials",
+     "trap": "official"
+    },
+    {
+     "start": 1072,
+     "end": 1135,
+     "target": "traps",
+     "trap": "iban_bad_checksum"
+    },
+    {
+     "start": 1209,
+     "end": 1237,
+     "target": "officials",
+     "trap": "official"
+    },
+    {
+     "start": 1238,
+     "end": 1304,
+     "target": "traps",
+     "trap": "authority_address"
+    }
+   ]
+  },
+  {
+   "name": "ci-fr-docx-bescheid.docx",
+   "doc_id": "ci-fr-docx-bescheid",
+   "sha256": "272459c066e00ad01990b8156eff7679aeee1a35fa9f1fc48087c4cde9239fb3",
+   "bytes": 8890,
+   "licence": "AGPL-3.0-or-later",
+   "language": "fr",
+   "format": "docx",
+   "doctype": "bescheid",
+   "part": "ci",
+   "origin": {
+    "stage": "A",
+    "plan": "04-16",
+    "structure_source": "self_written",
+    "source_id": "self-written-fr-bescheid",
+    "tool": "libreoffice"
+   },
+   "gold_spans": 18,
+   "gold_counts": {
+    "CITY": 1,
+    "DATE_OF_BIRTH": 1,
+    "EMAIL": 1,
+    "HOUSE_NUMBER": 1,
+    "IBAN": 1,
+    "ID_CARD": 1,
+    "PERSON": 7,
+    "PHONE": 1,
+    "PLZ": 1,
+    "SOCIAL_NUMBER": 1,
+    "STREET": 1,
+    "TAX_ID": 1
+   },
+   "origin_counts": {
+    "ar_latin": 3,
+    "fr": 13,
+    "ru_latin": 2
+   },
+   "trap_counts": {
+    "authority_address": 1,
+    "court_file_number": 1,
+    "deadline_date": 1,
+    "iban_bad_checksum": 1,
+    "official": 3,
+    "postcode_without_address": 1
+   },
+   "gold": [
+    {
+     "start": 85,
+     "end": 91,
+     "text": "Moreau",
+     "category": "PERSON",
+     "origin": "fr"
+    },
+    {
+     "start": 101,
+     "end": 116,
+     "text": "Nathalie Moreau",
+     "category": "PERSON",
+     "origin": "fr"
+    },
+    {
+     "start": 117,
+     "end": 119,
+     "text": "40",
+     "category": "HOUSE_NUMBER",
+     "origin": "fr"
+    },
+    {
+     "start": 120,
+     "end": 132,
+     "text": "place Témoin",
+     "category": "STREET",
+     "origin": "fr"
+    },
+    {
+     "start": 133,
+     "end": 138,
+     "text": "99589",
+     "category": "PLZ",
+     "origin": "fr"
+    },
+    {
+     "start": 139,
+     "end": 152,
+     "text": "Spécimenville",
+     "category": "CITY",
+     "origin": "fr"
+    },
+    {
+     "start": 212,
+     "end": 218,
+     "text": "Moreau",
+     "category": "PERSON",
+     "origin": "fr"
+    },
+    {
+     "start": 325,
+     "end": 352,
+     "text": "FR6710985663358199749515584",
+     "category": "IBAN",
+     "origin": "fr"
+    },
+    {
+     "start": 415,
+     "end": 428,
+     "text": "3044927924394",
+     "category": "TAX_ID",
+     "origin": "fr"
+    },
+    {
+     "start": 495,
+     "end": 516,
+     "text": "2 65 08 34 458 587 28",
+     "category": "SOCIAL_NUMBER",
+     "origin": "fr"
+    },
+    {
+     "start": 575,
+     "end": 610,
+     "text": "nathalie.moreau@fictifbourg.example",
+     "category": "EMAIL",
+     "origin": "fr"
+    },
+    {
+     "start": 617,
+     "end": 631,
+     "text": "01 99 00 90 69",
+     "category": "PHONE",
+     "origin": "fr"
+    },
+    {
+     "start": 866,
+     "end": 877,
+     "text": "9 août 1965",
+     "category": "DATE_OF_BIRTH",
+     "origin": "fr"
+    },
+    {
+     "start": 1022,
+     "end": 1037,
+     "text": "Lidija Koroljow",
+     "category": "PERSON",
+     "origin": "ru_latin"
+    },
+    {
+     "start": 1077,
+     "end": 1089,
+     "text": "379040800628",
+     "category": "ID_CARD",
+     "origin": "ar_latin"
+    },
+    {
+     "start": 1093,
+     "end": 1104,
+     "text": "Nadia Fares",
+     "category": "PERSON",
+     "origin": "ar_latin"
+    },
+    {
+     "start": 1232,
+     "end": 1234,
+     "text": "F.",
+     "category": "PERSON",
+     "origin": "ar_latin"
+    },
+    {
+     "start": 1247,
+     "end": 1255,
+     "text": "Koroljow",
+     "category": "PERSON",
+     "origin": "ru_latin"
+    }
+   ],
+   "traps": [
+    {
+     "start": 34,
+     "end": 76,
+     "target": "officials",
+     "trap": "official"
+    },
+    {
+     "start": 633,
+     "end": 697,
+     "target": "traps",
+     "trap": "postcode_without_address"
+    },
+    {
+     "start": 698,
+     "end": 744,
+     "target": "traps",
+     "trap": "deadline_date"
+    },
+    {
+     "start": 825,
+     "end": 844,
+     "target": "traps",
+     "trap": "court_file_number"
+    },
+    {
+     "start": 960,
+     "end": 1002,
+     "target": "officials",
+     "trap": "official"
+    },
+    {
+     "start": 1131,
+     "end": 1201,
+     "target": "traps",
+     "trap": "iban_bad_checksum"
+    },
+    {
+     "start": 1300,
+     "end": 1342,
+     "target": "officials",
+     "trap": "official"
+    },
+    {
+     "start": 1343,
+     "end": 1435,
+     "target": "traps",
+     "trap": "authority_address"
+    }
+   ]
+  },
+  {
+   "name": "ci-fr-odt-urteil.odt",
+   "doc_id": "ci-fr-odt-urteil",
+   "sha256": "8fe5707242a726070590c23e4938abf61e0bdf1e5629f1c738ec83f0ee2a7c91",
+   "bytes": 26833,
+   "licence": "AGPL-3.0-or-later",
+   "language": "fr",
+   "format": "odt",
+   "doctype": "urteil",
+   "part": "ci",
+   "origin": {
+    "stage": "A",
+    "plan": "04-16",
+    "structure_source": "self_written",
+    "source_id": "self-written-fr-urteil",
+    "tool": "libreoffice"
+   },
+   "gold_spans": 18,
+   "gold_counts": {
+    "CITY": 1,
+    "DATE_OF_BIRTH": 1,
+    "EMAIL": 1,
+    "HOUSE_NUMBER": 1,
+    "IBAN": 1,
+    "ID_CARD": 1,
+    "PERSON": 7,
+    "PHONE": 1,
+    "PLZ": 1,
+    "SOCIAL_NUMBER": 1,
+    "STREET": 1,
+    "TAX_ID": 1
+   },
+   "origin_counts": {
+    "de": 13,
+    "pl": 3,
+    "vi": 2
+   },
+   "trap_counts": {
+    "authority_address": 1,
+    "court_file_number": 1,
+    "deadline_date": 1,
+    "iban_bad_checksum": 1,
+    "official": 3,
+    "postcode_without_address": 1
+   },
+   "gold": [
+    {
+     "start": 62,
+     "end": 68,
+     "text": "Berger",
+     "category": "PERSON",
+     "origin": "de"
+    },
+    {
+     "start": 76,
+     "end": 86,
+     "text": "Urs Berger",
+     "category": "PERSON",
+     "origin": "de"
+    },
+    {
+     "start": 87,
+     "end": 89,
+     "text": "18",
+     "category": "HOUSE_NUMBER",
+     "origin": "de"
+    },
+    {
+     "start": 90,
+     "end": 106,
+     "text": "boulevard Témoin",
+     "category": "STREET",
+     "origin": "de"
+    },
+    {
+     "start": 107,
+     "end": 112,
+     "text": "99539",
+     "category": "PLZ",
+     "origin": "de"
+    },
+    {
+     "start": 113,
+     "end": 123,
+     "text": "Essaibourg",
+     "category": "CITY",
+     "origin": "de"
+    },
+    {
+     "start": 209,
+     "end": 215,
+     "text": "Berger",
+     "category": "PERSON",
+     "origin": "de"
+    },
+    {
+     "start": 310,
+     "end": 337,
+     "text": "FR3215155188653210586364383",
+     "category": "IBAN",
+     "origin": "de"
+    },
+    {
+     "start": 400,
+     "end": 413,
+     "text": "0311436708463",
+     "category": "TAX_ID",
+     "origin": "de"
+    },
+    {
+     "start": 480,
+     "end": 501,
+     "text": "2 92 11 75 895 371 78",
+     "category": "SOCIAL_NUMBER",
+     "origin": "de"
+    },
+    {
+     "start": 560,
+     "end": 591,
+     "text": "urs.berger@nulpartville.example",
+     "category": "EMAIL",
+     "origin": "de"
+    },
+    {
+     "start": 598,
+     "end": 612,
+     "text": "01 99 00 73 77",
+     "category": "PHONE",
+     "origin": "de"
+    },
+    {
+     "start": 846,
+     "end": 862,
+     "text": "25 novembre 1992",
+     "category": "DATE_OF_BIRTH",
+     "origin": "de"
+    },
+    {
+     "start": 984,
+     "end": 994,
+     "text": "Phương Đào",
+     "category": "PERSON",
+     "origin": "vi"
+    },
+    {
+     "start": 1034,
+     "end": 1046,
+     "text": "543167970399",
+     "category": "ID_CARD",
+     "origin": "pl"
+    },
+    {
+     "start": 1050,
+     "end": 1069,
+     "text": "Krzysztof Kozłowski",
+     "category": "PERSON",
+     "origin": "pl"
+    },
+    {
+     "start": 1197,
+     "end": 1199,
+     "text": "K.",
+     "category": "PERSON",
+     "origin": "pl"
+    },
+    {
+     "start": 1212,
+     "end": 1215,
+     "text": "Đào",
+     "category": "PERSON",
+     "origin": "vi"
+    }
+   ],
+   "traps": [
+    {
+     "start": 34,
+     "end": 53,
+     "target": "officials",
+     "trap": "official"
+    },
+    {
+     "start": 614,
+     "end": 677,
+     "target": "traps",
+     "trap": "postcode_without_address"
+    },
+    {
+     "start": 678,
+     "end": 724,
+     "target": "traps",
+     "trap": "deadline_date"
+    },
+    {
+     "start": 805,
+     "end": 824,
+     "target": "traps",
+     "trap": "court_file_number"
+    },
+    {
+     "start": 945,
+     "end": 964,
+     "target": "officials",
+     "trap": "official"
+    },
+    {
+     "start": 1096,
+     "end": 1166,
+     "target": "traps",
+     "trap": "iban_bad_checksum"
+    },
+    {
+     "start": 1260,
+     "end": 1279,
+     "target": "officials",
+     "trap": "official"
+    },
+    {
+     "start": 1280,
+     "end": 1374,
+     "target": "traps",
+     "trap": "authority_address"
+    }
+   ]
+  },
+  {
+   "name": "ci-fr-pdf_text-ifg_antwort.pdf",
+   "doc_id": "ci-fr-pdf_text-ifg_antwort",
+   "sha256": "baaa7e29e9d823165439e4ca97dd8c674bdc42de16976cdfa2113a4456ac4d10",
+   "bytes": 38414,
+   "licence": "AGPL-3.0-or-later",
+   "language": "fr",
+   "format": "pdf_text",
+   "doctype": "ifg_antwort",
+   "part": "ci",
+   "origin": {
+    "stage": "A",
+    "plan": "04-16",
+    "structure_source": "self_written",
+    "source_id": "self-written-fr-ifg_antwort",
+    "tool": "libreoffice"
+   },
+   "gold_spans": 18,
+   "gold_counts": {
+    "CITY": 1,
+    "DATE_OF_BIRTH": 1,
+    "EMAIL": 1,
+    "HOUSE_NUMBER": 1,
+    "IBAN": 1,
+    "ID_CARD": 1,
+    "PERSON": 7,
+    "PHONE": 1,
+    "PLZ": 1,
+    "SOCIAL_NUMBER": 1,
+    "STREET": 1,
+    "TAX_ID": 1
+   },
+   "origin_counts": {
+    "de": 13,
+    "pl": 3,
+    "vi": 2
+   },
+   "trap_counts": {
+    "authority_address": 1,
+    "court_file_number": 1,
+    "deadline_date": 1,
+    "iban_bad_checksum": 1,
+    "official": 3,
+    "postcode_without_address": 1
+   },
+   "gold": [
+    {
+     "start": 88,
+     "end": 92,
+     "text": "Hahn",
+     "category": "PERSON",
+     "origin": "de"
+    },
+    {
+     "start": 102,
+     "end": 114,
+     "text": "Philipp Hahn",
+     "category": "PERSON",
+     "origin": "de"
+    },
+    {
+     "start": 115,
+     "end": 117,
+     "text": "54",
+     "category": "HOUSE_NUMBER",
+     "origin": "de"
+    },
+    {
+     "start": 118,
+     "end": 132,
+     "text": "avenue Gabarit",
+     "category": "STREET",
+     "origin": "de"
+    },
+    {
+     "start": 133,
+     "end": 138,
+     "text": "99085",
+     "category": "PLZ",
+     "origin": "de"
+    },
+    {
+     "start": 139,
+     "end": 150,
+     "text": "Spécimenval",
+     "category": "CITY",
+     "origin": "de"
+    },
+    {
+     "start": 219,
+     "end": 223,
+     "text": "Hahn",
+     "category": "PERSON",
+     "origin": "de"
+    },
+    {
+     "start": 337,
+     "end": 364,
+     "text": "FR6658090404430034325164059",
+     "category": "IBAN",
+     "origin": "de"
+    },
+    {
+     "start": 427,
+     "end": 440,
+     "text": "0308867767832",
+     "category": "TAX_ID",
+     "origin": "de"
+    },
+    {
+     "start": 507,
+     "end": 528,
+     "text": "2 40 10 78 246 736 03",
+     "category": "SOCIAL_NUMBER",
+     "origin": "de"
+    },
+    {
+     "start": 587,
+     "end": 620,
+     "text": "philipp.hahn@gabaritbourg.example",
+     "category": "EMAIL",
+     "origin": "de"
+    },
+    {
+     "start": 627,
+     "end": 641,
+     "text": "01 99 00 03 87",
+     "category": "PHONE",
+     "origin": "de"
+    },
+    {
+     "start": 878,
+     "end": 893,
+     "text": "14 octobre 1940",
+     "category": "DATE_OF_BIRTH",
+     "origin": "de"
+    },
+    {
+     "start": 1041,
+     "end": 1051,
+     "text": "Tuấn Lương",
+     "category": "PERSON",
+     "origin": "vi"
+    },
+    {
+     "start": 1091,
+     "end": 1103,
+     "text": "135456396548",
+     "category": "ID_CARD",
+     "origin": "pl"
+    },
+    {
+     "start": 1107,
+     "end": 1123,
+     "text": "Dariusz Jaworski",
+     "category": "PERSON",
+     "origin": "pl"
+    },
+    {
+     "start": 1251,
+     "end": 1253,
+     "text": "J.",
+     "category": "PERSON",
+     "origin": "pl"
+    },
+    {
+     "start": 1266,
+     "end": 1271,
+     "text": "Lương",
+     "category": "PERSON",
+     "origin": "vi"
+    }
+   ],
+   "traps": [
+    {
+     "start": 34,
+     "end": 79,
+     "target": "officials",
+     "trap": "official"
+    },
+    {
+     "start": 643,
+     "end": 707,
+     "target": "traps",
+     "trap": "postcode_without_address"
+    },
+    {
+     "start": 708,
+     "end": 756,
+     "target": "traps",
+     "trap": "deadline_date"
+    },
+    {
+     "start": 837,
+     "end": 856,
+     "target": "traps",
+     "trap": "court_file_number"
+    },
+    {
+     "start": 976,
+     "end": 1021,
+     "target": "officials",
+     "trap": "official"
+    },
+    {
+     "start": 1150,
+     "end": 1220,
+     "target": "traps",
+     "trap": "iban_bad_checksum"
+    },
+    {
+     "start": 1316,
+     "end": 1361,
+     "target": "officials",
+     "trap": "official"
+    },
+    {
+     "start": 1362,
+     "end": 1454,
+     "target": "traps",
+     "trap": "authority_address"
+    }
+   ]
+  }
+ ]
+}

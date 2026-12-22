@@ -80,6 +80,18 @@ def test_the_manifest_names_a_known_word_for_every_file(corpus: tuple[Path, dict
 # "Ausnahme nur fuer ci/zoo/files/", after plan 04-10 found that 04-11 and 04-05
 # contradicted each other.
 ZOO_FILES = "ci/zoo/files/"
+# The second place, and a different reason. Plan 04-16 checks in a small corpus
+# for the fast CI run (ci/corpus/ci_corpus/): every one of its documents stands
+# on a SELF WRITTEN structure, so it carries the licence of this repository and
+# its licence is not in question, and a CI run needs something to calculate its
+# numbers on without downloading 400 documents. What keeps that exception from
+# becoming a hole is a size budget that is a number and a test, plus a manifest
+# entry with a licence for every single file: tests/test_ci_corpus_budget.py.
+# The ban itself stays, and for the big corpora it stays absolute.
+CI_CORPUS_FILES = "ci/corpus/ci_corpus/"
+#: Every place a document may be checked in at all. Nothing else, and never a
+#: pattern wide enough to swallow a folder that arrives later.
+CHECKED_IN_PLACES = (ZOO_FILES, CI_CORPUS_FILES)
 
 
 def tracked_documents() -> list[str]:
@@ -94,7 +106,12 @@ def tracked_documents() -> list[str]:
 
 
 def test_no_corpus_file_is_checked_in() -> None:
-    assert [name for name in tracked_documents() if not name.startswith(ZOO_FILES)] == []
+    tracked = tracked_documents()
+    assert [name for name in tracked if not name.startswith(CHECKED_IN_PLACES)] == []
+    # No dead right: both exceptions really carry files. An exception that names
+    # an empty folder would quietly turn into a place where anything may land.
+    for place in CHECKED_IN_PLACES:
+        assert [name for name in tracked if name.startswith(place)], f"{place} is an exception without a single file"
 
 
 # The exceptions of the gate below are read out of the pin module, never copied
