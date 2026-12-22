@@ -38,6 +38,7 @@ import pytest
 from tests.conftest import CI_ROOT, REPO_ROOT, record_measurement
 from tests.test_container_ar_risks import _say, measure_line
 from tests.test_zoo_class_proof import (
+    STAGE_A_AUDIT,
     ZOO_ENV,
     delivered,
     flate_object,
@@ -459,6 +460,40 @@ def test_self_the_zoo_rules_fire_on_each_part() -> None:
     assert zoo_step_problems(networked) == ["the build run has a network"]
     assert zoo_step_problems(rooted) == ["the build run is not the user of the server"]
     assert zoo_step_problems(unchecked) == ["the step does not hold the built files against the manifest fragment"]
+
+
+# The classes of stage A whose file no step of sandbox.yml builds. The channel audit asks for
+# the file of every class of stage A in the zoo of the run, and a missing one is a failure
+# there and never a skip (tests/test_zoo_class_proof.py, file_of_this_run). The MRC substitute
+# is built by ci/zoo/build_mrc.py, and no step runs that builder yet: plan 04-14 named the step
+# as still to build and plan 04-18 expects its lines in the run. Until it stands, the four
+# cases of this class are RED in the container run, and that is what they are for: the class
+# is proved nowhere in CI. This name is no excuse for them and takes nothing away from the
+# run; it is the measured list of what the step leaves out, so the red is known before the
+# push and the list is empty again the day the step builds the file.
+NO_STEP_BUILDS: Final = ("pdf_mrc_substitute",)
+
+
+def unbuilt_stage_a(source: str) -> list[str]:
+    """The classes of stage A whose file the zoo step does not name, so no run can carry it."""
+    step = source.partition(ZOO_STEP)[2].partition("\n      - name: ")[0]
+    return sorted(
+        key for key, entry in classes().items() if entry["stage"] == "A" and f"{key}.{entry['format']}" not in step
+    )
+
+
+def test_the_zoo_step_builds_every_file_the_container_audit_asks_for_but_the_named_one() -> None:
+    source = SANDBOX.read_text(encoding="utf-8")
+    audited = sorted({key for key, _, _ in STAGE_A_AUDIT})
+
+    unbuilt = unbuilt_stage_a(source)
+    # Positive control: a step that lost one name reports that class beside the named one.
+    thinner = unbuilt_stage_a(source.replace("pdf_overlay.pdf ", ""))
+
+    assert ZOO_STEP in source
+    assert unbuilt == list(NO_STEP_BUILDS)
+    assert [key for key in audited if key not in NO_STEP_BUILDS] == list(STAGE_A_KEYS)
+    assert thinner == ["pdf_mrc_substitute", "pdf_overlay"]
 
 
 # -- the proof in the container ---------------------------------------------------------------------
