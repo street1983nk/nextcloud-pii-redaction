@@ -53,10 +53,46 @@ def _platform(name: str) -> types.SimpleNamespace:
     return types.SimpleNamespace(platform=name)
 
 
+def _gone(pid: int) -> None:
+    """What the kernel answers to signal 0 for a process that is not there: ESRCH."""
+    del pid
+    raise _os_error(errno.ESRCH)
+
+
+class _Alive:
+    """The kernel's answer for a process that is there: no error. Every question is recorded."""
+
+    def __init__(self) -> None:
+        self.asked: list[int] = []
+
+    def __call__(self, pid: int) -> None:
+        self.asked.append(pid)
+
+
+class _Asked:
+    """A recorded answer of the kernel that raises what the test names (ESRCH unless it says otherwise)."""
+
+    def __init__(self, number: int = errno.ESRCH) -> None:
+        self.number = number
+        self.asked: list[int] = []
+
+    def __call__(self, pid: int) -> None:
+        self.asked.append(pid)
+        raise _os_error(self.number)
+
+
 @pytest.fixture(autouse=True)
 def on_linux(monkeypatch: pytest.MonkeyPatch) -> None:
-    """/proc is a Linux thing; the platform of the test machine must not decide the count."""
+    """/proc is a Linux thing; the platform of the test machine must not decide the count.
+
+    Neither must its kernel: a made tree has no process behind its pids, so
+    the question "is this process there" (quick 261222-q5o) is answered by the
+    test and never by the machine. Without a word of the test the answer is
+    "gone"; on Windows the real call would not even be a question (signal 0
+    there is CTRL_C_EVENT).
+    """
     monkeypatch.setattr(groupwatch, "sys", _platform("linux"))
+    monkeypatch.setattr(groupwatch, "_probe", _gone, raising=False)
 
 
 def _stat(pid: int, pgrp: int, comm: str = "python3") -> str:
@@ -198,6 +234,137 @@ def test_an_error_without_a_number_at_the_group_leader_is_a_loss_of_sight(tmp_pa
     lost = groupwatch.group_size(LEADER, limit=64, proc=proc, read=read)
 
     assert lost == groupwatch.SightLost(groupwatch.AT_LEADER, "OSError", None)
+
+
+# -- an entry that is not there says "gone" only where the kernel says so as well (quick 261222-q5o)
+#
+# ENOENT at the entry of the leader comes from the lookup of a path, and a
+# path can be missing for more than one reason: the leader was collected, or
+# /proc is not mounted, shows another pid namespace, or hides the entry
+# (hidepid=invisible or ptraceable for a leader the server may not inspect).
+# In every case but the first the leader may be alive, and a watch that takes
+# the missing path for "gone" counts 0 at every poll: it sees nothing and says
+# all is well.
+
+HIDDEN = "hidden"
+PROBE = "probe"
+
+
+def test_a_missing_entry_is_a_loss_of_sight_while_the_kernel_says_the_leader_is_there(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    proc = _tree(tmp_path, {**GROUP, **FOREIGN})
+    read = _reader([], fails={str(LEADER): _os_error(errno.ENOENT)})
+    alive = _Alive()
+    monkeypatch.setattr(groupwatch, "_probe", alive, raising=False)
+
+    lost = groupwatch.group_size(LEADER, limit=64, proc=proc, read=read)
+
+    assert lost == groupwatch.SightLost(HIDDEN, "FileNotFoundError", errno.ENOENT)
+    assert alive.asked == [LEADER], "the kernel is asked once, about the leader"
+
+
+@pytest.mark.parametrize("made", [False, True], ids=["no_proc_at_all", "a_folder_that_shows_nothing"])
+def test_a_proc_that_is_not_there_is_a_loss_of_sight_and_never_a_quiet_zero(
+    made: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The two shapes of a /proc that is not one: the path is missing, or it is a folder without entries.
+
+    The reader is the real one here, so the error is the one the system
+    raises for a path that is not there, not one the test made up.
+    """
+    proc = tmp_path / "not-proc"
+    if made:
+        proc.mkdir()
+    alive = _Alive()
+    monkeypatch.setattr(groupwatch, "_probe", alive, raising=False)
+
+    lost = groupwatch.group_size(LEADER, limit=64, proc=proc)
+
+    assert lost == groupwatch.SightLost(HIDDEN, "FileNotFoundError", errno.ENOENT)
+    assert alive.asked == [LEADER]
+
+
+def test_positive_control_a_missing_entry_is_the_count_zero_where_the_kernel_says_gone_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The child that really ended: the path is missing AND the kernel knows no
+    # such process. That stays the honest 0, or the race of quick 261222-owa
+    # is back in another coat.
+    proc = _tree(tmp_path, {**GROUP, **FOREIGN})
+    read = _reader([], fails={str(LEADER): _os_error(errno.ENOENT)})
+    gone = _Asked()
+    monkeypatch.setattr(groupwatch, "_probe", gone, raising=False)
+
+    assert groupwatch.group_size(LEADER, limit=64, proc=proc, read=read) == 0
+    assert gone.asked == [LEADER], "the 0 was given without asking the kernel"
+
+
+@pytest.mark.parametrize("number", [errno.EPERM, errno.EINVAL, errno.EIO])
+def test_a_question_to_the_kernel_that_fails_is_a_loss_of_sight_of_its_own(
+    number: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Anything but "no such process" leaves the question open, and an open question is no "gone".
+    proc = _tree(tmp_path, {**GROUP, **FOREIGN})
+    read = _reader([], fails={str(LEADER): _os_error(errno.ENOENT)})
+    asked = _Asked(number)
+    monkeypatch.setattr(groupwatch, "_probe", asked, raising=False)
+
+    lost = groupwatch.group_size(LEADER, limit=64, proc=proc, read=read)
+
+    assert lost == groupwatch.SightLost(PROBE, type(_os_error(number)).__name__, number)
+    assert asked.asked == [LEADER]
+
+
+def test_esrch_at_the_read_needs_no_second_word_of_the_kernel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # ESRCH is what procfs itself says about a task it knew (proc_single_show);
+    # no missing mount and no hidepid can raise it. The 0 stands on its own.
+    proc = _tree(tmp_path, {**GROUP, **FOREIGN})
+    read = _reader([], fails={str(LEADER): _os_error(errno.ESRCH)})
+    alive = _Alive()
+    monkeypatch.setattr(groupwatch, "_probe", alive, raising=False)
+
+    assert groupwatch.group_size(LEADER, limit=64, proc=proc, read=read) == 0
+    assert alive.asked == []
+
+
+def test_a_count_of_a_leader_that_answers_asks_the_kernel_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The cost of a normal count is what it was: the question is asked on the
+    # way of a missing entry only (l_02_01_count_cost measures the normal way).
+    proc = _tree(tmp_path, {**GROUP, **FOREIGN})
+    alive = _Alive()
+    monkeypatch.setattr(groupwatch, "_probe", alive, raising=False)
+    reads: list[str] = []
+
+    assert groupwatch.group_size(LEADER, limit=64, proc=proc, read=_reader(reads)) == len(GROUP)
+    assert alive.asked == []
+    assert len(reads) == len(GROUP) + len(FOREIGN) + 1, "one read of the leader and one per entry, as before"
+
+
+def test_with_a_leader_the_kernel_calls_alive_only_esrch_still_counts_zero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The whole errno table once more, with a kernel that says the leader is there.
+
+    The table above runs with a kernel that says "gone", so ENOENT and ESRCH
+    both count 0 there. Here ENOENT has lost its second witness and must drop
+    out of "gone"; nothing else may change.
+    """
+    proc = _tree(tmp_path, {**GROUP, **FOREIGN})
+    monkeypatch.setattr(groupwatch, "_probe", _Alive(), raising=False)
+    answers: dict[int, int | groupwatch.SightLost] = {}
+    for number in sorted(errno.errorcode):
+        read = _reader([], fails={str(LEADER): _os_error(number)})
+        answers[number] = groupwatch.group_size(LEADER, limit=64, proc=proc, read=read)
+
+    gone = {errno.errorcode[number] for number, counted in answers.items() if counted == 0}
+    assert gone == {"ESRCH"}
+    assert answers[errno.ENOENT] == groupwatch.SightLost(HIDDEN, "FileNotFoundError", errno.ENOENT)
+    assert all(
+        isinstance(counted, groupwatch.SightLost) for number, counted in answers.items() if number != errno.ESRCH
+    )
 
 
 def test_a_listing_that_cannot_be_read_is_a_loss_of_sight(tmp_path: Path) -> None:
@@ -463,6 +630,49 @@ async def test_a_leader_that_ended_while_its_entry_was_read_is_no_loss_of_sight_
     assert killed == []
     assert counts[:COUNTS_WANTED] == [0] * COUNTS_WANTED
     assert caplog.records == []
+
+
+async def test_a_watch_without_a_proc_ends_the_group_and_says_so_instead_of_counting_zero_for_ever(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The hole of quick 261222-q5o through the real watch: no /proc, a living child, and a watch that said all is well.
+
+    The count is the real one with the real reader on a path that is not
+    there. Before the fix every count was 0, so the watch neither killed nor
+    wrote a line, at every poll, for as long as the child lived.
+    """
+    alive = _Alive()
+    monkeypatch.setattr(groupwatch, "_probe", alive, raising=False)
+    killed, kill = _kills()
+    counts: list[int | groupwatch.SightLost] = []
+    enough = asyncio.Event()
+    loop = asyncio.get_running_loop()
+
+    def size(pgid: int, *, limit: int) -> int | groupwatch.SightLost:
+        counted = groupwatch.group_size(pgid, limit=limit, proc=tmp_path / "not-proc")
+        counts.append(counted)
+        if len(counts) >= COUNTS_WANTED:
+            loop.call_soon_threadsafe(enough.set)
+        return counted
+
+    with caplog.at_level(logging.DEBUG):
+        watcher = asyncio.ensure_future(
+            groupwatch.watch(LEADER, profile="detect", limit=64, poll_s=0.01, size=size, kill=kill)
+        )
+        waiter = asyncio.ensure_future(enough.wait())
+        await asyncio.wait({watcher, waiter}, timeout=ANSWER_S, return_when=asyncio.FIRST_COMPLETED)
+        answered = watcher.result() if watcher.done() else None
+        waiter.cancel()
+        watcher.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await watcher
+
+    assert answered == groupwatch.NOT_OBSERVABLE, f"the watch counted {counts} and said nothing"
+    assert killed == [LEADER]
+    assert len(counts) == 1, "the watch has to answer at its first count"
+    (record,) = caplog.records
+    assert record.msg == "child group not observable"
+    assert (record.lost_at, record.exc_type, record.errno) == (HIDDEN, "FileNotFoundError", errno.ENOENT)  # pyright: ignore[reportAttributeAccessIssue]
 
 
 async def test_the_first_count_comes_at_once_and_waits_for_no_tick() -> None:

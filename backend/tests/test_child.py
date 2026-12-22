@@ -608,12 +608,37 @@ class _LeaderEntry:
         raise self.error
 
 
+def _never_asked(pid: int) -> None:
+    msg = f"the count asked the kernel about {pid}, and this test did not say what it answers"
+    raise AssertionError(msg)
+
+
+def _kernel_says_gone(pid: int) -> None:
+    del pid
+    raise OSError(errno.ESRCH, os.strerror(errno.ESRCH))
+
+
+def _kernel_says_there(pid: int) -> None:
+    del pid
+
+
 def _counted_by_the_product(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, read: _LeaderEntry, *, exit_code: int
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    read: _LeaderEntry,
+    *,
+    exit_code: int,
+    probe: Any = _never_asked,
 ) -> _WatchedStart:
-    """A fake child whose group is counted by the real group_size, through the reader of the test."""
+    """A fake child whose group is counted by the real group_size, through the reader of the test.
+
+    probe is what the kernel answers where the count asks it whether the
+    leader is there (quick 261222-q5o); the fake child has no process behind
+    its pid, so the machine must never be asked.
+    """
     # /proc is a Linux thing; the platform of the test machine must not decide the count.
     monkeypatch.setattr(groupwatch, "sys", types.SimpleNamespace(platform="linux"))
+    monkeypatch.setattr(groupwatch, "_probe", probe, raising=False)
     size = functools.partial(groupwatch.group_size, proc=tmp_path, read=read)
     fake = _WatchedStart(monkeypatch, size, exit_code=exit_code)
     read.end = fake.release
@@ -668,6 +693,45 @@ async def test_counter_control_a_child_whose_group_is_really_out_of_sight_is_a_f
     assert read.read_pids == [WATCH_PID], "the watch counted again after it had lost its sight"
     assert fake.killed == [WATCH_PID]
     assert fake.reaped == [WATCH_PID]
+
+
+async def test_a_child_whose_entry_is_missing_while_it_lives_is_ended_by_the_watcher(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No entry for a child the kernel knows: the watcher is blind, and a blind watcher ends the child.
+
+    Before quick 261222-q5o the missing entry alone was "gone", so the watch
+    counted 0 at every poll and the child ran unwatched to its end; here it
+    would end with 0 at the twentieth count, as a success nobody had watched.
+    """
+    read = _LeaderEntry(OSError(errno.ENOENT, os.strerror(errno.ENOENT)), ends_at=LATE_END)
+    fake = _counted_by_the_product(monkeypatch, tmp_path, read, exit_code=0, probe=_kernel_says_there)
+
+    with pytest.raises(child.ChildFailed) as failure:
+        await child.run_child(["a"], profile="detect", cwd=tmp_path)
+
+    assert (failure.value.exit_code, failure.value.signal) == (-9, 9)
+    assert read.read_pids == [WATCH_PID], "the watch counted again after it had lost its sight"
+    assert fake.killed == [WATCH_PID]
+    assert fake.reaped == [WATCH_PID]
+
+
+async def test_positive_control_a_child_that_ended_and_whose_entry_is_gone_keeps_its_success(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    # The other half, and the guard against the race of quick 261222-owa coming
+    # back: the entry is missing because the child was collected, the kernel
+    # says so too, and the run is the success it was.
+    read = _LeaderEntry(OSError(errno.ENOENT, os.strerror(errno.ENOENT)), ends_at=2)
+    fake = _counted_by_the_product(monkeypatch, tmp_path, read, exit_code=0, probe=_kernel_says_gone)
+
+    with caplog.at_level(logging.DEBUG):
+        await child.run_child(["a"], profile="precheck", cwd=tmp_path)
+
+    assert len(read.read_pids) >= 2
+    assert fake.killed == []
+    assert fake.reaped == [WATCH_PID]
+    assert [record.message for record in caplog.records] == []
 
 
 async def test_positive_control_a_short_child_under_the_limit_ends_with_success(
