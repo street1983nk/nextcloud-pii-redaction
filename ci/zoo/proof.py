@@ -13,6 +13,8 @@ channels, the slots and the building tool out of the entry it is handed.
     CHANNELS                the channels by name, as the table spells them
     images(blob, members)   the image objects of a file, without rendering a page
     revisions(blob)         how many %%EOF a file carries, byte wise
+    unpacked_pieces(blob)   the raw bytes and every stream that inflates, bounded; the one
+                            reader of the raw stream channel and of the revision channel
     raw_hit(blob, marker)   the search itself, with the second pass of pitfall 3
 
 No PDF library of its own and no renderer. The raw stream pass is a byte walk
@@ -118,6 +120,15 @@ MARK: Final = re.compile(rb"<[^>]*>")
 OBJECT: Final = re.compile(rb"(\d+)\s+0\s+obj\b")
 NUMBER: Final = re.compile(rb"/%s\s+(\d+)")
 EOF: Final = b"%%EOF"
+# The filter name the byte walk looks for in the dictionary of a stream, and how far back
+# from the word "stream" that dictionary may begin.
+DEFLATE: Final = b"/FlateDecode"
+DICTIONARY_LOOKBACK: Final = 4096
+# The number unpacked_pieces() gives the raw bytes of a piece, which are no stream.
+RAW_PIECE: Final = -1
+# What inflate_checked() says about a stream it did not read to its end.
+LIMIT_REACHED: Final = "limit"
+ENDS_EARLY: Final = "short"
 
 
 # -- what a probe answers ------------------------------------------------------------------
@@ -333,8 +344,14 @@ def odf_content_raw(spec: Mapping[str, Any], blob: bytes, markers: Mapping[str, 
 # -- the PDF byte walk ---------------------------------------------------------------------
 
 
-def streams(data: bytes) -> Iterator[tuple[int, bytes]]:
-    """Every stream payload of a PDF, in the order of the file, understanding nothing."""
+def stream_spans(data: bytes) -> Iterator[tuple[int, int, int, int]]:
+    """Every stream of a PDF as (number, keyword, begin, end), understanding nothing.
+
+    keyword is where the word "stream" stands, so a caller can look at the dictionary in
+    front of it. A stream that begins and never ends comes back with end -1, once and
+    last: the walk cannot go on behind it, and a caller that has to answer for the whole
+    piece needs to know that it could not.
+    """
     position = 0
     number = 0
     while True:
@@ -348,22 +365,89 @@ def streams(data: bytes) -> Iterator[tuple[int, bytes]]:
             begin += 1
         end = data.find(b"endstream", begin)
         if end < 0:
+            yield number, start, begin, -1
             return
-        yield number, data[begin:end]
+        yield number, start, begin, end
         number += 1
         position = end + len(b"endstream")
 
 
-def inflate(payload: bytes) -> bytes | None:
-    """A deflated stream, bounded; None when the bytes are not deflated at all."""
+def streams(data: bytes) -> Iterator[tuple[int, bytes]]:
+    """Every stream payload of a PDF, in the order of the file, understanding nothing."""
+    for number, _, begin, end in stream_spans(data):
+        if end >= 0:
+            yield number, data[begin:end]
+
+
+def inflate_checked(payload: bytes) -> tuple[bytes | None, str]:
+    """A deflated stream, bounded, and what was wrong with it.
+
+    (None, "") when the bytes are not deflated at all. Otherwise the unpacked bytes and
+    one of three words: "" for a stream that was read to its end, LIMIT_REACHED for one
+    that was cut at MAX_STREAM_BYTES, ENDS_EARLY for one whose data stops before the
+    packer said it would. The bytes are returned in every case; whether a cut or a short
+    stream is a reason to refuse belongs to the channel that asked.
+    """
     for window in (15, -15):
+        unpacker = zlib.decompressobj(window)
         try:
-            out = zlib.decompressobj(window).decompress(payload, MAX_STREAM_BYTES)
+            out = unpacker.decompress(payload, MAX_STREAM_BYTES)
         except zlib.error:
             continue
-        if out:
-            return out
-    return None
+        if not out:
+            continue
+        if unpacker.eof:
+            return out, ""
+        return out, LIMIT_REACHED if unpacker.unconsumed_tail else ENDS_EARLY
+    return None, ""
+
+
+def inflate(payload: bytes) -> bytes | None:
+    """A deflated stream, bounded; None when the bytes are not deflated at all."""
+    return inflate_checked(payload)[0]
+
+
+def says_deflate(data: bytes, keyword: int) -> bool:
+    """Whether the dictionary in front of a stream names the deflate filter.
+
+    Read from the bytes between the last "obj" and the word "stream", bounded and without
+    a parser. It decides one thing only: whether a stream that did not unpack is a stream
+    that should have (a refusal for the channel that needs it) or one that was never
+    deflated (an image, an uncompressed stream), which the raw bytes cover already.
+    """
+    head = data[max(0, keyword - DICTIONARY_LOOKBACK) : keyword]
+    return DEFLATE in head[max(0, head.rfind(b"obj")) :]
+
+
+def unpacked_pieces(data: bytes, problems: list[tuple[int, str]] | None = None) -> list[tuple[int, bytes]]:
+    """The raw bytes of a piece and every stream of it that inflates, each with its number.
+
+    The raw bytes come first and carry RAW_PIECE instead of a number.
+
+    This is the one reader both the raw stream channel and the revision channel search
+    through, so neither can unpack more weakly than the other: the same byte walk, the
+    same bound per stream. problems collects what the reader could not look into, by
+    stream number and never by content: a stream that names the deflate filter and does
+    not unpack to its end, one that was cut at the limit, and one that never ends inside
+    the piece. A caller that hands no list gets the pieces and nothing else, which is
+    what the raw stream channel has always done.
+    """
+    pieces: list[tuple[int, bytes]] = [(RAW_PIECE, data)]
+    for number, keyword, begin, end in stream_spans(data):
+        if end < 0:
+            if problems is not None:
+                problems.append((number, "begins and does not end"))
+            break
+        out, wrong = inflate_checked(data[begin:end])
+        if out is not None:
+            pieces.append((number, out))
+        if problems is None:
+            continue
+        if wrong == LIMIT_REACHED:
+            problems.append((number, f"is larger than the limit of {MAX_STREAM_BYTES} bytes"))
+        elif says_deflate(data, keyword) and (out is None or wrong == ENDS_EARLY):
+            problems.append((number, "says it is deflated and does not unpack to its end"))
+    return pieces
 
 
 def decrypted(blob: bytes) -> bytes | None:
@@ -394,12 +478,8 @@ def pdf_raw_stream(spec: Mapping[str, Any], blob: bytes, markers: Mapping[str, s
         else:
             data = plain
             finding.flags.add("decrypted")
-    pieces: list[tuple[str, bytes]] = [("raw", data)]
-    for number, payload in streams(data):
-        out = inflate(payload)
-        if out is not None:
-            pieces.append((f"stream {number}", out))
-    for place, piece in pieces:
+    for number, piece in unpacked_pieces(data):
+        place = "raw" if number == RAW_PIECE else f"stream {number}"
         for slot, value in markers.items():
             if slot in finding.where:
                 continue
@@ -611,7 +691,24 @@ def first_revision(blob: bytes) -> bytes:
 
 
 def pdf_revisions(spec: Mapping[str, Any], blob: bytes, markers: Mapping[str, str]) -> Finding:
-    """Count the %%EOF and rebuild the state up to the first one, without any parser."""
+    """Count the %%EOF and search the state up to the first one, or what was appended to it.
+
+    Still without any parser: the file is cut at its first %%EOF, byte wise, and the piece
+    that was asked for is searched raw and in every stream of it that inflates. The second
+    half is what the channel lacked until 22.12.2026. A tool that rewrites a document
+    deflates its streams while it does (measured: Acrobat, on the first signature), so an
+    old state that stands in front of an appended part is as a rule a packed one, and a
+    search over raw bytes alone reported such a file as carrying nothing.
+
+    The place says where in the revision the value stood. "first" and "second" alone are a
+    hit in the raw bytes, exactly as before; "first stream 3" is a hit in the unpacked
+    stream 3, counted over the whole file as the raw stream channel counts it. The first
+    word of a place is therefore always the revision.
+
+    A stream of the piece this channel could not look into is a refusal with its number,
+    never a quiet "nothing found": the verdict over a revision is only worth something
+    when all of the revision was read.
+    """
     finding = Finding()
     if revisions(blob) < 2:
         finding.refused.append("the file carries no second revision")
@@ -619,10 +716,18 @@ def pdf_revisions(spec: Mapping[str, Any], blob: bytes, markers: Mapping[str, st
     first = first_revision(blob)
     wanted = str(spec.get("revision", "first"))
     piece = first if wanted == "first" else blob[len(first) :]
-    for slot, value in markers.items():
-        hit, split = raw_hit(piece, value)
-        if hit:
-            _note(finding, slot, "pdf_revisions", wanted, split)
+    # The appended part counts its streams on from the ones in front of it.
+    offset = 0 if wanted == "first" else sum(1 for _ in streams(first))
+    problems: list[tuple[int, str]] = []
+    for number, part in unpacked_pieces(piece, problems):
+        where = wanted if number == RAW_PIECE else f"{wanted} stream {number + offset}"
+        for slot, value in markers.items():
+            if slot in finding.where:
+                continue
+            hit, split = raw_hit(part, value)
+            if hit:
+                _note(finding, slot, "pdf_revisions", where, split)
+    finding.refused.extend(f"the {wanted} revision: stream {number + offset} {what}" for number, what in problems)
     return finding
 
 

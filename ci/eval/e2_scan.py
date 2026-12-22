@@ -205,7 +205,10 @@ def _probe(blob: bytes, wanted: Mapping[str, str], *, fuzzy: bool) -> tuple[list
         finding = known[spec["kind"]](spec, blob, wanted)
         for print_, where in finding.where.items():
             channel, _, place = where.partition(":")
-            findings.append(Finding(print_, channel, place, place if channel == REVISIONS else None))
+            # The place of the revision channel begins with the revision and may go on with
+            # the stream the value stood in ("first stream 3"); the revision is its first word.
+            revision = place.split(" ", 1)[0] if channel == REVISIONS else None
+            findings.append(Finding(print_, channel, place, revision))
         refusals.extend(finding.refused)
     return findings, tuple(refusals)
 

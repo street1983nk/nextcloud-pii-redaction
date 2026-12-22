@@ -58,13 +58,17 @@ from tests.test_zoo_class_proof import (
     BITMAP_WORD,
     XML_HEAD,
     builder,
+    flate_object,
     glyph_pdf,
     image_pdf,
     incremental_pdf,
     leaky_zoo_asserts,
     overlay_pdf,
+    plain_object,
     plain_pdf,
     proof,
+    shown,
+    two_revisions,
     wrapped,
     zipped,
 )
@@ -172,6 +176,24 @@ def test_the_incrementally_saved_file_is_judged_a_leak_and_names_the_revision() 
     assert "pdf_revisions" in channels_of(verdict)
     assert places_of(verdict, "pdf_revisions") == ["first"]
     assert sorted({finding.revision for finding in verdict.findings if finding.revision}) == ["first"]
+
+
+def test_a_packed_first_revision_is_judged_a_leak_and_the_verdict_still_names_the_revision() -> None:
+    """Measured 22.12.2026 on the Acrobat file of P2, here on a byte image of the same shape.
+
+    The old state stands deflated in front of the appended part. The verdict has to name
+    pdf_revisions and the revision "first" exactly as it does for an unpacked one; that the
+    value was found inside a stream is said by the place and never by the revision.
+    """
+    value = marker("pdf_incremental", "old_revision")
+    blob = two_revisions(flate_object(1, shown(value)), plain_object(2, b"Endfassung"))
+
+    verdict = e2().scan(blob, [value], original=plain_pdf(f"Entwurf {value}"))
+    found = [finding for finding in verdict.findings if finding.channel == "pdf_revisions"]
+
+    assert verdict.leaks is True
+    assert places_of(verdict, "pdf_revisions") == ["first stream 0"]
+    assert sorted({finding.revision for finding in found}) == ["first"]
 
 
 def test_the_rewritten_file_of_the_same_build_is_clean_because_the_revision_is_gone() -> None:

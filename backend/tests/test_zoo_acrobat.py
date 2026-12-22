@@ -696,23 +696,27 @@ def test_every_channel_of_the_signature_class_finds_both_slots_when_asked_alone(
 
 
 def test_probe_hides_a_mute_channel_and_asking_it_alone_shows_it() -> None:
-    """The measurement that keeps P2 open, on a sentinel instead of on the file of P2.
+    """How a mute channel stayed unseen, on a sentinel and a channel that is mute for good reason.
 
     Measured 22.12.2026 on pdf_incremental.pdf of the signature round: the whole entry
     came back with the slot found, nothing missing and nothing refused, and the place was
     pdf_raw_stream, stream 3. Asked alone, pdf_revisions with revision first ran, refused
     nothing and found nothing, because Acrobat's first signature had compressed the first
-    revision and this channel searches raw bytes. The byte image below has that shape.
+    revision and the channel searched raw bytes only. That blindness is gone: the channel
+    unpacks the streams of its revision since, and on this image it now finds the sentinel
+    as first. The masking is a second matter and still stands, so it is shown here on a
+    channel that is mute rightly: the appended part of the image does not carry the value.
     """
     blob = packed_first_revision_blob()
     entry = {
         "tool": TOOL,
         "proof": [
-            {"kind": "pdf_revisions", "revision": "first", "slots": ["sentinel"]},
+            {"kind": "pdf_revisions", "revision": "second", "slots": ["sentinel"]},
             {"kind": "pdf_raw_stream", "slots": ["sentinel"]},
         ],
         "markers": {"sentinel": PACKED_ONLY},
     }
+    as_first = proof().pdf_revisions({"kind": "pdf_revisions", "revision": "first"}, blob, entry["markers"])
 
     whole = proof().probe(entry, blob)
     alone = proof().probe(one_channel(entry, entry["proof"][0]), blob)
@@ -728,6 +732,7 @@ def test_probe_hides_a_mute_channel_and_asking_it_alone_shows_it() -> None:
     assert sorted(alone.found) == []
     assert sorted(alone.missing) == ["sentinel"]
     assert alone.refused == (), "the channel ran and found nothing, it did not step aside"
+    assert as_first.where == {"sentinel": "pdf_revisions:first stream 0"}
 
 
 @pytest.mark.parametrize("revision", ["first", "second"])

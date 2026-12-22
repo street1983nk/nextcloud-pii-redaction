@@ -726,6 +726,159 @@ def test_pdf_revisions_finds_nothing_after_the_revision_was_written_away() -> No
     assert sorted(result.missing) == ["old_revision"]
 
 
+# -- pdf_revisions on a revision whose streams are packed ----------------------------------------
+#
+# Measured 22.12.2026 on the file of P2: Acrobat rewrites a document on its first signature and
+# deflates every content stream while it does. The old state then stands in front of the appended
+# part in full, and no raw byte of that revision carries the value any more. Until that day the
+# channel searched raw bytes only and came back with nothing, without a refusal. It unpacks the
+# streams of the revision it was asked for since, with the bounded reader of the raw stream
+# channel, and every case below was seen red once (before the change, or under a mutation of it).
+
+# A sentinel, no marker of the table, so it may stand here in the clear.
+REVISION_SENTINEL = "ZOOREVISIONPACKEDSENTINEL"
+
+
+def shown(value: str) -> bytes:
+    """A content stream body that shows the value four times, so the packer really packs it."""
+    return b"BT " + b" ".join(b"(" + value.encode() + b") Tj" for _ in range(4)) + b" ET"
+
+
+def flate_object(number: int, body: bytes, *, payload: bytes | None = None) -> bytes:
+    """One object with a deflated stream; payload overrides the packed bytes for a damaged one."""
+    packed = zlib.compress(body) if payload is None else payload
+    head = f"{number} 0 obj\n<< /Length {len(packed)} /Filter /FlateDecode >>\nstream\n".encode()
+    return head + packed + b"\nendstream\nendobj\n"
+
+
+def plain_object(number: int, body: bytes) -> bytes:
+    return f"{number} 0 obj\n<< /Note (".encode() + body + b") >>\nendobj\n"
+
+
+def two_revisions(first: bytes, second: bytes) -> bytes:
+    """A byte image with two %%EOF: what stands in front of the first one is the old state."""
+    head = b"%PDF-1.7\n" + first + b"startxref\n0\n%%EOF\n"
+    return head + second + b"trailer\n<< /Prev 0 >>\nstartxref\n9\n%%EOF\n"
+
+
+def asked(blob: bytes, revision: str) -> Any:
+    """The channel alone, on one revision, with the sentinel as its only slot."""
+    spec = {"kind": "pdf_revisions", "revision": revision, "slots": ["sentinel"]}
+    return proof().pdf_revisions(spec, blob, {"sentinel": REVISION_SENTINEL})
+
+
+def test_pdf_revisions_finds_a_value_that_stands_packed_in_the_first_revision_only() -> None:
+    """The shape of P2: the old state is all there, and only an unpacked stream carries it."""
+    blob = two_revisions(flate_object(1, shown(REVISION_SENTINEL)), plain_object(2, b"Endfassung"))
+
+    first = asked(blob, "first")
+    second = asked(blob, "second")
+
+    # The premise of the image: no raw byte of it carries the sentinel.
+    assert REVISION_SENTINEL.encode() not in blob
+    assert first.where == {"sentinel": "pdf_revisions:first stream 0"}
+    assert first.refused == []
+    assert second.where == {}, "the appended part does not carry the value"
+    assert second.refused == []
+
+
+@pytest.mark.parametrize("packed", [False, True], ids=["raw", "packed"])
+def test_pdf_revisions_never_reports_a_value_of_the_appended_part_as_first(packed: bool) -> None:
+    """The other direction: what was only ever appended is no old state, raw or packed."""
+    appended = flate_object(2, shown(REVISION_SENTINEL)) if packed else plain_object(2, REVISION_SENTINEL.encode())
+    blob = two_revisions(flate_object(1, shown("Entwurf ohne Wert")), appended)
+
+    first = asked(blob, "first")
+    second = asked(blob, "second")
+
+    assert first.where == {}
+    assert first.refused == []
+    # The stream is counted over the whole file, as the raw stream channel counts it.
+    assert second.where == {"sentinel": "pdf_revisions:second stream 1" if packed else "pdf_revisions:second"}
+    assert second.refused == []
+
+
+def test_pdf_revisions_keeps_the_plain_place_for_a_value_it_finds_in_raw_bytes() -> None:
+    """A raw hit is named exactly as before, so nobody who reads "first" has to learn a new word."""
+    blob = two_revisions(plain_object(1, REVISION_SENTINEL.encode()), plain_object(2, b"Endfassung"))
+
+    first = asked(blob, "first")
+
+    assert first.where == {"sentinel": "pdf_revisions:first"}
+
+
+def test_pdf_revisions_still_steps_aside_on_a_file_with_one_revision_even_when_it_is_packed() -> None:
+    blob = b"%PDF-1.7\n" + flate_object(1, shown(REVISION_SENTINEL)) + b"startxref\n0\n%%EOF\n"
+
+    result = asked(blob, "first")
+
+    assert proof().revisions(blob) == 1
+    assert result.where == {}
+    assert [one for one in result.refused if "second revision" in one] != []
+
+
+@pytest.mark.parametrize("damage", ["cut", "garbled", "open"])
+def test_pdf_revisions_refuses_a_stream_it_cannot_unpack_instead_of_finding_nothing(damage: str) -> None:
+    """Could not look is never the same answer as nothing there (the rule of the OCR channel)."""
+    whole = zlib.compress(shown(REVISION_SENTINEL))
+    if damage == "cut":
+        broken = flate_object(1, b"", payload=whole[: len(whole) // 2])
+    elif damage == "garbled":
+        broken = flate_object(1, b"", payload=b"\x00\x01\x02\x03 this was never deflated \xff\xfe")
+    else:
+        # The stream begins and the revision ends before it does.
+        broken = flate_object(1, shown(REVISION_SENTINEL)).replace(b"\nendstream\nendobj\n", b"\n")
+    blob = two_revisions(broken, plain_object(2, b"Endfassung"))
+
+    result = asked(blob, "first")
+    # Positive control: the same image with the stream left whole is read without a refusal.
+    sound = asked(two_revisions(flate_object(1, shown(REVISION_SENTINEL)), plain_object(2, b"Endfassung")), "first")
+
+    assert result.where == {}
+    assert [one for one in result.refused if "first revision" in one and "stream 0" in one] != []
+    assert sound.where == {"sentinel": "pdf_revisions:first stream 0"}
+    assert sound.refused == []
+
+
+def test_pdf_revisions_refuses_a_stream_that_grows_past_the_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The limit is the one of the raw stream channel, and reaching it is said aloud here."""
+    module = proof()
+    filler = b"% " + b"x" * 4096 + b"\n"
+    blob = two_revisions(flate_object(1, filler + shown(REVISION_SENTINEL)), plain_object(2, b"Endfassung"))
+    within = asked(blob, "first")
+    monkeypatch.setattr(module, "MAX_STREAM_BYTES", 1024)
+
+    result = asked(blob, "first")
+
+    assert within.where == {"sentinel": "pdf_revisions:first stream 0"}
+    assert within.refused == []
+    assert result.where == {}, "the value stands behind the limit"
+    assert [one for one in result.refused if "limit" in one and "stream 0" in one] != []
+
+
+def test_the_raw_stream_channel_and_the_revision_channel_unpack_with_one_reader() -> None:
+    """No second, weaker unpacking routine: both channels get their pieces from the same function."""
+    source = PROOF.read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    called = {
+        node.name: sorted(
+            {
+                str(getattr(call.func, "id", getattr(call.func, "attr", "")))
+                for call in ast.walk(node)
+                if isinstance(call, ast.Call)
+            }
+        )
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name in ("pdf_raw_stream", "pdf_revisions")
+    }
+    own = ("inflate", "inflate_checked", "decompress", "decompressobj", "stream_spans")
+
+    assert sorted(called) == ["pdf_raw_stream", "pdf_revisions"]
+    for name, calls in called.items():
+        assert "unpacked_pieces" in calls, f"{name} does not read its pieces through the shared reader"
+        assert [one for one in calls if one in own] == [], f"{name} unpacks on its own"
+
+
 # -- embedded_image_ocr ------------------------------------------------------------------------
 
 
