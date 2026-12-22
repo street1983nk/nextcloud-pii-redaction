@@ -32,6 +32,7 @@ from pii_redaction_backend import logs
 from pii_redaction_backend.sandbox import groupwatch
 from pii_redaction_backend.workers import child
 from tests import conftest
+from tests import test_container_groupwatch as gw_container
 from tests.test_container_groupwatch import WatchLog
 
 LEADER = 100
@@ -42,6 +43,8 @@ FOREIGN = {200: 200, 201: 200, 202: 202, 203: 1, 204: 1}
 TAIL = 2
 # How many counts the positive control waits for: one at once and two ticks.
 COUNTS_WANTED = 3
+# How long a watch that has to answer at its first count may take before the test is red.
+ANSWER_S = 10.0
 
 
 def _platform(name: str) -> types.SimpleNamespace:
@@ -323,7 +326,11 @@ async def test_the_line_of_a_loss_of_sight_names_the_place_and_the_error(
         return groupwatch.group_size(pgid, limit=limit, proc=proc, read=read)
 
     with caplog.at_level(logging.DEBUG):
-        word = await groupwatch.watch(LEADER, profile="soffice", limit=64, size=size, kill=kill)
+        # A watch that takes this error for "gone" counts on for ever; the limit turns
+        # that into a red test at once (measured with PermissionError in LEADER_GONE).
+        word = await asyncio.wait_for(
+            groupwatch.watch(LEADER, profile="soffice", limit=64, size=size, kill=kill), timeout=ANSWER_S
+        )
 
     assert (word, killed) == (groupwatch.NOT_OBSERVABLE, [LEADER])
     (record,) = caplog.records
@@ -355,7 +362,9 @@ async def test_a_lost_listing_is_named_as_the_listing_in_the_line(
         )
 
     with caplog.at_level(logging.DEBUG):
-        word = await groupwatch.watch(LEADER, profile="render", limit=64, size=size, kill=kill)
+        word = await asyncio.wait_for(
+            groupwatch.watch(LEADER, profile="render", limit=64, size=size, kill=kill), timeout=ANSWER_S
+        )
 
     assert (word, killed) == (groupwatch.NOT_OBSERVABLE, [LEADER])
     (record,) = caplog.records
@@ -728,3 +737,101 @@ def test_positive_control_a_test_without_a_line_of_the_watcher_gets_no_section()
         hook.send(None)
 
     assert item.sections == []
+
+
+# -- the tally of the exit measurements (quick 261222-owa), guarded where it runs everywhere
+
+
+def _race_on(root: Path, fails: Mapping[str, type[OSError] | OSError] | None = None) -> gw_container.ExitRace:
+    root.mkdir(exist_ok=True)
+    proc = _tree(root, {**GROUP, **FOREIGN})
+    return gw_container.ExitRace(proc=proc, read=_reader([], fails=fails))
+
+
+def test_the_tally_notes_the_answer_of_the_leader_and_not_the_reads_of_the_listing(tmp_path: Path) -> None:
+    # One count reads the leader first and then every entry of the listing, the
+    # leader among them; only the first read is the one whose error decides.
+    race = _race_on(tmp_path)
+
+    assert race.size(LEADER, limit=64) == len(GROUP)
+    assert race.size(LEADER, limit=64) == len(GROUP)
+
+    assert dict(race.leader) == {gw_container.READ_OK: 2}
+    assert dict(race.answers) == {gw_container.LIVE: 2}
+    assert race.lost == []
+
+
+def test_the_tally_tells_the_two_ways_of_gone_apart_and_calls_neither_a_loss(tmp_path: Path) -> None:
+    opened_late = _race_on(tmp_path / "a", {str(LEADER): _os_error(errno.ENOENT)})
+    read_late = _race_on(tmp_path / "b", {str(LEADER): _os_error(errno.ESRCH)})
+
+    assert opened_late.size(LEADER, limit=64) == 0
+    assert read_late.size(LEADER, limit=64) == 0
+
+    assert (opened_late.fields()["enoent"], opened_late.fields()["esrch"]) == (1, 0)
+    assert (read_late.fields()["enoent"], read_late.fields()["esrch"]) == (0, 1)
+    for race in (opened_late, read_late):
+        assert dict(race.answers) == {gw_container.GONE: 1}
+        assert race.lost == []
+        assert race.fields()["other"] == gw_container.DASH
+    # The words the container measurement asserts on are the ones the errors really spell.
+    assert gw_container.error_word(_os_error(errno.ESRCH)) == gw_container.READ_AFTER_COLLECT
+    assert gw_container.error_word(_os_error(errno.ENOENT)) == gw_container.OPEN_AFTER_COLLECT
+    assert gw_container.error_word(OSError("no number")) == "OSError/-"
+
+
+def test_the_tally_names_a_loss_of_sight_and_the_judge_calls_it_the_finding(tmp_path: Path) -> None:
+    race = _race_on(tmp_path, {str(LEADER): _denied()})
+    race.size(LEADER, limit=64)
+    # A second tally that saw both a living and a gone leader, so only the loss is left to say.
+    for answer in (gw_container.LIVE, gw_container.GONE):
+        race.answers[answer] += 1
+
+    word = f"lost/leader/PermissionError/{errno.EACCES}"
+    assert race.lost == [word]
+    assert race.fields()["lost"] == f"{word}x1"
+    assert race.fields()["other"] == f"PermissionError/{errno.EACCES}x1"
+    assert NAME_IN_ERROR not in str(race.fields())
+    assert gw_container.exit_race_problems(race, children=50, floor=20) == [
+        f"a child that ended was taken for a loss of sight: {word}"
+    ]
+
+
+def test_an_entry_that_fails_in_the_listing_is_not_noted_as_the_leader(tmp_path: Path) -> None:
+    race = _race_on(tmp_path, {"102": FileNotFoundError})
+
+    assert race.size(LEADER, limit=64) == len(GROUP) - 1
+    assert dict(race.leader) == {gw_container.READ_OK: 1}
+
+
+def test_the_judge_of_the_exit_measurements_refuses_a_run_that_measured_nothing(tmp_path: Path) -> None:
+    quiet = _race_on(tmp_path)
+
+    assert gw_container.exit_race_problems(quiet, children=3, floor=20) == [
+        "only 3 children ran, under the floor of 20",
+        "no count saw a living leader",
+        "no count saw a leader that was gone",
+    ]
+    quiet.answers[gw_container.LIVE] += 1
+    assert gw_container.exit_race_problems(quiet, children=20, floor=20) == ["no count saw a leader that was gone"]
+    # Through run_child the last one is not asked for, and only that one is dropped.
+    assert gw_container.exit_race_problems(quiet, children=20, floor=20, needs_gone=False) == []
+    assert gw_container.exit_race_problems(quiet, children=19, floor=20, needs_gone=False) == [
+        "only 19 children ran, under the floor of 20"
+    ]
+    quiet.answers[gw_container.GONE] += 1
+    assert gw_container.exit_race_problems(quiet, children=20, floor=20) == []
+
+
+def test_the_state_of_a_stat_line_is_read_behind_the_command() -> None:
+    assert gw_container._state(_stat(101, 100).encode("ascii")) == "S"
+    assert gw_container._state(b"7 ((we ird) Z) Z 1 7 7 0 -1\n") == "Z"
+
+
+def test_a_loss_of_sight_is_one_token_in_a_measure_line() -> None:
+    named = groupwatch.SightLost(groupwatch.AT_LISTING, "FileNotFoundError", errno.ENOENT)
+    unnamed = groupwatch.SightLost(groupwatch.AT_LEADER, "OSError", None)
+
+    assert gw_container.lost_word(named) == "lost/listing/FileNotFoundError/2"
+    assert gw_container.lost_word(unnamed) == "lost/leader/OSError/-"
+    assert " " not in gw_container.lost_word(named)

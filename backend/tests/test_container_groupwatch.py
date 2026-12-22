@@ -63,6 +63,34 @@ Lines in the job log:
         after_watcher=<n|->
     AR-MEASURE ar=L-02-01 key=l_02_01_count_cost group=<n> small_ms=<ms> flood_group=<n>
         flood_ms=<ms> calls=<n> poll_s=<s> share=<percent>
+
+Since quick 261222-owa three more, on a child that ends on its own. Three red
+runs of this stage (50503541045, 50609170253, 51004526138) carried the line
+"child group not observable" for a child that had ended with 0: the count took
+ESRCH at the entry of a collected leader for a loss of sight.
+
+(f) l_02_01_exit_kernel: what the kernel of this runner really answers, on a
+    child whose end the test holds in its hand: the entry of a living leader,
+    of a zombie, the read of an entry that was opened before the leader was
+    collected (ESRCH) and the open after it (ENOENT), and that the count of
+    the product takes both for 0. Deterministic, no luck involved.
+(g) l_02_01_exit_race: short children one after the other while a thread counts
+    the group of the one that runs, with the count of the product and without
+    a pause. Expected: never a loss of sight; the line says how often the
+    entry of the leader answered ENOENT and how often ESRCH.
+(h) l_02_01_exit_product: the same through run_child, with the real watch
+    counting without a pause. Expected: every child a success, no answer of
+    the watch, no line.
+
+    AR-MEASURE ar=L-02-01 key=l_02_01_exit_kernel kernel=<release> live=<state> count_live=<n>
+        zombie=<state> count_zombie=<n> exit=<n> read_after_collect=<class/errno>
+        open_after_collect=<class/errno> count_after=<n> race_read=<class/errno> count_race=<n>
+    AR-MEASURE ar=L-02-01 key=l_02_01_exit_race children=<n> exit_codes=<codes> counts=<n>
+        live=<n> gone=<n> lost=<words|-> leader_ok=<n> enoent=<n> esrch=<n> other=<words|->
+        ms=<n> budget_s=<s> most=<n>
+    AR-MEASURE ar=L-02-01 key=l_02_01_exit_product profile=<p> children=<n> failures=<words|->
+        watch=<word|-> log=<n> counts=<n> live=<n> gone=<n> lost=<words|-> leader_ok=<n>
+        enoent=<n> esrch=<n> other=<words|-> zombies=<n> ms=<n> budget_s=<s> most=<n>
 """
 
 import asyncio
@@ -71,9 +99,11 @@ import json
 import logging
 import os
 import shutil
+import subprocess
 import sys
 import threading
 import time
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -853,12 +883,401 @@ async def test_l_02_01_one_count_costs_little_in_a_small_group_and_in_a_flood(
     assert zombies == [], line
 
 
+# -- a child that ends on its own is never a loss of sight (quick 261222-owa) -------------
+
+# The budgets: a few seconds for the three measurements together, whatever the runner.
+# Each loop ends at its time or at its number of children, whichever comes first, and
+# each has a floor under which it has measured too little to say anything.
+EXIT_RACE_S: Final = 2.0
+EXIT_RACE_CHILDREN: Final = 400
+EXIT_RACE_FLOOR: Final = 20
+EXIT_PRODUCT_S: Final = 3.0
+EXIT_PRODUCT_CHILDREN: Final = 24
+EXIT_PRODUCT_FLOOR: Final = 3
+# /bin/true in the jail of this profile is what _probe_work already runs for it
+# (work=probe in l_02_01_group_peak_index_ocr, run 51004526138).
+EXIT_PROFILE: Final = "index_ocr"
+# The wait for one child of our own to end; a guard, not a measurement.
+EXIT_WAIT_S: Final = 10.0
+# How a count that kept its sight is named in the tally, and a read that answered.
+LIVE: Final = "live"
+GONE: Final = "gone"
+READ_OK: Final = "ok"
+# The two answers of the kernel for a leader that is gone, as error_word() spells them:
+# the read of an entry opened before the leader was collected, and the open after it.
+READ_AFTER_COLLECT: Final = "ProcessLookupError/3"
+OPEN_AFTER_COLLECT: Final = "FileNotFoundError/2"
+
+
+def error_word(error: OSError) -> str:
+    """One token for an error: <class>/<errno or ->. Never its text, which names a path."""
+    return f"{type(error).__name__}/{DASH if error.errno is None else error.errno}"
+
+
+class ExitRace:
+    """The counts of the product on children that end, and what the entry of the leader answered to each.
+
+    size() is the count of the product (groupwatch.group_size) with one thing
+    added: its reader notes how the first read of every count ended. That is
+    the read of the entry of the group leader, the only one whose error
+    decides the answer; the reads of the listing behind it are not noted. The
+    answers are sorted into live (a number above 0), gone (0) and the word of
+    every loss of sight. The tally is kept per count and under a lock, because
+    a count of a watch that was cancelled may still run while the next begins.
+    """
+
+    def __init__(self, proc: Path = groupwatch.PROC, read: Callable[[Path], str] = groupwatch._read_text) -> None:
+        self.proc = proc
+        self._read = read
+        self._lock = threading.Lock()
+        self.answers: Counter[str] = Counter()
+        self.leader: Counter[str] = Counter()
+
+    def _note(self, tally: Counter[str], word: str) -> None:
+        with self._lock:
+            tally[word] += 1
+
+    def size(self, pgid: int, *, limit: int) -> int | groupwatch.SightLost:
+        first = [True]
+
+        def read(path: Path) -> str:
+            mine, first[0] = first[0], False
+            try:
+                text = self._read(path)
+            except OSError as error:
+                if mine:
+                    self._note(self.leader, error_word(error))
+                raise
+            if mine:
+                self._note(self.leader, READ_OK)
+            return text
+
+        counted = groupwatch.group_size(pgid, limit=limit, proc=self.proc, read=read)
+        if isinstance(counted, groupwatch.SightLost):
+            self._note(self.answers, lost_word(counted))
+        else:
+            self._note(self.answers, LIVE if counted else GONE)
+        return counted
+
+    @property
+    def lost(self) -> list[str]:
+        """The word of every loss of sight among the answers; empty where the count never lost it."""
+        return sorted(word for word in self.answers if word not in {LIVE, GONE})
+
+    def fields(self) -> dict[str, object]:
+        """The tally as fields of a measure line."""
+        named = {READ_OK, OPEN_AFTER_COLLECT, READ_AFTER_COLLECT}
+        other = sorted(f"{word}x{number}" for word, number in self.leader.items() if word not in named)
+        return {
+            "counts": sum(self.answers.values()),
+            "live": self.answers[LIVE],
+            "gone": self.answers[GONE],
+            "lost": ",".join(f"{word}x{self.answers[word]}" for word in self.lost) or DASH,
+            "leader_ok": self.leader[READ_OK],
+            "enoent": self.leader[OPEN_AFTER_COLLECT],
+            "esrch": self.leader[READ_AFTER_COLLECT],
+            "other": ",".join(other) or DASH,
+        }
+
+
+def exit_race_problems(race: ExitRace, children: int, floor: int, *, needs_gone: bool = True) -> list[str]:
+    """Why a measurement on ending children shows the defect or proves nothing; empty where it holds.
+
+    The first line is the finding itself. The other three keep a quiet run
+    from passing for a good one: too few children, a counter that never saw a
+    living leader (it ran beside the children), or one that never saw the end.
+    The last one is left out with needs_gone=False, for the measurement through
+    run_child: there the watch is cancelled as soon as the child is collected,
+    so whether one more count sees the leader gone is up to the event loop.
+    """
+    problems = []
+    if race.lost:
+        problems.append(f"a child that ended was taken for a loss of sight: {','.join(race.lost)}")
+    if children < floor:
+        problems.append(f"only {children} children ran, under the floor of {floor}")
+    if not race.answers[LIVE]:
+        problems.append("no count saw a living leader")
+    if needs_gone and not race.answers[GONE]:
+        problems.append("no count saw a leader that was gone")
+    return problems
+
+
+def _held_child() -> subprocess.Popen[bytes]:
+    """A child of our own that leads its group and lives until its stdin is closed; then it ends with 0."""
+    cat = shutil.which("cat")
+    assert cat is not None, "no cat in the image"
+    return subprocess.Popen(  # noqa: S603 - a fixed tool without an argument
+        [cat],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+
+
+def _let_end(held: subprocess.Popen[bytes]) -> None:
+    """End of input: cat ends on its own, with 0."""
+    assert held.stdin is not None
+    held.stdin.close()
+
+
+def _put_away(held: subprocess.Popen[bytes]) -> None:
+    """Whatever happened before: this child of ours is gone and collected afterwards."""
+    if held.poll() is None:
+        held.kill()
+        held.wait(timeout=EXIT_WAIT_S)
+
+
+def _state(stat: bytes) -> str:
+    """The state letter of a stat line: the first field behind the command."""
+    return stat.decode("ascii", "replace").rpartition(")")[2].split()[0]
+
+
+def test_l_02_01_the_kernel_says_gone_in_two_ways_and_the_count_takes_both_for_zero(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The answers of this kernel for a leader that ends, and the count of the product on each of them.
+
+    The fix of quick 261222-owa rests on a reading of fs/proc/base.c: the read
+    of an entry that was opened before its task was collected answers ESRCH,
+    the open after it ENOENT, and a zombie answers like a living process. Here
+    the kernel of the runner says so itself, on a child whose end is in the
+    hand of the test (cat, which ends when its input does), so nothing depends
+    on a race being hit. The last step puts the same order of events into the
+    count of the product: its reader opens the entry of the leader, the child
+    ends and is collected, and only then comes the read. On the code before
+    the fix that count answered a loss of sight.
+    """
+    if sys.platform == "win32":
+        pytest.fail("this measurement needs the Linux kernel")
+    limit = groupwatch.GROUP_LIMIT
+    held = _held_child()
+    stat = groupwatch.PROC / str(held.pid) / "stat"
+    early = os.open(stat, os.O_RDONLY)
+    try:
+        live = _state(stat.read_bytes())
+        count_live = groupwatch.group_size(held.pid, limit=limit)
+        _let_end(held)
+        # Ended and not collected: WNOWAIT leaves the zombie where it is.
+        os.waitid(os.P_PID, held.pid, os.WEXITED | os.WNOWAIT)
+        zombie = _state(stat.read_bytes())
+        count_zombie = groupwatch.group_size(held.pid, limit=limit)
+        code = held.wait(timeout=EXIT_WAIT_S)
+        # Opened while the leader lived, never read so far, read after it was collected.
+        try:
+            read_after = _state(os.read(early, 4096))
+        except OSError as error:
+            read_after = error_word(error)
+    finally:
+        os.close(early)
+        _put_away(held)
+    try:
+        os.close(os.open(stat, os.O_RDONLY))
+        open_after = "opened"
+    except OSError as error:
+        open_after = error_word(error)
+    count_after = groupwatch.group_size(held.pid, limit=limit)
+
+    second = _held_child()
+    straddled: list[str] = []
+
+    def straddling(path: Path) -> str:
+        """The reader of the product; for the leader, once, the child is collected between open and read."""
+        if straddled or path.parent.name != str(second.pid):
+            return groupwatch._read_text(path)
+        descriptor = os.open(path, os.O_RDONLY)
+        try:
+            _let_end(second)
+            second.wait(timeout=EXIT_WAIT_S)
+            try:
+                text = os.read(descriptor, 4096).decode("ascii", "replace")
+            except OSError as error:
+                straddled.append(error_word(error))
+                raise
+            straddled.append("read")
+            return text
+        finally:
+            os.close(descriptor)
+
+    try:
+        counted = groupwatch.group_size(second.pid, limit=limit, read=straddling)
+    finally:
+        _put_away(second)
+    count_race = lost_word(counted) if isinstance(counted, groupwatch.SightLost) else counted
+
+    fields: dict[str, object] = {
+        "key": "l_02_01_exit_kernel",
+        "kernel": os.uname().release,
+        "live": live,
+        "count_live": count_live if isinstance(count_live, int) else lost_word(count_live),
+        "zombie": zombie,
+        "count_zombie": count_zombie if isinstance(count_zombie, int) else lost_word(count_zombie),
+        "exit": code,
+        "read_after_collect": read_after,
+        "open_after_collect": open_after,
+        "count_after": count_after if isinstance(count_after, int) else lost_word(count_after),
+        "race_read": ",".join(straddled) or DASH,
+        "count_race": count_race,
+    }
+    line = measure_line(MEASURE, fields)
+    _say(capsys, line)
+    record_measurement("l_02_01_exit_kernel", fields)
+
+    # Positive control: the child was really there, alone in its group, and ended on its own.
+    assert live in {"S", "R"}, line
+    assert count_live == 1, line
+    assert code == 0, line
+    # A leader that has ended and is not collected answers, and is counted like a living one.
+    assert zombie == "Z", line
+    assert count_zombie == 1, line
+    # The two answers of the kernel for a leader that is gone, each at its own call.
+    assert read_after == READ_AFTER_COLLECT, line
+    assert open_after == OPEN_AFTER_COLLECT, line
+    assert count_after == 0, line
+    # And the order of events of the three red runs, through the count of the product:
+    # the reader really met ESRCH, and the answer is the honest 0.
+    assert straddled == [READ_AFTER_COLLECT], line
+    assert count_race == 0, line
+
+
+def test_l_02_01_a_child_that_ends_is_never_a_loss_of_sight_for_the_count(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Many short children, and the count of the product without a pause on the one that runs.
+
+    The measurement above is certain and narrow. This one is wide: every child
+    here ends at a moment nobody picked, while a thread counts its group as
+    fast as it can, so the collection of the child falls before, into and
+    behind the reads of the count. Whatever the entry of the leader answers
+    then, the count must never call it a loss of sight. How often it answered
+    ENOENT and how often ESRCH stands in the line; esrch=0 would only say that
+    this run did not hit the window, which is why nothing is asserted on it.
+    """
+    true = shutil.which("true")
+    assert true is not None, "no /bin/true in the image"
+    race = ExitRace()
+    watched = [0]
+    stop = threading.Event()
+
+    def counting() -> None:
+        while not stop.is_set():
+            pgid = watched[0]
+            if pgid:
+                race.size(pgid, limit=groupwatch.GROUP_LIMIT)
+
+    thread = threading.Thread(target=counting, daemon=True)
+    codes: Counter[int] = Counter()
+    started = time.monotonic()
+    thread.start()
+    try:
+        while sum(codes.values()) < EXIT_RACE_CHILDREN and time.monotonic() - started < EXIT_RACE_S:
+            short = subprocess.Popen(  # noqa: S603 - a fixed tool without an argument
+                [true],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            watched[0] = short.pid
+            codes[short.wait(timeout=EXIT_WAIT_S)] += 1
+    finally:
+        stop.set()
+        thread.join(timeout=EXIT_WAIT_S)
+    ms = round((time.monotonic() - started) * 1000)
+    children = sum(codes.values())
+    fields: dict[str, object] = {
+        "key": "l_02_01_exit_race",
+        "children": children,
+        "exit_codes": ",".join(f"{code}x{number}" for code, number in sorted(codes.items())) or DASH,
+        **race.fields(),
+        "ms": ms,
+        "budget_s": EXIT_RACE_S,
+        "most": EXIT_RACE_CHILDREN,
+    }
+    line = measure_line(MEASURE, fields)
+    _say(capsys, line)
+    record_measurement("l_02_01_exit_race", fields)
+
+    assert not thread.is_alive(), line
+    # Every child ended on its own, with 0: that is the case the count must not misread.
+    assert set(codes) == {0}, line
+    assert exit_race_problems(race, children, EXIT_RACE_FLOOR) == [], line
+
+
+async def test_l_02_01_a_child_that_ends_under_a_watch_without_a_pause_is_a_success(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The same through run_child: the real watch, counting without a pause, on children that end with 0.
+
+    This is the way the three red runs went: a child ended on its own, the
+    watch answered not_observable, and run_child raised ChildFailed(-9) for a
+    child with exit code 0. The watch of the product counts every 250 ms; here
+    it counts again as soon as a count is back, so the end of every child
+    falls into far more counts than in the product. Nothing else is changed:
+    the count is the count of the product, the kill is the real one.
+    """
+    assert become_subreaper()
+    race = ExitRace()
+    answers: list[str] = []
+
+    async def watch(pgid: int, *, profile: str, **passed: Any) -> str | None:
+        word = await _REAL_WATCH(pgid, profile=profile, poll_s=0.0, size=race.size, **passed)
+        if word is not None:
+            answers.append(word)
+        return word
+
+    monkeypatch.setattr(child.groupwatch, "watch", watch)
+    failures: list[str] = []
+    children = 0
+    started = time.monotonic()
+    with caplog.at_level(logging.DEBUG):
+        while children < EXIT_PRODUCT_CHILDREN and time.monotonic() - started < EXIT_PRODUCT_S:
+            try:
+                await _probe_work(EXIT_PROFILE, tmp_path)
+            except child.ChildFailed as error:
+                failures.append(f"ChildFailed/{error.exit_code}")
+            except child.ChildTimeout:
+                failures.append("ChildTimeout")
+            children += 1
+    ms = round((time.monotonic() - started) * 1000)
+    watch_lines = [record for record in caplog.records if record.name == groupwatch.LOGGER.name]
+    zombies = await asyncio.to_thread(settled_zombies)
+    fields: dict[str, object] = {
+        "key": "l_02_01_exit_product",
+        "profile": EXIT_PROFILE,
+        "children": children,
+        "failures": ",".join(failures) or DASH,
+        "watch": ",".join(answers) or DASH,
+        "log": len(watch_lines),
+        **race.fields(),
+        "zombies": len(zombies),
+        "ms": ms,
+        "budget_s": EXIT_PRODUCT_S,
+        "most": EXIT_PRODUCT_CHILDREN,
+    }
+    line = measure_line(MEASURE, fields)
+    _say(capsys, line)
+    record_measurement("l_02_01_exit_product", fields)
+
+    assert failures == [], line
+    assert answers == [], line
+    assert watch_lines == [], line
+    assert exit_race_problems(race, children, EXIT_PRODUCT_FLOOR, needs_gone=False) == [], line
+    assert zombies == [], line
+
+
 def test_l_02_01_the_module_writes_every_key_the_plan_asks_for() -> None:
     """A gate on the measurement file itself: every key of the plan is in it after the run."""
     out = Path(__file__).resolve().parent / "out" / "measurements.json"
     wanted = {
         "l_02_01_count_cost",
         "l_02_01_count_cross",
+        "l_02_01_exit_kernel",
+        "l_02_01_exit_product",
+        "l_02_01_exit_race",
         "l_02_01_flood_watch_detect",
         "l_02_01_flood_watch_soffice",
         "l_02_01_product_watch",
