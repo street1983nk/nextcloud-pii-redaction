@@ -80,3 +80,17 @@ der Bildkanal verweigert zweimal je Dokument). Das Urteil "leckt" steht in beide
 Faellen fuer alle elf Dokumente, der Lauf wird also nicht rot, und der Bericht
 nennt den Zustand als `ocr_engine` neben der Zahl der Verweigerungen. Zu tun
 waere eine Pfad-Ergaenzung auf dem Rechner, keine Aenderung im Baum.
+
+## Fortschritt wird aus der Dateiexistenz abgeleitet, nicht aus dem Status (22.12.2026)
+
+`gsd-tools roadmap update-plan-progress` entscheidet laut eigener Beschreibung "from disk
+(PLAN vs SUMMARY counts)". Ein Plan gilt damit als fertig, sobald eine SUMMARY existiert; das
+Feld `status` in deren Frontmatter liest der Helfer nicht. Dadurch standen 04-13 (`status:
+partial`) und 04-15 (`status: blocked`) auf `[x]`, obwohl beide auf Acrobat warten. Am 22.12.
+von Hand auf `[ ]` zurueckgesetzt und mit dem Grund in der Zeile versehen.
+
+Der Code gehoert zu @opengsd/gsd-core, wird also nicht gepatcht. Gegenmassnahme bis auf
+Weiteres: bei einem angehaltenen oder nur teilweise erledigten Plan den Fortschritts-Helfer gar
+nicht erst aufrufen, und nach jedem Lauf die Plan-Zeilen gegen das Frontmatter der SUMMARY
+pruefen. Das ist dasselbe Muster wie bei den Waechtern der Blindflecken-Analyse: geprueft wird,
+ob etwas da ist, nicht ob es stimmt.
