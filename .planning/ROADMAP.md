@@ -253,7 +253,7 @@ Plans:
 - [x] 04-13-PLAN.md: Erfolgskriterium 2: die beiden Positivkontrollen des Spikes (Checkpoint)
 - [x] 04-14-PLAN.md: MRC-Klasse ersatzweise pruefbar machen (kein Scanner, AR-04-01)
 - [ ] 04-15-PLAN.md: Leckklassen aus Acrobat, dem Werkzeug der Behoerden (Checkpoint)
-- [ ] 04-16-PLAN.md: Erfolgskriterium 4: kleines Korpus im Repo, grosse nur lokal
+- [x] 04-16-PLAN.md: Erfolgskriterium 4: kleines Korpus im Repo, grosse nur lokal
 - [ ] 04-17-PLAN.md: Fremdmodell-Lauf bauen und trocken belegen
 - [ ] 04-18-PLAN.md: Erster Push der Phase und Containerbelege auf beiden Architekturen (Checkpoint)
 - [ ] 04-19-PLAN.md: O-04-01 entscheiden, Holdout ziehen und versiegeln (Checkpoint)

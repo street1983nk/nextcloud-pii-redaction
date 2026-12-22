@@ -627,6 +627,14 @@ DOC_ID: Final = re.compile(r"\A(de|en|fr)-(dev|hol)-(pdf_text|pdf_scan|docx|odt)
 SOURCE_ID: Final = re.compile(r"\A((de|en|fr)-[a-z0-9-]+|self-written-(de|en|fr)-[a-z_]+)\Z")
 #: The endings a processed document of this generator carries; none of them may be in the tree.
 DERIVED_SUFFIXES: Final = (".pdf", ".docx", ".odt")
+#: The one folder under ci/corpus/ that is allowed to hold documents, and the only
+#: reason it is: plan 04-16 checks in a small corpus for the fast CI run, built
+#: exclusively on SELF WRITTEN structures, so its licence is the one of this
+#: repository and no source document is in it. It is held by a size budget and a
+#: licence entry per file (tests/test_ci_corpus_budget.py). For the test set of
+#: this file the ban stays absolute: not one of its 380 documents may be in the
+#: tree, under any name and in any folder.
+CI_CORPUS_FOLDER: Final = "ci_corpus"
 
 
 def manifest_findings(row: Mapping[str, Any]) -> list[str]:
@@ -696,8 +704,33 @@ def test_no_file_of_the_generator_lies_anywhere_in_the_tree() -> None:
     assert any(path.name == "build_testset.py" for path in walked)
     assert sorted(path.name for path in walked if path.name in names) == []
     corpus = REPO_ROOT / "ci" / "corpus"
-    held = sorted(path.name for path in corpus.rglob("*") if path.suffix in DERIVED_SUFFIXES)
-    assert held == []
+    held = sorted(
+        path.relative_to(corpus).as_posix()
+        for path in corpus.rglob("*")
+        if path.suffix in DERIVED_SUFFIXES and path.parent.name != CI_CORPUS_FOLDER
+    )
+    assert held == [], "ci/corpus/ holds a document outside the one folder of plan 04-16"
+    # No dead right: the walk really sees documents under ci/corpus/, it just lets
+    # exactly that one folder pass. Without this the carve out could grow into a
+    # pattern that matches everything and nobody would notice.
+    inside = [path for path in (corpus / CI_CORPUS_FOLDER).glob("*") if path.suffix in DERIVED_SUFFIXES]
+    assert inside, "the exception names a folder without a single document"
+
+
+def test_a_document_beside_the_allowed_folder_turns_the_gate_red(tmp_path: Path) -> None:
+    """Counter control of the carve out: only ci/corpus/ci_corpus/ passes, nothing beside it."""
+    corpus = tmp_path / "corpus"
+    (corpus / CI_CORPUS_FOLDER).mkdir(parents=True)
+    (corpus / CI_CORPUS_FOLDER / "allowed.pdf").write_bytes(b"a document of plan 04-16")
+    (corpus / "smuggled.pdf").write_bytes(b"a document that found another way in")
+    (corpus / "deeper").mkdir()
+    (corpus / "deeper" / "also-smuggled.odt").write_bytes(b"and another one")
+    held = sorted(
+        path.relative_to(corpus).as_posix()
+        for path in corpus.rglob("*")
+        if path.suffix in DERIVED_SUFFIXES and path.parent.name != CI_CORPUS_FOLDER
+    )
+    assert held == ["deeper/also-smuggled.odt", "smuggled.pdf"]
 
 
 def test_the_search_for_a_processed_document_does_find_one(tmp_path: Path) -> None:
