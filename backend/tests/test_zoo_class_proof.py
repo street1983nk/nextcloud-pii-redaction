@@ -35,9 +35,11 @@ import json
 import os
 import zipfile
 import zlib
+from collections import Counter
+from collections.abc import Mapping
 from pathlib import Path
 from types import ModuleType
-from typing import Any
+from typing import Any, Final
 
 import pytest
 
@@ -1101,16 +1103,73 @@ def test_a_result_made_the_old_way_still_stands() -> None:
     assert sorted(refused.missing) == ["a"]
 
 
+# The channels of stage A, as a constant and not as a read of the class table. The files of
+# stage A are built new in every run and stand under PII_ZOO of that run, never in the tree, so
+# the one place where these cases can run is the container. And a container case must not be
+# parametrised from a repository file: the collection of the container run has to select the
+# same cases without ci/ in the image (tests/test_collection_reads_no_files.py, plan 02-12). A
+# list read from the table would be empty there, and an empty list is silent.
+# test_the_audit_has_a_case_for_every_channel_of_the_table holds the constant against the table,
+# key by key, number by number and label by label, so it cannot drift.
+STAGE_A_AUDIT: Final = (
+    ("neutral_docx", 0, "zip_member_raw"),
+    ("neutral_odt", 0, "odf_content_raw"),
+    ("neutral_pdf", 0, "pdf_text_two"),
+    ("odt_conditional_text", 0, "odf_content_raw"),
+    ("odt_meta_thumbnail", 0, "odf_content_raw"),
+    ("odt_meta_thumbnail", 1, "embedded_image_ocr@300"),
+    ("pdf_actualtext", 0, "pdf_text_two"),
+    ("pdf_actualtext", 1, "pdf_raw_stream"),
+    ("pdf_mrc_substitute", 0, "embedded_image_ocr@300"),
+    ("pdf_mrc_substitute", 1, "embedded_image_ocr@600"),
+    ("pdf_mrc_substitute", 2, "pdf_raw_stream"),
+    ("pdf_mrc_substitute", 3, "pdf_text_two"),
+    ("pdf_overlay", 0, "pdf_text_two"),
+    ("pdf_overlay", 1, "pdf_raw_stream"),
+    ("pdf_page_labels", 0, "pdf_structure"),
+    ("pdf_page_labels", 1, "pdf_raw_stream"),
+    ("pdf_rare_glyphs", 0, "pdf_text_two"),
+    ("pdf_shared_header_xobject", 0, "pdf_raw_stream"),
+    ("pdf_shared_header_xobject", 1, "pdf_text_two"),
+    ("pdf_struct_encrypted", 0, "pdf_raw_stream"),
+    ("pdf_struct_encrypted", 1, "pdf_text_two"),
+    ("pdf_struct_linear", 0, "pdf_raw_stream"),
+    ("pdf_struct_linear", 1, "pdf_text_two"),
+    ("pdf_struct_objstm", 0, "pdf_raw_stream"),
+    ("pdf_struct_objstm", 1, "pdf_text_two"),
+    ("pdf_struct_plain", 0, "pdf_raw_stream"),
+    ("pdf_struct_plain", 1, "pdf_text_two"),
+)
+
+
+def case_id(key: str, index: int, count: int, label: str) -> str:
+    """The name of one case: the class, the number of the channel among those of the class, the channel."""
+    return f"{key}-{index + 1}of{count}-{label}"
+
+
+def stage_a_ids() -> list[str]:
+    """The names of the cases of stage A, spelled like those of stage B and from the constant alone."""
+    counts = Counter(key for key, _, _ in STAGE_A_AUDIT)
+    return [case_id(key, index, counts[key], label) for key, index, label in STAGE_A_AUDIT]
+
+
 def channel_cases() -> list[Any]:
-    """Every (class key, channel) of the table for the parametrisation, read at import like table_keys()."""
+    """Every (class key, channel) of stage B for the parametrisation, read at import like table_keys().
+
+    The files of stage B are frozen in the tree, so these cases run wherever the tree is: on
+    the development machine and in the Python gates. The channels of stage A are
+    STAGE_A_AUDIT and run in the container. A stage the table does not know yet lands here
+    and not nowhere.
+    """
     try:
         table = classes()
         module = proof()
     except OSError:
         return []
     return [
-        pytest.param(key, index, id=f"{key}-{index + 1}of{len(table[key]['proof'])}-{module.channel_label(channel)}")
+        pytest.param(key, index, id=case_id(key, index, len(table[key]["proof"]), module.channel_label(channel)))
         for key in sorted(table)
+        if table[key]["stage"] != "A"
         for index, channel in enumerate(table[key]["proof"])
     ]
 
@@ -1128,26 +1187,19 @@ def audited_file(key: str) -> Path:
     return file_of(key, files)
 
 
-@pytest.mark.parametrize(("key", "index"), channel_cases())
-def test_every_channel_of_every_class_file_finds_every_slot_it_names(key: str, index: int) -> None:
-    """The audit of 22.12.2026 as a gate: one case per class and per channel, so a mute one has a name.
+def channel_verdict(key: str, index: int, path: Path, named: Mapping[str, Any] | None) -> None:
+    """One channel of one class at one file, the judgment both halves of the audit share.
 
-    That day every channel of every class file in the tree was asked alone for the first
-    time, and four of twenty were mute behind a channel that did find the slot. This case
-    asks the same question on every run. A channel passes when it finds every slot the
-    table names for it and refuses nothing. The one other way to pass is a named open
-    finding: then the channel has to miss exactly the slots the list names, so the list
-    is measured here and never believed. A class without an entry and without a finding
-    is skipped with its reason (a class no plan delivered yet, a class held back by the
-    engine of the environment, a class of stage A outside its run).
+    A channel passes when it finds every slot the table names for it and refuses nothing.
+    The one other way to pass is a named open finding: then the channel has to miss exactly
+    the slots the list names, so the list is measured here and never believed.
     """
     entry = classes()[key]
     channel = entry["proof"][index]
     label = proof().channel_label(channel)
-    named = open_findings().get(key)
     expected = sorted(named["slots"]) if named and named["channel"] == label else []
 
-    result = proof().probe(entry, audited_file(key).read_bytes())
+    result = proof().probe(entry, path.read_bytes())
     if len(result.channels) <= index:
         pytest.fail(f"{key}: the entry got no verdict at all ({'; '.join(result.refused)})")
     answer = result.channels[index]
@@ -1158,14 +1210,104 @@ def test_every_channel_of_every_class_file_finds_every_slot_it_names(key: str, i
     assert sorted(answer.found) == sorted(set(channel["slots"]) - set(expected)), f"{key} {label}"
 
 
-def test_the_audit_has_a_case_for_every_channel_of_the_table() -> None:
-    """Twenty channels had a file in the tree on 22.12.2026; the gate counts the table, 47 of them."""
-    table = classes()
-    cases = channel_cases()
+@pytest.mark.parametrize(("key", "index"), channel_cases())
+def test_every_channel_of_every_class_file_finds_every_slot_it_names(key: str, index: int) -> None:
+    """The audit of 22.12.2026 as a gate: one case per class and per channel, so a mute one has a name.
 
-    assert len(cases) == sum(len(item["proof"]) for item in table.values())
-    assert len(cases) == 47
-    assert len({case.id for case in cases}) == len(cases), "two channels of one class share a name"
+    That day every channel of every class file in the tree was asked alone for the first
+    time, and four of twenty were mute behind a channel that did find the slot. This case
+    asks the same question on every run, for the classes of stage B at their frozen files;
+    channel_verdict() is the judgment. A class without an entry and without a finding is
+    skipped with its reason (a class no plan delivered yet, a class held back by the engine
+    of the environment). The classes of stage A have their case below.
+    """
+    channel_verdict(key, index, audited_file(key), open_findings().get(key))
+
+
+def zoo_of_this_run() -> Path:
+    """Where the files of this run stand; without PII_ZOO the build step did not run."""
+    named = os.environ.get(ZOO_ENV)
+    if not named:
+        pytest.fail(f"{ZOO_ENV} is not set: sandbox.yml has to build the zoo before the container tests (plan 04-10)")
+    return Path(named)
+
+
+def file_of_this_run(key: str) -> Path:
+    """The file of a class of stage A in the zoo of this run: it is there, or the case is red.
+
+    No skip stands on this way, on purpose. file_of() and finding_file() skip a class of
+    stage A while PII_ZOO is unset, which is right outside the container and was the whole
+    fault of the audit: a case that is skipped where its file cannot be and is not selected
+    where the file is runs nowhere at all.
+    """
+    path = zoo_of_this_run() / "files" / f"{key}.{classes()[key]['format']}"
+    if not path.is_file():
+        pytest.fail(f"{key}: the zoo of this run carries no {path.name}, no step of sandbox.yml built it")
+    return path
+
+
+def findings_of_this_run() -> dict[str, dict[str, Any]]:
+    """The named open findings as a judging case needs them: a list that is not there is a fault.
+
+    open_findings() answers a missing list with none, which the collection in an image
+    without ci/ needs. A case that judged with that answer would hold every channel to find
+    everything and blame the file for what is a missing mount, and a class without a finding
+    would pass without the list ever having been read.
+    """
+    named = open_findings()
+    if not named:
+        pytest.fail(f"{FINDINGS} is not readable under {ZOO} or names no class: sandbox.yml has to mount ci/ into sbx")
+    return named
+
+
+@pytest.mark.container
+@pytest.mark.parametrize(("key", "index", "label"), STAGE_A_AUDIT, ids=stage_a_ids())
+def test_every_channel_of_every_stage_a_file_of_this_run_finds_every_slot_it_names(
+    key: str, index: int, label: str
+) -> None:
+    """The same audit for stage A, in the one place where its files are: the container run.
+
+    Until 22.12.2026 these cases stood in the parametrisation above without the container
+    marker. Outside the container they skipped themselves, because the files of stage A are
+    built in a run and never stand in the tree; inside it sandbox.yml selects with
+    -m container and never ran them. They slept everywhere, and a test that is skipped
+    everywhere is no gate. Now they carry the marker and nothing on their way can skip: no
+    PII_ZOO, no file of the class in the zoo of the run, no class table, no channel module
+    and no list of open findings are each a failure with its name
+    (tests/test_zoo_audit_runs.py holds every one of them on a forged run).
+    """
+    module = in_the_image()
+    entry = classes()[key]
+    named = findings_of_this_run().get(key)
+
+    assert entry["stage"] == "A", key
+    assert module.channel_label(entry["proof"][index]) == label, key
+    channel_verdict(key, index, file_of_this_run(key), named)
+
+
+def test_the_audit_has_a_case_for_every_channel_of_the_table() -> None:
+    """Twenty channels had a file in the tree on 22.12.2026; the gate counts the table, 47 of them.
+
+    Two halves and no rest: the channels of stage A are the constant, to the key, the number
+    and the label, and everything else is read from the table. A channel the table gains
+    is in neither count until its case is written, and this is where that turns red.
+    """
+    table = classes()
+    module = proof()
+    stages = {
+        (key, index, module.channel_label(channel)): entry["stage"]
+        for key, entry in table.items()
+        for index, channel in enumerate(entry["proof"])
+    }
+    local = channel_cases()
+    names = [str(case.id) for case in local] + stage_a_ids()
+
+    assert sorted(set(stages.values())) == ["A", "B"]
+    assert list(STAGE_A_AUDIT) == [case for case in sorted(stages) if stages[case] == "A"]
+    assert [case.values for case in local] == [case[:2] for case in sorted(stages) if stages[case] == "B"]
+    assert len(local) + len(STAGE_A_AUDIT) == sum(len(item["proof"]) for item in table.values())
+    assert (len(local), len(STAGE_A_AUDIT)) == (20, 27)
+    assert len(set(names)) == len(names) == 47, "two channels of one class share a name"
 
 
 # -- the named open findings -----------------------------------------------------------------------
