@@ -153,8 +153,28 @@ def rates(node: Any) -> list[Mapping[str, Any]]:
 
 
 def gold_values() -> list[str]:
-    """Every gold value of the CI corpus; the search pattern for everything the run writes."""
+    """Every gold value of the CI corpus."""
     return [entry["text"] for row in manifest()["files"] for entry in row["gold"]]
+
+
+def searchable_values() -> list[str]:
+    """Every gold value that can be told apart from a measurement number at all.
+
+    Measured on 2026-12-22: the corpus carries gold values that are nothing but
+    digits and separators, a house number "33" among them, and a report is
+    nothing but numbers. Searching such a value as a substring says yes on every
+    report and no on none, so it measures the search and not the report. Those
+    values are held by the structural gate instead, which lets a string through
+    only if it is shaped like a cell name, and a bare number is not; the test
+    below plants one and shows the gate going red on it, so this is a division of
+    labour between two gates and not a hole.
+    """
+    return [value for value in gold_values() if any(char.isalpha() for char in value)]
+
+
+def numeric_value() -> str:
+    """One gold value without a single letter; the planted value of the counter control."""
+    return next(value for value in gold_values() if not any(char.isalpha() for char in value))
 
 
 def document_names() -> list[str]:
@@ -227,23 +247,23 @@ def test_a_failed_positive_control_ends_the_run_with_exit_two_and_prints_no_valu
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The counter control: the gold value stands in no document, so nothing may be measured."""
-    secret = "Unauffindbarix"
+    absent = "Unauffindbarix"
 
-    code = run_tiny(tmp_path, value=secret, inside="hier steht etwas ganz anderes")
+    code = run_tiny(tmp_path, value=absent, inside="hier steht etwas ganz anderes")
 
     printed = capsys.readouterr().out
     assert code == 2
     assert "ci-de-docx-bescheid" in printed
-    assert matching().fingerprint(secret) in printed
-    assert secret not in printed
+    assert matching().fingerprint(absent) in printed
+    assert absent not in printed
     assert not (tmp_path / "out.json").exists()
 
 
 def test_the_same_run_with_a_findable_value_ends_with_exit_zero(tmp_path: Path) -> None:
     """The positive control of the gate itself: the same harness, the value inside the document."""
-    secret = "Auffindbarix"
+    present = "Auffindbarix"
 
-    code = run_tiny(tmp_path, value=secret, inside=f"Sehr geehrter Herr {secret}, Ihr Antrag")
+    code = run_tiny(tmp_path, value=present, inside=f"Sehr geehrter Herr {present}, Ihr Antrag")
 
     assert code == 0
     assert (tmp_path / "out.json").is_file()
@@ -403,10 +423,20 @@ def test_the_run_carries_no_gold_text_and_no_document_name() -> None:
     written = json.dumps(measured, ensure_ascii=False)
 
     vault().assert_only_aggregates(measured)
-    for value in gold_values():
+    assert searchable_values()
+    for value in searchable_values():
         assert value not in written
     for name in document_names():
         assert name not in written
+
+
+def test_the_structural_gate_goes_red_on_a_planted_value_of_digits_alone() -> None:
+    """The counter control of the division of labour between the two gates (see searchable_values)."""
+    measured = baseline().measured({"ci_corpus": dict(runs())})
+    measured["ci_corpus"]["baseline"]["corpus_level"]["leak_rate"]["unit"] = numeric_value()
+
+    with pytest.raises(vault().AggregateLeak):
+        vault().assert_only_aggregates(measured)
 
 
 def test_two_runs_give_the_same_report_but_for_the_moment() -> None:
@@ -474,7 +504,8 @@ def test_the_artifact_carries_no_gold_text_and_no_document_name() -> None:
     """The second pattern over the same file: its raw text is searched for every gold value."""
     written = ARTIFACT.read_text(encoding="utf-8")
 
-    for value in gold_values():
+    assert searchable_values()
+    for value in searchable_values():
         assert value not in written
     for name in document_names():
         assert name not in written
