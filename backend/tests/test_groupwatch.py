@@ -20,6 +20,9 @@ import errno
 import json
 import logging
 import os
+import shutil
+import subprocess
+import sys
 import time
 import types
 from collections.abc import Callable, Generator, Mapping
@@ -34,6 +37,9 @@ from pii_redaction_backend.workers import child
 from tests import conftest
 from tests import test_container_groupwatch as gw_container
 from tests.test_container_groupwatch import WatchLog
+
+# The question to the kernel as the module ships it; the fixture below replaces it for every test.
+_REAL_PROBE = groupwatch._probe
 
 LEADER = 100
 # Three members of the group of LEADER, five processes of other groups.
@@ -92,7 +98,7 @@ def on_linux(monkeypatch: pytest.MonkeyPatch) -> None:
     there is CTRL_C_EVENT).
     """
     monkeypatch.setattr(groupwatch, "sys", _platform("linux"))
-    monkeypatch.setattr(groupwatch, "_probe", _gone, raising=False)
+    monkeypatch.setattr(groupwatch, "_probe", _gone)
 
 
 def _stat(pid: int, pgrp: int, comm: str = "python3") -> str:
@@ -256,7 +262,7 @@ def test_a_missing_entry_is_a_loss_of_sight_while_the_kernel_says_the_leader_is_
     proc = _tree(tmp_path, {**GROUP, **FOREIGN})
     read = _reader([], fails={str(LEADER): _os_error(errno.ENOENT)})
     alive = _Alive()
-    monkeypatch.setattr(groupwatch, "_probe", alive, raising=False)
+    monkeypatch.setattr(groupwatch, "_probe", alive)
 
     lost = groupwatch.group_size(LEADER, limit=64, proc=proc, read=read)
 
@@ -277,7 +283,7 @@ def test_a_proc_that_is_not_there_is_a_loss_of_sight_and_never_a_quiet_zero(
     if made:
         proc.mkdir()
     alive = _Alive()
-    monkeypatch.setattr(groupwatch, "_probe", alive, raising=False)
+    monkeypatch.setattr(groupwatch, "_probe", alive)
 
     lost = groupwatch.group_size(LEADER, limit=64, proc=proc)
 
@@ -294,7 +300,7 @@ def test_positive_control_a_missing_entry_is_the_count_zero_where_the_kernel_say
     proc = _tree(tmp_path, {**GROUP, **FOREIGN})
     read = _reader([], fails={str(LEADER): _os_error(errno.ENOENT)})
     gone = _Asked()
-    monkeypatch.setattr(groupwatch, "_probe", gone, raising=False)
+    monkeypatch.setattr(groupwatch, "_probe", gone)
 
     assert groupwatch.group_size(LEADER, limit=64, proc=proc, read=read) == 0
     assert gone.asked == [LEADER], "the 0 was given without asking the kernel"
@@ -308,7 +314,7 @@ def test_a_question_to_the_kernel_that_fails_is_a_loss_of_sight_of_its_own(
     proc = _tree(tmp_path, {**GROUP, **FOREIGN})
     read = _reader([], fails={str(LEADER): _os_error(errno.ENOENT)})
     asked = _Asked(number)
-    monkeypatch.setattr(groupwatch, "_probe", asked, raising=False)
+    monkeypatch.setattr(groupwatch, "_probe", asked)
 
     lost = groupwatch.group_size(LEADER, limit=64, proc=proc, read=read)
 
@@ -322,7 +328,7 @@ def test_esrch_at_the_read_needs_no_second_word_of_the_kernel(tmp_path: Path, mo
     proc = _tree(tmp_path, {**GROUP, **FOREIGN})
     read = _reader([], fails={str(LEADER): _os_error(errno.ESRCH)})
     alive = _Alive()
-    monkeypatch.setattr(groupwatch, "_probe", alive, raising=False)
+    monkeypatch.setattr(groupwatch, "_probe", alive)
 
     assert groupwatch.group_size(LEADER, limit=64, proc=proc, read=read) == 0
     assert alive.asked == []
@@ -335,7 +341,7 @@ def test_a_count_of_a_leader_that_answers_asks_the_kernel_nothing(
     # way of a missing entry only (l_02_01_count_cost measures the normal way).
     proc = _tree(tmp_path, {**GROUP, **FOREIGN})
     alive = _Alive()
-    monkeypatch.setattr(groupwatch, "_probe", alive, raising=False)
+    monkeypatch.setattr(groupwatch, "_probe", alive)
     reads: list[str] = []
 
     assert groupwatch.group_size(LEADER, limit=64, proc=proc, read=_reader(reads)) == len(GROUP)
@@ -353,7 +359,7 @@ def test_with_a_leader_the_kernel_calls_alive_only_esrch_still_counts_zero(
     out of "gone"; nothing else may change.
     """
     proc = _tree(tmp_path, {**GROUP, **FOREIGN})
-    monkeypatch.setattr(groupwatch, "_probe", _Alive(), raising=False)
+    monkeypatch.setattr(groupwatch, "_probe", _Alive())
     answers: dict[int, int | groupwatch.SightLost] = {}
     for number in sorted(errno.errorcode):
         read = _reader([], fails={str(LEADER): _os_error(number)})
@@ -365,6 +371,90 @@ def test_with_a_leader_the_kernel_calls_alive_only_esrch_still_counts_zero(
     assert all(
         isinstance(counted, groupwatch.SightLost) for number, counted in answers.items() if number != errno.ESRCH
     )
+
+
+def test_the_answer_of_the_kernel_can_be_handed_in_like_the_reader(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # probe= is the same kind of seam as read= and proc=; where it is given, the module's own is not asked.
+    proc = _tree(tmp_path, {**GROUP, **FOREIGN})
+    read = _reader([], fails={str(LEADER): _os_error(errno.ENOENT)})
+    module_wide = _Asked()
+    monkeypatch.setattr(groupwatch, "_probe", module_wide)
+    alive = _Alive()
+
+    lost = groupwatch.group_size(LEADER, limit=64, proc=proc, read=read, probe=alive)
+
+    assert lost == groupwatch.SightLost(groupwatch.AT_HIDDEN, "FileNotFoundError", errno.ENOENT)
+    assert (alive.asked, module_wide.asked) == ([LEADER], [])
+    assert (groupwatch.AT_HIDDEN, groupwatch.AT_PROBE) == (HIDDEN, PROBE)
+
+
+def test_the_question_to_the_kernel_is_signal_zero_to_the_pid_itself(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent: list[tuple[int, int]] = []
+    monkeypatch.setattr(groupwatch, "_POSIX", True)
+    monkeypatch.setattr(groupwatch.os, "kill", lambda pid, sig: sent.append((pid, sig)))
+
+    _REAL_PROBE(4711)
+
+    # The pid and not the group (no minus sign): the leader is asked for, not its descendants.
+    assert sent == [(4711, 0)]
+
+
+@pytest.mark.parametrize("number", [errno.ESRCH, errno.EPERM])
+def test_the_question_hands_on_what_the_kernel_answers(number: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    def kill(pid: int, sig: int) -> None:
+        del pid, sig
+        raise _os_error(number)
+
+    monkeypatch.setattr(groupwatch, "_POSIX", True)
+    monkeypatch.setattr(groupwatch.os, "kill", kill)
+
+    with pytest.raises(type(_os_error(number))) as raised:
+        _REAL_PROBE(4711)
+
+    assert raised.value.errno == number
+
+
+def test_where_signal_zero_is_no_question_nothing_is_sent(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Windows: os.kill(pid, 0) would send CTRL_C_EVENT. No product child runs there, so "gone" is the answer.
+    def kill(pid: int, sig: int) -> None:
+        pytest.fail(f"signal {sig} was sent to {pid} on a system where it is no question")
+
+    monkeypatch.setattr(groupwatch, "_POSIX", False)
+    monkeypatch.setattr(groupwatch.os, "kill", kill)
+
+    with pytest.raises(ProcessLookupError):
+        _REAL_PROBE(4711)
+
+
+def test_the_switch_for_the_question_is_read_off_the_real_system() -> None:
+    # Not off groupwatch.sys, which the fixture of this module replaces.
+    assert (os.name == "posix") is groupwatch._POSIX
+
+
+@pytest.mark.linux
+def test_the_real_kernel_knows_a_living_process_a_zombie_and_no_collected_one() -> None:
+    """The question itself, asked of the kernel of this machine (python.yml runs it on Linux).
+
+    A living process and a zombie are there; a collected child is not. That is
+    what the fix rests on, and it needs no container to be measured.
+    """
+    if sys.platform == "win32":
+        pytest.fail("this measurement needs the Linux kernel")
+    true = shutil.which("true")
+    assert true is not None
+    _REAL_PROBE(os.getpid())
+    short = subprocess.Popen([true])  # noqa: S603 - a fixed tool without an argument
+    try:
+        # Ended and not collected: WNOWAIT leaves the zombie where it is.
+        os.waitid(os.P_PID, short.pid, os.WEXITED | os.WNOWAIT)
+        _REAL_PROBE(short.pid)
+    finally:
+        short.wait(timeout=ANSWER_S)
+
+    with pytest.raises(ProcessLookupError):
+        _REAL_PROBE(short.pid)
 
 
 def test_a_listing_that_cannot_be_read_is_a_loss_of_sight(tmp_path: Path) -> None:
@@ -642,7 +732,7 @@ async def test_a_watch_without_a_proc_ends_the_group_and_says_so_instead_of_coun
     wrote a line, at every poll, for as long as the child lived.
     """
     alive = _Alive()
-    monkeypatch.setattr(groupwatch, "_probe", alive, raising=False)
+    monkeypatch.setattr(groupwatch, "_probe", alive)
     killed, kill = _kills()
     counts: list[int | groupwatch.SightLost] = []
     enough = asyncio.Event()

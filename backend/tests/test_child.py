@@ -638,7 +638,7 @@ def _counted_by_the_product(
     """
     # /proc is a Linux thing; the platform of the test machine must not decide the count.
     monkeypatch.setattr(groupwatch, "sys", types.SimpleNamespace(platform="linux"))
-    monkeypatch.setattr(groupwatch, "_probe", probe, raising=False)
+    monkeypatch.setattr(groupwatch, "_probe", probe)
     size = functools.partial(groupwatch.group_size, proc=tmp_path, read=read)
     fake = _WatchedStart(monkeypatch, size, exit_code=exit_code)
     read.end = fake.release

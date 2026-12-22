@@ -19,9 +19,11 @@ watcher. group_size answers a SightLost where /proc cannot be listed or the
 entry of the group leader cannot be read, and the watch treats that like a
 group over the limit, as resources/memory_guard.py treats a headroom it cannot read
 (fail safe: "a headroom that cannot be read admits nothing"). The honest count
-0 is not a loss of sight: the leader is gone, and the kernel says that in two
-ways and no third, ENOENT and ESRCH (LEADER_GONE). Every other error at the
-entry of the leader stays a loss of sight. The line of a loss of sight names
+0 is not a loss of sight: the leader is gone. ESRCH at its entry says that on
+its own; ENOENT says it only together with the kernel's own word that no such
+process is there (_probe), because a path can be missing for other reasons
+than an ended child: no /proc, another one, or one that hides the entry. Every
+other error at the entry of the leader stays a loss of sight. The line of a loss of sight names
 where the sight was lost and at which error (lost_at, exc_type, errno), so the
 next one does not have to be guessed like the three of quick 261222-owa.
 
@@ -90,29 +92,50 @@ GROUP_LIMIT: Final = 64
 # 48971066288 before the threshold was moved off that window.
 POLL_S: Final = 0.25
 
-# LEADER_GONE: the two errors with which the kernel says that the group leader
-# is no longer there, and no error besides them. Read off fs/proc/base.c
-# (v6.8, v6.12 and v7.0, the same text; the three red runs of quick
-# 261222-owa were on 7.0.0):
-# - ENOENT, FileNotFoundError: the entry is opened after the leader was
-#   collected. proc_pid_lookup and proc_pident_lookup start with
-#   "ERR_PTR(-ENOENT)" and leave with it where they find no task.
+# The two errors with which the entry of a group leader that is no longer there
+# answers, and no error besides them. Read off fs/proc/base.c (v6.8, v6.12 and
+# v7.0, the same text; the three red runs of quick 261222-owa were on 7.0.0):
 # - ESRCH, ProcessLookupError: the entry was opened while the leader was
 #   there and is read after the leader was collected. proc_single_show, the
 #   read of stat: "task = get_pid_task(pid, PIDTYPE_PID); if (!task) return
 #   -ESRCH;". proc_pid_permission gives the same answer to an open that walks
-#   through /proc/<pid> in that moment.
+#   through /proc/<pid> in that moment. Only procfs says this, and only about
+#   a task it knew: ESRCH is "gone" on its own.
+# - ENOENT, FileNotFoundError: the entry is opened after the leader was
+#   collected. proc_pid_lookup and proc_pident_lookup start with
+#   "ERR_PTR(-ENOENT)" and leave with it where they find no task. But ENOENT
+#   is the answer of a path lookup, and the same answer comes for a leader
+#   that is alive (quick 261222-q5o):
+#   - /proc is not mounted, is an empty folder, or shows another pid namespace;
+#   - hidepid=invisible (2): proc_pid_permission, "if (fs_info->hide_pid ==
+#     HIDEPID_INVISIBLE) ... return -ENOENT;" (the kernel's comment: "If a
+#     process may not stat() a file, it shouldn't be seen in procfs at all");
+#   - hidepid=ptraceable (4): proc_pid_lookup leaves with its -ENOENT where
+#     has_pid_permissions refuses.
+#   hidepid hides a process of our own uid only where ptrace_may_access
+#   refuses it (has_pid_permissions; __ptrace_may_access lets the same uid
+#   pass and then refuses a task that is not dumpable), so a child of this
+#   server is hidden only while it is not dumpable. The missing mount needs no
+#   such condition. So ENOENT is "gone" only with a second witness: _probe.
 # A leader that has ended and is not yet collected (a zombie) answers neither:
 # its task stays attached to its pid until release_task (kernel/exit.c,
 # __unhash_process detaches PIDTYPE_PID), so its entry is read like that of a
-# living process. EACCES and EPERM (hidepid), EIO, EMFILE, ENFILE and
-# ENOMEM say nothing about the leader; they are the loss of sight.
-LEADER_GONE: Final = (FileNotFoundError, ProcessLookupError)
+# living process. EACCES and EPERM (hidepid=noaccess gives -EPERM), EIO,
+# EMFILE, ENFILE and ENOMEM say nothing about the leader; they are the loss of
+# sight.
 
-# Where a count can lose its sight: at the entry of the group leader, or at the
-# listing of /proc itself.
+# Where a count can lose its sight: at the entry of the group leader, at the
+# listing of /proc itself, at an entry that is not there although the kernel
+# says the leader is (AT_HIDDEN), or at that question to the kernel (AT_PROBE).
 AT_LEADER: Final = "leader"
 AT_LISTING: Final = "listing"
+AT_HIDDEN: Final = "hidden"
+AT_PROBE: Final = "probe"
+
+# Whether signal 0 is a question on this system at all. Read off os and not off
+# sys, which the tests of this module replace: on Windows os.kill(pid, 0) asks
+# nothing, it sends CTRL_C_EVENT.
+_POSIX: Final = os.name == "posix"
 
 # What the watch gives back when it stepped in; None means it never did.
 OVER_LIMIT: Final = "over_limit"
@@ -124,8 +147,8 @@ WATCH_FAILED: Final = "watch_failed"
 class SightLost:
     """A count that could not be taken: where the sight was lost, and at which error.
 
-    at is AT_LEADER or AT_LISTING, exc_type the name of the class of the error
-    and errno its number, None where the error carries none. Nothing else of
+    at is one of the four places above, exc_type the name of the class of the
+    error and errno its number, None where the error carries none. Nothing else of
     the error is kept: its text names a path, and a log line never carries one
     (logs.py).
     """
@@ -144,6 +167,34 @@ def _read_text(path: Path) -> str:
     return path.read_text(encoding="ascii", errors="replace")
 
 
+def _probe(pid: int) -> None:
+    """Ask the kernel itself whether the process pid is there: it comes back where it is, and raises where not.
+
+    The question is signal 0, which is delivered to nobody and needs no /proc.
+    kernel/signal.c (v7.0), kill_pid_info_type: "int error = -ESRCH; ... p =
+    pid_task(pid, PIDTYPE_PID); if (p) error = group_send_sig_info(sig, info,
+    p, type);". So ESRCH (ProcessLookupError) is the answer exactly where no
+    task carries this pid as its own, which is true from the moment the leader
+    was collected, descendants of its group or not; a zombie is still such a
+    task and answers like a living process. EPERM would be a process that is
+    there and is not ours.
+    """
+    if not _POSIX:
+        raise ProcessLookupError
+    os.kill(pid, 0)
+
+
+def _gone_or_hidden(pgid: int, missing: OSError, probe: Callable[[int], None]) -> int | SightLost:
+    """The answer for a leader whose entry is not there: 0 only where the kernel says gone as well."""
+    try:
+        probe(pgid)
+    except ProcessLookupError:
+        return 0
+    except OSError as error:
+        return _lost(AT_PROBE, error)
+    return _lost(AT_HIDDEN, missing)
+
+
 def _kill_group(pgid: int) -> None:
     """SIGKILL to the whole group; it may already be gone."""
     if sys.platform == "win32":
@@ -153,19 +204,37 @@ def _kill_group(pgid: int) -> None:
 
 
 def group_size(
-    pgid: int, *, limit: int, proc: Path = PROC, read: Callable[[Path], str] = _read_text
+    pgid: int,
+    *,
+    limit: int,
+    proc: Path = PROC,
+    read: Callable[[Path], str] = _read_text,
+    probe: Callable[[int], None] | None = None,
 ) -> int | SightLost:
     """How many processes are in the group pgid, at most limit + 1; a SightLost once the sight is lost.
 
     A SightLost is the loss of sight, and it names its place and its error:
     /proc cannot be listed (AT_LISTING), or the entry of the group leader
     answers with an error that does not say "gone" (AT_LEADER). A leader that
-    is gone (LEADER_GONE: ENOENT at the open, ESRCH at the read) is the count
-    0, because the child has ended. ESRCH was missing here until quick
-    261222-owa: a child that the server collected between the open and the
-    read of its entry was taken for a loss of sight, its group was killed and
-    its job failed although the child had ended with 0 (sandbox runs
-    50503541045, 50609170253 and 51004526138).
+    is gone is the count 0, because the child has ended: ESRCH at the read of
+    its entry, or ENOENT at the open together with the kernel's word that no
+    such process is there. ESRCH was missing here until quick 261222-owa: a
+    child that the server collected between the open and the read of its entry
+    was taken for a loss of sight, its group was killed and its job failed
+    although the child had ended with 0 (sandbox runs 50503541045, 50609170253
+    and 51004526138).
+
+    ENOENT alone was "gone" until quick 261222-q5o, and that was a hole: with
+    no /proc, or one that hides the entry, the leader of a living child
+    answers ENOENT at every count, the count was 0 at every poll, and the
+    watch saw nothing and said nothing. So the kernel is asked a second way,
+    with signal 0 (probe, _probe unless a test names another): it says no such
+    process, and the count is 0; it says the process is there, and the missing
+    entry is a loss of sight (AT_HIDDEN); the question itself fails, and that
+    is one too (AT_PROBE). The question is asked only where the entry is
+    missing, so a count whose leader answers costs what it did before. A child
+    that really ended stays 0 either way: once it is collected the kernel
+    knows no task with its pid, whatever /proc shows.
 
     Why 0, and no further count, where the leader is gone and descendants of
     its group may still live: the leader is a child of this server, so its
@@ -192,8 +261,10 @@ def group_size(
         return 0
     try:
         read(proc / str(pgid) / "stat")
-    except LEADER_GONE:
+    except ProcessLookupError:
         return 0
+    except FileNotFoundError as error:
+        return _gone_or_hidden(pgid, error, _probe if probe is None else probe)
     except OSError as error:
         return _lost(AT_LEADER, error)
     try:
