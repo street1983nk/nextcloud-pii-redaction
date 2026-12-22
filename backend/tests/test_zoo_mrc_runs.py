@@ -638,7 +638,13 @@ class Stage:
         monkeypatch.setattr(
             cases,
             "reader_texts",
-            lambda path: {cases.MRC_FILES[0]: self.texts, cases.MRC_FILES[1]: self.layer}.get(path.name, neutral),
+            lambda path, readers=cases.TEXT_READERS: {
+                reader: text
+                for reader, text in {cases.MRC_FILES[0]: self.texts, cases.MRC_FILES[1]: self.layer}.get(
+                    path.name, neutral
+                ).items()
+                if reader in readers
+            },
         )
         monkeypatch.setattr(cases, "run_report", lambda: self.report)
         monkeypatch.setattr(
@@ -707,6 +713,33 @@ def test_the_cases_themselves_are_green_on_a_sound_run_and_red_on_a_canary_in_th
     written = "\n".join(stage.said) + json.dumps(stage.recorded)
     assert [slot for slot, value in values.items() if value in written] == []
     assert "marker=" in written
+
+
+def test_a_run_without_the_engine_still_judges_every_reader_of_bytes_and_of_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Each reader for itself: the cases that need no picture are not decided by a missing engine.
+
+    Until 22.12.2026 every reader case asked for the readings of the pictures first, so a run
+    without tesseract was red in the raw search and in both text extractors as well, measured on
+    a replay of the container run without the engine on the search path (23 red instead of 14).
+    """
+    stage = Stage(tmp_path, monkeypatch)
+
+    def no_engine(path: Path) -> object:
+        pytest.fail(f"tesseract is not on the search path of this run ({path.name})")
+
+    monkeypatch.setattr(cases, "picture_readings", no_engine)
+
+    red = stage.red(capsys)
+
+    assert red == [
+        *(f"{name}: failed" for name in cases.reading_ids()),
+        "ocr@300-invisible_text-absent: failed",
+        "ocr@600-invisible_text-absent: failed",
+        "control: failed",
+        "report: failed",
+    ]
 
 
 def test_no_assert_of_the_two_modules_can_print_a_marker() -> None:

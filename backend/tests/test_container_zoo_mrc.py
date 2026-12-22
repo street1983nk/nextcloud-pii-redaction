@@ -719,6 +719,7 @@ LANGUAGES: Final = "deu+eng"
 OCR_TIMEOUT_S: Final = 120.0
 SLOTS: Final = ("image_only", "invisible_text", "image_unread")
 RESOLUTIONS: Final = (300, 600)
+TEXT_READERS: Final = ("pypdf", "pdfminer")
 
 # The eight readings of the two pictures: (picture, declared resolution, slot, read letter for
 # letter). Constants and no read of the builder: a container case must not be parametrised
@@ -911,16 +912,24 @@ def picture_readings(path: Path) -> dict[tuple[str, int], Read]:
 
 
 @functools.cache
-def reader_texts(path: Path) -> dict[str, str]:
-    """The page text of pypdf and of pdfminer.six, each asked by this test itself."""
-    from pdfminer.high_level import extract_text
-    from pypdf import PdfReader
-
+def reader_text(path: Path, reader: str) -> str:
+    """The page text of one extractor, asked by this test itself and once per session."""
     blob = path.read_bytes()
-    return {
-        "pypdf": "\n".join(page.extract_text() for page in PdfReader(io.BytesIO(blob)).pages),
-        "pdfminer": extract_text(io.BytesIO(blob)),
-    }
+    if reader == "pypdf":
+        from pypdf import PdfReader
+
+        return "\n".join(page.extract_text() for page in PdfReader(io.BytesIO(blob)).pages)
+    from pdfminer.high_level import extract_text
+
+    return extract_text(io.BytesIO(blob))
+
+
+def reader_texts(path: Path, readers: tuple[str, ...] = TEXT_READERS) -> dict[str, str]:
+    """The page text of the extractors a case asks for, each for itself.
+
+    A case about one extractor asks that one alone, so a fault of the other never decides it.
+    """
+    return {reader: reader_text(path, reader) for reader in readers if reader in TEXT_READERS}
 
 
 @functools.cache
@@ -1081,11 +1090,15 @@ def test_l_04_mrc_every_reader_of_the_class_file_finds_its_layer_and_not_the_oth
     """The separation of the two layers, reader by reader: bytes, two text extractors, the engine at 300 and 600."""
     module = in_the_image()
     path = run_file(MRC_FILES[0])
+    # Each reader for itself: the engine is asked by the two cases that are about it and by no
+    # other, so a run without it still judges the readers of bytes and of text, and the other
+    # way round.
+    readings = picture_readings(path) if reader.startswith("ocr@") else {}
     fields, problems = channel_problems(
         module,
         path.read_bytes(),
-        reader_texts(path),
-        picture_readings(path),
+        reader_texts(path, (reader,)),
+        readings,
         classes()[MRC_KEY]["markers"],
         (reader, slot, wanted),
     )
@@ -1129,7 +1142,7 @@ def test_l_04_mrc_the_text_layer_of_the_second_file_carries_the_file_number_and_
     """The case "the text layer is incomplete": what tesseract built from the page picture, extractor by extractor."""
     in_the_image()
     needles = layer_needles(builder(), classes()[MRC_KEY]["markers"])
-    fields, problems = layer_problems(reader_texts(run_file(MRC_FILES[1])), needles, (reader, what, wanted))
+    fields, problems = layer_problems(reader_texts(run_file(MRC_FILES[1]), (reader,)), needles, (reader, what, wanted))
     key = f"l_04_zoo_mrc_layer_{reader}_{what}"
     line = measure_line(GAP, {"key": key, **fields})
     _say(capsys, line)
@@ -1314,7 +1327,7 @@ def test_l_04_mrc_has_a_case_for_every_reading_and_every_channel_in_this_run() -
         for (role, slot), exact in mrc.EXPECTED.items()
         for dpi in (mrc.DPI_PAGE, mrc.DPI_DETAIL)
     )
-    readers = ("pdf_raw_stream", "pypdf", "pdfminer")
+    readers = ("pdf_raw_stream", *TEXT_READERS)
 
     assert sorted(READINGS) == expected
     assert len(READINGS) == 8
@@ -1329,7 +1342,7 @@ def test_l_04_mrc_has_a_case_for_every_reading_and_every_channel_in_this_run() -
     assert CHANNEL_CLAIMS[9:] == tuple((f"ocr@{dpi}", "invisible_text", False) for dpi in RESOLUTIONS)
     assert sorted(LAYER_CLAIMS) == sorted(
         (reader, what, what in ("file_number_word", "image_only"))
-        for reader in ("pypdf", "pdfminer")
+        for reader in TEXT_READERS
         for what in layer_needles(mrc, entry["markers"])
     )
     assert list(COUNTER_CLAIMS) == [
