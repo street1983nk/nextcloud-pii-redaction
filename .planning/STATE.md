@@ -4,15 +4,15 @@ milestone: v1.0
 current_phase: 4
 current_phase_name: Testsatz, Leck-Zoo und Eval-Harness
 status: executing
-stopped_at: "Plan 04-12 fertig und lokal gruen (3 Task-Commits, NICHT gepusht): Testsatz dreisprachig, 240/80/60 Dokumente, je 18 Gold-Spannen, keine Zelle unter der Schwelle. Offen: 20 franzoesische Scan-Dokumente warten auf fra.traineddata (Owner-Entscheidung, Blocker)"
-last_updated: "2026-12-19T13:47:55.612Z"
+stopped_at: "Plan 04-13 teilweise: Messseite E2 fertig und lokal gruen (3 Task-Commits, NICHT gepusht). Task 1 bleibt als blocking-human-Tor offen (Signierwerkzeug), Task 2 haengt daran; Erfolgskriterium 2 ist auf der Messseite belegt, die Datei aus fremder Hand fuer P2 fehlt"
+last_updated: "2026-12-22T00:36:44.333Z"
 last_activity: "2026-12-19: Quick 261219-9aj hat die zweite rote Ampel auf main geschlossen (Lauf 50449309977, zwei Umgebungsunterschiede): die Deckenhöhe des XML-Parsers wird gemessen statt gepinnt, und der Haltegrund der Zoo-Klasse Z07 gilt je Umgebung statt je Rechner, von außen gemessen und dort, wo ein Urteil möglich ist, strenger als vorher; Vollsuite 3733 passed, 116 skipped, 0 failed ohne jede Abwahl, vier Tore grün. NICHT GEPUSHT, Owner-Freigabe steht aus. Davor Quick 261219-7j5 (Stufe A des Leck-Zoos 14 von 14 Klassen, pdf_page_labels per qpdf nachgezogen)"
-state_head: 5cdc11caf76e5a64b7307843df6392850d272d1e
+state_head: 0f26d6f41585b5f5bb682e8f53cf419b0c6fa039
 progress:
   total_phases: 15
   completed_phases: 3
   total_plans: 121
-  completed_plans: 93
+  completed_plans: 94
 milestone_name: milestone
 ---
 
@@ -104,6 +104,7 @@ Progress: [█████████░] 96%
 | Phase 4 P09 | ~4h | 3 tasks | 4 files |
 | Phase 04 P14 | ~1h | 2 tasks | 4 files |
 | Phase 04 P12 | ~2h | 2 tasks | 6 files |
+| Phase 04 P13 | 1h15m | 1 tasks | 3 files |
 
 ## Accumulated Context
 
@@ -200,6 +201,9 @@ Recent decisions affecting current work:
 - [Phase 04]: Die Sprachteile der Kennziffern stehen in ci/corpus/synth.py, die Sprachtafel mit den Vorlagen in ci/corpus/build_testset.py; wo keine Pruefziffer belegbar war (UTR, britische Passnummer, SPI, CNI), wird keine behauptet
 - [Phase 04]: Fuer eine fehlende Sprachdatei der Texterkennung wird nie auf ein fremdes Sprachmodell ausgewichen: die Zelle bleibt leer und nennt ihren gemessenen Grund (20 franzoesische Scan-Dokumente, fra.traineddata, Owner-Entscheidung offen)
 - [Phase 04]: Der deutsche Teil wurde nicht neu gebaut; die Regressionsprobe laeuft ueber den Gold-Vergleich aller 240 deutschen Dokumente gegen gold.jsonl von 04-09, und ein Lauf kann seither einzelne Sprachen bauen
+- [Phase 4]: 04-13: Task 1 (Signierwerkzeug) NICHT selbst freigegeben; blocking-human-Tor bleibt offen, kein Download, keine jsignpdf.json. Entscheid D-04-02 vom 17.12. zeigt auf Acrobat, Plan 04-15 loest P2; Entscheidungsvorlage mit drei Wegen steht in 04-13-SUMMARY.md
+- [Phase 4]: 04-13: Messseite E2 (ci/eval/e2_scan.py) nutzt die Kanaele von proof.py und keinen eigenen Textausleser; original ist ein Pflichtargument ohne Vorgabewert, damit keine Aufrufstelle die Positivkontrolle vergessen kann; ein nicht anwendbarer Kanal wird gar nicht gefragt, damit jede Verweigerung das Urteil ungueltig macht
+- [Phase 4]: 04-13 GEMESSEN: die Overlay-Datei P1 wird NUR von den zwei Textauslesern gefunden, die Rohbytesuche findet in ihr nichts; ohne diese Kanaele wuerde die Messseite P1 sauber nennen (Laufzeit-Mutation als Gegenprobe)
 
 ### Pending Todos
 
@@ -216,6 +220,7 @@ None yet.
 - Länder-Label-Sätze brauchen juristisches Gegenlesen vor Store (Phase 11)
 - GELÖST 18.11. (Quick-Task 261118-hs4, a2a5d59, bb328c5): Owner-Entscheid A zu D-02-02. JobService::toFailed sendet für die acht Ablehnungsgründe der Vorprüfung (Reason::isPrecheckRefusal) keine Benachrichtigung mehr, echte Fehler benachrichtigen weiter; notification.spec.ts holt job_failed aus target_not_writable und belegt, dass die kaputte PDF (damaged) keine Meldung erzeugt. Beleg erst in CI (PHPUnit, deploy-harp). Zweifelsfälle für den Owner im SUMMARY des Quick-Tasks
 - Phase 4, Plan 04-12: fra.traineddata liegt auf diesem Rechner nicht (gemessen mit tesseract --list-langs: nur deu, eng, osd). Dadurch bleiben 20 franzoesische pdf_scan-Dokumente in acht Zellen leer, 380 statt 400 Zeilen im Manifest, und die Gruppe vi traegt in Franzoesisch 24 statt 30 verschiedene Kunstpersonen. Owner entscheidet: Sprachdatei bereitstellen (Paket tesseract-ocr-fra) und 'build_testset.py <outdir> fr' nachfahren, oder den franzoesischen Scan-Teil bewusst offen lassen
+- 04-13 Task 1 OFFEN (blocking-human): Herkunft des Signierwerkzeugs. Owner entscheidet zwischen JSignPdf festschreiben, nur LibreOffice-Signatur oder Acrobat wie D-04-02; ohne diesen Entscheid entstehen die Zoo-Klassen Z05 (pdf_signature) und P2 (pdf_incremental) nicht und Erfolgskriterium 2 ist nur auf der Messseite belegt. Entscheidungsvorlage in 04-13-SUMMARY.md
 
 ## Deferred Items
 
@@ -225,8 +230,8 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-12-19T13:47:55.276Z
-Stopped at: Plan 04-12 fertig und lokal gruen (3 Task-Commits, NICHT gepusht): Testsatz dreisprachig, 240/80/60 Dokumente, je 18 Gold-Spannen, keine Zelle unter der Schwelle. Offen: 20 franzoesische Scan-Dokumente warten auf fra.traineddata (Owner-Entscheidung, Blocker)
+Last session: 2026-12-22T00:36:44.012Z
+Stopped at: Plan 04-13 teilweise: Messseite E2 fertig und lokal gruen (3 Task-Commits, NICHT gepusht). Task 1 bleibt als blocking-human-Tor offen (Signierwerkzeug), Task 2 haengt daran; Erfolgskriterium 2 ist auf der Messseite belegt, die Datei aus fremder Hand fuer P2 fehlt
 Resume file: None
 
 ## Quick Tasks Completed
