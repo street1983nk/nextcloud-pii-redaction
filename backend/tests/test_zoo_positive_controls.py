@@ -76,6 +76,8 @@ THIS_FILE: Final = Path(__file__)
 E2_SCAN: Final = CI_ROOT / "eval" / "e2_scan.py"
 # A page without any value of the measurement on it.
 PLAIN_LINE: Final = "Vermerk ohne Wert zur Akte 30-1-207/2026"
+# An engine name no machine has, so the refusal of the pixel case is this test's and not the machine's.
+ABSENT_ENGINE: Final = "tesseract-not-here-04-13"
 
 
 @functools.cache
@@ -216,14 +218,22 @@ def test_a_value_that_only_stands_as_pixels_is_void_without_tesseract_and_never_
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     value = marker("pdf_mrc_substitute", "image_only")
-    monkeypatch.setattr(proof(), "TESSERACT", "tesseract-not-here-04-13")
+    scanner = e2()
+    # The scanner loads ci/zoo/proof.py for itself (channels() of e2_scan.py), so
+    # the engine is taken away from that instance and not from proof() of this
+    # suite: the two are separate module objects, and a patch on the wrong one
+    # leaves the verdict to whatever the machine has installed. The refusal has
+    # to name the absent engine, so a patch that misses cannot pass as a refusal
+    # of a machine that simply has no tesseract.
+    assert scanner.channels() is not proof()
+    monkeypatch.setattr(scanner.channels(), "TESSERACT", ABSENT_ENGINE)
 
-    verdict = e2().scan(image_pdf(f"{BITMAP_WORD}{value}"), [value], original=plain_pdf(f"Vermerk {value}"))
+    verdict = scanner.scan(image_pdf(f"{BITMAP_WORD}{value}"), [value], original=plain_pdf(f"Vermerk {value}"))
 
     assert verdict.leaks is False
     assert verdict.valid is False
     assert verdict.word == "void"
-    assert any("tesseract" in reason for reason in verdict.refused)
+    assert any(ABSENT_ENGINE in reason for reason in verdict.refused)
 
 
 @pytest.mark.container
