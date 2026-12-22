@@ -150,11 +150,34 @@ Ausgangsdatei tot, und das faellt sonst erst nach der kompletten Handarbeit auf.
 3. Messen lassen: findet `pdf_raw_stream` den Slot `marked_text` in `acrobat_probe.pdf`
    immer noch?
 
-*Ergebnis:* _offen, wird in derselben Sitzung eingetragen_
+*Ergebnis, gemessen am 22.12.2026 an `acrobat_probe.pdf`:* **ja, der Text bleibt
+lesbar.** Acrobat Pro 26.003.22210, nur geoeffnet und ohne jede Aenderung ueber
+`Speichern unter` geschrieben:
 
-Faellt die Antwort nein aus, wird die Runde **nicht** trotzdem gelaufen. Dann ist Z19 in
-seiner jetzigen Fassung mit Acrobat nicht erfuellbar, und das ist ein Befund fuer den
-Owner, keine Datei, die man trotzdem einfriert.
+| Messung | Ausgangsdatei | nach Acrobat |
+|---|---|---|
+| Groesse | 3987 Byte | 6215 Byte |
+| `pdf_raw_stream` auf `marked_text` | gefunden, Fundort `raw` | gefunden, Fundort `stream 3` |
+| `pdf_text_two` auf `marked_text` | gefunden, beide Engines | gefunden, beide Engines |
+| eingebettete Schriftdatei (`/FontFile`) | keine | keine |
+| Revisionen (`%%EOF`) | 1 | 2 |
+
+Acrobat schreibt den Text also weiter lesbar, packt ihn aber in einen komprimierten
+Strom; die Rohsuche erreicht ihn nach dem Entpacken. Die Standardschrift bleibt
+referenziert und wird nicht eingebettet. Z19 ist damit mit Acrobat erfuellbar.
+
+**Zweiter Befund derselben Messung, und er betrifft Z20:** Schon ein blosses
+`Speichern unter` ohne jede Aenderung ergibt zwei `%%EOF`, weil Acrobat die Datei
+linearisiert. Die Revisionszahl ist hier also noch weniger ein Beleg als bei Word. Die
+erste Revision dieser Probe ist 436 Byte gross und traegt den Wert **nicht**
+(`pdf_revisions` mit `revision: first` findet nichts und verweigert nichts): der
+linearisierte Kopf ist keine Altfassung. Der Kanal laesst sich von einem gewoehnlichen
+Speichern also nicht taeuschen, und genau das macht ihn als Beleg fuer Z20 brauchbar.
+
+Faellt die Antwort bei einer spaeteren Acrobat-Version nein aus, wird die Runde
+**nicht** trotzdem gelaufen. Dann ist Z19 in seiner jetzigen Fassung mit Acrobat nicht
+erfuellbar, und das ist ein Befund fuer den Owner, keine Datei, die man trotzdem
+einfriert.
 
 ## Markerhygiene
 
