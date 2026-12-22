@@ -1,0 +1,18 @@
+{
+ "note": [
+  "The Acrobat round of the leak zoo (plan 04-15): pdf_acrobat_sanitize (Z19) and",
+  "pdf_acrobat_incremental (Z20) are built by hand with Adobe Acrobat on the Windows",
+  "machine, after the protocol in ci/zoo/recipes/acrobat.md (owner decision D-04-02 of",
+  "17.12.2026). This fragment carries no entry yet, because that round has not run:",
+  "Acrobat is not installed on the producer machine (measured 22.12.2026, the three",
+  "checks stand in the recipe). Both classes are stage B, so an entry here is a frozen",
+  "file and needs sha256 and bytes; a stage B entry without a sha256 is a fault in",
+  "ci/zoo/check_manifest.py, and an entry whose file is not in the tree is one as well.",
+  "An empty fragment is therefore the only truthful shape until the round has run, and",
+  "it is a valid one: the checker tolerates an open entry without --strict and names it",
+  "one by one with --strict, which is what the phase gate of plan 04-21 runs. The two",
+  "classes are never rebuilt with a free tool and filed as Acrobat (T-04-41); without",
+  "the round they stay open and go into the register as a finding."
+ ],
+ "entries": []
+}
