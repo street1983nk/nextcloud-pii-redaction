@@ -35,6 +35,9 @@ ci/eval/out/
 *.holdoutkey
 *.pem
 *.p12
+# The digital id of the Acrobat signature round (plan 04-13, Z05) is a PKCS#12 file with
+# the Windows suffix. Its key is worthless, and it stays outside the tree all the same.
+*.pfx
 *.csr
 .env
 .env.*

@@ -27,7 +27,12 @@ FAMILIES = {
     "github token": GITHUB_TOKEN,
     "store token": STORE_TOKEN_LINE,
 }
-FORBIDDEN_SUFFIXES = (".key", ".pem", ".p12", ".csr")
+# .pfx is the same container as .p12 under its Windows name. Acrobat wrote the digital id
+# of the signature round of plan 04-13 under that suffix (22.12.2026), and .gitignore only
+# knew .p12 until then, so the hand round could have checked its key in unnoticed.
+FORBIDDEN_SUFFIXES = (".key", ".pem", ".p12", ".pfx", ".csr")
+# What .gitignore has to name so that such a file is not even offered to a commit.
+IGNORED_KEY_STORES = ("*.p12", "*.pfx")
 
 
 def secret_findings(name: str, source: str) -> list[str]:
@@ -36,8 +41,12 @@ def secret_findings(name: str, source: str) -> list[str]:
 
 def test_no_tracked_file_is_key_material() -> None:
     files = tracked_files()
+    # Positive control of the filter itself: a key store of either name would be caught.
+    caught = [name for name in ("digital-id.pfx", "digital-id.p12", "notes.md") if name.endswith(FORBIDDEN_SUFFIXES)]
 
     assert [path.name for path in files if path.name.endswith(FORBIDDEN_SUFFIXES)] == []
+    assert caught == ["digital-id.pfx", "digital-id.p12"]
+    assert len(files) > 100, "git listed almost nothing, so the rule would judge nothing"
 
 
 def test_no_tracked_file_carries_a_secret() -> None:
@@ -62,6 +71,10 @@ def test_gitignore_and_dockerignore_keep_keys_out() -> None:
         lines = path.read_text(encoding="utf-8").splitlines()
         assert "*.key" in lines, path.name
         assert "*.pem" in lines, path.name
+    # The key stores of a signature round are only ever written on the producer machine,
+    # never into an image, so this half of the rule belongs to .gitignore alone.
+    ignored = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+    assert [pattern for pattern in IGNORED_KEY_STORES if pattern not in ignored] == []
 
 
 def test_every_family_fires_on_a_sample() -> None:
