@@ -45,6 +45,9 @@ the limits of the intake (T-04-18); tesseract runs as a subprocess in its own
 process group with a time limit, and a timeout kills the whole group (the
 pattern of ci/convert_corpus.py). A missing tesseract is a refusal, never a
 quiet "no marker": a channel that cannot run must not look like a clean file.
+The same holds for a language the engine cannot load: tesseract reads on with
+the languages that are left and ends with exit 0, so ocr() asks every language
+alone before it reads and refuses with the name of the one that is gone.
 
 No finding and no flag ever carries a marker value: a result names the slot, the
 channel and the place, so the log of a public job stays free of canary values
@@ -113,6 +116,8 @@ LIBQPDF_ECHO: Final = frozenset({"pdf_raw_stream"})
 TESSERACT: Final = "tesseract"
 OCR_LANGUAGES: Final = "deu+eng"
 OCR_TIMEOUT_S: Final = 120.0
+# The side of the blank picture on which every language is asked alone before a reading.
+OCR_BLANK_SIDE: Final = 32
 # The unsharp match of the leak checker (pitfall 9): the spike found 81 of 88 with an exact one.
 FUZZY_MIN: Final = 88.0
 # What a writer may put between the letters of a marker without changing what a reader sees.
@@ -871,30 +876,77 @@ def _number(body: bytes, key: bytes) -> int:
     return int(match.group(1)) if match else 0
 
 
-def ocr(image: Image, dpi: int) -> str | None:
-    """Tesseract on one image, in its own process group and with a time limit."""
+def engine(argv: Sequence[str]) -> tuple[str, bytes]:
+    """One call of tesseract in its own process group and with a time limit: ok, timeout or exit <code>, and stdout."""
+    process = subprocess.Popen(  # noqa: S603 - a fixed command, the path comes from this module
+        list(argv),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    try:
+        out, _ = process.communicate(timeout=OCR_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        kill_group(process.pid)
+        process.wait()
+        return "timeout", b""
+    finally:
+        kill_group(process.pid)
+    return ("ok" if process.returncode == 0 else f"exit {process.returncode}"), out
+
+
+def unloadable_languages(folder: Path) -> list[str]:
+    """Why the engine cannot read with every language of OCR_LANGUAGES, language by language; empty when it can.
+
+    Tesseract ends with exit 0 as long as ONE language of "-l a+b" loads, and reads
+    with what is left: the language that failed is a line on stderr and nothing
+    else (measured 23.12.2026 with 5.4.0; in 5.5.0 src/ccmain/tessedit.cpp,
+    init_tesseract, goes on after "Failed loading language" and returns -1 only
+    when no language loaded at all). "--list-langs" is no answer either: it names
+    every *.traineddata it sees, an empty or a truncated file included. The one
+    call whose exit code says that a language is gone is a call with that
+    language alone, so every language is asked alone here, on a blank picture.
+    """
+    blank = folder / "blank.png"
+    blank.write_bytes(png(OCR_BLANK_SIDE, OCR_BLANK_SIDE, b"\xff" * (OCR_BLANK_SIDE * OCR_BLANK_SIDE), 1))
+    lost: list[str] = []
+    for language in OCR_LANGUAGES.split("+"):
+        word, _ = engine([TESSERACT, str(blank), "stdout", "-l", language])
+        if word != "ok":
+            lost.append(f"cannot load the language {language} ({word} when asked for it alone)")
+    return lost
+
+
+def ocr(image: Image, dpi: int, refused: list[str] | None = None) -> str | None:
+    """Tesseract on one image; None means no reading, and the reason goes into refused.
+
+    This is the one place that starts the engine to read, so the rule stands here
+    and no caller gets a text past it: a language of OCR_LANGUAGES the engine
+    cannot load is no reading at all. A text read with half the languages looks
+    like any other text, and "read, nothing found" from half an engine is how a
+    leak in a picture would pass (finding 1 of the MRC step, plan 04-14).
+    """
+    reasons: list[str] = []
+    text: str | None = None
     if shutil.which(TESSERACT) is None:
-        return None
-    with tempfile.TemporaryDirectory(prefix="zoo-ocr-") as folder:
-        path = Path(folder) / f"image.{image.kind}"
-        path.write_bytes(image.data)
-        argv = [TESSERACT, str(path), "stdout", "-l", OCR_LANGUAGES, "--dpi", str(dpi)]
-        process = subprocess.Popen(  # noqa: S603 - a fixed command, the path comes from this module
-            argv,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-        )
-        try:
-            out, _ = process.communicate(timeout=OCR_TIMEOUT_S)
-        except subprocess.TimeoutExpired:
-            kill_group(process.pid)
-            process.wait()
-            return None
-        finally:
-            kill_group(process.pid)
-    return out.decode(errors="replace") if process.returncode == 0 else None
+        reasons.append(f"{TESSERACT} is not available, so this channel gives no verdict")
+    else:
+        with tempfile.TemporaryDirectory(prefix="zoo-ocr-") as folder:
+            lost = unloadable_languages(Path(folder))
+            if lost:
+                reasons.append(f"{TESSERACT} {', '.join(lost)}, so this channel gives no verdict")
+            else:
+                path = Path(folder) / f"image.{image.kind}"
+                path.write_bytes(image.data)
+                word, out = engine([TESSERACT, str(path), "stdout", "-l", OCR_LANGUAGES, "--dpi", str(dpi)])
+                if word == "ok":
+                    text = out.decode(errors="replace")
+                else:
+                    reasons.append(f"{TESSERACT} read nothing from {image.name}")
+    if refused is not None:
+        refused.extend(reason for reason in reasons if reason not in refused)
+    return text
 
 
 def kill_group(pgid: int) -> None:
@@ -914,14 +966,12 @@ def embedded_image_ocr(spec: Mapping[str, Any], blob: bytes, markers: Mapping[st
     if not found:
         finding.refused.append("no image to read in this file")
         return finding
-    if shutil.which(TESSERACT) is None:
-        finding.refused.append(f"{TESSERACT} is not available, so this channel gives no verdict")
-        return finding
     dpi = int(spec.get("dpi", 300))
     for image in found:
-        text = ocr(image, dpi)
+        # Why a picture got no reading (no engine, a language it cannot load, a call that
+        # failed) is said by ocr() itself, once per reason and not once per picture.
+        text = ocr(image, dpi, finding.refused)
         if text is None:
-            finding.refused.append(f"{TESSERACT} read nothing from {image.name}")
             continue
         for slot, value in markers.items():
             if slot in finding.where:

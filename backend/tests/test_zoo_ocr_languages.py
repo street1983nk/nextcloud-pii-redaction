@@ -324,29 +324,37 @@ def test_the_reader_of_the_container_cases_reads_with_a_whole_engine(monkeypatch
 # -- the inventory -------------------------------------------------------------------------------
 
 LANGUAGE_FLAG: Final = "-l"
-# Every place that hands the engine a language, by file and by what stands behind the flag.
-# "one" is a call with one language: the engine itself ends with an error when that one is
-# gone (tessedit.cpp, init_tesseract returns -1 when no language loaded), so its exit code
-# is the check. "several" is a reading with more than one language, and only a reader that
-# holds the rule of this module may do that.
-ONE_LANGUAGE: Final = {
-    "ci/corpus/build_testset.py": ["ocr"],
-    "ci/soffice_gate.py": ["OCR_LANGUAGE"],
-    "ci/zoo/build_mrc.py": ["'deu'"],
-    "backend/tests/test_container_soffice.py": ["OCR_LANGUAGE"],
+# A call with one language: the engine itself ends with an error when that one is gone
+# (tessedit.cpp, init_tesseract returns -1 when no language loaded), so its exit code is the check.
+ONE: Final = "one"
+# A reading with more than one language; only a reader that holds the rule of this module may do that.
+SEVERAL: Final = "several"
+# Every place that hands the engine a language: the file, what stands behind the flag there
+# (a name, or the quoted word), and which of the two kinds it is.
+PLACES: Final = {
+    "ci/corpus/build_testset.py": {"ocr": ONE},
+    "ci/soffice_gate.py": {"OCR_LANGUAGE": ONE},
+    "ci/zoo/build_mrc.py": {"'deu'": ONE},
+    # The question to one language alone, and behind it the reading with all of them.
+    "ci/zoo/proof.py": {"language": ONE, "OCR_LANGUAGES": SEVERAL},
+    "backend/tests/test_container_soffice.py": {"OCR_LANGUAGE": ONE},
+    "backend/tests/test_container_zoo_mrc.py": {"LANGUAGES": SEVERAL},
     # An expectation about the call of tests/test_container_soffice.py, no call of its own.
-    "backend/tests/test_soffice_risks.py": ["diag.OCR_LANGUAGE"],
+    "backend/tests/test_soffice_risks.py": {"diag.OCR_LANGUAGE": ONE},
 }
-SEVERAL_LANGUAGES: Final = {
-    "ci/zoo/proof.py": ["OCR_LANGUAGES"],
-    "backend/tests/test_container_zoo_mrc.py": ["LANGUAGES"],
-}
-# The names above that are constants of their module, with the value the rule rests on.
+# The names above that are constants of their module, with the value the kind rests on.
 SPELLED: Final = {
     ("ci/soffice_gate.py", "OCR_LANGUAGE"): "deu",
     ("backend/tests/test_container_soffice.py", "OCR_LANGUAGE"): "deu",
     ("ci/zoo/proof.py", "OCR_LANGUAGES"): "deu+eng",
     ("backend/tests/test_container_zoo_mrc.py", "LANGUAGES"): "deu+eng",
+}
+# The readers of several languages: the one function of each file that may start such a reading,
+# and the name that has to stand in it before the reading (the question in the channel module)
+# or anywhere in it (the line of stderr in the second reader, which can only be read afterwards).
+READERS: Final = {
+    "ci/zoo/proof.py": ("ocr", "unloadable_languages"),
+    "backend/tests/test_container_zoo_mrc.py": ("read_picture", "LANGUAGE_LOST"),
 }
 # The one place of the product that reads pictures: MuPDF's built in engine, no call of the tool.
 PRODUCT_READER: Final = "backend/src/pii_redaction_backend/workers/index_ocr.py"
@@ -355,43 +363,54 @@ BUILT_IN_CALLS: Final = ("get_textpage_ocr", "pdfocr_tobytes", "pdfocr_save")
 
 def sources() -> Iterator[tuple[str, str]]:
     """Every Python file that could start the engine: ci/, the product and the tests, by a name from the root."""
-    for name, root in (
-        ("ci", CI_ROOT),
-        ("backend/src", BACKEND_ROOT / "src"),
-        ("backend/tests", BACKEND_ROOT / "tests"),
-    ):
+    roots = (("ci", CI_ROOT), ("backend/src", BACKEND_ROOT / "src"), ("backend/tests", BACKEND_ROOT / "tests"))
+    for name, root in roots:
         for path in sorted(root.rglob("*.py")):
             if "out" in path.relative_to(root).parts or path == THIS_FILE:
                 continue
             yield f"{name}/{path.relative_to(root).as_posix()}", path.read_text(encoding="utf-8")
 
 
-def language_arguments(source: str) -> list[str]:
-    """What stands behind every "-l" in a list or a tuple of a source: the name, or the quoted word."""
-    found: list[str] = []
-    for node in ast.walk(ast.parse(source)):
-        if not isinstance(node, ast.List | ast.Tuple):
+def flagged(node: ast.AST) -> list[tuple[int, str]]:
+    """Line and word of what stands behind every "-l" in a list or a tuple below a node."""
+    found: list[tuple[int, str]] = []
+    for part in ast.walk(node):
+        if not isinstance(part, ast.List | ast.Tuple):
             continue
-        for flag, value in zip(node.elts, node.elts[1:], strict=False):
+        for flag, value in zip(part.elts, part.elts[1:], strict=False):
             if isinstance(flag, ast.Constant) and flag.value == LANGUAGE_FLAG:
-                found.append(repr(value.value) if isinstance(value, ast.Constant) else ast.unparse(value))
-    return found
+                word = repr(value.value) if isinstance(value, ast.Constant) else ast.unparse(value)
+                found.append((flag.lineno, word))
+    return sorted(found)
+
+
+def language_arguments(source: str) -> list[str]:
+    """What stands behind every "-l" of a source, in the order of its lines: the name, or the quoted word."""
+    return [word for _, word in flagged(ast.parse(source))]
 
 
 def constant_of(source: str, name: str) -> object:
     """The value a module binds to a name at its top level, or None."""
     for node in ast.parse(source).body:
-        target = (
-            node.target
-            if isinstance(node, ast.AnnAssign)
-            else node.targets[0]
-            if isinstance(node, ast.Assign)
-            else None
-        )
-        value = node.value if isinstance(node, ast.AnnAssign | ast.Assign) else None
-        if isinstance(target, ast.Name) and target.id == name and isinstance(value, ast.Constant):
-            return value.value
+        if not isinstance(node, ast.AnnAssign | ast.Assign):
+            continue
+        target = node.target if isinstance(node, ast.AnnAssign) else node.targets[0]
+        if isinstance(target, ast.Name) and target.id == name and isinstance(node.value, ast.Constant):
+            return node.value.value
     return None
+
+
+def readers_of(source: str, word: str) -> dict[str, list[str]]:
+    """The top level functions that hand the engine this word, each with the names it uses BEFORE that line."""
+    found: dict[str, list[str]] = {}
+    for node in ast.parse(source).body:
+        if not isinstance(node, ast.FunctionDef):
+            continue
+        lines = [line for line, behind in flagged(node) if behind == word]
+        if lines:
+            names = {part.id: part.lineno for part in ast.walk(node) if isinstance(part, ast.Name)}
+            found[node.name] = sorted(name for name, line in names.items() if line < lines[0])
+    return found
 
 
 def test_every_place_that_hands_the_engine_a_language_is_known_by_name() -> None:
@@ -399,12 +418,14 @@ def test_every_place_that_hands_the_engine_a_language_is_known_by_name() -> None
     texts = dict(sources())
     found = {name: language_arguments(text) for name, text in texts.items()}
     spelled = {(name, word): constant_of(texts[name], word) for name, word in SPELLED}
-    single = [value for place, value in SPELLED.items() if place[0] in ONE_LANGUAGE]
+    kinds = {place: PLACES[place[0]][place[1]] for place in SPELLED}
     testset = ci_module("corpus/build_testset")
 
-    assert {name: words for name, words in found.items() if words} == {**ONE_LANGUAGE, **SEVERAL_LANGUAGES}
+    assert {name: words for name, words in found.items() if words} == {
+        name: list(words) for name, words in PLACES.items()
+    }
     assert spelled == SPELLED
-    assert [value for value in single if "+" in value] == []
+    assert {place: SEVERAL if "+" in value else ONE for place, value in SPELLED.items()} == kinds
     # The corpus builder takes its language from a table; no entry of it names more than one.
     assert sorted(testset.OCR_LANGUAGES.values()) == ["deu", "eng", "fra"]
     assert tuple(str(gate.proof().OCR_LANGUAGES).split("+")) == CHANNEL_LANGUAGES
@@ -412,6 +433,31 @@ def test_every_place_that_hands_the_engine_a_language_is_known_by_name() -> None
     assert language_arguments("a = [tool, '-l', WORD]\nb = (tool, '-l', 'deu', '--dpi')\n") == ["WORD", "'deu'"]
     assert language_arguments("a = [tool, '--dpi', '300']\n") == []
     assert constant_of("from typing import Final\n\nA: Final = 'x+y'\nB = 'z'\n", "A") == "x+y"
+
+
+def test_a_reading_with_several_languages_stands_in_one_named_function_behind_the_question() -> None:
+    """Who reads with more than one language is one function per file, and the rule stands in that function."""
+    texts = dict(sources())
+    several = sorted(name for name, words in PLACES.items() if SEVERAL in words.values())
+    word = {name: next(word for word, kind in PLACES[name].items() if kind == SEVERAL) for name in several}
+    found = {name: readers_of(texts[name], word[name]) for name in several}
+    channel, question = READERS["ci/zoo/proof.py"]
+    second, line = READERS["backend/tests/test_container_zoo_mrc.py"]
+    forged = (
+        "def read(p):\n    ask()\n    return run([tool, '-l', LANGS])\n\n\n"
+        "def blind(p):\n    return run([tool, '-l', LANGS])\n"
+    )
+
+    assert several == sorted(READERS)
+    assert {name: sorted(functions) for name, functions in found.items()} == {
+        name: [READERS[name][0]] for name in several
+    }
+    # The channel module asks before it reads: the question stands above the reading.
+    assert question in found["ci/zoo/proof.py"][channel]
+    # The second reader can only judge by the line of the reading itself, so the name stands behind the call.
+    assert line in texts["backend/tests/test_container_zoo_mrc.py"].split(f"def {second}(")[1].split("\ndef ")[0]
+    # Positive control on a forged source: a reader that asks first, and one that does not.
+    assert readers_of(forged, "LANGS") == {"read": ["ask"], "blind": []}
 
 
 def test_the_product_reads_pictures_in_one_module_only() -> None:

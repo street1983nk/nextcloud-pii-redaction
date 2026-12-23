@@ -676,9 +676,11 @@ def edits_of(text: str, value: str) -> int:
 
 def read_image(image: Any, dpi: int) -> str:
     """One picture of the finished file through the engine of ci/zoo/proof.py."""
-    text = channels().ocr(image, dpi)
+    reasons: list[str] = []
+    text = channels().ocr(image, dpi, reasons)
     if text is None:
-        raise Refused(f"{KEY}: {TESSERACT_NAME} gave no verdict on the picture {image.name} at {dpi}")
+        why = "; ".join(reasons) or "no reason given"
+        raise Refused(f"{KEY}: {TESSERACT_NAME} gave no verdict on the picture {image.name} at {dpi} ({why})")
     return text
 
 
