@@ -82,6 +82,7 @@ Eine Datei aus Nextcloud wird mit einem Klick lokal auf personenbezogene Daten g
 | Zwei Apps: PHP `pii_redaction` + ExApp `pii_redaction_backend` | Dateiaktion, Prüfseite und Rechte brauchen PHP; Muster aus Audio & Video Search | Offen |
 | Gründlicher Modus (mit GLiNER2) als Standard | Owner 07.11. "bestes Ergebnis, Aufwand egal"; Leckrate 1,1 % statt 2,1 % | Offen |
 | Flair nicht ausliefern, eigenes feinjustiertes DE-Modell in die Roadmap | Spike: Lizenz, RAM; FAU: Feinjustierung größter Hebel | Offen |
+| O-04-01: Holdout-Schlüssel in GitHub-Umgebung mit Pflichtfreigabe (Weg A), drei Fremdmodell-Läufe im Rahmen 21,60 $, Umgebung release-gate | Owner 23.12. "Deine Empfehlungen übernehmen"; Gate läuft in CI, jede Öffnung im Protokoll | Offen |
 | LibreOffice headless im Container (PDF-Ausgabe, dritter Prüfer) | Owner 07.11. | Offen |
 | Amtsträger bis zur Prüfung geschwärzt | Owner 07.11.; Regel nimmt Privatpersonen fälschlich aus | Offen |
 | Vier-Augen-Freigabe in v1, per Admin abschaltbar | Owner 07.11. | Offen |
