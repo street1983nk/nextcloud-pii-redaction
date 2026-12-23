@@ -31,7 +31,7 @@ nobody and hides nothing, and it keeps that shape for the day a file is taken ou
 
     the open cases      every case that needs an Acrobat file skips with a visible
                         reason (pytest -rs) and never passes quietly. Since
-                        22.12.2026 all four classes are delivered and none skips.
+                        22.12.2026 every class is delivered and none skips.
     the protocol        the recipe accounts for both class keys, names the limit of
                         each open one, names the gate that keeps it visible, and
                         names the pin the counter file will need. A test holds those
@@ -657,10 +657,11 @@ def test_a_revision_count_of_two_is_no_proof_of_a_stale_revision() -> None:
     """Measured 22.12.2026: the plain PDF export of Word already carries two %%EOF.
 
     stage_b_neutral.pdf (27425 bytes) has %%EOF at 27239 and at 27420, two startxref,
-    one /Prev and one /XRefStm, and the same holds for pdf_structtree.pdf. Word writes a hybrid cross reference table, so a count of two
-    is the normal state of a one-save file and not a finding. The proof of Z20 is the
-    value in the FIRST revision, and the channel judges it that way: here it runs on
-    the neutral file, refuses nothing, and finds nothing.
+    one /Prev and one /XRefStm, and the same holds for pdf_structtree.pdf. Word
+    writes a hybrid cross reference table, so a count of two is the normal state of a
+    one-save file and not a finding. The proof of Z20 is the value in the FIRST
+    revision, and the channel judges it that way: here it runs on the neutral file,
+    refuses nothing, and finds nothing.
     """
     path = FILES / NEUTRAL
     if not path.is_file():

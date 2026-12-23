@@ -633,7 +633,7 @@ class _Reader:
             sets = [one for one in self.sets if one.keys() >= set(names)] or sets
         held = self.pieces.setdefault(tuple(id(part) for part in parts), {})
         for fonts in sets:
-            named = {name: self.font(state, fonts[name]) for name in names if name in fonts}
+            named: dict[str, Font] = {name: self.font(state, fonts[name]) for name in names if name in fonts}
             key = tuple(id(font) for font in named.values())
             if key in held or len(held) >= MAX_TABLES:
                 continue
