@@ -65,6 +65,17 @@ def test_a_group_that_is_already_gone_is_not_an_error(fake_os: Any) -> None:
     assert [call[0] for call in fake.calls] == ["killpg", "waitpid"]
 
 
+def test_a_kill_the_kernel_refuses_still_collects_the_group(fake_os: Any) -> None:
+    """killpg may answer EPERM; the collection behind it must run either way (quick 261223-kxs).
+
+    reap_group runs in the finally block of run_child: an error that left it there would
+    replace the child's real result and leave every collectable member a zombie.
+    """
+    fake = fake_os([(501, 9), ChildProcessError(errno.ECHILD, "none")], killpg_error=PermissionError)
+    reaper.reap_group(500)
+    assert [call[0] for call in fake.calls] == ["killpg", "waitpid", "waitpid"]
+
+
 def test_a_member_still_dying_is_waited_for_a_bounded_time(fake_os: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     ticks = iter([0.0, 0.0, 0.5, 2.0])
     monkeypatch.setattr(reaper.time, "monotonic", lambda: next(ticks))

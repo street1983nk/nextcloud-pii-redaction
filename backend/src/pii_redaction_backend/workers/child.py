@@ -322,12 +322,17 @@ def _children_cpu_s() -> float | None:
 
 
 def _kill_group(pid: int) -> None:
-    """SIGKILL to the whole group the child leads; it may already be gone."""
+    """SIGKILL to the whole group the child leads, best effort: it may be gone or refuse the signal.
+
+    An EPERM of killpg that left this function on the timeout way would replace the honest
+    ChildTimeout; reap_group in the finally block kills the same group again anyway (quick
+    261223-kxs, the rule of groupwatch._kill_group).
+    """
     if sys.platform == "win32":
         return
     try:
         os.killpg(pid, signal.SIGKILL)
-    except ProcessLookupError:
+    except (ProcessLookupError, PermissionError):
         return
 
 

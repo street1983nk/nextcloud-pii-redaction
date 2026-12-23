@@ -26,10 +26,17 @@ POLL_S: Final = 0.01
 
 
 def reap_group(pgid: int) -> None:
-    """SIGKILL to the group, then collect every member that is our child."""
+    """SIGKILL to the group, then collect every member that is our child.
+
+    The kill is best effort: the group may be gone (ESRCH), or killpg may answer EPERM
+    where no member may be signalled. Either way the collection behind it has to run,
+    because this function stands in the finally block of run_child: an error here would
+    replace the child's real result and leave every collectable member a zombie (quick
+    261223-kxs, the rule of groupwatch._kill_group).
+    """
     if sys.platform == "win32":
         return
-    with contextlib.suppress(ProcessLookupError):
+    with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(pgid, signal.SIGKILL)
     deadline = time.monotonic() + SETTLE_S
     while True:

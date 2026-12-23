@@ -126,11 +126,13 @@ POLL_S: Final = 0.25
 
 # Where a count can lose its sight: at the entry of the group leader, at the
 # listing of /proc itself, at an entry that is not there although the kernel
-# says the leader is (AT_HIDDEN), or at that question to the kernel (AT_PROBE).
+# says the leader is (AT_HIDDEN), at that question to the kernel (AT_PROBE),
+# or at a member entry the count may not read (AT_ENTRY).
 AT_LEADER: Final = "leader"
 AT_LISTING: Final = "listing"
 AT_HIDDEN: Final = "hidden"
 AT_PROBE: Final = "probe"
+AT_ENTRY: Final = "entry"
 
 # Whether signal 0 is a question on this system at all. Read off os and not off
 # sys, which the tests of this module replace: on Windows os.kill(pid, 0) asks
@@ -201,10 +203,16 @@ def _gone_or_hidden(pgid: int, missing: OSError, probe: Callable[[int], None]) -
 
 
 def _kill_group(pgid: int) -> None:
-    """SIGKILL to the whole group; it may already be gone."""
+    """SIGKILL to the whole group, best effort: it may already be gone, or refuse the signal.
+
+    killpg answers EPERM where the caller may signal no member of the group. An error that
+    left this function would leave watch(), and run_child awaits that watch in its finally
+    block in front of reap_group: the group would then never be collected (quick
+    261223-kxs). The reaper behind it kills the same group again either way.
+    """
     if sys.platform == "win32":
         return
-    with contextlib.suppress(ProcessLookupError):
+    with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(pgid, signal.SIGKILL)
 
 
@@ -257,9 +265,13 @@ def group_size(
     The count stops as soon as limit + 1 members are found, so a flood of a
     thousand processes costs no more than a group of sixty five. An entry that
     vanishes between the listing and the reading is skipped; so is one whose
-    stat line carries no group field. The uid of an entry is not read: a
-    process of a foreign uid cannot lead our group, and leaving it out keeps
-    this function testable against a made tree.
+    stat line carries no group field. An entry the count may not read is a loss
+    of sight (AT_ENTRY), never a skip: hidepid answers EPERM or EACCES there,
+    and a descendant that made itself undumpable (prctl, no privilege needed)
+    is hidden that way from its own uid, so a count that skipped it would
+    watch a flood and see a group of one (quick 261223-kxs). The uid of an
+    entry is not read: a process of a foreign uid cannot lead our group, and
+    leaving it out keeps this function testable against a made tree.
     """
     if sys.platform == "win32":
         # No product child runs here; nothing is read and nothing is counted.
@@ -283,6 +295,10 @@ def group_size(
         try:
             fields = read(entry / "stat").rpartition(")")[2].split()
             group = int(fields[PGRP_INDEX])
+        except PermissionError as error:
+            # There IS a process here and the count may not read it (hidepid=noaccess,
+            # an undumpable member): a group nobody can count admits no verdict.
+            return _lost(AT_ENTRY, error)
         except (OSError, IndexError, ValueError):
             continue
         if group != pgid:

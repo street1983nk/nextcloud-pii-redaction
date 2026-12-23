@@ -757,3 +757,27 @@ async def test_positive_control_a_short_child_under_the_limit_ends_with_success(
     assert fake.killed == []
     assert fake.reaped == [WATCH_PID]
     assert [record.message for record in caplog.records] == []
+
+
+def test_the_kill_of_the_group_swallows_a_signal_the_kernel_refuses(monkeypatch: pytest.MonkeyPatch) -> None:
+    """killpg may answer EPERM; on the timeout way that error would replace ChildTimeout (quick 261223-kxs).
+
+    The same best-effort rule as in groupwatch._kill_group and reap_group: the kill may
+    fail, the word about the child may not, and the reaper behind it kills again anyway.
+    """
+    import signal as signals
+
+    sent: list[int] = []
+
+    def killpg(pgid: int, sig: int) -> None:
+        del sig
+        sent.append(pgid)
+        raise PermissionError(errno.EPERM, os.strerror(errno.EPERM))
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(os, "killpg", killpg, raising=False)
+    monkeypatch.setattr(signals, "SIGKILL", 9, raising=False)
+
+    child._kill_group(4711)
+
+    assert sent == [4711]

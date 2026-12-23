@@ -478,6 +478,70 @@ def test_an_entry_that_vanishes_between_the_listing_and_the_reading_is_skipped(t
     assert groupwatch.group_size(LEADER, limit=64, proc=proc, read=read) == len(GROUP) - 1
 
 
+def test_an_entry_the_count_may_not_read_is_a_loss_of_sight_and_never_a_smaller_group(tmp_path: Path) -> None:
+    """hidepid answers EPERM or EACCES at the stat of an entry, and a skipped entry is an uncounted member.
+
+    A descendant that made itself undumpable (prctl, no privilege needed) is hidden from
+    its own uid under hidepid, so a count that skips what it may not read would watch a
+    flood of such children and see a group of one. Only a vanished entry is skippable:
+    there the kernel itself says that nothing is left to count.
+    """
+    proc = _tree(tmp_path, {**GROUP, **FOREIGN})
+    denied = _os_error(errno.EPERM)
+    read = _reader([], fails={"102": denied})
+
+    lost = groupwatch.group_size(LEADER, limit=64, proc=proc, read=read)
+
+    assert lost == groupwatch.SightLost(groupwatch.AT_ENTRY, "PermissionError", errno.EPERM)
+
+
+def test_every_errno_at_a_member_entry_either_skips_or_loses_the_sight(tmp_path: Path) -> None:
+    """The whole errno table at a member entry: the two words of a vanished one skip, a refusal is a loss.
+
+    ENOENT and ESRCH are the race of an entry that ended between the listing and the
+    reading (the listing itself proved /proc readable a moment before). EPERM and EACCES
+    are a process that is there and may not be read: hidepid=noaccess for a foreign uid,
+    ptrace_may_access for an undumpable one of our own. Every other error says nothing
+    about the member, and a member nobody can count is a count nobody may trust.
+    """
+    proc = _tree(tmp_path, {**GROUP, **FOREIGN})
+    answers: dict[int, int | groupwatch.SightLost] = {}
+    for number in sorted(errno.errorcode):
+        read = _reader([], fails={"102": _os_error(number)})
+        answers[number] = groupwatch.group_size(LEADER, limit=64, proc=proc, read=read)
+
+    skipped = {errno.errorcode[number] for number, counted in answers.items() if counted == len(GROUP) - 1}
+    lost = {errno.errorcode[number] for number, counted in answers.items() if isinstance(counted, groupwatch.SightLost)}
+    assert {"EPERM", "EACCES"} == lost
+    assert "ENOENT" in skipped
+    assert "ESRCH" in skipped
+    assert len(skipped) + len(lost) == len(answers), "an answer that is neither a skip nor a loss of sight"
+    for number, counted in answers.items():
+        if errno.errorcode[number] in lost:
+            assert counted == groupwatch.SightLost(groupwatch.AT_ENTRY, type(_os_error(number)).__name__, number)
+
+
+async def test_an_unreadable_member_entry_ends_the_group_under_the_real_watch(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The real count under the real watch: the line names the entry as the place the sight was lost."""
+    proc = _tree(tmp_path, {**GROUP, **FOREIGN})
+    read = _reader([], fails={"101": _os_error(errno.EACCES)})
+    killed, kill = _kills()
+
+    def size(pgid: int, *, limit: int) -> int | groupwatch.SightLost:
+        return groupwatch.group_size(pgid, limit=limit, proc=proc, read=read)
+
+    with caplog.at_level(logging.DEBUG):
+        answered = await asyncio.wait_for(
+            groupwatch.watch(LEADER, profile="soffice", limit=64, size=size, kill=kill), timeout=ANSWER_S
+        )
+
+    assert (answered, killed) == (groupwatch.NOT_OBSERVABLE, [LEADER])
+    (record,) = caplog.records
+    assert (record.lost_at, record.exc_type, record.errno) == ("entry", "PermissionError", errno.EACCES)  # pyright: ignore[reportAttributeAccessIssue]
+
+
 def test_a_command_with_brackets_and_spaces_does_not_shift_the_group_field(tmp_path: Path) -> None:
     proc = _tree(tmp_path, GROUP, comm="(we ird) x")
 
@@ -554,6 +618,54 @@ async def test_a_count_that_cannot_be_read_ends_the_group_as_well(caplog: pytest
     assert (word, killed) == (groupwatch.NOT_OBSERVABLE, [LEADER])
     (record,) = caplog.records
     assert record.levelno == logging.ERROR
+
+
+@pytest.mark.parametrize("number", [errno.ESRCH, errno.EPERM])
+def test_the_kill_of_the_watch_swallows_a_group_that_is_gone_and_one_nobody_may_signal(
+    number: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """killpg answers EPERM where no member may be signalled; the kill is best effort, never a raise.
+
+    A _kill_group that passed the error on would leave watch() through run_child's finally
+    before reap_group runs, and the group would never be collected (quick 261223-kxs).
+    """
+    sent: list[tuple[int, int]] = []
+
+    def killpg(pgid: int, sig: int) -> None:
+        sent.append((pgid, sig))
+        raise _os_error(number)
+
+    monkeypatch.setattr(groupwatch.os, "killpg", killpg, raising=False)
+    # signal.SIGKILL is a Linux name; the test machine may be Windows, where it does not exist.
+    monkeypatch.setattr(groupwatch.signal, "SIGKILL", 9, raising=False)
+
+    groupwatch._kill_group(LEADER)
+
+    assert sent == [(LEADER, 9)]
+
+
+async def test_a_kill_the_kernel_refuses_does_not_leave_the_watch(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The watch with its own killer, refused by the kernel: the word still comes back.
+
+    run_child awaits that word in its finally block, in front of reap_group; an EPERM that
+    left the watch would skip the reaper and report neither the intervention nor the kill.
+    """
+
+    def killpg(pgid: int, sig: int) -> None:
+        del pgid, sig
+        raise _os_error(errno.EPERM)
+
+    monkeypatch.setattr(groupwatch.os, "killpg", killpg, raising=False)
+    monkeypatch.setattr(groupwatch.signal, "SIGKILL", 9, raising=False)
+
+    with caplog.at_level(logging.DEBUG):
+        word = await asyncio.wait_for(
+            groupwatch.watch(LEADER, profile="soffice", limit=64, size=_Counts(65)), timeout=ANSWER_S
+        )
+
+    assert word == groupwatch.OVER_LIMIT
 
 
 # A path as the kernel puts it into the text of an error, with a name no log line may carry.
