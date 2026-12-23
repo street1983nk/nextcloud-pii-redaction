@@ -768,3 +768,142 @@ Stand `5d156b6`, der Commit mit diesem Nachtrag ohne diesen letzten Abschnitt; e
 | `pytest -q -rs -p no:cacheprovider` | 0 | **4269 passed, 326 skipped, 0 failed** |
 
 Acht Vollläufe in dieser Sitzung, sechs davon grün, zwei mit je einem der flackernden Tests aus Befund 6 rot. Dieser Abschnitt selbst ist danach angehängt worden; nachgefahren sind für ihn nur die acht Testmodule, die `.planning/` lesen.
+
+## Vierter Nachtrag vom 23.12.2026: die drei Eintragstests laufen für die Dateien der Stufe A im Container, der Wächter zählt sie mit
+
+Dieser Abschnitt schreibt die SUMMARY ein viertes Mal fort. Er schließt Befund 2 des dritten Nachtrags ("Dasselbe Schlafmuster in drei weiteren Tests, für die Stufe A"). Die drei Nachträge darüber bleiben stehen.
+
+### Der Befund, nachgezählt
+
+Drei Tests in `backend/tests/test_zoo_class_proof.py` waren aus der Tabelle parametrisiert und trugen keinen Containermarker. Stand `1915678`, lokal gezählt, **60 Fälle, 13 bestanden, 47 übersprungen**:
+
+| Test | Fälle | bestanden | übersprungen | davon "stage A ... no PII_ZOO" |
+|---|---|---|---|---|
+| `test_every_delivered_entry_proves_its_class_through_its_own_channels` | 29 | 11 | 18 | 12 |
+| `test_the_channels_of_every_delivered_class_find_nothing_in_its_counterpart` | 26 | **0** | **26** | 26 |
+| `test_every_open_finding_still_holds_at_its_file` | 5 | 2 | 3 | 3 |
+
+Die 41 Skips des Befunds sind 38 (12 und 26) und 3. Die sechs übrigen Skips des ersten Tests haben einen anderen Grund: fünf Klassen mit benanntem Befund übergeben an den Befundtest, eine Klasse (`docx_cropped_image`) ist zurückgehalten.
+
+Neu gegenüber dem dritten Nachtrag ist die mittlere Zeile: **die Gegenprobe "die Kanäle einer Klasse finden nichts im Gegenstück" lief in pytest für keine einzige Klasse, in keiner Umgebung**, auch nicht für die acht DOCX- und acht PDF-Klassen der Stufe B. Jedes Gegenstück der Tabelle (`neutral_docx`, `neutral_odt`, `neutral_pdf`) ist eine Datei der Stufe A; die Datei, die der Fall liest, steht also nie im Baum. Gehalten hat die Gegenprobe bisher nur der Erzeuger beim Bau (`build_ci.py`, `build_mrc.py`) und für die Stufe B niemand.
+
+### Die Änderung
+
+Das Muster des Audit-Tors vom 22.12. (`STAGE_A_AUDIT`, `zoo_of_this_run`, `file_of_this_run`, `findings_of_this_run`, `in_the_image`), auf jeden der drei Tests angewandt. `ci/zoo/classes.json`, `ci/zoo/open_findings.json`, `sandbox.yml`, `backend/src/`, `pyproject.toml` und `uv.lock` sind unverändert; keine Assertion ist gelockert, kein Fall gestrichen, keine Zeitgrenze angefasst.
+
+1. **Drei Containerfälle gegen die Dateien des Laufs**, die Falllisten als Konstanten (die Sammlung im Abbild ohne `ci/` muss dieselben Fälle wählen, `test_collection_reads_no_files.py`):
+   - `test_every_entry_of_stage_a_proves_its_class_at_the_file_of_this_run`, `STAGE_A_ENTRIES`, 15 Klassen.
+   - `test_the_channels_of_every_class_find_nothing_in_its_counterpart_of_this_run`, `STAGE_A_COUNTERPARTS`, 26 Paare (Klasse, Gegenstück).
+   - `test_every_open_finding_of_stage_a_still_holds_at_the_file_of_this_run`, `STAGE_A_FINDINGS`, 3 Klassen.
+2. **Kein Skip auf ihrem Weg.** Kein `PII_ZOO`, keine Datei im Zoo des Laufs, kein Kanalmodul, keine Klassentabelle, keine oder eine leere Befundliste und ein Befund, den die Liste nicht mehr nennt, sind je ein Fehlschlag mit Namen.
+3. **Die offenen Befunde werden gemessen und nie geglaubt.** Eine Klasse mit benanntem Befund trägt keinen Eintrag; im Baum übergibt ihr Eintragsfall mit einem Skip an den Befundfall. Im Container steht dort kein Skip: der benannte Kanal muss genau die benannten Slots verfehlen, und kein anderer Kanal darf etwas verfehlen (`ProbeResult.mute`). Der Befundfall urteilt mit `finding_problems()`, dem Urteil der eingefrorenen Dateien.
+4. **Die Baumhälften (Stufe B) sind im Urteil unverändert** und nur noch aus den Klassen parametrisiert, deren Datei im Baum stehen kann (`tree_keys()`, `tree_findings()`).
+5. **Der Gegenstück-Test hat keine Baumhälfte.** Der Zähltest hält, dass jedes Gegenstück eine Datei der Stufe A ist; bekommt eine Klasse ein Gegenstück außerhalb der Stufe A, wird er rot und verlangt den Fall.
+6. **Zwei Zähler:** `test_the_entry_tests_have_a_case_for_every_class_of_the_table` im Baum (14 und 15, 26, 2 und 3, zusammen 60 wie vorher) und der Containerfall `test_the_stage_a_halves_of_the_entry_tests_have_a_case_for_every_class_in_this_run` gegen Tabelle und Liste des Mounts, weil eine leere Fallliste sonst ein einziger Skip und Exit 0 wäre.
+7. **Der Wächter** `backend/tests/test_zoo_audit_runs.py` zählt die neuen Fälle mit, acht Tests nach dem Muster der vorhandenen: Ort je Fall, Markerhaken, zwei nachgestellte Containerläufe (leerer Zoo, Abbild ohne `ci/`), kein Skip auf dem Weg, grün auf gesunden und rot auf kranken Dateien, je fehlendes Stück eines Laufs ein Fehlschlag, leere oder kürzere Fallliste. Die Fälle liest er aus der Tabelle und der Befundliste, die Orte aus der Parametrisierung der Tests selbst, wie pytest sie liest.
+
+### Wo die 60 Fälle laufen, vorher und nachher
+
+| Umgebung | vorher (`1915678`) | nachher |
+|---|---|---|
+| lokal, ohne Auswahl | 60 gesammelt: 13 bestanden, 47 übersprungen | 60 gesammelt: 13 bestanden, 3 übersprungen mit Namen, 44 "container only"; dazu die zwei Zähler (1 bestanden, 1 "container only") |
+| Python-Tore (`-m "not container"`) | 60 ausgewählt: 13 bestanden, 47 übersprungen | 16 ausgewählt: 13 bestanden, 3 übersprungen; 44 abgewählt |
+| Container (`-m container`) | **0 ausgewählt** | **44 ausgewählt** (15, 26, 3), kein Skip möglich; dazu der Fall, der die drei Listen hält |
+| Fälle, die in keiner Umgebung ein Urteil bekommen | 47 | 3, jeder mit Namen und mit dem Ort, an dem er beurteilt wird |
+
+Die drei verbleibenden Skips, alle im Eintragstest der Baumhälfte:
+
+| Fall | Grund | beurteilt in |
+|---|---|---|
+| `pdf_named_dests` | benannter offener Befund, kein Eintrag | `test_every_open_finding_still_holds_at_its_file[pdf_named_dests]`, läuft im Baum und besteht |
+| `pdf_structtree` | benannter offener Befund, kein Eintrag | `test_every_open_finding_still_holds_at_its_file[pdf_structtree]`, läuft im Baum und besteht |
+| `docx_cropped_image` | eingefroren ohne Eintrag und ohne Befund, nach der Leseengine der Umgebung zurückgehalten | `test_zoo_stage_b.py` (`ENGINE_HELD`), Eintrag gehört zu Plan 04-18 |
+
+Der Wächter hält genau diese Verteilung (`{"container": 44, "tree": 13, "judged elsewhere": 3}`) und nennt die drei beim Namen.
+
+### Der nachgestellte Containerlauf an echten Dateien
+
+Ohne Docker, so nah wie möglich, wie im dritten Nachtrag: die neun LibreOffice-Klassen der Stufe A mit `build_one()` aus `ci/zoo/build_ci.py` gebaut (Rezept, Umwandlung, Nachweis und Urteil des Repos; nur der Läufer ist lokal), dazu die zwei Dateien der MRC-Klasse aus `build_mrc.py` und die eingefrorenen Dateien der Stufe B, dann die drei Containerhälften mit der Umgebung des Containers (`PII_IN_CONTAINER=1`, `PII_ZOO`, `-m container`). LibreOffice 26.2.4.2 und tesseract 5.4.0 unter Windows, anders als im dritten Nachtrag diesmal mit Leseengine; **im Abbild laufen andere Versionen, die Zahlen sind ein Hinweis und kein Beleg für den Container.** `qpdf` steht hier nicht.
+
+Der Bau: neun Klassen mit Urteil `ok`, darunter `odt_meta_thumbnail` (im dritten Nachtrag noch verweigert, weil die Leseengine fehlte) und Z02, Z06, P1 mit `open=pdf_raw_stream`, wie die Liste sie nennt.
+
+**45 gelaufen, 40 bestanden, 5 rot, 0 übersprungen** (Exit 1):
+
+| Hälfte | Fälle | bestanden | rot |
+|---|---|---|---|
+| Eintrag (`STAGE_A_ENTRIES`) | 15 | 10 | 5: `pdf_page_labels` und die vier `pdf_struct_*`, je "the zoo of this run carries no ...": die Dateien brauchen qpdf, hier baut sie keiner |
+| Gegenstück (`STAGE_A_COUNTERPARTS`) | 26 | 26 | |
+| offener Befund (`STAGE_A_FINDINGS`) | 3 | 3 | |
+| der Fall, der die Listen hält | 1 | 1 | |
+
+Die 26 Gegenproben liefen damit zum ersten Mal überhaupt in pytest, alle an Dateien, die LibreOffice eben geschrieben hat.
+
+Mutationen an den Dateien dieses Laufs, je gegen die Basis von 40 bestanden und 5 rot, immer 0 übersprungen:
+
+| Mutation | Ergebnis | Die Fälle, die kippen |
+|---|---|---|
+| `neutral_pdf.pdf` durch `pdf_rare_glyphs.pdf` ersetzt (das Gegenstück trägt eine Klasse) | 38 bestanden, 7 rot | Gegenstück `pdf_rare_glyphs`, Eintrag `neutral_pdf` |
+| `pdf_overlay.pdf` durch das Gegenstück ersetzt (die Befundklasse trägt keinen Wert), **erster Stand** | 39 bestanden, 6 rot | nur der Befundfall `pdf_overlay`. **Der Eintragsfall der Klasse blieb grün**, siehe unten |
+| dieselbe Mutation, ab `56cbf51` | 38 bestanden, 7 rot | Befundfall und Eintragsfall `pdf_overlay` |
+| `neutral_odt.odt` gelöscht | 37 bestanden, 8 rot | Eintrag `neutral_odt`, Gegenstück `odt_conditional_text` und `odt_meta_thumbnail`, je "the zoo of this run carries no neutral_odt.odt" |
+
+**Die Schwäche, die diese Messung gezeigt hat** (`c9d34b1` rot, `56cbf51` geschlossen): der Eintragsfall einer Befundklasse verglich zuerst nur die über den ganzen Eintrag fehlenden Slots mit der Liste. Eine Datei ohne jeden Wert verfehlt genau denselben Slot, nur eben mit jedem Kanal. Es ist Befund 4 des dritten Nachtrags, diesmal an der Stelle, an der er zählt. Der Fall urteilt jetzt je Kanal.
+
+### Die Mutationen am Quelltext, jede Kontrolle einmal rot gesehen
+
+Ablauf je Mutation: eine exakte Textersetzung in einem sauberen Baum, dann `uv run --frozen pytest -q -rf --tb=no -p no:cacheprovider tests/test_zoo_audit_runs.py tests/test_zoo_class_proof.py tests/test_collection_reads_no_files.py tests/test_container_zoo_build.py`, Ausgabe in eine Datei, Exit-Code gelesen, Rücknahme durch die Gegenersetzung, danach `git diff --quiet` (bei allen sauber; eine Streichung habe ich einmal von Hand zurückgesetzt und den Baum danach mit `git diff --quiet` belegt). Ohne Mutation: 126 bestanden, 98 übersprungen, Exit 0.
+
+| Mutation | Exit | Rot wurden |
+|---|---|---|
+| Marker `container` vom Eintragsfall entfernt | 1 | 19: Wächter "Ort", "Markerhaken", beide nachgestellten Läufe, und die 15 Fälle selbst, die dann lokal laufen und mit "PII_ZOO is not set" scheitern |
+| Marker vom Gegenstück-Fall entfernt | 1 | 30: dieselben vier Wächter und die 26 Fälle |
+| Marker vom Befundfall entfernt | 1 | 7: dieselben vier Wächter und die 3 Fälle |
+| Marker vom Fall entfernt, der die Listen hält | 1 | 1: Wächter "Markerhaken" |
+| Ein Fall aus `STAGE_A_ENTRIES` gestrichen (`pdf_rare_glyphs`) | 1 | 5: Zähltest, Wächter "Ort", beide nachgestellten Läufe (43 statt 44), Wächter "leere oder kürzere Liste" |
+| Ein Paar aus `STAGE_A_COUNTERPARTS` gestrichen (`pdf_signature`) | 1 | 5: dieselben |
+| Ein Befund aus `STAGE_A_FINDINGS` gestrichen | 1 | 5: dieselben |
+| Eine fehlende Datei des Laufs ist wieder ein Skip | 1 | 7: beide nachgestellten Läufe mit leerem Zoo (alt und neu), Wächter "fehlende Datei", beide Wächter "nichts auf dem Weg kann überspringen", Wächter "gesund und krank", Wächter "je fehlendes Stück" |
+| `STAGE_A_FINDINGS` geleert | 1 | 5, darunter Zähltest, Wächter "Ort" und beide nachgestellten Läufe |
+| Die Eintragsliste wieder aus der Tabelle gelesen (leer ohne `ci/`) | 1 | 2: der nachgestellte Lauf im Aufbau des Abbilds und der Sammeltest aus Plan 02-12 |
+| Die Baumhälfte des Eintragstests nimmt die Stufe A wieder auf (`table_keys()`) | 1 | 1: Wächter "Ort" |
+| Die Baumhälfte des Befundtests nimmt die Stufe A wieder auf | 1 | 1: Wächter "Ort" |
+| Die Befundliste wird geglaubt (eine Befundklasse besteht, was immer fehlt) | 1 | 1: Wächter "gesund und krank" |
+| Das Urteil je Kanal fällt weg | 1 | 1: Wächter "gesund und krank", der Fall der Datei ohne jeden Wert |
+| Ein Befund, den die Liste nicht nennt, ist ein Skip | 1 | 2: Wächter "nichts auf dem Weg kann überspringen", Wächter "gesund und krank" |
+| Der Gegenstück-Fall sieht nicht mehr auf `found` | 1 | 1: Wächter "gesund und krank" |
+
+Die zwei Mutationen, die nur der Wächter "Ort" fängt (die Baumhälfte nimmt Stufe A wieder auf), fängt kein Zähltest: der Zähltest fragt die Funktion `tree_keys()`, der Wächter fragt die Parametrisierung, die pytest wirklich benutzt.
+
+### Befunde unterwegs, gemeldet und nicht behoben
+
+1. **Die Gegenprobe der Stufe-B-Klassen hängt jetzt am Container.** Für die sechzehn Klassen der Stufe B liest der Gegenstück-Fall das Gegenstück des Laufs; im Baum gibt es dafür keine Datei. `ci/zoo/files/` führt eigene Gegendateien der Stufe B (`stage_b_neutral.docx`, `stage_b_neutral.pdf`), die die Tabelle nicht als Gegenstück nennt. Ob sie es sein sollten, ist eine Frage an den Vertrag und nicht angefasst.
+2. **`file_of()` und `finding_file()` tragen weiter den Skip für eine Datei der Stufe A ohne `PII_ZOO`.** Kein Fall erreicht ihn mehr, weil die Baumhälften nur Klassen außerhalb der Stufe A führen; der Wächter "Ort" hält das. Der Zweig ist stehen geblieben, weil die Stufe-B-Hälfte unverändert bleiben sollte.
+3. **`build_ci.py` läuft auf dieser Maschine nur mit einem eigenen Läufer.** Die Profiladresse `file://C:\...` gilt unter Windows nicht, und die Zeitgrenze von `run_group` endet dort nicht (siehe Quick 261223-ocl, Befund 2). Nicht angefasst.
+4. **Die fünf Fälle der qpdf-Klassen** (`pdf_page_labels`, vier `pdf_struct_*`) haben in dieser Hälfte noch nirgends ein Urteil bekommen.
+
+### Was erst der CI-Lauf zeigen kann
+
+- **Ob die 44 Fälle im Container grün sind.** Lokal gemessen sind 39 davon, an Dateien von LibreOffice 26.2.4.2 und mit tesseract 5.4.0; im Abbild schreiben und lesen andere Versionen.
+- **Die 26 Gegenproben an den Gegenstücken des Abbilds.** Sie sind dort noch nie gelaufen.
+- **Der Zeitbedarf.** 44 Fälle rufen je einmal `probe()`; mit Bildkanal sind es `odt_meta_thumbnail`, `pdf_mrc_substitute` und die Gegenproben beider (am Gegenstück verweigert der Bildkanal ohne Lesung, weil es kein Bild trägt). Seit Quick 261223-ocl startet jede Lesung drei Prozesse statt einem.
+- **Die zwei neuen nachgestellten Läufe des Wächters unter Linux** (`python.yml`), wie die zwei vorhandenen.
+
+**Woran ein Fehlschlag im Container zu erkennen wäre.** Im Schritt "Run the container tests" stehen `FAILED`-Zeilen mit einem der drei Testnamen und der Klasse in eckigen Klammern; die Zusammenfassung zählt 45 ausgewählte Fälle mehr als im letzten Lauf (dazu sieben aus Quick 261223-ocl).
+
+| Grund in der Zeile | Bedeutung |
+|---|---|
+| `the zoo of this run carries no <Datei>` | kein Schritt hat die Datei gebaut |
+| `is not in this image: sandbox.yml has to mount ci/ into sbx` | der Mount `/ci` oder `PII_CI` fehlt |
+| `PII_ZOO is not set` | der Aufruf nennt den Zoo nicht |
+| `open_findings.json is not readable ... or names no class` | die Befundliste fehlt im Mount oder ist leer |
+| `does not name this class, so the case list of this module is stale` | die Liste nennt eine Klasse von `STAGE_A_FINDINGS` nicht mehr; dann ist auch der Fall rot, der die Listen hält |
+| `AssertionError: <Klasse>` im Eintragsfall | ein Kanal der Klasse ist an der Datei des Laufs stumm oder verweigert, oder ein benannter Befund stimmt nicht mehr |
+| `AssertionError: <Klasse>` im Gegenstück-Fall | ein Kanal der Klasse findet etwas im Gegenstück des Laufs: das Gegenstück trägt einen Wert, oder der Kanal meldet auf alles |
+| `AssertionError: <Klasse>: [...]` im Befundfall | die Liste der Probleme nennt den Kanal: "finds everything, the reason is gone and the entry is due", "misses ... as well" oder "refused" |
+| eine `SKIPPED`-Zeile mit "got empty parameter set" | eine Fallliste ist leer; der Fall, der die Listen hält, ist dann zugleich rot |
+
+### Unbelegt, ausdrücklich
+
+- Alles im Abschnitt darüber: es gibt keinen Containerlauf zu diesem Stand.
+- Die fünf Fälle der qpdf-Klassen im Eintragstest.
+- Ob die Gegenproben der Stufe-B-Klassen am Gegenstück von LibreOffice 26.8 dasselbe sagen wie an dem von 26.2.4.2.

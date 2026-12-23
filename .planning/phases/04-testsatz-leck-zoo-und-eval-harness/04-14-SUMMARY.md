@@ -590,3 +590,8 @@ Stand `209a97f`, der Commit mit diesem Nachtrag ohne die zwei letzten Abschnitte
 | `pytest -q -rs -p no:cacheprovider` | 0 | **4321 passed, 364 skipped, 0 failed** |
 
 Vier Vollläufe in dieser Sitzung, alle vier grün; keiner der zwei bekannten Flackerer ist aufgetreten. Die zwei Abschnitte hier sind danach angehängt worden; nachgefahren sind für sie nur die acht Testmodule, die `.planning/` lesen.
+
+### Nachtrag vom 23.12.2026: zwei der Befunde unterwegs sind geschlossen
+
+- **Befund 1** ("Eine fehlende Sprache der Bild-OCR ist still") ist mit Quick 261223-ocl geschlossen: `proof.ocr` fragt jede Sprache einzeln und verweigert mit ihrem Namen, der zweite Leser der Containerfälle dieses Plans ebenfalls, und dasselbe Loch im Produkt (`workers/index_ocr.py`) ist mitgeschlossen. Siehe `.planning/quick/261223-ocl-fehlende-ocr-sprache-ist-verweigerung/`.
+- **Befund 7** (die drei Tests ohne Containermarker) ist mit dem vierten Nachtrag von Plan 04-13 geschlossen; für `pdf_mrc_substitute` laufen jetzt auch der Eintragsfall und die Gegenprobe am Gegenstück der Klassentabelle im Container.
