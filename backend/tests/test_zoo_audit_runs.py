@@ -651,6 +651,15 @@ def test_the_three_container_halves_pass_on_files_that_are_sound_and_are_red_on_
         "finding": run_entry(FINDING_CASE, "pdf_overlay"),
         "entry of a finding": run_entry(ENTRY_CASE, "pdf_overlay"),
     }
+    # A file of the finding class that carries its value nowhere: EVERY channel misses the slot
+    # then, the named one included. The slots missing over the whole entry are the ones the list
+    # names, so an entry case that looked at them alone would pass on a file without any value
+    # (measured 23.12.2026 on a zoo LibreOffice built here, with the counterpart in its place).
+    overlay.write_bytes(gate.neutral_pdf())
+    empty = {
+        "finding": run_entry(FINDING_CASE, "pdf_overlay"),
+        "entry of a finding": run_entry(ENTRY_CASE, "pdf_overlay"),
+    }
     stale = {
         "another counterpart than the table names": run_entry(COUNTERPART_CASE, "odt_conditional_text", "neutral_pdf"),
         "a class of stage B": run_entry(ENTRY_CASE, "docx_properties"),
@@ -659,6 +668,7 @@ def test_the_three_container_halves_pass_on_files_that_are_sound_and_are_red_on_
 
     assert sound == dict.fromkeys(sound, "passed")
     assert unsound == dict.fromkeys(unsound, "red")
+    assert empty == dict.fromkeys(empty, "red")
     assert set(stale.values()) <= {"red", "failed"}, stale
     assert stale["a class without a finding"] == "failed"
 
