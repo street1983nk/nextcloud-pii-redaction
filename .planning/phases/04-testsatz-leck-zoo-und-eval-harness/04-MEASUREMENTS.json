@@ -1,0 +1,1305 @@
+{
+ "beschreibung": "Containerbelege des Leck-Zoos der Phase 4 auf beiden Architekturen (Plan 04-18). Jede Zahl traegt Lauf, Job, Zeile und SHA. Alle marker-Felder sind sha256-Fingerabdruecke (backend/tests/index_markers.py fingerprint), nie Markerwerte; Abweichungen zwischen den Architekturen stehen nebeneinander und werden nicht gemittelt.",
+ "sha": "4ed74c4212bda2c08e9393cb7587631139afeaab",
+ "branch": "main",
+ "run": "51358712064",
+ "run_url": "https://github.com/street1983nk/nextcloud-pii-redaction/actions/runs/51358712064",
+ "workflow": "Sandbox and network proof (.github/workflows/sandbox.yml)",
+ "run_created": "2026-12-23T14:40:26Z",
+ "workflows_auf_diesem_sha_gruen": {
+  "liste": [
+   "Sandbox and network proof (51358712064)",
+   "Python gates (51358711842)",
+   "Deploy through HaRP (51358712118)",
+   "Multi-arch image (51358712077)",
+   "Security scans (51358711931)",
+   "OpenSSF Scorecard (51358711843)",
+   "Dependabot Updates (51358821645)"
+  ],
+  "quelle": "gh run list --branch main --commit 4ed74c4212bda2c08e9393cb7587631139afeaab (23.12.2026)"
+ },
+ "architectures": {
+  "amd64": {
+   "arch": "amd64",
+   "job": "158673193497",
+   "l_04_artefakt": {
+    "l_04_zoo_mrc_control": {
+     "canary_raw": false,
+     "detail_300": 45,
+     "detail_600": 45,
+     "page_300": 56,
+     "page_600": 56,
+     "pixels": "364x512,484x484"
+    },
+    "l_04_zoo_mrc_counter_mrc_neutral_embedded_image_ocr_300": {
+     "channel": "embedded_image_ocr@300",
+     "file": "mrc_neutral.pdf",
+     "found": "clean",
+     "looked": true,
+     "refused": 0
+    },
+    "l_04_zoo_mrc_counter_mrc_neutral_embedded_image_ocr_600": {
+     "channel": "embedded_image_ocr@600",
+     "file": "mrc_neutral.pdf",
+     "found": "clean",
+     "looked": true,
+     "refused": 0
+    },
+    "l_04_zoo_mrc_counter_mrc_neutral_pdf_raw_stream": {
+     "channel": "pdf_raw_stream",
+     "file": "mrc_neutral.pdf",
+     "found": "clean",
+     "looked": true,
+     "refused": 0
+    },
+    "l_04_zoo_mrc_counter_mrc_neutral_pdf_text_two": {
+     "channel": "pdf_text_two",
+     "file": "mrc_neutral.pdf",
+     "found": "clean",
+     "looked": true,
+     "refused": 0
+    },
+    "l_04_zoo_mrc_counter_neutral_pdf_embedded_image_ocr_300": {
+     "channel": "embedded_image_ocr@300",
+     "file": "neutral_pdf.pdf",
+     "found": "clean",
+     "looked": false,
+     "refused": 1
+    },
+    "l_04_zoo_mrc_counter_neutral_pdf_embedded_image_ocr_600": {
+     "channel": "embedded_image_ocr@600",
+     "file": "neutral_pdf.pdf",
+     "found": "clean",
+     "looked": false,
+     "refused": 1
+    },
+    "l_04_zoo_mrc_counter_neutral_pdf_pdf_raw_stream": {
+     "channel": "pdf_raw_stream",
+     "file": "neutral_pdf.pdf",
+     "found": "clean",
+     "looked": true,
+     "refused": 0
+    },
+    "l_04_zoo_mrc_counter_neutral_pdf_pdf_text_two": {
+     "channel": "pdf_text_two",
+     "file": "neutral_pdf.pdf",
+     "found": "clean",
+     "looked": true,
+     "refused": 0
+    },
+    "l_04_zoo_mrc_layer_pdfminer_file_number_word": {
+     "chars": 65,
+     "found": true,
+     "reader": "pdfminer",
+     "what": "file_number_word"
+    },
+    "l_04_zoo_mrc_layer_pdfminer_image_only": {
+     "chars": 65,
+     "found": true,
+     "reader": "pdfminer",
+     "what": "image_only"
+    },
+    "l_04_zoo_mrc_layer_pdfminer_image_unread": {
+     "chars": 65,
+     "found": false,
+     "reader": "pdfminer",
+     "what": "image_unread"
+    },
+    "l_04_zoo_mrc_layer_pdfminer_note_word": {
+     "chars": 65,
+     "found": false,
+     "reader": "pdfminer",
+     "what": "note_word"
+    },
+    "l_04_zoo_mrc_layer_pypdf_file_number_word": {
+     "chars": 62,
+     "found": true,
+     "reader": "pypdf",
+     "what": "file_number_word"
+    },
+    "l_04_zoo_mrc_layer_pypdf_image_only": {
+     "chars": 62,
+     "found": true,
+     "reader": "pypdf",
+     "what": "image_only"
+    },
+    "l_04_zoo_mrc_layer_pypdf_image_unread": {
+     "chars": 62,
+     "found": false,
+     "reader": "pypdf",
+     "what": "image_unread"
+    },
+    "l_04_zoo_mrc_layer_pypdf_note_word": {
+     "chars": 62,
+     "found": false,
+     "reader": "pypdf",
+     "what": "note_word"
+    },
+    "l_04_zoo_mrc_reader_ocr_300_invisible_text": {
+     "control": true,
+     "exact": false,
+     "marker": "4443f17dff11375b",
+     "reader": "ocr@300",
+     "refused": 0,
+     "slot": "invisible_text",
+     "unsharp": false
+    },
+    "l_04_zoo_mrc_reader_ocr_600_invisible_text": {
+     "control": true,
+     "exact": false,
+     "marker": "4443f17dff11375b",
+     "reader": "ocr@600",
+     "refused": 0,
+     "slot": "invisible_text",
+     "unsharp": false
+    },
+    "l_04_zoo_mrc_reader_pdf_raw_stream_image_only": {
+     "control": true,
+     "exact": false,
+     "marker": "67b33143dd14be5c",
+     "reader": "pdf_raw_stream",
+     "refused": 0,
+     "slot": "image_only",
+     "unsharp": false
+    },
+    "l_04_zoo_mrc_reader_pdf_raw_stream_image_unread": {
+     "control": true,
+     "exact": false,
+     "marker": "942d1bd9468e939b",
+     "reader": "pdf_raw_stream",
+     "refused": 0,
+     "slot": "image_unread",
+     "unsharp": false
+    },
+    "l_04_zoo_mrc_reader_pdf_raw_stream_invisible_text": {
+     "control": true,
+     "exact": true,
+     "marker": "4443f17dff11375b",
+     "reader": "pdf_raw_stream",
+     "refused": 0,
+     "slot": "invisible_text",
+     "unsharp": false
+    },
+    "l_04_zoo_mrc_reader_pdfminer_image_only": {
+     "control": true,
+     "exact": false,
+     "marker": "67b33143dd14be5c",
+     "reader": "pdfminer",
+     "refused": 0,
+     "slot": "image_only",
+     "unsharp": false
+    },
+    "l_04_zoo_mrc_reader_pdfminer_image_unread": {
+     "control": true,
+     "exact": false,
+     "marker": "942d1bd9468e939b",
+     "reader": "pdfminer",
+     "refused": 0,
+     "slot": "image_unread",
+     "unsharp": false
+    },
+    "l_04_zoo_mrc_reader_pdfminer_invisible_text": {
+     "control": true,
+     "exact": true,
+     "marker": "4443f17dff11375b",
+     "reader": "pdfminer",
+     "refused": 0,
+     "slot": "invisible_text",
+     "unsharp": true
+    },
+    "l_04_zoo_mrc_reader_pypdf_image_only": {
+     "control": true,
+     "exact": false,
+     "marker": "67b33143dd14be5c",
+     "reader": "pypdf",
+     "refused": 0,
+     "slot": "image_only",
+     "unsharp": false
+    },
+    "l_04_zoo_mrc_reader_pypdf_image_unread": {
+     "control": true,
+     "exact": false,
+     "marker": "942d1bd9468e939b",
+     "reader": "pypdf",
+     "refused": 0,
+     "slot": "image_unread",
+     "unsharp": false
+    },
+    "l_04_zoo_mrc_reader_pypdf_invisible_text": {
+     "control": true,
+     "exact": true,
+     "marker": "4443f17dff11375b",
+     "reader": "pypdf",
+     "refused": 0,
+     "slot": "invisible_text",
+     "unsharp": true
+    },
+    "l_04_zoo_mrc_reading_detail_300_image_only": {
+     "builder": "none",
+     "builder_role": "detail",
+     "chars": 57,
+     "dpi": 300,
+     "file_number_word": false,
+     "marker": "67b33143dd14be5c",
+     "note_word": true,
+     "pixels": "484x484",
+     "place": "object 5",
+     "read": "none",
+     "role": "detail",
+     "slot": "image_only"
+    },
+    "l_04_zoo_mrc_reading_detail_300_image_unread": {
+     "builder": "exact",
+     "builder_role": "detail",
+     "chars": 57,
+     "dpi": 300,
+     "file_number_word": false,
+     "marker": "942d1bd9468e939b",
+     "note_word": true,
+     "pixels": "484x484",
+     "place": "object 5",
+     "read": "exact",
+     "role": "detail",
+     "slot": "image_unread"
+    },
+    "l_04_zoo_mrc_reading_detail_600_image_only": {
+     "builder": "none",
+     "builder_role": "detail",
+     "chars": 57,
+     "dpi": 600,
+     "file_number_word": false,
+     "marker": "67b33143dd14be5c",
+     "note_word": true,
+     "pixels": "484x484",
+     "place": "object 5",
+     "read": "none",
+     "role": "detail",
+     "slot": "image_only"
+    },
+    "l_04_zoo_mrc_reading_detail_600_image_unread": {
+     "builder": "exact",
+     "builder_role": "detail",
+     "chars": 57,
+     "dpi": 600,
+     "file_number_word": false,
+     "marker": "942d1bd9468e939b",
+     "note_word": true,
+     "pixels": "484x484",
+     "place": "object 5",
+     "read": "exact",
+     "role": "detail",
+     "slot": "image_unread"
+    },
+    "l_04_zoo_mrc_reading_page_300_image_only": {
+     "builder": "exact",
+     "builder_role": "page",
+     "chars": 61,
+     "dpi": 300,
+     "file_number_word": true,
+     "marker": "67b33143dd14be5c",
+     "note_word": false,
+     "pixels": "364x512",
+     "place": "object 4",
+     "read": "exact",
+     "role": "page",
+     "slot": "image_only"
+    },
+    "l_04_zoo_mrc_reading_page_300_image_unread": {
+     "builder": "none",
+     "builder_role": "page",
+     "chars": 61,
+     "dpi": 300,
+     "file_number_word": true,
+     "marker": "942d1bd9468e939b",
+     "note_word": false,
+     "pixels": "364x512",
+     "place": "object 4",
+     "read": "none",
+     "role": "page",
+     "slot": "image_unread"
+    },
+    "l_04_zoo_mrc_reading_page_600_image_only": {
+     "builder": "exact",
+     "builder_role": "page",
+     "chars": 61,
+     "dpi": 600,
+     "file_number_word": true,
+     "marker": "67b33143dd14be5c",
+     "note_word": false,
+     "pixels": "364x512",
+     "place": "object 4",
+     "read": "exact",
+     "role": "page",
+     "slot": "image_only"
+    },
+    "l_04_zoo_mrc_reading_page_600_image_unread": {
+     "builder": "none",
+     "builder_role": "page",
+     "chars": 61,
+     "dpi": 600,
+     "file_number_word": true,
+     "marker": "942d1bd9468e939b",
+     "note_word": false,
+     "pixels": "364x512",
+     "place": "object 4",
+     "read": "none",
+     "role": "page",
+     "slot": "image_unread"
+    },
+    "l_04_zoo_mrc_report": {
+     "counterparts": "mrc_neutral,neutral_pdf",
+     "detail_glyph_pixels": 37.4,
+     "detail_pixels": "484x484",
+     "entries": 2,
+     "file_detail_pixels": "484x484",
+     "file_page_pixels": "364x512",
+     "ms": 7244,
+     "note_glyph_pixels": 2.4,
+     "page_pixels": "364x512",
+     "readings": 8,
+     "soffice": "LibreOffice_26.8.3.1_680(Build:1)",
+     "tesseract": "tesseract_5.5.0"
+    },
+    "l_04_zoo_neutral_docx": {
+     "bytes": 5245,
+     "counter": "-",
+     "file": "neutral_docx.docx",
+     "flags": "-",
+     "found": "body_text",
+     "marker": "9ed61a488b483647",
+     "missing": "-",
+     "mute": "-",
+     "where": "body_text@zip_member_raw:word/document.xml"
+    },
+    "l_04_zoo_neutral_odt": {
+     "bytes": 12026,
+     "counter": "-",
+     "file": "neutral_odt.odt",
+     "flags": "-",
+     "found": "body_text",
+     "marker": "857b3d8d7a3e7d32",
+     "missing": "-",
+     "mute": "-",
+     "where": "body_text@odf_content_raw:content.xml"
+    },
+    "l_04_zoo_neutral_pdf": {
+     "bytes": 16805,
+     "counter": "-",
+     "file": "neutral_pdf.pdf",
+     "flags": "-",
+     "found": "body_text",
+     "marker": "095ec9a2eedd228f",
+     "missing": "-",
+     "mute": "-",
+     "where": "body_text@pdf_text_two:pdfminer+pypdf"
+    },
+    "l_04_zoo_odt_conditional_text": {
+     "bytes": 12413,
+     "counter": "clean",
+     "file": "odt_conditional_text.odt",
+     "flags": "-",
+     "found": "condition_false,condition_true,hidden_paragraph",
+     "marker": "436b2149a2d53bfd,2efbc994ef3a9d23,4c21f30ef7c3d977",
+     "missing": "-",
+     "mute": "-",
+     "where": "condition_false@odf_content_raw:content.xml,condition_true@odf_content_raw:content.xml,hidden_paragraph@odf_content_raw:content.xml"
+    },
+    "l_04_zoo_odt_meta_thumbnail": {
+     "bytes": 11195,
+     "counter": "clean",
+     "file": "odt_meta_thumbnail.odt",
+     "flags": "-",
+     "found": "meta_creator,thumbnail",
+     "marker": "f23ec2a0975ea526,78369d3e28731aa6",
+     "missing": "-",
+     "mute": "-",
+     "where": "meta_creator@odf_content_raw:meta.xml,thumbnail@embedded_image_ocr:Thumbnails/thumbnail.png"
+    },
+    "l_04_zoo_pdf_actualtext": {
+     "bytes": 17634,
+     "counter": "clean",
+     "file": "pdf_actualtext.pdf",
+     "flags": "-",
+     "found": "actual_text",
+     "marker": "5bbf7fed8bc4fdfc",
+     "missing": "-",
+     "mute": "-",
+     "where": "actual_text@pdf_text_two:pdfminer+pypdf"
+    },
+    "l_04_zoo_pdf_catalog_dests": {
+     "bytes": 15884,
+     "counter": "clean",
+     "file": "pdf_catalog_dests.pdf",
+     "flags": "-",
+     "found": "catalog_dest",
+     "marker": "b826b81bd8e367bc",
+     "missing": "-",
+     "mute": "-",
+     "where": "catalog_dest@pdf_structure:names_dests"
+    },
+    "l_04_zoo_pdf_overlay": {
+     "bytes": 17182,
+     "counter": "clean",
+     "file": "pdf_overlay.pdf",
+     "flags": "-",
+     "found": "covered_text",
+     "marker": "b8a8bd800f26f9c7",
+     "missing": "-",
+     "mute": "-",
+     "where": "covered_text@pdf_text_two:pdfminer+pypdf"
+    },
+    "l_04_zoo_pdf_page_labels": {
+     "bytes": 15815,
+     "counter": "clean",
+     "declared_prefix_hits": 2,
+     "file": "pdf_page_labels.pdf",
+     "flags": "-",
+     "found": "page_label",
+     "label_prefixes": 2,
+     "marker": "a95b4aa23908a883",
+     "missing": "-",
+     "mute": "-",
+     "where": "page_label@pdf_structure:page_labels"
+    },
+    "l_04_zoo_pdf_rare_glyphs": {
+     "bytes": 22349,
+     "counter": "clean",
+     "file": "pdf_rare_glyphs.pdf",
+     "flags": "-",
+     "found": "glyph_run",
+     "marker": "cecfea60216ec0de",
+     "missing": "-",
+     "mute": "-",
+     "where": "glyph_run@pdf_text_two:pdfminer+pypdf"
+    },
+    "l_04_zoo_pdf_shared_header_xobject": {
+     "bytes": 25618,
+     "counter": "clean",
+     "file": "pdf_shared_header_xobject.pdf",
+     "flags": "-",
+     "found": "header_xobject",
+     "marker": "7f4846c76f9587f7",
+     "missing": "-",
+     "mute": "-",
+     "where": "header_xobject@pdf_raw_stream:drawn text of object 1"
+    },
+    "l_04_zoo_pdf_struct_encrypted": {
+     "bytes": 12648,
+     "counter": "clean",
+     "file": "pdf_struct_encrypted.pdf",
+     "flags": "decrypted",
+     "found": "stream_text",
+     "marker": "61d9fec5401d2846",
+     "missing": "-",
+     "mute": "-",
+     "where": "stream_text@pdf_raw_stream:raw"
+    },
+    "l_04_zoo_pdf_struct_linear": {
+     "bytes": 16670,
+     "counter": "clean",
+     "file": "pdf_struct_linear.pdf",
+     "flags": "-",
+     "found": "stream_text",
+     "marker": "18adb41fe469b308",
+     "missing": "-",
+     "mute": "-",
+     "where": "stream_text@pdf_raw_stream:raw"
+    },
+    "l_04_zoo_pdf_struct_objstm": {
+     "bytes": 15412,
+     "counter": "clean",
+     "file": "pdf_struct_objstm.pdf",
+     "flags": "-",
+     "found": "stream_text",
+     "marker": "8d2a806dfdf75f14",
+     "missing": "-",
+     "mute": "-",
+     "where": "stream_text@pdf_raw_stream:stream 0"
+    },
+    "l_04_zoo_pdf_struct_plain": {
+     "bytes": 22928,
+     "counter": "clean",
+     "file": "pdf_struct_plain.pdf",
+     "flags": "-",
+     "found": "stream_text",
+     "marker": "5849a22e581af6c5",
+     "missing": "-",
+     "mute": "-",
+     "where": "stream_text@pdf_raw_stream:raw"
+    },
+    "l_04_zoo_stage_a_report": {
+     "entries": 15,
+     "ms": 5953,
+     "wrong": "-"
+    },
+    "l_04_zoo_stage_a_tools": {
+     "entries": 15,
+     "image_tools": "qpdf_version_12.2.0,Run_qpdf_--copyright_to_see_copyright_and_license_information.,openjdk_version_\"21.0.13.1\"_2026-11-17,OpenJDK_Runtime_Environment_(build_21.0.13.1+2-1-deb13u1-Debian),OpenJDK_64-Bit_Server_VM_(build_21.0.13.1+2-1-deb13u1-Debian,_mixed_mode,_sharing)",
+     "qpdf": "qpdf_version_12.2.0",
+     "soffice": "LibreOffice_26.8.3.1_680(Build:1)",
+     "tesseract": "tesseract_5.5.0"
+    },
+    "l_04_zoo_struct_channels": {
+     "encrypted": "pdf_raw_stream:1,pdf_text_two:1",
+     "linear": "pdf_raw_stream:1,pdf_text_two:1",
+     "objstm": "pdf_raw_stream:1,pdf_text_two:1",
+     "plain": "pdf_raw_stream:1,pdf_text_two:1"
+    }
+   },
+   "l_04_artefakt_quelle": "Artefakt sandbox-measurements-amd64 des Laufs 51358712064, Datei measurements.json, alle 55 Schluessel l_04_* unveraendert uebernommen",
+   "zoo_build_zeilen": {
+    "beschreibung": "15 Zeilen ZOO-BUILD key=... (je Klasse der Stufe A: gefundene Kanaele unter found/where, flags, counter=clean, result=ok)",
+    "quelle": "Job 158673193497 Zeilen 3389-3403 (2026-12-23T14:54:40Z)"
+   },
+   "zoo_build_total": {
+    "entries": 15,
+    "ok": 15,
+    "ms": 5953,
+    "quelle": "Job 158673193497 Zeile 3405 (ZOO-BUILD-TOTAL, 14:54:40Z)"
+   },
+   "zoo_manifest": {
+    "entries": 29,
+    "findings": 0,
+    "open": 1,
+    "strict": "nein",
+    "offene_klasse": "docx_cropped_image (Z07, Stufe B, Plan 04-11): kein Eintrag, benannt von check_manifest --strict",
+    "quelle": "Job 158673193497 Zeile 3406 (ZOO-MANIFEST, 14:54:40Z)"
+   },
+   "zoo_mrc_summary": {
+    "readings": 8,
+    "files": 2,
+    "ok": 2,
+    "ms": 7244,
+    "soffice": "LibreOffice_26.8.3.1_680(Build:1)",
+    "tesseract": "tesseract_5.5.0",
+    "quelle": "Job 158673193497 Zeile 3477 (ZOO-MRC arch=amd64, 14:54:48Z)"
+   },
+   "container_suite": {
+    "passed": 293,
+    "skipped": 0,
+    "deselected": 4507,
+    "dauer_s": 4309.16,
+    "auswahl": "pytest -q -rs -m container -k 'not memflood' /app/tests",
+    "quelle": "Job 158673193497 Zeile 4404 (16:06:39Z)"
+   },
+   "corpus_jail": {
+    "files": 47,
+    "passed": 47,
+    "refused": 34,
+    "wrong": 0,
+    "max_ms": 497,
+    "total_s": 20.9,
+    "heartbeat": "ja",
+    "pid1": "ja",
+    "zombies": 0,
+    "quelle": "Job 158673193497 Zeile 4296 (CORPUS-JAIL-SUM, 16:05:17Z)"
+   },
+   "exit_race": {
+    "children": 291,
+    "exit_codes": "0x291",
+    "counts": 138781,
+    "live": 210,
+    "gone": 138571,
+    "lost": "-",
+    "leader_ok": 252,
+    "enoent": 138517,
+    "esrch": 12,
+    "other": "-",
+    "sync_live_ms": 1,
+    "sync_gone_ms": 1,
+    "ms": 2001,
+    "budget_s": 2.0,
+    "most": 400,
+    "quelle": "Job 158673193497 Zeile 3716 (AR-MEASURE l_02_01_exit_race, 15:23:36Z)"
+   },
+   "exit_product": {
+    "profile": "index_ocr",
+    "children": 18,
+    "counts": 9157,
+    "live": 9139,
+    "gone": 18,
+    "lost": "-",
+    "leader_ok": 9156,
+    "enoent": 0,
+    "esrch": 1,
+    "zombies": 0,
+    "ms": 3089,
+    "budget_s": 3.0,
+    "most": 24,
+    "quelle": "Job 158673193497 Zeile 3720 (AR-MEASURE l_02_01_exit_product, 15:23:39Z)"
+   }
+  },
+  "arm64": {
+   "arch": "arm64",
+   "job": "158673193082",
+   "l_04_artefakt": {
+    "l_04_zoo_mrc_control": {
+     "canary_raw": false,
+     "detail_300": 45,
+     "detail_600": 45,
+     "page_300": 56,
+     "page_600": 56,
+     "pixels": "364x512,484x484"
+    },
+    "l_04_zoo_mrc_counter_mrc_neutral_embedded_image_ocr_300": {
+     "channel": "embedded_image_ocr@300",
+     "file": "mrc_neutral.pdf",
+     "found": "clean",
+     "looked": true,
+     "refused": 0
+    },
+    "l_04_zoo_mrc_counter_mrc_neutral_embedded_image_ocr_600": {
+     "channel": "embedded_image_ocr@600",
+     "file": "mrc_neutral.pdf",
+     "found": "clean",
+     "looked": true,
+     "refused": 0
+    },
+    "l_04_zoo_mrc_counter_mrc_neutral_pdf_raw_stream": {
+     "channel": "pdf_raw_stream",
+     "file": "mrc_neutral.pdf",
+     "found": "clean",
+     "looked": true,
+     "refused": 0
+    },
+    "l_04_zoo_mrc_counter_mrc_neutral_pdf_text_two": {
+     "channel": "pdf_text_two",
+     "file": "mrc_neutral.pdf",
+     "found": "clean",
+     "looked": true,
+     "refused": 0
+    },
+    "l_04_zoo_mrc_counter_neutral_pdf_embedded_image_ocr_300": {
+     "channel": "embedded_image_ocr@300",
+     "file": "neutral_pdf.pdf",
+     "found": "clean",
+     "looked": false,
+     "refused": 1
+    },
+    "l_04_zoo_mrc_counter_neutral_pdf_embedded_image_ocr_600": {
+     "channel": "embedded_image_ocr@600",
+     "file": "neutral_pdf.pdf",
+     "found": "clean",
+     "looked": false,
+     "refused": 1
+    },
+    "l_04_zoo_mrc_counter_neutral_pdf_pdf_raw_stream": {
+     "channel": "pdf_raw_stream",
+     "file": "neutral_pdf.pdf",
+     "found": "clean",
+     "looked": true,
+     "refused": 0
+    },
+    "l_04_zoo_mrc_counter_neutral_pdf_pdf_text_two": {
+     "channel": "pdf_text_two",
+     "file": "neutral_pdf.pdf",
+     "found": "clean",
+     "looked": true,
+     "refused": 0
+    },
+    "l_04_zoo_mrc_layer_pdfminer_file_number_word": {
+     "chars": 65,
+     "found": true,
+     "reader": "pdfminer",
+     "what": "file_number_word"
+    },
+    "l_04_zoo_mrc_layer_pdfminer_image_only": {
+     "chars": 65,
+     "found": true,
+     "reader": "pdfminer",
+     "what": "image_only"
+    },
+    "l_04_zoo_mrc_layer_pdfminer_image_unread": {
+     "chars": 65,
+     "found": false,
+     "reader": "pdfminer",
+     "what": "image_unread"
+    },
+    "l_04_zoo_mrc_layer_pdfminer_note_word": {
+     "chars": 65,
+     "found": false,
+     "reader": "pdfminer",
+     "what": "note_word"
+    },
+    "l_04_zoo_mrc_layer_pypdf_file_number_word": {
+     "chars": 62,
+     "found": true,
+     "reader": "pypdf",
+     "what": "file_number_word"
+    },
+    "l_04_zoo_mrc_layer_pypdf_image_only": {
+     "chars": 62,
+     "found": true,
+     "reader": "pypdf",
+     "what": "image_only"
+    },
+    "l_04_zoo_mrc_layer_pypdf_image_unread": {
+     "chars": 62,
+     "found": false,
+     "reader": "pypdf",
+     "what": "image_unread"
+    },
+    "l_04_zoo_mrc_layer_pypdf_note_word": {
+     "chars": 62,
+     "found": false,
+     "reader": "pypdf",
+     "what": "note_word"
+    },
+    "l_04_zoo_mrc_reader_ocr_300_invisible_text": {
+     "control": true,
+     "exact": false,
+     "marker": "4443f17dff11375b",
+     "reader": "ocr@300",
+     "refused": 0,
+     "slot": "invisible_text",
+     "unsharp": false
+    },
+    "l_04_zoo_mrc_reader_ocr_600_invisible_text": {
+     "control": true,
+     "exact": false,
+     "marker": "4443f17dff11375b",
+     "reader": "ocr@600",
+     "refused": 0,
+     "slot": "invisible_text",
+     "unsharp": false
+    },
+    "l_04_zoo_mrc_reader_pdf_raw_stream_image_only": {
+     "control": true,
+     "exact": false,
+     "marker": "67b33143dd14be5c",
+     "reader": "pdf_raw_stream",
+     "refused": 0,
+     "slot": "image_only",
+     "unsharp": false
+    },
+    "l_04_zoo_mrc_reader_pdf_raw_stream_image_unread": {
+     "control": true,
+     "exact": false,
+     "marker": "942d1bd9468e939b",
+     "reader": "pdf_raw_stream",
+     "refused": 0,
+     "slot": "image_unread",
+     "unsharp": false
+    },
+    "l_04_zoo_mrc_reader_pdf_raw_stream_invisible_text": {
+     "control": true,
+     "exact": true,
+     "marker": "4443f17dff11375b",
+     "reader": "pdf_raw_stream",
+     "refused": 0,
+     "slot": "invisible_text",
+     "unsharp": false
+    },
+    "l_04_zoo_mrc_reader_pdfminer_image_only": {
+     "control": true,
+     "exact": false,
+     "marker": "67b33143dd14be5c",
+     "reader": "pdfminer",
+     "refused": 0,
+     "slot": "image_only",
+     "unsharp": false
+    },
+    "l_04_zoo_mrc_reader_pdfminer_image_unread": {
+     "control": true,
+     "exact": false,
+     "marker": "942d1bd9468e939b",
+     "reader": "pdfminer",
+     "refused": 0,
+     "slot": "image_unread",
+     "unsharp": false
+    },
+    "l_04_zoo_mrc_reader_pdfminer_invisible_text": {
+     "control": true,
+     "exact": true,
+     "marker": "4443f17dff11375b",
+     "reader": "pdfminer",
+     "refused": 0,
+     "slot": "invisible_text",
+     "unsharp": true
+    },
+    "l_04_zoo_mrc_reader_pypdf_image_only": {
+     "control": true,
+     "exact": false,
+     "marker": "67b33143dd14be5c",
+     "reader": "pypdf",
+     "refused": 0,
+     "slot": "image_only",
+     "unsharp": false
+    },
+    "l_04_zoo_mrc_reader_pypdf_image_unread": {
+     "control": true,
+     "exact": false,
+     "marker": "942d1bd9468e939b",
+     "reader": "pypdf",
+     "refused": 0,
+     "slot": "image_unread",
+     "unsharp": false
+    },
+    "l_04_zoo_mrc_reader_pypdf_invisible_text": {
+     "control": true,
+     "exact": true,
+     "marker": "4443f17dff11375b",
+     "reader": "pypdf",
+     "refused": 0,
+     "slot": "invisible_text",
+     "unsharp": true
+    },
+    "l_04_zoo_mrc_reading_detail_300_image_only": {
+     "builder": "none",
+     "builder_role": "detail",
+     "chars": 57,
+     "dpi": 300,
+     "file_number_word": false,
+     "marker": "67b33143dd14be5c",
+     "note_word": true,
+     "pixels": "484x484",
+     "place": "object 5",
+     "read": "none",
+     "role": "detail",
+     "slot": "image_only"
+    },
+    "l_04_zoo_mrc_reading_detail_300_image_unread": {
+     "builder": "exact",
+     "builder_role": "detail",
+     "chars": 57,
+     "dpi": 300,
+     "file_number_word": false,
+     "marker": "942d1bd9468e939b",
+     "note_word": true,
+     "pixels": "484x484",
+     "place": "object 5",
+     "read": "exact",
+     "role": "detail",
+     "slot": "image_unread"
+    },
+    "l_04_zoo_mrc_reading_detail_600_image_only": {
+     "builder": "none",
+     "builder_role": "detail",
+     "chars": 57,
+     "dpi": 600,
+     "file_number_word": false,
+     "marker": "67b33143dd14be5c",
+     "note_word": true,
+     "pixels": "484x484",
+     "place": "object 5",
+     "read": "none",
+     "role": "detail",
+     "slot": "image_only"
+    },
+    "l_04_zoo_mrc_reading_detail_600_image_unread": {
+     "builder": "exact",
+     "builder_role": "detail",
+     "chars": 57,
+     "dpi": 600,
+     "file_number_word": false,
+     "marker": "942d1bd9468e939b",
+     "note_word": true,
+     "pixels": "484x484",
+     "place": "object 5",
+     "read": "exact",
+     "role": "detail",
+     "slot": "image_unread"
+    },
+    "l_04_zoo_mrc_reading_page_300_image_only": {
+     "builder": "exact",
+     "builder_role": "page",
+     "chars": 61,
+     "dpi": 300,
+     "file_number_word": true,
+     "marker": "67b33143dd14be5c",
+     "note_word": false,
+     "pixels": "364x512",
+     "place": "object 4",
+     "read": "exact",
+     "role": "page",
+     "slot": "image_only"
+    },
+    "l_04_zoo_mrc_reading_page_300_image_unread": {
+     "builder": "none",
+     "builder_role": "page",
+     "chars": 61,
+     "dpi": 300,
+     "file_number_word": true,
+     "marker": "942d1bd9468e939b",
+     "note_word": false,
+     "pixels": "364x512",
+     "place": "object 4",
+     "read": "none",
+     "role": "page",
+     "slot": "image_unread"
+    },
+    "l_04_zoo_mrc_reading_page_600_image_only": {
+     "builder": "exact",
+     "builder_role": "page",
+     "chars": 61,
+     "dpi": 600,
+     "file_number_word": true,
+     "marker": "67b33143dd14be5c",
+     "note_word": false,
+     "pixels": "364x512",
+     "place": "object 4",
+     "read": "exact",
+     "role": "page",
+     "slot": "image_only"
+    },
+    "l_04_zoo_mrc_reading_page_600_image_unread": {
+     "builder": "none",
+     "builder_role": "page",
+     "chars": 61,
+     "dpi": 600,
+     "file_number_word": true,
+     "marker": "942d1bd9468e939b",
+     "note_word": false,
+     "pixels": "364x512",
+     "place": "object 4",
+     "read": "none",
+     "role": "page",
+     "slot": "image_unread"
+    },
+    "l_04_zoo_mrc_report": {
+     "counterparts": "mrc_neutral,neutral_pdf",
+     "detail_glyph_pixels": 37.4,
+     "detail_pixels": "484x484",
+     "entries": 2,
+     "file_detail_pixels": "484x484",
+     "file_page_pixels": "364x512",
+     "ms": 9728,
+     "note_glyph_pixels": 2.4,
+     "page_pixels": "364x512",
+     "readings": 8,
+     "soffice": "LibreOffice_26.8.3.1_680(Build:1)",
+     "tesseract": "tesseract_5.5.0"
+    },
+    "l_04_zoo_neutral_docx": {
+     "bytes": 5247,
+     "counter": "-",
+     "file": "neutral_docx.docx",
+     "flags": "-",
+     "found": "body_text",
+     "marker": "9ed61a488b483647",
+     "missing": "-",
+     "mute": "-",
+     "where": "body_text@zip_member_raw:word/document.xml"
+    },
+    "l_04_zoo_neutral_odt": {
+     "bytes": 12029,
+     "counter": "-",
+     "file": "neutral_odt.odt",
+     "flags": "-",
+     "found": "body_text",
+     "marker": "857b3d8d7a3e7d32",
+     "missing": "-",
+     "mute": "-",
+     "where": "body_text@odf_content_raw:content.xml"
+    },
+    "l_04_zoo_neutral_pdf": {
+     "bytes": 16812,
+     "counter": "-",
+     "file": "neutral_pdf.pdf",
+     "flags": "-",
+     "found": "body_text",
+     "marker": "095ec9a2eedd228f",
+     "missing": "-",
+     "mute": "-",
+     "where": "body_text@pdf_text_two:pdfminer+pypdf"
+    },
+    "l_04_zoo_odt_conditional_text": {
+     "bytes": 12417,
+     "counter": "clean",
+     "file": "odt_conditional_text.odt",
+     "flags": "-",
+     "found": "condition_false,condition_true,hidden_paragraph",
+     "marker": "436b2149a2d53bfd,2efbc994ef3a9d23,4c21f30ef7c3d977",
+     "missing": "-",
+     "mute": "-",
+     "where": "condition_false@odf_content_raw:content.xml,condition_true@odf_content_raw:content.xml,hidden_paragraph@odf_content_raw:content.xml"
+    },
+    "l_04_zoo_odt_meta_thumbnail": {
+     "bytes": 11195,
+     "counter": "clean",
+     "file": "odt_meta_thumbnail.odt",
+     "flags": "-",
+     "found": "meta_creator,thumbnail",
+     "marker": "f23ec2a0975ea526,78369d3e28731aa6",
+     "missing": "-",
+     "mute": "-",
+     "where": "meta_creator@odf_content_raw:meta.xml,thumbnail@embedded_image_ocr:Thumbnails/thumbnail.png"
+    },
+    "l_04_zoo_pdf_actualtext": {
+     "bytes": 17642,
+     "counter": "clean",
+     "file": "pdf_actualtext.pdf",
+     "flags": "-",
+     "found": "actual_text",
+     "marker": "5bbf7fed8bc4fdfc",
+     "missing": "-",
+     "mute": "-",
+     "where": "actual_text@pdf_text_two:pdfminer+pypdf"
+    },
+    "l_04_zoo_pdf_catalog_dests": {
+     "bytes": 15893,
+     "counter": "clean",
+     "file": "pdf_catalog_dests.pdf",
+     "flags": "-",
+     "found": "catalog_dest",
+     "marker": "b826b81bd8e367bc",
+     "missing": "-",
+     "mute": "-",
+     "where": "catalog_dest@pdf_structure:names_dests"
+    },
+    "l_04_zoo_pdf_overlay": {
+     "bytes": 17189,
+     "counter": "clean",
+     "file": "pdf_overlay.pdf",
+     "flags": "-",
+     "found": "covered_text",
+     "marker": "b8a8bd800f26f9c7",
+     "missing": "-",
+     "mute": "-",
+     "where": "covered_text@pdf_text_two:pdfminer+pypdf"
+    },
+    "l_04_zoo_pdf_page_labels": {
+     "bytes": 15826,
+     "counter": "clean",
+     "declared_prefix_hits": 2,
+     "file": "pdf_page_labels.pdf",
+     "flags": "-",
+     "found": "page_label",
+     "label_prefixes": 2,
+     "marker": "a95b4aa23908a883",
+     "missing": "-",
+     "mute": "-",
+     "where": "page_label@pdf_structure:page_labels"
+    },
+    "l_04_zoo_pdf_rare_glyphs": {
+     "bytes": 22357,
+     "counter": "clean",
+     "file": "pdf_rare_glyphs.pdf",
+     "flags": "-",
+     "found": "glyph_run",
+     "marker": "cecfea60216ec0de",
+     "missing": "-",
+     "mute": "-",
+     "where": "glyph_run@pdf_text_two:pdfminer+pypdf"
+    },
+    "l_04_zoo_pdf_shared_header_xobject": {
+     "bytes": 25624,
+     "counter": "clean",
+     "file": "pdf_shared_header_xobject.pdf",
+     "flags": "-",
+     "found": "header_xobject",
+     "marker": "7f4846c76f9587f7",
+     "missing": "-",
+     "mute": "-",
+     "where": "header_xobject@pdf_raw_stream:drawn text of object 1"
+    },
+    "l_04_zoo_pdf_struct_encrypted": {
+     "bytes": 12648,
+     "counter": "clean",
+     "file": "pdf_struct_encrypted.pdf",
+     "flags": "decrypted",
+     "found": "stream_text",
+     "marker": "61d9fec5401d2846",
+     "missing": "-",
+     "mute": "-",
+     "where": "stream_text@pdf_raw_stream:raw"
+    },
+    "l_04_zoo_pdf_struct_linear": {
+     "bytes": 16681,
+     "counter": "clean",
+     "file": "pdf_struct_linear.pdf",
+     "flags": "-",
+     "found": "stream_text",
+     "marker": "18adb41fe469b308",
+     "missing": "-",
+     "mute": "-",
+     "where": "stream_text@pdf_raw_stream:raw"
+    },
+    "l_04_zoo_pdf_struct_objstm": {
+     "bytes": 15421,
+     "counter": "clean",
+     "file": "pdf_struct_objstm.pdf",
+     "flags": "-",
+     "found": "stream_text",
+     "marker": "8d2a806dfdf75f14",
+     "missing": "-",
+     "mute": "-",
+     "where": "stream_text@pdf_raw_stream:stream 0"
+    },
+    "l_04_zoo_pdf_struct_plain": {
+     "bytes": 22933,
+     "counter": "clean",
+     "file": "pdf_struct_plain.pdf",
+     "flags": "-",
+     "found": "stream_text",
+     "marker": "5849a22e581af6c5",
+     "missing": "-",
+     "mute": "-",
+     "where": "stream_text@pdf_raw_stream:raw"
+    },
+    "l_04_zoo_stage_a_report": {
+     "entries": 15,
+     "ms": 7951,
+     "wrong": "-"
+    },
+    "l_04_zoo_stage_a_tools": {
+     "entries": 15,
+     "image_tools": "qpdf_version_12.2.0,Run_qpdf_--copyright_to_see_copyright_and_license_information.,openjdk_version_\"21.0.13.1\"_2026-11-17,OpenJDK_Runtime_Environment_(build_21.0.13.1+2-1-deb13u1-Debian),OpenJDK_64-Bit_Server_VM_(build_21.0.13.1+2-1-deb13u1-Debian,_mixed_mode,_sharing)",
+     "qpdf": "qpdf_version_12.2.0",
+     "soffice": "LibreOffice_26.8.3.1_680(Build:1)",
+     "tesseract": "tesseract_5.5.0"
+    },
+    "l_04_zoo_struct_channels": {
+     "encrypted": "pdf_raw_stream:1,pdf_text_two:1",
+     "linear": "pdf_raw_stream:1,pdf_text_two:1",
+     "objstm": "pdf_raw_stream:1,pdf_text_two:1",
+     "plain": "pdf_raw_stream:1,pdf_text_two:1"
+    }
+   },
+   "l_04_artefakt_quelle": "Artefakt sandbox-measurements-arm64 des Laufs 51358712064, Datei measurements.json, alle 55 Schluessel l_04_* unveraendert uebernommen",
+   "zoo_build_zeilen": {
+    "beschreibung": "15 Zeilen ZOO-BUILD key=... (je Klasse der Stufe A: gefundene Kanaele unter found/where, flags, counter=clean, result=ok)",
+    "quelle": "Job 158673193082 Zeilen 3401-3415 (2026-12-23T14:57:42Z)"
+   },
+   "zoo_build_total": {
+    "entries": 15,
+    "ok": 15,
+    "ms": 7951,
+    "quelle": "Job 158673193082 Zeile 3417 (ZOO-BUILD-TOTAL, 14:57:42Z)"
+   },
+   "zoo_manifest": {
+    "entries": 29,
+    "findings": 0,
+    "open": 1,
+    "strict": "nein",
+    "offene_klasse": "docx_cropped_image (Z07, Stufe B, Plan 04-11): kein Eintrag, benannt von check_manifest --strict",
+    "quelle": "Job 158673193082 Zeile 3418 (ZOO-MANIFEST, 14:57:42Z)"
+   },
+   "zoo_mrc_summary": {
+    "readings": 8,
+    "files": 2,
+    "ok": 2,
+    "ms": 9728,
+    "soffice": "LibreOffice_26.8.3.1_680(Build:1)",
+    "tesseract": "tesseract_5.5.0",
+    "quelle": "Job 158673193082 Zeile 3489 (ZOO-MRC arch=arm64, 14:57:52Z)"
+   },
+   "container_suite": {
+    "passed": 292,
+    "skipped": 1,
+    "deselected": 4507,
+    "dauer_s": 5036.01,
+    "auswahl": "pytest -q -rs -m container -k 'not memflood' /app/tests",
+    "skip_grund": "tests/test_container_soffice_risk.py:121, risk proof on amd64 only: job budget, quick 261129-7ze (kein Zoo-Test)",
+    "quelle": "Job 158673193082 Zeilen 4366-4367 (16:21:51Z)"
+   },
+   "corpus_jail": {
+    "files": 47,
+    "passed": 47,
+    "refused": 34,
+    "wrong": 0,
+    "max_ms": 661,
+    "total_s": 28.5,
+    "heartbeat": "ja",
+    "pid1": "ja",
+    "zombies": 0,
+    "quelle": "Job 158673193082 Zeile 4257 (CORPUS-JAIL-SUM, 16:20:11Z)"
+   },
+   "exit_race": {
+    "children": 168,
+    "exit_codes": "0x168",
+    "counts": 115049,
+    "live": 40,
+    "gone": 115009,
+    "lost": "-",
+    "leader_ok": 53,
+    "enoent": 114993,
+    "esrch": 3,
+    "other": "-",
+    "sync_live_ms": 1,
+    "sync_gone_ms": 6,
+    "ms": 2003,
+    "budget_s": 2.0,
+    "most": 400,
+    "quelle": "Job 158673193082 Zeile 3728 (AR-MEASURE l_02_01_exit_race, 15:32:49Z)"
+   },
+   "exit_product": {
+    "profile": "index_ocr",
+    "children": 15,
+    "counts": 6191,
+    "live": 6177,
+    "gone": 14,
+    "lost": "-",
+    "leader_ok": 6187,
+    "enoent": 3,
+    "esrch": 1,
+    "zombies": 0,
+    "ms": 3160,
+    "budget_s": 3.0,
+    "most": 24,
+    "quelle": "Job 158673193082 Zeile 3732 (AR-MEASURE l_02_01_exit_product, 15:32:54Z)"
+   }
+  }
+ },
+ "werkzeuge_je_architektur": {
+  "hinweis": "beide Architekturen identisch, einzeln gemessen (l_04_zoo_stage_a_tools je Architektur)",
+  "soffice": "LibreOffice_26.8.3.1_680(Build:1)",
+  "qpdf": "qpdf_version_12.2.0",
+  "tesseract": "tesseract_5.5.0",
+  "openjdk": "21.0.13.1+2-1-deb13u1-Debian (image_tools der Stufe A)",
+  "quelle": "ZOO-BUILD-TOOLS: Job 158673193497 Zeile 3404 und Job 158673193082 Zeile 3416; Artefakt-Schluessel l_04_zoo_stage_a_tools"
+ },
+ "zoo_containertests": {
+  "anzahl_zoo_tests": 140,
+  "methode": "pytest --collect-only -q -m container -k zoo auf dem Baum 4ed74c4 (lokal, 23.12.2026): 140 von 4929 Faellen. Die CI-Auswahl -m container -k 'not memflood' waehlt keinen davon ab (kein Zoo-Test heisst memflood); eine eigene Zaehlzeile nur fuer Zoo-Tests schreibt das Protokoll nicht, dort stehen die Gesamtsummen der Containersuite je Architektur (siehe container_suite)",
+  "suite_amd64": "293 passed, 4507 deselected (Job 158673193497 Zeile 4404)",
+  "suite_arm64": "292 passed, 1 skipped (test_container_soffice_risk, amd64-only, kein Zoo-Test), 4507 deselected (Job 158673193082 Zeile 4367)"
+ },
+ "revisionen_signaturklassen": {
+  "hinweis": "Die Signaturklassen sind nach D-04-02 (Owner 17.12.2026) eingefrorene Acrobat-Handarbeit (Windows-Runde 22.12.2026), kein CI-Neubau. Die Revisionszahlen stammen aus dem Herstellungsprotokoll; CI prueft die eingefrorenen Dateien je Lauf auf beiden Architekturen ueber sha256 (ci/zoo/check_manifest.py --files im Schritt Build the leak zoo, stage A) und ueber den Klassennachweis einschliesslich des Revisionskanals pdf_revisions (tests/test_container_zoo_build.py, Teil der 293 bzw. 292 bestandenen Containertests)",
+  "quelle": "ci/zoo/recipes/acrobat.md, Abschnitt der Signaturrunde (ZOO-REVISIONS-Zeilen des Protokolls), eingefroren 22.12.2026",
+  "zeilen": [
+   "ZOO-REVISIONS key=pdf_signature schritt=erste_unterschrift_klein before=1 after=1 tool=Acrobat basis=signatur_basis_klein.pdf(3978) ergebnis=pdf_signature_klein.pdf(71772) basis_ist_praefix=nein",
+   "ZOO-REVISIONS key=pdf_signature schritt=erste_unterschrift_gross before=1 after=1 tool=Acrobat basis=signatur_basis_gross.pdf(347803) ergebnis=pdf_signature_gross.pdf(118376) basis_ist_praefix=nein",
+   "ZOO-REVISIONS key=pdf_signature schritt=zweite_unterschrift before=1 after=2 tool=Acrobat basis=pdf_signature_klein.pdf(71772) ergebnis=pdf_signature.pdf(82607) basis_ist_praefix=ja angehaengt_bytes=10835",
+   "ZOO-REVISIONS key=pdf_incremental schritt=erste_unterschrift before=1 after=1 tool=Acrobat basis=inkrementell_basis.pdf(347809) ergebnis=inkrementell_signiert_vorher.pdf(118344) basis_ist_praefix=nein",
+   "ZOO-REVISIONS key=pdf_incremental schritt=ueberdecken_und_speichern before=1 after=2 tool=Acrobat basis=inkrementell_signiert_vorher.pdf(118344) ergebnis=pdf_incremental.pdf(122661) basis_ist_praefix=ja angehaengt_bytes=4317 hinter_erstem_eof=4319"
+  ],
+  "eingefrorene_dateien_sha256_kurz": {
+   "pdf_signature": "661e8ce46f4ad047 (82607 Byte)",
+   "pdf_incremental": "4e776d7eacae9f39 (122661 Byte)",
+   "quelle": "ci/zoo/manifest.acrobat.json auf 4ed74c4 (erste 16 Hexzeichen)"
+  }
+ },
+ "check_manifest_strict_lokal": {
+  "entries": 29,
+  "findings": 0,
+  "open": 1,
+  "exit": 1,
+  "offen": "docx_cropped_image (Z07, stage B, plan 04-11) has no entry",
+  "quelle": "python ci/zoo/check_manifest.py ci/zoo --strict auf dem Baum 4ed74c4, lokal 23.12.2026",
+  "hinweis": "ci/zoo/open_findings.json ist seit 23.12.2026 leer (Kanal-Befunde); open=1 zaehlt die Klasse ohne Manifest-Eintrag (Z07)"
+ },
+ "vorlauf": {
+  "erster_gruener_zoolauf": {
+   "sha": "e712b494f8b03c5cf7617e5e01717e417bcb5696",
+   "run": "51265456402",
+   "run_url": "https://github.com/street1983nk/nextcloud-pii-redaction/actions/runs/51265456402",
+   "run_created": "2026-12-23T06:24:30Z",
+   "stand": "vor der Klasse Z21 pdf_catalog_dests und vor der Haertung der exit-race-Messung",
+   "zoo_build_total": "entries=14 ok=14 (amd64 ms=5988 Job 158357370398 Zeile 3731; arm64 ms=7171 Job 158357370070 Zeile 3745)",
+   "zoo_manifest": "entries=28 findings=0 open=1 (amd64 Zeile 3732; arm64 Zeile 3746)",
+   "zoo_mrc": "readings=8 files=2 ok=2 beidseitig (amd64 ms=7203 Zeile 3803; arm64 ms=9377 Zeile 3817)",
+   "container_suite": "amd64 288 passed, 4472 deselected (Zeile 4727); arm64 287 passed, 1 skipped, 4472 deselected (Zeile 4692)",
+   "corpus_jail": "beidseitig files=47 passed=47 refused=34 wrong=0 (amd64 Zeile 4620; arm64 Zeile 4583)",
+   "esrch_beidseitig_belegt": "exit_race: amd64 esrch=0 (Zeile 4042), arm64 esrch=2 (Zeile 4056); exit_product: amd64 esrch=1, arm64 esrch=0; lost=- ueberall"
+  },
+  "roter_zwischenstand": {
+   "sha": "9f48d4d229d7434e984103a261b797c318b8d962",
+   "run": "51309656625",
+   "ergebnis": "failure (nur sandbox.yml; die uebrigen Workflows des SHA gruen)",
+   "roter_test": "arm64, tests/test_container_groupwatch.py:1256, l_02_01_exit_race: live=0, 'no count saw a living leader' (Zeitfenster: kein Zaehlfenster traf den lebenden Leader)",
+   "fix": "f291405 test(quick-261223-erx): die Positivkontrollen der exit-race-Messung warten am gehaltenen Leader statt auf das Tempo des Runners (Barriere); danach Endstand 4ed74c4 gruen"
+  }
+ }
+}
