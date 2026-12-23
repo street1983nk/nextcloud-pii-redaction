@@ -57,6 +57,11 @@ TARGET: Final = HERE / "local_manifest.json"
 OUTDIR_ENV: Final = "PII_TESTSET_DIR"
 DOCUMENTS: Final = "documents"
 GOLD: Final = "gold.jsonl"
+#: Seit Plan 04-19 liegt der Holdout-Klartext getrennt vom Entwicklungsteil: eigener
+#: Ordner, eigene Golddatei, damit kein Werkzeug die Teile verwechselt (T-04-52).
+PLAIN: Final = "holdout-plain"
+PLAIN_GOLD: Final = "holdout-gold.jsonl"
+HOLDOUT: Final = "holdout"
 CHUNK: Final = 1 << 20
 
 #: Die Felder, die je Zeile aus dem Manifest des Erzeugers uebernommen werden.
@@ -113,6 +118,26 @@ def built_on(paths: list[Path]) -> dict[str, str]:
     }
 
 
+def located(outdir: Path, entry: dict[str, Any]) -> tuple[Path, str]:
+    """Wo eine Datei liegt und wie ihr Pfad in der Zeile heisst.
+
+    Der Entwicklungsteil liegt in documents/, der Holdout-Klartext seit Plan 04-19
+    in holdout-plain/. Vor der Trennung (ein frisch gebauter Satz) liegt auch der
+    Holdout noch in documents/; liegt eine Datei in beiden Ordnern, ist das ein
+    Fehler und keine Wahl.
+    """
+    name = str(entry["name"])
+    mixed = outdir / DOCUMENTS / name
+    separated = outdir / PLAIN / name
+    if str(entry["part"]) == HOLDOUT and separated.is_file():
+        if mixed.is_file():
+            raise Refused(f"{name} liegt in {DOCUMENTS} UND in {PLAIN}; die Trennung verlangt genau einen Ort")
+        return (separated, f"{PLAIN}/{name}")
+    if not mixed.is_file():
+        raise Refused(f"{name} steht im Manifest des Erzeugers, liegt aber weder in {DOCUMENTS} noch in {PLAIN}")
+    return (mixed, f"{DOCUMENTS}/{name}")
+
+
 def rows(outdir: Path, held: dict[str, Any]) -> tuple[list[dict[str, Any]], list[str]]:
     """Je Dokument eine Zeile, gemessen; dazu jede Datei, die vom Erzeugermanifest abweicht."""
     folder = outdir / DOCUMENTS
@@ -122,15 +147,13 @@ def rows(outdir: Path, held: dict[str, Any]) -> tuple[list[dict[str, Any]], list
     different: list[str] = []
     for entry in held["files"]:
         name = str(entry["name"])
-        path = folder / name
-        if not path.is_file():
-            raise Refused(f"{name} steht im Manifest des Erzeugers, liegt aber nicht in {folder}")
+        path, written = located(outdir, entry)
         sha256, size = digest_of(path)
         same = sha256 == str(entry["sha256"]) and size == int(entry["bytes"])
         if not same:
             different.append(name)
-        print(f"LOCAL-MANIFEST-FILE path={DOCUMENTS}/{name} bytes={size} result={'ok' if same else 'differs'}")
-        row: dict[str, Any] = {"path": f"{DOCUMENTS}/{name}", "sha256": sha256, "bytes": size}
+        print(f"LOCAL-MANIFEST-FILE path={written} bytes={size} result={'ok' if same else 'differs'}")
+        row: dict[str, Any] = {"path": written, "sha256": sha256, "bytes": size}
         for field in CARRIED:
             if field not in entry:
                 raise Refused(f"{name} traegt im Manifest des Erzeugers kein {field}")
@@ -154,9 +177,11 @@ def write(outdir: Path, target: Path = TARGET) -> tuple[list[dict[str, Any]], li
     held = json.loads(TESTSET_MANIFEST.read_text(encoding="utf-8"))
     plan = json.loads(SAMPLING.read_text(encoding="utf-8"))
     made, different = rows(outdir, held)
-    paths = [outdir / DOCUMENTS / str(entry["name"]) for entry in held["files"]]
+    paths = [outdir / str(row["path"]) for row in made]
     gold = outdir / GOLD
     gold_sha, gold_bytes = digest_of(gold) if gold.is_file() else ("", 0)
+    plain_gold = outdir / PLAIN / PLAIN_GOLD
+    plain_sha, plain_bytes = digest_of(plain_gold) if plain_gold.is_file() else ("", 0)
     document = {
         "about": (
             "Der volle Testsatz der Plaene 04-09 und 04-12, der NUR LOKAL liegt (Plan 04-16). Je "
@@ -181,6 +206,9 @@ def write(outdir: Path, target: Path = TARGET) -> tuple[list[dict[str, Any]], li
         "bytes": sum(int(row["bytes"]) for row in made),
         "gold_spans": sum(int(row["gold_spans"]) for row in made),
         "gold_file": {"path": GOLD, "sha256": gold_sha, "bytes": gold_bytes},
+        # Seit Plan 04-19 liegt das Gold des Holdouts getrennt; fehlt die Datei (ein frisch
+        # gebauter, noch ungetrennter Satz), steht hier ein leerer Fingerabdruck.
+        "holdout_gold_file": {"path": f"{PLAIN}/{PLAIN_GOLD}", "sha256": plain_sha, "bytes": plain_bytes},
         "blocked_cells": dict(sorted(dict(held.get("blocked_cells") or {}).items())),
         "occupancy": occupancy(made),
         "files": made,

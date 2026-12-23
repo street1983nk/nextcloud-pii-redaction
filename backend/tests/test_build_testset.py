@@ -849,10 +849,9 @@ def test_the_files_outside_the_tree_match_their_recorded_size_and_hash() -> None
     A rebuild therefore rewrites the manifest, and a failure here means exactly that:
     the folder and the manifest come from two different builds.
     """
-    folder = _testset_dir() / "documents"
     checked = 0
     for row in manifest()["files"]:
-        path = folder / row["name"]
+        path = _located(row)
         assert path.is_file(), row["name"]
         data = path.read_bytes()
         same = len(data) == row["bytes"] and hashlib.sha256(data).hexdigest() == row["sha256"]
@@ -861,11 +860,31 @@ def test_the_files_outside_the_tree_match_their_recorded_size_and_hash() -> None
     assert checked == len(manifest()["files"])
 
 
+def _located(row: dict[str, Any]) -> Path:
+    """Where a document lies: the development part in documents/, the holdout plaintext
+    in holdout-plain/ since the separation of plan 04-19; before it, everything mixed."""
+    folder = _testset_dir()
+    separated = folder / "holdout-plain" / str(row["name"])
+    if str(row["part"]) == "holdout" and separated.is_file():
+        assert not (folder / "documents" / str(row["name"])).exists(), f"{row['name']} lies in both folders"
+        return separated
+    return folder / "documents" / str(row["name"])
+
+
+def _gold_lines() -> list[dict[str, Any]]:
+    """Every line of the gold standard: the development file and, once the holdout is
+    separated (plan 04-19), its own file beside the moved documents."""
+    lines: list[dict[str, Any]] = []
+    for where in (_testset_dir() / "gold.jsonl", _testset_dir() / "holdout-plain" / "holdout-gold.jsonl"):
+        if where.is_file():
+            lines += [json.loads(line) for line in where.read_text(encoding="utf-8").splitlines() if line]
+    return lines
+
+
 def test_the_gold_standard_beside_the_documents_names_every_document_of_the_manifest() -> None:
-    gold = _testset_dir() / "gold.jsonl"
-    if not gold.is_file():
+    lines = _gold_lines()
+    if not lines:
         pytest.skip("the gold standard lies beside the documents and is not here")
-    lines = [json.loads(line) for line in gold.read_text(encoding="utf-8").splitlines() if line]
     spans = [line for line in lines if line["type"] == "gold"]
     zones = [line for line in lines if line["type"] == "zone"]
     assert {line["doc_id"] for line in spans} == {row["doc_id"] for row in manifest()["files"]}

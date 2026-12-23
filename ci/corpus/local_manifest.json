@@ -18,8 +18,13 @@
  "gold_spans": 7200,
  "gold_file": {
   "path": "gold.jsonl",
-  "sha256": "6730f29dd5d78de8c047793aab63fdef435cc6e636db5c2a2a668338ac849e21",
-  "bytes": 2028371
+  "sha256": "c22e7dc26dbef756107a4bb845b48d50608264c89450b994b36b5c22e5e49133",
+  "bytes": 1420515
+ },
+ "holdout_gold_file": {
+  "path": "holdout-plain/holdout-gold.jsonl",
+  "sha256": "ca3547ac84fa7e3601f18644bca830a5df10f4fb34a853b389c3eb6720716d43",
+  "bytes": 607856
  },
  "blocked_cells": {},
  "occupancy": {
@@ -7514,7 +7519,7 @@
    }
   },
   {
-   "path": "documents/de-hol-docx-bescheid-01.docx",
+   "path": "holdout-plain/de-hol-docx-bescheid-01.docx",
    "sha256": "271448636b9a4fbfa6f6878830944eba787e307e6b9a701b74019202b3df9b8b",
    "bytes": 9038,
    "doc_id": "de-hol-docx-bescheid-01",
@@ -7558,7 +7563,7 @@
    }
   },
   {
-   "path": "documents/de-hol-docx-bescheid-08.docx",
+   "path": "holdout-plain/de-hol-docx-bescheid-08.docx",
    "sha256": "0085d85cad247cdf6fd41e9042ebca2362a5d0f318c1b82c3e8bd68d76dce37c",
    "bytes": 9036,
    "doc_id": "de-hol-docx-bescheid-08",
@@ -7602,7 +7607,7 @@
    }
   },
   {
-   "path": "documents/de-hol-docx-bescheid-15.docx",
+   "path": "holdout-plain/de-hol-docx-bescheid-15.docx",
    "sha256": "c3dc3ab7874d9420ac693501091102c35363193557cdcb4aa80a0fd9611447f5",
    "bytes": 9032,
    "doc_id": "de-hol-docx-bescheid-15",
@@ -7646,7 +7651,7 @@
    }
   },
   {
-   "path": "documents/de-hol-docx-buergerbrief-07.docx",
+   "path": "holdout-plain/de-hol-docx-buergerbrief-07.docx",
    "sha256": "c26116acd15c29a4eff7b2d3da12020e00d6c3e5884bf95ebb9be435ad6672c3",
    "bytes": 9031,
    "doc_id": "de-hol-docx-buergerbrief-07",
@@ -7690,7 +7695,7 @@
    }
   },
   {
-   "path": "documents/de-hol-docx-buergerbrief-14.docx",
+   "path": "holdout-plain/de-hol-docx-buergerbrief-14.docx",
    "sha256": "a31f1b27d15799d430f929ba1a340283abcfc0a4a6f3f68294c0a73705e56b66",
    "bytes": 9036,
    "doc_id": "de-hol-docx-buergerbrief-14",
@@ -7734,7 +7739,7 @@
    }
   },
   {
-   "path": "documents/de-hol-docx-ifg_antwort-02.docx",
+   "path": "holdout-plain/de-hol-docx-ifg_antwort-02.docx",
    "sha256": "ad9b0aa404fa7230830723eb0f2f48b47449c66fa02e37d2b39908db29541360",
    "bytes": 9071,
    "doc_id": "de-hol-docx-ifg_antwort-02",
@@ -7778,7 +7783,7 @@
    }
   },
   {
-   "path": "documents/de-hol-docx-ifg_antwort-09.docx",
+   "path": "holdout-plain/de-hol-docx-ifg_antwort-09.docx",
    "sha256": "a482eb5916d3acc7b672ba9e52ca9b553b641cf7e15c4594902775ae5aeb7a51",
    "bytes": 9074,
    "doc_id": "de-hol-docx-ifg_antwort-09",
@@ -7822,7 +7827,7 @@
    }
   },
   {
-   "path": "documents/de-hol-docx-ifg_antwort-16.docx",
+   "path": "holdout-plain/de-hol-docx-ifg_antwort-16.docx",
    "sha256": "699fa01cd4252af37b7888e244fed816c595ec29403b20d6395df89e950e2131",
    "bytes": 9077,
    "doc_id": "de-hol-docx-ifg_antwort-16",
@@ -7866,7 +7871,7 @@
    }
   },
   {
-   "path": "documents/de-hol-docx-protokoll-05.docx",
+   "path": "holdout-plain/de-hol-docx-protokoll-05.docx",
    "sha256": "1e1972bc8c592a043d91a22dfd35597faf9253991c05f23f78a76c5e82e1b114",
    "bytes": 8854,
    "doc_id": "de-hol-docx-protokoll-05",
@@ -7910,7 +7915,7 @@
    }
   },
   {
-   "path": "documents/de-hol-docx-protokoll-12.docx",
+   "path": "holdout-plain/de-hol-docx-protokoll-12.docx",
    "sha256": "84db3b66274f8d7dc79b2a01bda8d568d24ad46cd3120ca155b0521652f3a204",
    "bytes": 9073,
    "doc_id": "de-hol-docx-protokoll-12",
@@ -7954,7 +7959,7 @@
    }
   },
   {
-   "path": "documents/de-hol-docx-ratsvorlage-04.docx",
+   "path": "holdout-plain/de-hol-docx-ratsvorlage-04.docx",
    "sha256": "544e70c182d824586d9a45c746b475f5503df3bab2d9b62c4eec51156e9e3b34",
    "bytes": 8814,
    "doc_id": "de-hol-docx-ratsvorlage-04",
@@ -7998,7 +8003,7 @@
    }
   },
   {
-   "path": "documents/de-hol-docx-ratsvorlage-11.docx",
+   "path": "holdout-plain/de-hol-docx-ratsvorlage-11.docx",
    "sha256": "0ef9413e8991048cc9c4dda6725aa5384c30bd5a470b5886af002c9bd5fd1f68",
    "bytes": 8853,
    "doc_id": "de-hol-docx-ratsvorlage-11",
@@ -8042,7 +8047,7 @@
    }
   },
   {
-   "path": "documents/de-hol-docx-ratsvorlage-18.docx",
+   "path": "holdout-plain/de-hol-docx-ratsvorlage-18.docx",
    "sha256": "f75d0e4be25bef16b531cec995693d88774dce42f38cf0aa6d3b1bd681298af3",
    "bytes": 8844,
    "doc_id": "de-hol-docx-ratsvorlage-18",
@@ -8086,7 +8091,7 @@
    }
   },
   {
-   "path": "documents/de-hol-docx-urteil-03.docx",
+   "path": "holdout-plain/de-hol-docx-urteil-03.docx",
    "sha256": "7b1b6ece002616f3a4da9222c753ab6d6fbbae4d85719f76a1d852584016fd7f",
    "bytes": 9021,
    "doc_id": "de-hol-docx-urteil-03",
@@ -8130,7 +8135,7 @@
    }
   },
   {
-   "path": "documents/de-hol-docx-urteil-10.docx",
+   "path": "holdout-plain/de-hol-docx-urteil-10.docx",
    "sha256": "aa281b26b10d13244b652478cdbcb5ab394ef40378f9ac7a8aa4efa4401e9cfb",
    "bytes": 8928,
    "doc_id": "de-hol-docx-urteil-10",
@@ -8174,7 +8179,7 @@
    }
   },
   {
-   "path": "documents/de-hol-docx-urteil-17.docx",
+   "path": "holdout-plain/de-hol-docx-urteil-17.docx",
    "sha256": "54341ff9d46a52feeed8c7974aaeb39f4376650a1d00842a51759a3d1edb5e35",
    "bytes": 9068,
    "doc_id": "de-hol-docx-urteil-17",
@@ -8218,7 +8223,7 @@
    }
   },
   {
-   "path": "documents/de-hol-docx-vermerk-06.docx",
+   "path": "holdout-plain/de-hol-docx-vermerk-06.docx",
    "sha256": "427444c5174e66c24585a230be6f9a3196ea85c6bfe53fc6e53254c99b495339",
    "bytes": 9060,
    "doc_id": "de-hol-docx-vermerk-06",
@@ -8262,7 +8267,7 @@
    }
   },
   {
-   "path": "documents/de-hol-docx-vermerk-13.docx",
+   "path": "holdout-plain/de-hol-docx-vermerk-13.docx",
    "sha256": "fbdf0ce3ac05176989e3c1d761b65bb652a9e4c21913939dc9814ba13e0497e6",
    "bytes": 9048,
    "doc_id": "de-hol-docx-vermerk-13",
@@ -8306,7 +8311,7 @@
    }
   },
   {
-   "path": "documents/de-hol-odt-bescheid-01.odt",
+   "path": "holdout-plain/de-hol-odt-bescheid-01.odt",
    "sha256": "5108cbe528f56c6611c7411749d7bbacd7539c084f628ea70b4726087debd39c",
    "bytes": 31348,
    "doc_id": "de-hol-odt-bescheid-01",
@@ -8350,7 +8355,7 @@
    }
   },
   {
-   "path": "documents/de-hol-odt-bescheid-08.odt",
+   "path": "holdout-plain/de-hol-odt-bescheid-08.odt",
    "sha256": "fc6c9df281c1fdbd2c20b87f3d99aa4a8b66dd4851cfd67bbb35af992222bf70",
    "bytes": 30960,
    "doc_id": "de-hol-odt-bescheid-08",
@@ -8394,7 +8399,7 @@
    }
   },
   {
-   "path": "documents/de-hol-odt-bescheid-15.odt",
+   "path": "holdout-plain/de-hol-odt-bescheid-15.odt",
    "sha256": "fb5c0000a8047f8c7ac1c9c077fc3eecdd501e9e368fd22f2c620836bbe7ddcd",
    "bytes": 31085,
    "doc_id": "de-hol-odt-bescheid-15",
@@ -8438,7 +8443,7 @@
    }
   },
   {
-   "path": "documents/de-hol-odt-buergerbrief-07.odt",
+   "path": "holdout-plain/de-hol-odt-buergerbrief-07.odt",
    "sha256": "25913fe52a04093f9b6b06671fa015e1568af332758ed9aad353b30276a67635",
    "bytes": 30298,
    "doc_id": "de-hol-odt-buergerbrief-07",
@@ -8482,7 +8487,7 @@
    }
   },
   {
-   "path": "documents/de-hol-odt-buergerbrief-14.odt",
+   "path": "holdout-plain/de-hol-odt-buergerbrief-14.odt",
    "sha256": "d719732d9403b365943f56b6c4e311daeb7f4069ad8a05296569d4ce19908589",
    "bytes": 30711,
    "doc_id": "de-hol-odt-buergerbrief-14",
@@ -8526,7 +8531,7 @@
    }
   },
   {
-   "path": "documents/de-hol-odt-ifg_antwort-02.odt",
+   "path": "holdout-plain/de-hol-odt-ifg_antwort-02.odt",
    "sha256": "4f521e422eed20c6063752f032072df36644b7328a2e831a0af7113698f1d8f2",
    "bytes": 31240,
    "doc_id": "de-hol-odt-ifg_antwort-02",
@@ -8570,7 +8575,7 @@
    }
   },
   {
-   "path": "documents/de-hol-odt-ifg_antwort-09.odt",
+   "path": "holdout-plain/de-hol-odt-ifg_antwort-09.odt",
    "sha256": "1f581d462aac4cf49f8e9982490262edc7159279777a66fe165a58270c74d707",
    "bytes": 31153,
    "doc_id": "de-hol-odt-ifg_antwort-09",
@@ -8614,7 +8619,7 @@
    }
   },
   {
-   "path": "documents/de-hol-odt-ifg_antwort-16.odt",
+   "path": "holdout-plain/de-hol-odt-ifg_antwort-16.odt",
    "sha256": "7623faecf1428a1e07212500fc8359b3ad81e4a7e39c79207bc2ab84ac2505e9",
    "bytes": 30802,
    "doc_id": "de-hol-odt-ifg_antwort-16",
@@ -8658,7 +8663,7 @@
    }
   },
   {
-   "path": "documents/de-hol-odt-protokoll-05.odt",
+   "path": "holdout-plain/de-hol-odt-protokoll-05.odt",
    "sha256": "6c01e6d246d805c3a7ce36a22489c0aae5ad126c9d6b7c9c5648df998ac79bd6",
    "bytes": 26057,
    "doc_id": "de-hol-odt-protokoll-05",
@@ -8702,7 +8707,7 @@
    }
   },
   {
-   "path": "documents/de-hol-odt-protokoll-12.odt",
+   "path": "holdout-plain/de-hol-odt-protokoll-12.odt",
    "sha256": "d7ff5261e8785607197389f41e1c62f8ab4934e34bdc7c40cde9dbacfefba99c",
    "bytes": 30999,
    "doc_id": "de-hol-odt-protokoll-12",
@@ -8746,7 +8751,7 @@
    }
   },
   {
-   "path": "documents/de-hol-odt-ratsvorlage-04.odt",
+   "path": "holdout-plain/de-hol-odt-ratsvorlage-04.odt",
    "sha256": "555c44da7d7535ac052140749135d23867c25c486cc660070c2adecbb89a750e",
    "bytes": 26152,
    "doc_id": "de-hol-odt-ratsvorlage-04",
@@ -8790,7 +8795,7 @@
    }
   },
   {
-   "path": "documents/de-hol-odt-ratsvorlage-11.odt",
+   "path": "holdout-plain/de-hol-odt-ratsvorlage-11.odt",
    "sha256": "d52cc587c0ce17ae7b02a66ac5b5f8cea9764118fbddf4abb4c3b36abcaa318a",
    "bytes": 26134,
    "doc_id": "de-hol-odt-ratsvorlage-11",
@@ -8834,7 +8839,7 @@
    }
   },
   {
-   "path": "documents/de-hol-odt-ratsvorlage-18.odt",
+   "path": "holdout-plain/de-hol-odt-ratsvorlage-18.odt",
    "sha256": "7d4068c56e125e1ad01825fe3547bb7687ca7b8a568879927d37b2aa1ad3f2dd",
    "bytes": 25877,
    "doc_id": "de-hol-odt-ratsvorlage-18",
@@ -8878,7 +8883,7 @@
    }
   },
   {
-   "path": "documents/de-hol-odt-urteil-03.odt",
+   "path": "holdout-plain/de-hol-odt-urteil-03.odt",
    "sha256": "cd6ffc007e5d9f2e2443d2d79d268d29e453064112b35a7b1243d05e0b6cf98a",
    "bytes": 31214,
    "doc_id": "de-hol-odt-urteil-03",
@@ -8922,7 +8927,7 @@
    }
   },
   {
-   "path": "documents/de-hol-odt-urteil-10.odt",
+   "path": "holdout-plain/de-hol-odt-urteil-10.odt",
    "sha256": "cbd5827eabc5de87a465595ba02ca06d97ef7e25e6395986ca64d6e556410872",
    "bytes": 29287,
    "doc_id": "de-hol-odt-urteil-10",
@@ -8966,7 +8971,7 @@
    }
   },
   {
-   "path": "documents/de-hol-odt-urteil-17.odt",
+   "path": "holdout-plain/de-hol-odt-urteil-17.odt",
    "sha256": "77ce92f47c18b3b664225052881ed89537622891ce0bc4e7c0a8845e7c8cd58c",
    "bytes": 31121,
    "doc_id": "de-hol-odt-urteil-17",
@@ -9010,7 +9015,7 @@
    }
   },
   {
-   "path": "documents/de-hol-odt-vermerk-06.odt",
+   "path": "holdout-plain/de-hol-odt-vermerk-06.odt",
    "sha256": "a3eebba23926f22c5b88a903e3a0d8c97d7fea169b2fcc9ae576ba16a7cafeb3",
    "bytes": 30651,
    "doc_id": "de-hol-odt-vermerk-06",
@@ -9054,7 +9059,7 @@
    }
   },
   {
-   "path": "documents/de-hol-odt-vermerk-13.odt",
+   "path": "holdout-plain/de-hol-odt-vermerk-13.odt",
    "sha256": "bbd330a10e6efe9a50e624857eedf4998126834d775fe7c3469b49177a719af1",
    "bytes": 30990,
    "doc_id": "de-hol-odt-vermerk-13",
@@ -9098,7 +9103,7 @@
    }
   },
   {
-   "path": "documents/de-hol-pdf_scan-bescheid-01.pdf",
+   "path": "holdout-plain/de-hol-pdf_scan-bescheid-01.pdf",
    "sha256": "697caf299d728b7ef74d189d222e0ee4def4cdcce97a4c1fd1112c237c8110fe",
    "bytes": 440364,
    "doc_id": "de-hol-pdf_scan-bescheid-01",
@@ -9142,7 +9147,7 @@
    }
   },
   {
-   "path": "documents/de-hol-pdf_scan-bescheid-08.pdf",
+   "path": "holdout-plain/de-hol-pdf_scan-bescheid-08.pdf",
    "sha256": "79d40ad62af672d0bd639b57a509ea782465a79d05d0f9617144082f513b9c5a",
    "bytes": 434776,
    "doc_id": "de-hol-pdf_scan-bescheid-08",
@@ -9186,7 +9191,7 @@
    }
   },
   {
-   "path": "documents/de-hol-pdf_scan-bescheid-15.pdf",
+   "path": "holdout-plain/de-hol-pdf_scan-bescheid-15.pdf",
    "sha256": "0cf31b53557206dfbadb589df2b3f07ead7539580a589c4fa74d77c8720d2b57",
    "bytes": 431997,
    "doc_id": "de-hol-pdf_scan-bescheid-15",
@@ -9230,7 +9235,7 @@
    }
   },
   {
-   "path": "documents/de-hol-pdf_scan-buergerbrief-07.pdf",
+   "path": "holdout-plain/de-hol-pdf_scan-buergerbrief-07.pdf",
    "sha256": "b66720202a3b325f0d7efd8224940caf944e7e7d76814852241ef793cfc8b865",
    "bytes": 445490,
    "doc_id": "de-hol-pdf_scan-buergerbrief-07",
@@ -9274,7 +9279,7 @@
    }
   },
   {
-   "path": "documents/de-hol-pdf_scan-buergerbrief-14.pdf",
+   "path": "holdout-plain/de-hol-pdf_scan-buergerbrief-14.pdf",
    "sha256": "32265a9b9bba828ffa264606e0f02263be2470bd9f0b15bfea8e4c4f86bbc479",
    "bytes": 429751,
    "doc_id": "de-hol-pdf_scan-buergerbrief-14",
@@ -9318,7 +9323,7 @@
    }
   },
   {
-   "path": "documents/de-hol-pdf_scan-ifg_antwort-02.pdf",
+   "path": "holdout-plain/de-hol-pdf_scan-ifg_antwort-02.pdf",
    "sha256": "70e3a69291107433850ab3ff6614948026e1fcd79fee44bd5782926f6bfc410f",
    "bytes": 441296,
    "doc_id": "de-hol-pdf_scan-ifg_antwort-02",
@@ -9362,7 +9367,7 @@
    }
   },
   {
-   "path": "documents/de-hol-pdf_scan-ifg_antwort-09.pdf",
+   "path": "holdout-plain/de-hol-pdf_scan-ifg_antwort-09.pdf",
    "sha256": "5884ae4b867433ba6008990add1db61d4694abf07c997b56386235beca41a206",
    "bytes": 434267,
    "doc_id": "de-hol-pdf_scan-ifg_antwort-09",
@@ -9406,7 +9411,7 @@
    }
   },
   {
-   "path": "documents/de-hol-pdf_scan-ifg_antwort-16.pdf",
+   "path": "holdout-plain/de-hol-pdf_scan-ifg_antwort-16.pdf",
    "sha256": "e80fe1f8480c958d2a73a8355f2ede5649bd82a26476ac1aaa2f20d2c6d52954",
    "bytes": 434379,
    "doc_id": "de-hol-pdf_scan-ifg_antwort-16",
@@ -9450,7 +9455,7 @@
    }
   },
   {
-   "path": "documents/de-hol-pdf_scan-protokoll-05.pdf",
+   "path": "holdout-plain/de-hol-pdf_scan-protokoll-05.pdf",
    "sha256": "9b8ce9b4f1125161af74494361e1efdc93bcb9e111d0fadd32fe85d2748ef75f",
    "bytes": 334794,
    "doc_id": "de-hol-pdf_scan-protokoll-05",
@@ -9494,7 +9499,7 @@
    }
   },
   {
-   "path": "documents/de-hol-pdf_scan-protokoll-12.pdf",
+   "path": "holdout-plain/de-hol-pdf_scan-protokoll-12.pdf",
    "sha256": "4c7b42ab72ec9e97b3933937792655e43a6a8b69dbf92746270a00ca3cb74287",
    "bytes": 436543,
    "doc_id": "de-hol-pdf_scan-protokoll-12",
@@ -9538,7 +9543,7 @@
    }
   },
   {
-   "path": "documents/de-hol-pdf_scan-ratsvorlage-04.pdf",
+   "path": "holdout-plain/de-hol-pdf_scan-ratsvorlage-04.pdf",
    "sha256": "41173093c93961b5057263227c5be788c68d1f376c10cd5a762a2b94902424a1",
    "bytes": 328742,
    "doc_id": "de-hol-pdf_scan-ratsvorlage-04",
@@ -9582,7 +9587,7 @@
    }
   },
   {
-   "path": "documents/de-hol-pdf_scan-ratsvorlage-11.pdf",
+   "path": "holdout-plain/de-hol-pdf_scan-ratsvorlage-11.pdf",
    "sha256": "b7bf3414aed5b87baf86308bb750a7a2bf3e55bfc6e70ed47aeab7fc65a2278f",
    "bytes": 334446,
    "doc_id": "de-hol-pdf_scan-ratsvorlage-11",
@@ -9626,7 +9631,7 @@
    }
   },
   {
-   "path": "documents/de-hol-pdf_scan-ratsvorlage-18.pdf",
+   "path": "holdout-plain/de-hol-pdf_scan-ratsvorlage-18.pdf",
    "sha256": "7cdbf44b5af92bb8c12ecac264a1bc5b148ee027ce8d6b281eb8022ab68c60dc",
    "bytes": 338955,
    "doc_id": "de-hol-pdf_scan-ratsvorlage-18",
@@ -9670,7 +9675,7 @@
    }
   },
   {
-   "path": "documents/de-hol-pdf_scan-urteil-03.pdf",
+   "path": "holdout-plain/de-hol-pdf_scan-urteil-03.pdf",
    "sha256": "e521b031b301a7ef88b1aba0c3f8c426432ed46de6be3c22f6e0ecb657d0a502",
    "bytes": 440933,
    "doc_id": "de-hol-pdf_scan-urteil-03",
@@ -9714,7 +9719,7 @@
    }
   },
   {
-   "path": "documents/de-hol-pdf_scan-urteil-10.pdf",
+   "path": "holdout-plain/de-hol-pdf_scan-urteil-10.pdf",
    "sha256": "3c12c46cc2dca2ddd813ae818aa339f6f490b3a746bc628c0771351312cf8e45",
    "bytes": 420083,
    "doc_id": "de-hol-pdf_scan-urteil-10",
@@ -9758,7 +9763,7 @@
    }
   },
   {
-   "path": "documents/de-hol-pdf_scan-urteil-17.pdf",
+   "path": "holdout-plain/de-hol-pdf_scan-urteil-17.pdf",
    "sha256": "cdbc02621414b0588a7500d0c77df10b5b9943a69e23b7e25028612db8507fb2",
    "bytes": 433017,
    "doc_id": "de-hol-pdf_scan-urteil-17",
@@ -9802,7 +9807,7 @@
    }
   },
   {
-   "path": "documents/de-hol-pdf_scan-vermerk-06.pdf",
+   "path": "holdout-plain/de-hol-pdf_scan-vermerk-06.pdf",
    "sha256": "01604c78d90e1a1564f9c614008de9a9839df8d0e512ffb5af488d3052a1b9ba",
    "bytes": 445500,
    "doc_id": "de-hol-pdf_scan-vermerk-06",
@@ -9846,7 +9851,7 @@
    }
   },
   {
-   "path": "documents/de-hol-pdf_scan-vermerk-13.pdf",
+   "path": "holdout-plain/de-hol-pdf_scan-vermerk-13.pdf",
    "sha256": "42cc867b3bc38a04f689de0d0ad59d5aef5c02b9c494ebc3b8906bfa4ca1c7ba",
    "bytes": 439718,
    "doc_id": "de-hol-pdf_scan-vermerk-13",
@@ -9890,7 +9895,7 @@
    }
   },
   {
-   "path": "documents/de-hol-pdf_text-bescheid-01.pdf",
+   "path": "holdout-plain/de-hol-pdf_text-bescheid-01.pdf",
    "sha256": "23f35b7b04fa1aec6fe458f7df92d8dd6e972079c0ad0ba93f9fdefb2c9e3dce",
    "bytes": 40478,
    "doc_id": "de-hol-pdf_text-bescheid-01",
@@ -9934,7 +9939,7 @@
    }
   },
   {
-   "path": "documents/de-hol-pdf_text-bescheid-08.pdf",
+   "path": "holdout-plain/de-hol-pdf_text-bescheid-08.pdf",
    "sha256": "7ea4f7649bfb6508918798c4e6ebd65059906956aa9e748bee692502e7573b4c",
    "bytes": 40044,
    "doc_id": "de-hol-pdf_text-bescheid-08",
@@ -9978,7 +9983,7 @@
    }
   },
   {
-   "path": "documents/de-hol-pdf_text-bescheid-15.pdf",
+   "path": "holdout-plain/de-hol-pdf_text-bescheid-15.pdf",
    "sha256": "a36310a94c6159a0e4e7052633ae1e66c02ce5a8a59c9008aa688e49192bc210",
    "bytes": 40006,
    "doc_id": "de-hol-pdf_text-bescheid-15",
@@ -10022,7 +10027,7 @@
    }
   },
   {
-   "path": "documents/de-hol-pdf_text-buergerbrief-07.pdf",
+   "path": "holdout-plain/de-hol-pdf_text-buergerbrief-07.pdf",
    "sha256": "74a77150de6b7cabb12823f36dc3b0892a1ec747a6b54c21d07a09544a5d9300",
    "bytes": 38939,
    "doc_id": "de-hol-pdf_text-buergerbrief-07",
@@ -10066,7 +10071,7 @@
    }
   },
   {
-   "path": "documents/de-hol-pdf_text-buergerbrief-14.pdf",
+   "path": "holdout-plain/de-hol-pdf_text-buergerbrief-14.pdf",
    "sha256": "84d1dfa0d7660922eea5dcd73012cb31ebb9d66076cf91f9f40e34fed4c81220",
    "bytes": 38613,
    "doc_id": "de-hol-pdf_text-buergerbrief-14",
@@ -10110,7 +10115,7 @@
    }
   },
   {
-   "path": "documents/de-hol-pdf_text-ifg_antwort-02.pdf",
+   "path": "holdout-plain/de-hol-pdf_text-ifg_antwort-02.pdf",
    "sha256": "b5b5c4bd092d5c77a331cc7522bfbc122cdab69bdddfc8f8b7385d188f92c332",
    "bytes": 39616,
    "doc_id": "de-hol-pdf_text-ifg_antwort-02",
@@ -10154,7 +10159,7 @@
    }
   },
   {
-   "path": "documents/de-hol-pdf_text-ifg_antwort-09.pdf",
+   "path": "holdout-plain/de-hol-pdf_text-ifg_antwort-09.pdf",
    "sha256": "964ac2d85917ebadc1b80cdb00fde7fd47ab8ce544abfd2e0b166668b6f22f33",
    "bytes": 39589,
    "doc_id": "de-hol-pdf_text-ifg_antwort-09",
@@ -10198,7 +10203,7 @@
    }
   },
   {
-   "path": "documents/de-hol-pdf_text-ifg_antwort-16.pdf",
+   "path": "holdout-plain/de-hol-pdf_text-ifg_antwort-16.pdf",
    "sha256": "f5e49893f596e47e69b4e8c8cc8430134c046a904efe520d207b21ae56d65c26",
    "bytes": 39937,
    "doc_id": "de-hol-pdf_text-ifg_antwort-16",
@@ -10242,7 +10247,7 @@
    }
   },
   {
-   "path": "documents/de-hol-pdf_text-protokoll-05.pdf",
+   "path": "holdout-plain/de-hol-pdf_text-protokoll-05.pdf",
    "sha256": "fb7aaa583bc754fded8b6c53251c178d7f4ae3c649c8f261780180c1da28e281",
    "bytes": 37900,
    "doc_id": "de-hol-pdf_text-protokoll-05",
@@ -10286,7 +10291,7 @@
    }
   },
   {
-   "path": "documents/de-hol-pdf_text-protokoll-12.pdf",
+   "path": "holdout-plain/de-hol-pdf_text-protokoll-12.pdf",
    "sha256": "ca4241f9d45bd621b972702fa7c8e9663e8faec35c2e18ade87c34e8aa87ba14",
    "bytes": 39607,
    "doc_id": "de-hol-pdf_text-protokoll-12",
@@ -10330,7 +10335,7 @@
    }
   },
   {
-   "path": "documents/de-hol-pdf_text-ratsvorlage-04.pdf",
+   "path": "holdout-plain/de-hol-pdf_text-ratsvorlage-04.pdf",
    "sha256": "2abb3e393ea3376af828aaf29157a81f489fea7e96553e4a1f06b2ce12072652",
    "bytes": 38089,
    "doc_id": "de-hol-pdf_text-ratsvorlage-04",
@@ -10374,7 +10379,7 @@
    }
   },
   {
-   "path": "documents/de-hol-pdf_text-ratsvorlage-11.pdf",
+   "path": "holdout-plain/de-hol-pdf_text-ratsvorlage-11.pdf",
    "sha256": "3790e8aecb380e8256d1065104ea32500bc227d149bcf6dff029c91efd32a3f7",
    "bytes": 37834,
    "doc_id": "de-hol-pdf_text-ratsvorlage-11",
@@ -10418,7 +10423,7 @@
    }
   },
   {
-   "path": "documents/de-hol-pdf_text-ratsvorlage-18.pdf",
+   "path": "holdout-plain/de-hol-pdf_text-ratsvorlage-18.pdf",
    "sha256": "d92ae75fd75a4678610ab5f94661760912fd006d9f9d54928d57b30d9b3fa8a0",
    "bytes": 38804,
    "doc_id": "de-hol-pdf_text-ratsvorlage-18",
@@ -10462,7 +10467,7 @@
    }
   },
   {
-   "path": "documents/de-hol-pdf_text-urteil-03.pdf",
+   "path": "holdout-plain/de-hol-pdf_text-urteil-03.pdf",
    "sha256": "fe1735cbd65247d93cf04d64567796361a201b1ae7e2994e278632d686f344b6",
    "bytes": 39406,
    "doc_id": "de-hol-pdf_text-urteil-03",
@@ -10506,7 +10511,7 @@
    }
   },
   {
-   "path": "documents/de-hol-pdf_text-urteil-10.pdf",
+   "path": "holdout-plain/de-hol-pdf_text-urteil-10.pdf",
    "sha256": "70ce2b5c387cd4bbc1441c5d41b4249a6a6d643428b9b66c8d56d9ddc00a706e",
    "bytes": 39457,
    "doc_id": "de-hol-pdf_text-urteil-10",
@@ -10550,7 +10555,7 @@
    }
   },
   {
-   "path": "documents/de-hol-pdf_text-urteil-17.pdf",
+   "path": "holdout-plain/de-hol-pdf_text-urteil-17.pdf",
    "sha256": "cd4b80c73fb077aeccc6b703717008f99ed75314005b2f9cd7b01531d0d1dbe3",
    "bytes": 39760,
    "doc_id": "de-hol-pdf_text-urteil-17",
@@ -10594,7 +10599,7 @@
    }
   },
   {
-   "path": "documents/de-hol-pdf_text-vermerk-06.pdf",
+   "path": "holdout-plain/de-hol-pdf_text-vermerk-06.pdf",
    "sha256": "624a82d47ed01cfef17b45773468584a6a7643598251068c8a86d3df7318b04d",
    "bytes": 40250,
    "doc_id": "de-hol-pdf_text-vermerk-06",
@@ -10638,7 +10643,7 @@
    }
   },
   {
-   "path": "documents/de-hol-pdf_text-vermerk-13.pdf",
+   "path": "holdout-plain/de-hol-pdf_text-vermerk-13.pdf",
    "sha256": "7a48dd726f4ba17ecef57c68aa5ed48da2666bfeb7449bdd6ab6b85ee97af3b8",
    "bytes": 39426,
    "doc_id": "de-hol-pdf_text-vermerk-13",
@@ -13146,7 +13151,7 @@
    }
   },
   {
-   "path": "documents/en-hol-docx-bescheid-01.docx",
+   "path": "holdout-plain/en-hol-docx-bescheid-01.docx",
    "sha256": "63d3193f54ad83527db8afebfd4f861552d6e66166679fb0ea72c094990ab601",
    "bytes": 8938,
    "doc_id": "en-hol-docx-bescheid-01",
@@ -13190,7 +13195,7 @@
    }
   },
   {
-   "path": "documents/en-hol-docx-ifg_antwort-02.docx",
+   "path": "holdout-plain/en-hol-docx-ifg_antwort-02.docx",
    "sha256": "3e5f959dc99197f51525ac6495a3f6a69a615bfb74d57218652a929896b087a4",
    "bytes": 8953,
    "doc_id": "en-hol-docx-ifg_antwort-02",
@@ -13234,7 +13239,7 @@
    }
   },
   {
-   "path": "documents/en-hol-docx-protokoll-05.docx",
+   "path": "holdout-plain/en-hol-docx-protokoll-05.docx",
    "sha256": "23716d817355f5045dbc8e6634280b86ba03346e2883854f02b4e1d2688dbe01",
    "bytes": 8947,
    "doc_id": "en-hol-docx-protokoll-05",
@@ -13278,7 +13283,7 @@
    }
   },
   {
-   "path": "documents/en-hol-docx-ratsvorlage-04.docx",
+   "path": "holdout-plain/en-hol-docx-ratsvorlage-04.docx",
    "sha256": "d31ba85f1c7f8bea730c62f96ec18912c18e543408614bedf6a54a10a9f26da3",
    "bytes": 8794,
    "doc_id": "en-hol-docx-ratsvorlage-04",
@@ -13322,7 +13327,7 @@
    }
   },
   {
-   "path": "documents/en-hol-docx-urteil-03.docx",
+   "path": "holdout-plain/en-hol-docx-urteil-03.docx",
    "sha256": "8733791a7cc19cb1fddae47c720ea7381f0c25e3daaa7354713c0e3bc2dc1dfa",
    "bytes": 8791,
    "doc_id": "en-hol-docx-urteil-03",
@@ -13366,7 +13371,7 @@
    }
   },
   {
-   "path": "documents/en-hol-docx-vermerk-06.docx",
+   "path": "holdout-plain/en-hol-docx-vermerk-06.docx",
    "sha256": "31cdca93fa666b8554d9a0625d64db8f1c8376b7b5a0b1d33cc7701df483cd34",
    "bytes": 8789,
    "doc_id": "en-hol-docx-vermerk-06",
@@ -13410,7 +13415,7 @@
    }
   },
   {
-   "path": "documents/en-hol-odt-bescheid-01.odt",
+   "path": "holdout-plain/en-hol-odt-bescheid-01.odt",
    "sha256": "2cb374417554ad2771bbe3f1e5c4eac54d57ad62f3110b703249af304407ee1a",
    "bytes": 29507,
    "doc_id": "en-hol-odt-bescheid-01",
@@ -13454,7 +13459,7 @@
    }
   },
   {
-   "path": "documents/en-hol-odt-ifg_antwort-02.odt",
+   "path": "holdout-plain/en-hol-odt-ifg_antwort-02.odt",
    "sha256": "17247c8283bc4258920a8fb688a238f5529bbecae623b8e0379da0b1b4d47428",
    "bytes": 29772,
    "doc_id": "en-hol-odt-ifg_antwort-02",
@@ -13498,7 +13503,7 @@
    }
   },
   {
-   "path": "documents/en-hol-odt-protokoll-05.odt",
+   "path": "holdout-plain/en-hol-odt-protokoll-05.odt",
    "sha256": "ce36fa5522af5134198df406138ec02369a50dafdbdd19cd7d0ad92467459d9c",
    "bytes": 29616,
    "doc_id": "en-hol-odt-protokoll-05",
@@ -13542,7 +13547,7 @@
    }
   },
   {
-   "path": "documents/en-hol-odt-ratsvorlage-04.odt",
+   "path": "holdout-plain/en-hol-odt-ratsvorlage-04.odt",
    "sha256": "32ef898fb96dd45b5ef4f984c593e78659979e225e61cb4a26ec2001af1f0ea5",
    "bytes": 25694,
    "doc_id": "en-hol-odt-ratsvorlage-04",
@@ -13586,7 +13591,7 @@
    }
   },
   {
-   "path": "documents/en-hol-odt-urteil-03.odt",
+   "path": "holdout-plain/en-hol-odt-urteil-03.odt",
    "sha256": "7626b0b614792c7cdcd819ee3f6440afdc5515aeb280509ca6f00354c08a846b",
    "bytes": 25584,
    "doc_id": "en-hol-odt-urteil-03",
@@ -13630,7 +13635,7 @@
    }
   },
   {
-   "path": "documents/en-hol-odt-vermerk-06.odt",
+   "path": "holdout-plain/en-hol-odt-vermerk-06.odt",
    "sha256": "d4ff624c7654a6447e840e35b07e91a79d4b37313e7e048a2ee4db2f3b3ff95b",
    "bytes": 25667,
    "doc_id": "en-hol-odt-vermerk-06",
@@ -13674,7 +13679,7 @@
    }
   },
   {
-   "path": "documents/en-hol-pdf_scan-bescheid-01.pdf",
+   "path": "holdout-plain/en-hol-pdf_scan-bescheid-01.pdf",
    "sha256": "31e5b793c8e9aa563c589c6f0687e8e7354245a90ed19431afff56dedf6a591d",
    "bytes": 398575,
    "doc_id": "en-hol-pdf_scan-bescheid-01",
@@ -13718,7 +13723,7 @@
    }
   },
   {
-   "path": "documents/en-hol-pdf_scan-ifg_antwort-02.pdf",
+   "path": "holdout-plain/en-hol-pdf_scan-ifg_antwort-02.pdf",
    "sha256": "0bc786e2d3294bd93d3c41f2e99e2ddbf24cd2fd92a48b8ad3ddddbdb12e2c1b",
    "bytes": 407011,
    "doc_id": "en-hol-pdf_scan-ifg_antwort-02",
@@ -13762,7 +13767,7 @@
    }
   },
   {
-   "path": "documents/en-hol-pdf_scan-protokoll-05.pdf",
+   "path": "holdout-plain/en-hol-pdf_scan-protokoll-05.pdf",
    "sha256": "84bc45641200fd71ea64edb8acae433e945162064006117334c91b991410e9ff",
    "bytes": 403898,
    "doc_id": "en-hol-pdf_scan-protokoll-05",
@@ -13806,7 +13811,7 @@
    }
   },
   {
-   "path": "documents/en-hol-pdf_scan-ratsvorlage-04.pdf",
+   "path": "holdout-plain/en-hol-pdf_scan-ratsvorlage-04.pdf",
    "sha256": "db3744ab8ff7925b2cfd8edadf287f3474581570ee5bf5dffd52a78b629652a8",
    "bytes": 311042,
    "doc_id": "en-hol-pdf_scan-ratsvorlage-04",
@@ -13850,7 +13855,7 @@
    }
   },
   {
-   "path": "documents/en-hol-pdf_scan-urteil-03.pdf",
+   "path": "holdout-plain/en-hol-pdf_scan-urteil-03.pdf",
    "sha256": "0e3f58d28a3b09eee4f7c5854899abe1a286297c2d025b2b3f5dc8d625a3c2b7",
    "bytes": 313598,
    "doc_id": "en-hol-pdf_scan-urteil-03",
@@ -13894,7 +13899,7 @@
    }
   },
   {
-   "path": "documents/en-hol-pdf_scan-vermerk-06.pdf",
+   "path": "holdout-plain/en-hol-pdf_scan-vermerk-06.pdf",
    "sha256": "f862652b3089031c5169af9c6fd08c367277a3ac8efa2aec31f73e8fc4983504",
    "bytes": 311501,
    "doc_id": "en-hol-pdf_scan-vermerk-06",
@@ -13938,7 +13943,7 @@
    }
   },
   {
-   "path": "documents/en-hol-pdf_text-bescheid-01.pdf",
+   "path": "holdout-plain/en-hol-pdf_text-bescheid-01.pdf",
    "sha256": "f7ed77be09674167e954dc72e786b3140a659bfd47a1079923b3050e434216e1",
    "bytes": 38914,
    "doc_id": "en-hol-pdf_text-bescheid-01",
@@ -13982,7 +13987,7 @@
    }
   },
   {
-   "path": "documents/en-hol-pdf_text-ifg_antwort-02.pdf",
+   "path": "holdout-plain/en-hol-pdf_text-ifg_antwort-02.pdf",
    "sha256": "7fe2adf3b3b514ad3535e095b26cc2a081582b8701f46c673d1d6297ffc1adb8",
    "bytes": 41087,
    "doc_id": "en-hol-pdf_text-ifg_antwort-02",
@@ -14026,7 +14031,7 @@
    }
   },
   {
-   "path": "documents/en-hol-pdf_text-protokoll-05.pdf",
+   "path": "holdout-plain/en-hol-pdf_text-protokoll-05.pdf",
    "sha256": "272d8aafc25e93e98bebb733702c30ab1ad0842e181bddb5ba04e00bc5c83849",
    "bytes": 39607,
    "doc_id": "en-hol-pdf_text-protokoll-05",
@@ -14070,7 +14075,7 @@
    }
   },
   {
-   "path": "documents/en-hol-pdf_text-ratsvorlage-04.pdf",
+   "path": "holdout-plain/en-hol-pdf_text-ratsvorlage-04.pdf",
    "sha256": "2f02017340c9b553ed198e58f8d63495f338a1d658f555f15268f64aa4e7e6d5",
    "bytes": 38237,
    "doc_id": "en-hol-pdf_text-ratsvorlage-04",
@@ -14114,7 +14119,7 @@
    }
   },
   {
-   "path": "documents/en-hol-pdf_text-urteil-03.pdf",
+   "path": "holdout-plain/en-hol-pdf_text-urteil-03.pdf",
    "sha256": "17b7faa9a521c66e0062226e7d9801ddafe1edba75c6149518c3fb778ef553a9",
    "bytes": 39097,
    "doc_id": "en-hol-pdf_text-urteil-03",
@@ -14158,7 +14163,7 @@
    }
   },
   {
-   "path": "documents/en-hol-pdf_text-vermerk-06.pdf",
+   "path": "holdout-plain/en-hol-pdf_text-vermerk-06.pdf",
    "sha256": "390260e9b9fa1daf9ee92233316900414c9e590c62d7c01da83f559bc6910a81",
    "bytes": 38785,
    "doc_id": "en-hol-pdf_text-vermerk-06",
@@ -16666,7 +16671,7 @@
    }
   },
   {
-   "path": "documents/fr-hol-docx-bescheid-01.docx",
+   "path": "holdout-plain/fr-hol-docx-bescheid-01.docx",
    "sha256": "61c70106d787e72616a1facd93506b25a751fd89296eeace5b6e9c245e1dbe06",
    "bytes": 8915,
    "doc_id": "fr-hol-docx-bescheid-01",
@@ -16710,7 +16715,7 @@
    }
   },
   {
-   "path": "documents/fr-hol-docx-ifg_antwort-02.docx",
+   "path": "holdout-plain/fr-hol-docx-ifg_antwort-02.docx",
    "sha256": "8e2fb21bbad4e86c486dbb9aaf0f98d4777629923d30f23fa89b5a081a01d907",
    "bytes": 8849,
    "doc_id": "fr-hol-docx-ifg_antwort-02",
@@ -16754,7 +16759,7 @@
    }
   },
   {
-   "path": "documents/fr-hol-docx-protokoll-05.docx",
+   "path": "holdout-plain/fr-hol-docx-protokoll-05.docx",
    "sha256": "d566fc7f05128b4deeed036b7bee2d26b434c54849e0aecd56e42661402a9811",
    "bytes": 9176,
    "doc_id": "fr-hol-docx-protokoll-05",
@@ -16798,7 +16803,7 @@
    }
   },
   {
-   "path": "documents/fr-hol-docx-ratsvorlage-04.docx",
+   "path": "holdout-plain/fr-hol-docx-ratsvorlage-04.docx",
    "sha256": "0400637a107986a6f3317402c970d1c633cfd830736a1acc38309acef4f7a6d7",
    "bytes": 8909,
    "doc_id": "fr-hol-docx-ratsvorlage-04",
@@ -16842,7 +16847,7 @@
    }
   },
   {
-   "path": "documents/fr-hol-docx-urteil-03.docx",
+   "path": "holdout-plain/fr-hol-docx-urteil-03.docx",
    "sha256": "402f2e69ec61dc6c1b7051b539060d0994765ed8756947f991cf1f64323e0f91",
    "bytes": 8821,
    "doc_id": "fr-hol-docx-urteil-03",
@@ -16886,7 +16891,7 @@
    }
   },
   {
-   "path": "documents/fr-hol-docx-vermerk-06.docx",
+   "path": "holdout-plain/fr-hol-docx-vermerk-06.docx",
    "sha256": "15e39ecbc85eb060870fb03e01f206b80c4ed030ecdc7b433f397ecad5878204",
    "bytes": 8843,
    "doc_id": "fr-hol-docx-vermerk-06",
@@ -16930,7 +16935,7 @@
    }
   },
   {
-   "path": "documents/fr-hol-odt-bescheid-01.odt",
+   "path": "holdout-plain/fr-hol-odt-bescheid-01.odt",
    "sha256": "13fa38857e6721b3efd87fadfe0895f00371e017f786e762e39c62941f8ef7bb",
    "bytes": 27250,
    "doc_id": "fr-hol-odt-bescheid-01",
@@ -16974,7 +16979,7 @@
    }
   },
   {
-   "path": "documents/fr-hol-odt-ifg_antwort-02.odt",
+   "path": "holdout-plain/fr-hol-odt-ifg_antwort-02.odt",
    "sha256": "c7880f35597a8bac0228489385778c3440455156ef00237ec015436579e06244",
    "bytes": 27252,
    "doc_id": "fr-hol-odt-ifg_antwort-02",
@@ -17018,7 +17023,7 @@
    }
   },
   {
-   "path": "documents/fr-hol-odt-protokoll-05.odt",
+   "path": "holdout-plain/fr-hol-odt-protokoll-05.odt",
    "sha256": "aa0cc63efbb5bc1b4fa4c4da9dba072eaeb1c9385e73e44e1044188a1d15bfab",
    "bytes": 31022,
    "doc_id": "fr-hol-odt-protokoll-05",
@@ -17062,7 +17067,7 @@
    }
   },
   {
-   "path": "documents/fr-hol-odt-ratsvorlage-04.odt",
+   "path": "holdout-plain/fr-hol-odt-ratsvorlage-04.odt",
    "sha256": "a4d4a5ea44ff2e0dd5e1c665e51391527f16c9df4aba1e9d03f41864569f4a43",
    "bytes": 26769,
    "doc_id": "fr-hol-odt-ratsvorlage-04",
@@ -17106,7 +17111,7 @@
    }
   },
   {
-   "path": "documents/fr-hol-odt-urteil-03.odt",
+   "path": "holdout-plain/fr-hol-odt-urteil-03.odt",
    "sha256": "617a8a0847163584a99159d5fccf50cc4822e35fcd7784521bb24cc6c050cef7",
    "bytes": 27339,
    "doc_id": "fr-hol-odt-urteil-03",
@@ -17150,7 +17155,7 @@
    }
   },
   {
-   "path": "documents/fr-hol-odt-vermerk-06.odt",
+   "path": "holdout-plain/fr-hol-odt-vermerk-06.odt",
    "sha256": "9dbe6e137b60ef34acceac6f90c323c9c4b344a975ce67da4b09597a6a57f6af",
    "bytes": 26813,
    "doc_id": "fr-hol-odt-vermerk-06",
@@ -17194,7 +17199,7 @@
    }
   },
   {
-   "path": "documents/fr-hol-pdf_scan-bescheid-01.pdf",
+   "path": "holdout-plain/fr-hol-pdf_scan-bescheid-01.pdf",
    "sha256": "371e50882e3dc26eb5a27a85e0f96d9316cf1098709eeb816356b8d5455e3772",
    "bytes": 323050,
    "doc_id": "fr-hol-pdf_scan-bescheid-01",
@@ -17238,7 +17243,7 @@
    }
   },
   {
-   "path": "documents/fr-hol-pdf_scan-ifg_antwort-02.pdf",
+   "path": "holdout-plain/fr-hol-pdf_scan-ifg_antwort-02.pdf",
    "sha256": "5395f063bf9b3181a778aeb423996d758b528bd8e0acd7b0864536e287ad3b1f",
    "bytes": 327847,
    "doc_id": "fr-hol-pdf_scan-ifg_antwort-02",
@@ -17282,7 +17287,7 @@
    }
   },
   {
-   "path": "documents/fr-hol-pdf_scan-protokoll-05.pdf",
+   "path": "holdout-plain/fr-hol-pdf_scan-protokoll-05.pdf",
    "sha256": "e8b836cef19f8634b9867d4c818915e4f985655661d3509b4a3139264d125f18",
    "bytes": 418030,
    "doc_id": "fr-hol-pdf_scan-protokoll-05",
@@ -17326,7 +17331,7 @@
    }
   },
   {
-   "path": "documents/fr-hol-pdf_scan-ratsvorlage-04.pdf",
+   "path": "holdout-plain/fr-hol-pdf_scan-ratsvorlage-04.pdf",
    "sha256": "2411d3a1720a52bdf0ce8fc888633da3957dffe822062915eb878a9df2534c87",
    "bytes": 313827,
    "doc_id": "fr-hol-pdf_scan-ratsvorlage-04",
@@ -17370,7 +17375,7 @@
    }
   },
   {
-   "path": "documents/fr-hol-pdf_scan-urteil-03.pdf",
+   "path": "holdout-plain/fr-hol-pdf_scan-urteil-03.pdf",
    "sha256": "683d0d67a2ef2c581f596f842274a6d4ed43c304ecfbc7891e8b0beaa5448e68",
    "bytes": 318739,
    "doc_id": "fr-hol-pdf_scan-urteil-03",
@@ -17414,7 +17419,7 @@
    }
   },
   {
-   "path": "documents/fr-hol-pdf_scan-vermerk-06.pdf",
+   "path": "holdout-plain/fr-hol-pdf_scan-vermerk-06.pdf",
    "sha256": "0798d4db4cfb659fd074b6566cc82f2a908566b9205782d454e921a5399a409e",
    "bytes": 310016,
    "doc_id": "fr-hol-pdf_scan-vermerk-06",
@@ -17458,7 +17463,7 @@
    }
   },
   {
-   "path": "documents/fr-hol-pdf_text-bescheid-01.pdf",
+   "path": "holdout-plain/fr-hol-pdf_text-bescheid-01.pdf",
    "sha256": "1793970d804033934c75020d16c3a277d3e50a416e74ae13be615d12d82ed1d4",
    "bytes": 38983,
    "doc_id": "fr-hol-pdf_text-bescheid-01",
@@ -17502,7 +17507,7 @@
    }
   },
   {
-   "path": "documents/fr-hol-pdf_text-ifg_antwort-02.pdf",
+   "path": "holdout-plain/fr-hol-pdf_text-ifg_antwort-02.pdf",
    "sha256": "0cb6d9c021094987837ee9998c4883dbd2a69a8760e2741d9a28454f2e77d901",
    "bytes": 37955,
    "doc_id": "fr-hol-pdf_text-ifg_antwort-02",
@@ -17546,7 +17551,7 @@
    }
   },
   {
-   "path": "documents/fr-hol-pdf_text-protokoll-05.pdf",
+   "path": "holdout-plain/fr-hol-pdf_text-protokoll-05.pdf",
    "sha256": "6510317d291cd11a13efbfd82706922f730381bed088bf5e05403203f3735056",
    "bytes": 39705,
    "doc_id": "fr-hol-pdf_text-protokoll-05",
@@ -17590,7 +17595,7 @@
    }
   },
   {
-   "path": "documents/fr-hol-pdf_text-ratsvorlage-04.pdf",
+   "path": "holdout-plain/fr-hol-pdf_text-ratsvorlage-04.pdf",
    "sha256": "f2931e21f6c049c95bd8896f2a3c0c21253dc34bc7f49483b7b649dfc01288ef",
    "bytes": 38227,
    "doc_id": "fr-hol-pdf_text-ratsvorlage-04",
@@ -17634,7 +17639,7 @@
    }
   },
   {
-   "path": "documents/fr-hol-pdf_text-urteil-03.pdf",
+   "path": "holdout-plain/fr-hol-pdf_text-urteil-03.pdf",
    "sha256": "55d3acad23e9beb0dca509c748ed7ed0086c7cf4c823e8625d7a88e2a7354c81",
    "bytes": 38851,
    "doc_id": "fr-hol-pdf_text-urteil-03",
@@ -17678,7 +17683,7 @@
    }
   },
   {
-   "path": "documents/fr-hol-pdf_text-vermerk-06.pdf",
+   "path": "holdout-plain/fr-hol-pdf_text-vermerk-06.pdf",
    "sha256": "798ad52f68cd0e3a96d4e52d45b273471195d92e81b8d2dac42ed7edc62efed0",
    "bytes": 37513,
    "doc_id": "fr-hol-pdf_text-vermerk-06",

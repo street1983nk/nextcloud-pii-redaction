@@ -575,7 +575,10 @@ LOCAL_FIELDS: Final = frozenset(
 #: capital letter, and not one of these patterns lets that through.
 LOWER_WORD: Final = r"^[a-z][a-z0-9_]*$"
 LOCAL_SHAPES: Final = {
-    "path": r"^documents/[A-Za-z0-9._-]+$",
+    # Seit Plan 04-19 liegt der Holdout-Klartext getrennt: documents/ traegt den
+    # Entwicklungsteil, holdout-plain/ den Holdout; welcher Teil in welchen Ordner
+    # gehoert, prueft test_the_part_of_every_row_matches_its_folder.
+    "path": r"^(documents|holdout-plain)/[A-Za-z0-9._-]+$",
     "sha256": r"^[0-9a-f]{64}$",
     "doc_id": r"^[a-z0-9]+(-[a-z0-9_]+)*$",
     "source_id": r"^[a-z0-9]+(-[a-z0-9_]+)*$",
@@ -792,9 +795,26 @@ def test_no_file_of_the_local_manifest_lies_in_the_tree(local: dict[str, Any]) -
         path = Path(str(row["path"]))
         assert not (REPO_ROOT / path).exists(), str(path)
         assert path.name not in tracked, str(path)
-    gold = Path(str(local["gold_file"]["path"]))
-    assert not (REPO_ROOT / gold).exists()
-    assert gold.name not in {Path(name).name for name in tracked}
+    for name in ("gold_file", "holdout_gold_file"):
+        gold = Path(str(local[name]["path"]))
+        assert not (REPO_ROOT / gold).exists(), name
+        assert gold.name not in {Path(held).name for held in tracked}, name
+
+
+def test_the_part_of_every_row_matches_its_folder(local: dict[str, Any]) -> None:
+    """The separation of plan 04-19, held as a rule: the development part lies in
+    documents/, the holdout plaintext in holdout-plain/, never the one in the folder
+    of the other, so no tool that points at one folder can confuse the two parts."""
+    folders = {"development": "documents", "holdout": "holdout-plain"}
+
+    strays = [str(row["path"]) for row in local["files"] if str(row["path"]).split("/")[0] != folders[row["part"]]]
+
+    assert strays == []
+    # Both folders really occur, so the rule above ran over both sides.
+    assert {str(row["path"]).split("/")[0] for row in local["files"]} == set(folders.values())
+    # Positive control: a development row filed as holdout is caught by the same rule.
+    moved = broken_row(local, part="holdout")
+    assert [str(row["path"]) for row in moved if str(row["path"]).split("/")[0] != folders[row["part"]]] != []
 
 
 def test_every_row_carries_the_two_fields_the_api_gate_reads(local: dict[str, Any]) -> None:

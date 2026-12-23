@@ -107,6 +107,16 @@ def set_folder() -> Path:
     return folder
 
 
+def gold_records() -> list[dict[str, Any]]:
+    """Every line of the gold standard: the development file and, once the holdout is
+    separated (plan 04-19), its own file holdout-plain/holdout-gold.jsonl beside it."""
+    records: list[dict[str, Any]] = []
+    for where in (set_folder() / "gold.jsonl", set_folder() / "holdout-plain" / "holdout-gold.jsonl"):
+        if where.is_file():
+            records += [json.loads(line) for line in where.read_text(encoding="utf-8").splitlines() if line]
+    return records
+
+
 def public_corpus() -> Path:
     """The folder of the fetched public sources, or a skip."""
     named = os.environ.get("PII_CORPUS_PUBLIC_DIR")
@@ -820,14 +830,11 @@ def test_the_german_path_reproduces_the_gold_of_plan_04_09_span_by_span() -> Non
     categories and the same name origins out of the same seed.
     """
     module = builder()
-    gold = set_folder() / "gold.jsonl"
-    if not gold.is_file():
+    records = gold_records()
+    if not records:
         pytest.skip("the gold standard of plan 04-09 lies beside the documents and is not here")
     wanted: dict[str, list[dict[str, Any]]] = {}
-    for line in gold.read_text(encoding="utf-8").splitlines():
-        if not line:
-            continue
-        held = json.loads(line)
+    for held in records:
         if held["type"] == "gold" and held["language"] == "de":
             wanted.setdefault(held["doc_id"], []).append(held)
     if not wanted:
@@ -956,14 +963,11 @@ def test_every_name_origin_of_a_language_is_counted_against_its_minimum(language
 
 
 def test_the_gold_standard_carries_the_language_of_every_span() -> None:
-    gold = set_folder() / "gold.jsonl"
-    if not gold.is_file():
+    records = gold_records()
+    if not records:
         pytest.skip("the gold standard lies beside the documents and is not here")
     languages: dict[str, int] = {}
-    for line in gold.read_text(encoding="utf-8").splitlines():
-        if not line:
-            continue
-        held = json.loads(line)
+    for held in records:
         if held["type"] != "gold":
             continue
         assert held["language"] in sampling()["languages"], held["doc_id"]

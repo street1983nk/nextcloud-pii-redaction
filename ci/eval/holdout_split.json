@@ -1,0 +1,272 @@
+{
+ "about": "Welche Dokumentkennungen im versiegelten Holdout liegen (Plan 04-19), gezogen mit dem Seed aus ci/corpus/sampling.json beim Bau des Testsatzes. Nur Kennungen, Besetzung und Verteilung: kein Text, kein Gold-Wert, keine Datei. Dokumenttyp und Namensherkunft sind blosse Ausgleichsmerkmale der Ziehung (strata.holdout_balance_only) und tragen deshalb keine Sollpruefung. Der sha256 unter archive ist der des VERSIEGELTEN Archivs und steht zugleich in ci/eval/holdout.sha256; vor jeder Messung wird er verglichen.",
+ "plan": "04-19",
+ "part": "holdout",
+ "seed": 20261218,
+ "sealed_on": "2026-12-23",
+ "drawn_from": "ci/corpus/testset_manifest.json",
+ "documents": 120,
+ "gold_lines": 3120,
+ "development_documents": 280,
+ "cells": {
+  "holdout/de/docx": {
+   "target": 18,
+   "documents": 18,
+   "doc_ids": [
+    "de-hol-docx-bescheid-01",
+    "de-hol-docx-bescheid-08",
+    "de-hol-docx-bescheid-15",
+    "de-hol-docx-buergerbrief-07",
+    "de-hol-docx-buergerbrief-14",
+    "de-hol-docx-ifg_antwort-02",
+    "de-hol-docx-ifg_antwort-09",
+    "de-hol-docx-ifg_antwort-16",
+    "de-hol-docx-protokoll-05",
+    "de-hol-docx-protokoll-12",
+    "de-hol-docx-ratsvorlage-04",
+    "de-hol-docx-ratsvorlage-11",
+    "de-hol-docx-ratsvorlage-18",
+    "de-hol-docx-urteil-03",
+    "de-hol-docx-urteil-10",
+    "de-hol-docx-urteil-17",
+    "de-hol-docx-vermerk-06",
+    "de-hol-docx-vermerk-13"
+   ]
+  },
+  "holdout/de/odt": {
+   "target": 18,
+   "documents": 18,
+   "doc_ids": [
+    "de-hol-odt-bescheid-01",
+    "de-hol-odt-bescheid-08",
+    "de-hol-odt-bescheid-15",
+    "de-hol-odt-buergerbrief-07",
+    "de-hol-odt-buergerbrief-14",
+    "de-hol-odt-ifg_antwort-02",
+    "de-hol-odt-ifg_antwort-09",
+    "de-hol-odt-ifg_antwort-16",
+    "de-hol-odt-protokoll-05",
+    "de-hol-odt-protokoll-12",
+    "de-hol-odt-ratsvorlage-04",
+    "de-hol-odt-ratsvorlage-11",
+    "de-hol-odt-ratsvorlage-18",
+    "de-hol-odt-urteil-03",
+    "de-hol-odt-urteil-10",
+    "de-hol-odt-urteil-17",
+    "de-hol-odt-vermerk-06",
+    "de-hol-odt-vermerk-13"
+   ]
+  },
+  "holdout/de/pdf_scan": {
+   "target": 18,
+   "documents": 18,
+   "doc_ids": [
+    "de-hol-pdf_scan-bescheid-01",
+    "de-hol-pdf_scan-bescheid-08",
+    "de-hol-pdf_scan-bescheid-15",
+    "de-hol-pdf_scan-buergerbrief-07",
+    "de-hol-pdf_scan-buergerbrief-14",
+    "de-hol-pdf_scan-ifg_antwort-02",
+    "de-hol-pdf_scan-ifg_antwort-09",
+    "de-hol-pdf_scan-ifg_antwort-16",
+    "de-hol-pdf_scan-protokoll-05",
+    "de-hol-pdf_scan-protokoll-12",
+    "de-hol-pdf_scan-ratsvorlage-04",
+    "de-hol-pdf_scan-ratsvorlage-11",
+    "de-hol-pdf_scan-ratsvorlage-18",
+    "de-hol-pdf_scan-urteil-03",
+    "de-hol-pdf_scan-urteil-10",
+    "de-hol-pdf_scan-urteil-17",
+    "de-hol-pdf_scan-vermerk-06",
+    "de-hol-pdf_scan-vermerk-13"
+   ]
+  },
+  "holdout/de/pdf_text": {
+   "target": 18,
+   "documents": 18,
+   "doc_ids": [
+    "de-hol-pdf_text-bescheid-01",
+    "de-hol-pdf_text-bescheid-08",
+    "de-hol-pdf_text-bescheid-15",
+    "de-hol-pdf_text-buergerbrief-07",
+    "de-hol-pdf_text-buergerbrief-14",
+    "de-hol-pdf_text-ifg_antwort-02",
+    "de-hol-pdf_text-ifg_antwort-09",
+    "de-hol-pdf_text-ifg_antwort-16",
+    "de-hol-pdf_text-protokoll-05",
+    "de-hol-pdf_text-protokoll-12",
+    "de-hol-pdf_text-ratsvorlage-04",
+    "de-hol-pdf_text-ratsvorlage-11",
+    "de-hol-pdf_text-ratsvorlage-18",
+    "de-hol-pdf_text-urteil-03",
+    "de-hol-pdf_text-urteil-10",
+    "de-hol-pdf_text-urteil-17",
+    "de-hol-pdf_text-vermerk-06",
+    "de-hol-pdf_text-vermerk-13"
+   ]
+  },
+  "holdout/en/docx": {
+   "target": 6,
+   "documents": 6,
+   "doc_ids": [
+    "en-hol-docx-bescheid-01",
+    "en-hol-docx-ifg_antwort-02",
+    "en-hol-docx-protokoll-05",
+    "en-hol-docx-ratsvorlage-04",
+    "en-hol-docx-urteil-03",
+    "en-hol-docx-vermerk-06"
+   ]
+  },
+  "holdout/en/odt": {
+   "target": 6,
+   "documents": 6,
+   "doc_ids": [
+    "en-hol-odt-bescheid-01",
+    "en-hol-odt-ifg_antwort-02",
+    "en-hol-odt-protokoll-05",
+    "en-hol-odt-ratsvorlage-04",
+    "en-hol-odt-urteil-03",
+    "en-hol-odt-vermerk-06"
+   ]
+  },
+  "holdout/en/pdf_scan": {
+   "target": 6,
+   "documents": 6,
+   "doc_ids": [
+    "en-hol-pdf_scan-bescheid-01",
+    "en-hol-pdf_scan-ifg_antwort-02",
+    "en-hol-pdf_scan-protokoll-05",
+    "en-hol-pdf_scan-ratsvorlage-04",
+    "en-hol-pdf_scan-urteil-03",
+    "en-hol-pdf_scan-vermerk-06"
+   ]
+  },
+  "holdout/en/pdf_text": {
+   "target": 6,
+   "documents": 6,
+   "doc_ids": [
+    "en-hol-pdf_text-bescheid-01",
+    "en-hol-pdf_text-ifg_antwort-02",
+    "en-hol-pdf_text-protokoll-05",
+    "en-hol-pdf_text-ratsvorlage-04",
+    "en-hol-pdf_text-urteil-03",
+    "en-hol-pdf_text-vermerk-06"
+   ]
+  },
+  "holdout/fr/docx": {
+   "target": 6,
+   "documents": 6,
+   "doc_ids": [
+    "fr-hol-docx-bescheid-01",
+    "fr-hol-docx-ifg_antwort-02",
+    "fr-hol-docx-protokoll-05",
+    "fr-hol-docx-ratsvorlage-04",
+    "fr-hol-docx-urteil-03",
+    "fr-hol-docx-vermerk-06"
+   ]
+  },
+  "holdout/fr/odt": {
+   "target": 6,
+   "documents": 6,
+   "doc_ids": [
+    "fr-hol-odt-bescheid-01",
+    "fr-hol-odt-ifg_antwort-02",
+    "fr-hol-odt-protokoll-05",
+    "fr-hol-odt-ratsvorlage-04",
+    "fr-hol-odt-urteil-03",
+    "fr-hol-odt-vermerk-06"
+   ]
+  },
+  "holdout/fr/pdf_scan": {
+   "target": 6,
+   "documents": 6,
+   "doc_ids": [
+    "fr-hol-pdf_scan-bescheid-01",
+    "fr-hol-pdf_scan-ifg_antwort-02",
+    "fr-hol-pdf_scan-protokoll-05",
+    "fr-hol-pdf_scan-ratsvorlage-04",
+    "fr-hol-pdf_scan-urteil-03",
+    "fr-hol-pdf_scan-vermerk-06"
+   ]
+  },
+  "holdout/fr/pdf_text": {
+   "target": 6,
+   "documents": 6,
+   "doc_ids": [
+    "fr-hol-pdf_text-bescheid-01",
+    "fr-hol-pdf_text-ifg_antwort-02",
+    "fr-hol-pdf_text-protokoll-05",
+    "fr-hol-pdf_text-ratsvorlage-04",
+    "fr-hol-pdf_text-urteil-03",
+    "fr-hol-pdf_text-vermerk-06"
+   ]
+  }
+ },
+ "balance_only": {
+  "doctype": {
+   "de": {
+    "bescheid": 12,
+    "buergerbrief": 8,
+    "ifg_antwort": 12,
+    "protokoll": 8,
+    "ratsvorlage": 12,
+    "urteil": 12,
+    "vermerk": 8
+   },
+   "en": {
+    "bescheid": 4,
+    "ifg_antwort": 4,
+    "protokoll": 4,
+    "ratsvorlage": 4,
+    "urteil": 4,
+    "vermerk": 4
+   },
+   "fr": {
+    "bescheid": 4,
+    "ifg_antwort": 4,
+    "protokoll": 4,
+    "ratsvorlage": 4,
+    "urteil": 4,
+    "vermerk": 4
+   }
+  },
+  "name_origin": {
+   "de": {
+    "ar_latin": 141,
+    "de": 167,
+    "fr": 171,
+    "it": 163,
+    "pl": 175,
+    "ru_latin": 161,
+    "tr": 149,
+    "vi": 169
+   },
+   "en": {
+    "ar_latin": 38,
+    "de": 84,
+    "fr": 79,
+    "it": 32,
+    "pl": 45,
+    "ru_latin": 62,
+    "tr": 14,
+    "vi": 78
+   },
+   "fr": {
+    "ar_latin": 56,
+    "de": 28,
+    "fr": 57,
+    "it": 39,
+    "pl": 106,
+    "ru_latin": 61,
+    "tr": 24,
+    "vi": 61
+   }
+  }
+ },
+ "archive": {
+  "sha256": "ea207833a430b8ddc5d7c0e79cabe0691ffbc75b4fe6b6f8fd12e688bf67eea7",
+  "bytes": 14745628,
+  "entries": 122,
+  "digest_file": "ci/eval/holdout.sha256"
+ }
+}
