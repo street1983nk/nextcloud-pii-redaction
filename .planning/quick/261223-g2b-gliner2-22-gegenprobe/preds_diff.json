@@ -1,0 +1,152 @@
+{
+ "gliner2_pii__corpus_germeval.jsonl": {
+  "docs": 800,
+  "docs_22": 800,
+  "identical_docs": 800,
+  "differing_docs": 0,
+  "only_21": 0,
+  "only_22": 0,
+  "score_changed": 0,
+  "max_score_delta": 0.0,
+  "examples": []
+ },
+ "gliner2_pii__corpus_ler.jsonl": {
+  "docs": 831,
+  "docs_22": 831,
+  "identical_docs": 831,
+  "differing_docs": 0,
+  "only_21": 0,
+  "only_22": 0,
+  "score_changed": 0,
+  "max_score_delta": 0.0,
+  "examples": []
+ },
+ "gliner2_pii__corpus_wikiner_en.jsonl": {
+  "docs": 600,
+  "docs_22": 600,
+  "identical_docs": 600,
+  "differing_docs": 0,
+  "only_21": 0,
+  "only_22": 0,
+  "score_changed": 0,
+  "max_score_delta": 0.0,
+  "examples": []
+ },
+ "gliner2_pii__corpus_wikiner_fr.jsonl": {
+  "docs": 600,
+  "docs_22": 600,
+  "identical_docs": 600,
+  "differing_docs": 0,
+  "only_21": 0,
+  "only_22": 0,
+  "score_changed": 0,
+  "max_score_delta": 0.0,
+  "examples": []
+ },
+ "gliner2_pii__synth_de.jsonl": {
+  "docs": 90,
+  "docs_22": 90,
+  "identical_docs": 86,
+  "differing_docs": 4,
+  "only_21": 4,
+  "only_22": 4,
+  "score_changed": 0,
+  "max_score_delta": 0.0,
+  "examples": [
+   {
+    "doc_index": 7,
+    "only_21": [
+     [
+      46,
+      64,
+      "street_address"
+     ]
+    ],
+    "only_22": [
+     [
+      46,
+      63,
+      "street_address"
+     ]
+    ],
+    "score_changed": []
+   },
+   {
+    "doc_index": 41,
+    "only_21": [
+     [
+      15,
+      33,
+      "street_address"
+     ]
+    ],
+    "only_22": [
+     [
+      15,
+      32,
+      "street_address"
+     ]
+    ],
+    "score_changed": []
+   },
+   {
+    "doc_index": 59,
+    "only_21": [
+     [
+      14,
+      30,
+      "street_address"
+     ]
+    ],
+    "only_22": [
+     [
+      14,
+      29,
+      "street_address"
+     ]
+    ],
+    "score_changed": []
+   },
+   {
+    "doc_index": 89,
+    "only_21": [
+     [
+      16,
+      35,
+      "street_address"
+     ]
+    ],
+    "only_22": [
+     [
+      16,
+      34,
+      "street_address"
+     ]
+    ],
+    "score_changed": []
+   }
+  ]
+ },
+ "gliner2_pii__synth_en.jsonl": {
+  "docs": 24,
+  "docs_22": 24,
+  "identical_docs": 24,
+  "differing_docs": 0,
+  "only_21": 0,
+  "only_22": 0,
+  "score_changed": 0,
+  "max_score_delta": 0.0,
+  "examples": []
+ },
+ "gliner2_pii__synth_fr.jsonl": {
+  "docs": 24,
+  "docs_22": 24,
+  "identical_docs": 24,
+  "differing_docs": 0,
+  "only_21": 0,
+  "only_22": 0,
+  "score_changed": 0,
+  "max_score_delta": 0.0,
+  "examples": []
+ }
+}

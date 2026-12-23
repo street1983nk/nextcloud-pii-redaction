@@ -1,0 +1,42 @@
+[
+ {
+  "doc_index": 7,
+  "id": "de-007",
+  "span_21": "Eichenplatz 137 c\n",
+  "span_22": "Eichenplatz 137 c",
+  "boundary_char": "\n",
+  "context": "igrid Oderwald\nEichenplatz 137 c\n43353 Ansbach\np",
+  "gold_nearby": [],
+  "gold_texts": []
+ },
+ {
+  "doc_index": 41,
+  "id": "de-041",
+  "span_21": "Wilmsenallee 57 c\n",
+  "span_22": "Wilmsenallee 57 c",
+  "boundary_char": "\n",
+  "context": "Vincent Dippel\nWilmsenallee 57 c\n72255 Jülich\nTe",
+  "gold_nearby": [],
+  "gold_texts": []
+ },
+ {
+  "doc_index": 59,
+  "id": "de-059",
+  "span_21": "Beierring 147 c\n",
+  "span_22": "Beierring 147 c",
+  "boundary_char": "\n",
+  "context": "Lara Oderwald\nBeierring 147 c\n99289 Senftenbe",
+  "gold_nearby": [],
+  "gold_texts": []
+ },
+ {
+  "doc_index": 89,
+  "id": "de-089",
+  "span_21": "Schillerring 161 c\n",
+  "span_22": "Schillerring 161 c",
+  "boundary_char": "\n",
+  "context": "atiana Bonbach\nSchillerring 161 c\n16468 Merseburg",
+  "gold_nearby": [],
+  "gold_texts": []
+ }
+]
