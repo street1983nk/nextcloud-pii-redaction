@@ -46,7 +46,7 @@ START_TOAST = REPO_ROOT / "php" / "src" / "startToast.ts"
 HINT_WORDS_TS = REPO_ROOT / "php" / "src" / "hintWords.ts"
 L10N = REPO_ROOT / "php" / "l10n"
 DEPLOY = REPO_ROOT / ".github" / "workflows" / "deploy-harp.yml"
-PLAYWRIGHT_VERSION = "1.65.0"
+PLAYWRIGHT_VERSION = "1.66.0"
 
 PROJECTS = (
     "en-w375-light",
