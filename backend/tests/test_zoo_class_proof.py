@@ -1397,7 +1397,21 @@ def finding_problems(named: dict[str, Any], answers: dict[str, tuple[list[str], 
     return problems
 
 
-@pytest.mark.parametrize("key", sorted(open_findings()))
+def tree_findings() -> list[str]:
+    """The named open findings whose file is frozen in the tree, read at import like table_keys().
+
+    A class of stage A has no file here; its case is STAGE_A_FINDINGS and runs in the
+    container. A key the table does not know lands here and not nowhere, where
+    test_no_class_with_an_open_finding_carries_an_entry names it as a stranger.
+    """
+    try:
+        table = classes()
+    except OSError:
+        return []
+    return sorted(key for key in open_findings() if table.get(key, {}).get("stage") != "A")
+
+
+@pytest.mark.parametrize("key", tree_findings())
 def test_every_open_finding_still_holds_at_its_file(key: str) -> None:
     """The reason a class is held open is measured on every run and never remembered from a list.
 
@@ -1405,8 +1419,8 @@ def test_every_open_finding_still_holds_at_its_file(key: str) -> None:
     the entry is due and the finding has to leave the list. A second channel going mute
     is red as well: then the file changed and the finding no longer says what is wrong.
     This case holds the frozen files of the tree. A class of stage A has no file here; its
-    finding is held by the builder right behind the build (ci/zoo/build_ci.py, prove) and by
-    the container case of tests/test_container_zoo_build.py, against the file of that run.
+    finding is held by test_every_open_finding_of_stage_a_still_holds_at_the_file_of_this_run
+    below, against the file of the container run.
     """
     named = open_findings()[key]
     blob = finding_file(key).read_bytes()
@@ -1503,7 +1517,21 @@ def table_keys(*, with_counterpart: bool = False) -> list[str]:
     return sorted(key for key, entry in table.items() if entry["counterpart"] or not with_counterpart)
 
 
-@pytest.mark.parametrize("key", table_keys())
+def tree_keys() -> list[str]:
+    """The keys whose class file can stand in the tree: every stage but A, read at import like table_keys().
+
+    The files of stage A are built new in every run and stand under PII_ZOO of that run. Their
+    cases are STAGE_A_ENTRIES below and run in the container; a stage the table does not know
+    yet lands here and not nowhere.
+    """
+    try:
+        table = classes()
+    except OSError:
+        return []
+    return sorted(key for key in table_keys() if table[key]["stage"] != "A")
+
+
+@pytest.mark.parametrize("key", tree_keys())
 def test_every_delivered_entry_proves_its_class_through_its_own_channels(key: str) -> None:
     entry = classes()[key]
     path = file_of(key, delivered())
@@ -1514,11 +1542,185 @@ def test_every_delivered_entry_proves_its_class_through_its_own_channels(key: st
     assert result.refused == ()
 
 
-@pytest.mark.parametrize("key", table_keys(with_counterpart=True))
-def test_the_channels_of_every_delivered_class_find_nothing_in_its_counterpart(key: str) -> None:
+# -- the same three questions for the files of stage A, in the run that built them -----------------
+#
+# Until 23.12.2026 the three tests "every delivered entry proves its class", "the channels find
+# nothing in the counterpart" and "every open finding still holds" were parametrised from the
+# table and carried no container marker. For a file of stage A they skipped themselves outside
+# the container ("this run has no PII_ZOO") and were not selected inside it: 41 skips in every
+# run, and for the counterpart test that was every single case, because every counterpart of the
+# table is a file of stage A. It is the fault of the audit above (22.12.2026) and it is closed
+# the same way. The cases are constants and not a read of the table, for the reason given at
+# STAGE_A_AUDIT; test_the_entry_tests_have_a_case_for_every_class_of_the_table holds them against
+# the table and the list, and nothing on the way of a case can skip.
+STAGE_A_ENTRIES: Final = (
+    "neutral_docx",
+    "neutral_odt",
+    "neutral_pdf",
+    "odt_conditional_text",
+    "odt_meta_thumbnail",
+    "pdf_actualtext",
+    "pdf_mrc_substitute",
+    "pdf_overlay",
+    "pdf_page_labels",
+    "pdf_rare_glyphs",
+    "pdf_shared_header_xobject",
+    "pdf_struct_encrypted",
+    "pdf_struct_linear",
+    "pdf_struct_objstm",
+    "pdf_struct_plain",
+)
+# (the class, its counterpart): the file a case reads is the counterpart, and that is a file of
+# stage A for every class of the table, the ones of stage B included.
+STAGE_A_COUNTERPARTS: Final = (
+    ("docx_chart_cache", "neutral_docx"),
+    ("docx_cropped_image", "neutral_docx"),
+    ("docx_data_binding", "neutral_docx"),
+    ("docx_glossary", "neutral_docx"),
+    ("docx_header_variants", "neutral_docx"),
+    ("docx_properties", "neutral_docx"),
+    ("docx_smartart", "neutral_docx"),
+    ("docx_textbox_fallback", "neutral_docx"),
+    ("odt_conditional_text", "neutral_odt"),
+    ("odt_meta_thumbnail", "neutral_odt"),
+    ("pdf_acrobat_incremental", "neutral_pdf"),
+    ("pdf_acrobat_sanitize", "neutral_pdf"),
+    ("pdf_actualtext", "neutral_pdf"),
+    ("pdf_incremental", "neutral_pdf"),
+    ("pdf_mrc_substitute", "neutral_pdf"),
+    ("pdf_named_dests", "neutral_pdf"),
+    ("pdf_overlay", "neutral_pdf"),
+    ("pdf_page_labels", "neutral_pdf"),
+    ("pdf_rare_glyphs", "neutral_pdf"),
+    ("pdf_shared_header_xobject", "neutral_pdf"),
+    ("pdf_signature", "neutral_pdf"),
+    ("pdf_struct_encrypted", "neutral_pdf"),
+    ("pdf_struct_linear", "neutral_pdf"),
+    ("pdf_struct_objstm", "neutral_pdf"),
+    ("pdf_struct_plain", "neutral_pdf"),
+    ("pdf_structtree", "neutral_pdf"),
+)
+# The classes of stage A the list of named open findings holds open.
+STAGE_A_FINDINGS: Final = ("pdf_actualtext", "pdf_overlay", "pdf_shared_header_xobject")
+
+
+@pytest.mark.container
+@pytest.mark.parametrize("key", STAGE_A_ENTRIES)
+def test_every_entry_of_stage_a_proves_its_class_at_the_file_of_this_run(key: str) -> None:
+    """Every class of stage A through all its channels, at the file the run built.
+
+    A class the list of open findings names carries no entry, and in the tree its case
+    hands over to the finding case with a skip. No skip stands here: the probe has to miss
+    exactly the slots the list names and nothing else, so the list is measured and never
+    believed. For every other class nothing may be missing at all.
+    """
+    module = in_the_image()
     entry = classes()[key]
-    path = file_of(entry["counterpart"], delivered())
+    stage = entry["stage"]
+    named = findings_of_this_run().get(key)
+    expected = sorted(named["slots"]) if named else []
 
-    result = proof().probe(entry, path.read_bytes())
+    result = module.probe(entry, file_of_this_run(key).read_bytes())
 
-    assert sorted(result.found) == []
+    assert stage == "A", key
+    assert sorted(result.missing) == expected, key
+    assert result.refused == (), key
+
+
+@pytest.mark.container
+@pytest.mark.parametrize(("key", "counterpart"), STAGE_A_COUNTERPARTS, ids=[key for key, _ in STAGE_A_COUNTERPARTS])
+def test_the_channels_of_every_class_find_nothing_in_its_counterpart_of_this_run(key: str, counterpart: str) -> None:
+    """The other half of every proof: the channels of a class find nothing in the file that carries no class.
+
+    The counterpart of this run, for the classes of stage B as well: their own file is frozen
+    in the tree, the file this case reads is not. A proof whose counter check never ran is a
+    channel that may report on anything.
+    """
+    module = in_the_image()
+    table = classes()
+    entry = table[key]
+    named = entry["counterpart"]
+    stage = table[counterpart]["stage"]
+
+    result = module.probe(entry, file_of_this_run(counterpart).read_bytes())
+
+    assert named == counterpart, key
+    assert stage == "A", key
+    assert sorted(result.found) == [], key
+
+
+@pytest.mark.container
+@pytest.mark.parametrize("key", STAGE_A_FINDINGS)
+def test_every_open_finding_of_stage_a_still_holds_at_the_file_of_this_run(key: str) -> None:
+    """The reason a class of stage A is held open, measured at the file of this run and never remembered.
+
+    The judgment is finding_problems(), the one of the frozen files: the named channel misses
+    exactly the named slots and refuses nothing, and every other channel finds everything.
+    """
+    in_the_image()
+    named = findings_of_this_run().get(key)
+    if named is None:
+        pytest.fail(f"{key}: {FINDINGS} does not name this class, so the case list of this module is stale")
+    entry = classes()[key]
+    stage = entry["stage"]
+
+    problems = finding_problems(named, asked_alone(entry, file_of_this_run(key).read_bytes()))
+
+    assert stage == "A", key
+    assert problems == [], f"{key}: {problems}"
+
+
+def halves_of_the_table(
+    table: Mapping[str, Mapping[str, Any]], named: Mapping[str, Any]
+) -> tuple[list[str], list[tuple[str, str]], list[str], list[str]]:
+    """What the three lists have to be, from a table and a list of findings.
+
+    The classes of stage A, every (class, counterpart), the findings of stage A, and the
+    classes whose counterpart is NOT a file of stage A: those would need a case in the tree
+    that nobody wrote.
+    """
+    stage_a = sorted(key for key, entry in table.items() if entry["stage"] == "A")
+    pairs = sorted((key, str(entry["counterpart"])) for key, entry in table.items() if entry["counterpart"])
+    findings = sorted(key for key in named if key in table and table[key]["stage"] == "A")
+    elsewhere = sorted(key for key, other in pairs if other not in table or table[other]["stage"] != "A")
+    return stage_a, pairs, findings, elsewhere
+
+
+@pytest.mark.container
+def test_the_stage_a_halves_of_the_entry_tests_have_a_case_for_every_class_in_this_run() -> None:
+    """An empty list of cases is one skipped case and exit 0, so the run holds the three lists itself.
+
+    Against the table and the list of findings of the mount, the pattern of
+    test_the_stage_a_half_of_the_audit_has_a_case_for_every_channel_in_this_run.
+    """
+    in_the_image()
+    stage_a, pairs, findings, elsewhere = halves_of_the_table(classes(), findings_of_this_run())
+
+    assert list(STAGE_A_ENTRIES) == stage_a
+    assert list(STAGE_A_COUNTERPARTS) == pairs
+    assert list(STAGE_A_FINDINGS) == findings
+    assert elsewhere == []
+    assert (len(stage_a), len(pairs), len(findings)) == (15, 26, 3)
+
+
+def test_the_entry_tests_have_a_case_for_every_class_of_the_table() -> None:
+    """60 cases in two halves and no rest: 44 in the container, 16 in the tree.
+
+    Every class has its entry case in exactly one half, every class with a counterpart has its
+    counter check, and every open finding its case in exactly one half. A class the table
+    gains is in no list until its case is written, and this is where that turns red.
+    """
+    table = classes()
+    named = open_findings()
+    stage_a, pairs, findings, elsewhere = halves_of_the_table(table, named)
+    tree, tree_named = tree_keys(), tree_findings()
+
+    assert list(STAGE_A_ENTRIES) == stage_a
+    assert sorted([*tree, *STAGE_A_ENTRIES]) == sorted(table)
+    assert list(STAGE_A_COUNTERPARTS) == pairs
+    assert [key for key, _ in pairs] == table_keys(with_counterpart=True)
+    assert elsewhere == []
+    assert list(STAGE_A_FINDINGS) == findings
+    assert sorted([*tree_named, *STAGE_A_FINDINGS]) == sorted(named)
+    assert (len(tree), len(stage_a), len(pairs), len(tree_named), len(findings)) == (14, 15, 26, 2, 3)
+    assert len(tree) + len(stage_a) + len(pairs) + len(tree_named) + len(findings) == 60
