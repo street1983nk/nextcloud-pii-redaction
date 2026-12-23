@@ -56,6 +56,8 @@ FRAGMENTS = {
     "stage_a": frozenset({"04-10"}),
     "stage_b": frozenset({"04-11"}),
     "mrc": frozenset({"04-14"}),
+    # The real fragment also carries pdf_named_dests of plan 04-11 since 23.12.2026; the plans of
+    # this map stay disjoint, because complete_zoo() writes every entry exactly once.
     "acrobat": frozenset({"04-15", "04-13"}),
 }
 # The two classes plan 04-13 delivers, and all it owns in the table: the rest of that plan is

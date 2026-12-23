@@ -1,4 +1,4 @@
-"""The four classes Adobe Acrobat writes, frozen and proved on every run (plans 04-15 and 04-13).
+"""The five classes Adobe Acrobat writes, frozen and proved on every run (plans 04-15, 04-13 and 04-11).
 
 Z19 pdf_acrobat_sanitize and Z20 pdf_acrobat_incremental were built by hand with
 Acrobat on the Windows machine on 22.12.2026 (owner decision D-04-02), after the
@@ -58,6 +58,7 @@ loaded as a file, not as a package.
 
 import binascii
 import hashlib
+import io
 import json
 import re
 import zlib
@@ -87,8 +88,12 @@ TOOL = "Adobe Acrobat"
 # hand round, so plan 04-13 still delivers them, and they are frozen files like Z19 and Z20.
 SIGNATURE_PLAN = "04-13"
 SIGNATURE_KEYS = ("pdf_signature", "pdf_incremental")
+# Z04 stays a class of plan 04-11, which could not build it: Word writes no name tree. The page
+# to PDF conversion of Acrobat does, so the tool changed on 23.12.2026 and the plan did not.
+WEB_PLAN = "04-11"
+WEB_KEYS = ("pdf_named_dests",)
 # Every class the table gives to Acrobat, and every key its fragment may ever carry.
-ROUND_KEYS = PLAN_KEYS + SIGNATURE_KEYS
+ROUND_KEYS = PLAN_KEYS + SIGNATURE_KEYS + WEB_KEYS
 # The counter file of step 5 of Z19: the apply-and-sanitize version of the same round.
 # It carries no manifest key, because the class table does not grow, so it will need a
 # pin in HELD_BACK_PINS of tests/test_zoo_stage_b.py once it exists.
@@ -409,8 +414,8 @@ def unlisted(texts: dict[str, set[str]], values: set[str]) -> list[str]:
 # -- what the table says about this round ------------------------------------------------------
 
 
-def test_the_four_acrobat_classes_of_the_table_are_the_ones_of_the_two_rounds() -> None:
-    """Two plans and one tool: D-04-02 gave both classes of plan 04-13 to the Acrobat hand round.
+def test_the_five_acrobat_classes_of_the_table_are_the_ones_of_the_rounds() -> None:
+    """Three plans and one tool: D-04-02 gave both classes of plan 04-13 to the Acrobat hand round.
 
     The plan of an entry says who delivers it, and that did not change; the tool and the
     stage say how the file is made, and that did. Phase 5 puts the value of those two
@@ -419,10 +424,11 @@ def test_the_four_acrobat_classes_of_the_table_are_the_ones_of_the_two_rounds() 
     table = classes()
     named = sorted(key for key, item in table.items() if item["tool"] == TOOL)
     plans = dict.fromkeys(PLAN_KEYS, PLAN) | dict.fromkeys(SIGNATURE_KEYS, SIGNATURE_PLAN)
+    plans |= dict.fromkeys(WEB_KEYS, WEB_PLAN)
     remade = sorted(key for key in SIGNATURE_KEYS if table[key]["mutation"]["tool"] == TOOL)
 
     assert named == sorted(ROUND_KEYS)
-    assert len(named) == 4
+    assert len(named) == 5
     assert remade == sorted(SIGNATURE_KEYS)
     for key in ROUND_KEYS:
         assert table[key]["plan"] == plans[key], f"{key} is built under plan {table[key]['plan']}"
@@ -451,6 +457,7 @@ def test_the_channels_of_both_classes_are_the_ones_this_module_holds() -> None:
     assert kinds["pdf_acrobat_incremental"] == ["pdf_revisions", "pdf_raw_stream"]
     assert kinds["pdf_signature"] == ["pdf_revisions", "pdf_raw_stream"]
     assert kinds["pdf_incremental"] == ["pdf_revisions", "pdf_raw_stream"]
+    assert kinds["pdf_named_dests"] == ["pdf_structure", "pdf_raw_stream"]
     # The contract of both classes of plan 04-13 is the one they had before the round. The
     # file of P2 did not meet its first channel on 22.12.2026, and the answer to that was to
     # leave the class open until the channel could read a packed revision, never to loosen
@@ -472,7 +479,7 @@ def test_the_fragment_is_a_table_with_a_note_and_a_list_of_entries() -> None:
 def test_the_fragment_carries_no_key_outside_the_two_acrobat_rounds() -> None:
     stranger = sorted(key for key in entries() if key not in ROUND_KEYS)
 
-    # Positive control: the four keys of the two rounds are really in the class table.
+    # Positive control: the five keys of the rounds are really in the class table.
     known = sorted(key for key in ROUND_KEYS if key in classes())
 
     assert known == sorted(ROUND_KEYS)
@@ -747,6 +754,93 @@ def test_the_measuring_side_judges_the_incremental_version_a_leak() -> None:
     verdict = proof().probe(classes()["pdf_acrobat_incremental"], path.read_bytes())
 
     assert sorted(verdict.found) != []
+
+
+# -- Z04, the name tree the page to PDF conversion writes ------------------------------------------
+
+DESTS = "pdf_named_dests"
+# The one place of the producer machine the file may name: the neutral folder of the builder.
+SOURCE_PAGE = "file:///C/Users/Public/Documents/zoo-z04/vermerk.html"
+# A path with at least one folder in it: a drive letter alone is a chance hit in packed bytes.
+LOCAL_PATH = re.compile(rb"(?:file:/+(?:[A-Za-z]/)?|(?<![A-Za-z])[A-Za-z]:[/\\]+)[\w.%-]{3,}[/\\]+[\w.%/\\-]*")
+
+
+def catalog(blob: bytes) -> Any:
+    from pypdf import PdfReader
+
+    return PdfReader(io.BytesIO(blob)).trailer["/Root"]
+
+
+def test_the_file_of_z04_carries_its_value_as_a_key_of_a_name_tree_and_nowhere_else() -> None:
+    """ISO 32000-1, 12.3.2.3: a name tree under /Names since PDF 1.2, a dictionary under /Dests before.
+
+    Only the tree is what the target names_dests promises, and the value stands there once.
+    So a hit of either channel is a hit in the tree and not in a link, a title or a text.
+    """
+    blob = (FILES / f"{DESTS}.pdf").read_bytes()
+    value = classes()[DESTS]["markers"]["dest_name"].encode()
+    root = catalog(blob)
+
+    keys = root["/Names"]["/Dests"]["/Names"][::2] if "/Names" in root else []
+    places = [name for name, piece in proof().unpacked_pieces(blob) for _ in range(piece.count(value))]
+
+    assert "/Dests" not in root
+    assert [bytes(key.original_bytes).endswith(value) for key in keys] == [True]
+    assert places == [proof().RAW_PIECE]
+    assert (proof().revisions(blob), len(blob) <= 200 * 1024) == (1, True)
+
+
+def test_a_second_reader_follows_the_name_of_z04_to_its_page() -> None:
+    """The counter reading does not come from pypdf: pdfminer.six looks the name up by itself."""
+    from pdfminer.pdfdocument import PDFDestinationNotFound, PDFDocument
+    from pdfminer.pdfparser import PDFParser
+    from pdfminer.pdftypes import resolve1
+
+    blob = (FILES / f"{DESTS}.pdf").read_bytes()
+    names = catalog(blob)["/Names"]["/Dests"]["/Names"]
+    document = PDFDocument(PDFParser(io.BytesIO(blob)))
+
+    target = document.get_dest(bytes(names[0].original_bytes))
+
+    assert resolve1(resolve1(target)[0])["Type"].name == "Page"
+    # Positive control of the lookup: a name the tree does not carry is refused, not invented.
+    with pytest.raises(PDFDestinationNotFound):
+        document.get_dest(b"no such name")
+
+
+def test_the_structure_channel_answers_for_z04_out_of_the_tree_alone() -> None:
+    """Take the tree out of the catalog and the channel is silent, while the bytes are all still there."""
+    blob = (FILES / f"{DESTS}.pdf").read_bytes()
+    entry = classes()[DESTS]
+    asked = {spec["kind"]: spec for spec in entry["proof"]}
+    cut = re.sub(rb"/Names (\d+ 0 R)", rb"/Nxmes \1", blob, count=1)
+
+    before = {kind: sorted(proof().CHANNELS[kind](spec, blob, entry["markers"]).where) for kind, spec in asked.items()}
+    after = {kind: sorted(proof().CHANNELS[kind](spec, cut, entry["markers"]).where) for kind, spec in asked.items()}
+    word = proof().structure_texts((FILES / NEUTRAL).read_bytes())
+
+    assert cut != blob
+    assert before == {"pdf_structure": ["dest_name"], "pdf_raw_stream": ["dest_name"]}
+    assert after == {"pdf_structure": [], "pdf_raw_stream": ["dest_name"]}
+    assert word["names_dests"] == []
+
+
+def test_the_file_of_z04_names_no_place_and_no_person_of_the_producer_machine() -> None:
+    """The conversion writes the full path of its source into the file, so the source lay at a neutral one."""
+    blob = (FILES / f"{DESTS}.pdf").read_bytes()
+
+    def places(data: bytes) -> set[str]:
+        return {match.decode("latin-1") for piece in readable_pieces(data) for match in LOCAL_PATH.findall(piece)}
+
+    texts = person_texts(blob)
+
+    assert places(blob) == {SOURCE_PAGE}
+    assert texts["xmp"] == set()
+    assert texts["certificate"] == set()
+    assert texts["field"] == {"Vermerk", "Lokale Festplatte", "Adobe Acrobat 26.0", "Acrobat Web Capture 15.0"}
+    # Positive control: a path of an account would be seen, in either spelling.
+    planted = blob + b"\n(file:///C/Users/Beispiel/a.html) (C:\\\\Users\\\\Beispiel)"
+    assert len(places(planted)) == 3
 
 
 # -- Z05, the signature round of plan 04-13 --------------------------------------------------------
