@@ -58,6 +58,7 @@ channel and the place, so the log of a public job stays free of canary values
 (T-04-04, pitfall 11), exactly as ci/zoo/check_manifest.py holds it.
 """
 
+import base64
 import contextlib
 import functools
 import importlib.util
@@ -133,15 +134,26 @@ MARK: Final = re.compile(rb"<[^>]*>")
 OBJECT: Final = re.compile(rb"(\d+)\s+0\s+obj\b")
 NUMBER: Final = re.compile(rb"/%s\s+(\d+)")
 EOF: Final = b"%%EOF"
-# The filter name the byte walk looks for in the dictionary of a stream, and how far back
-# from the word "stream" that dictionary may begin.
-DEFLATE: Final = b"/FlateDecode"
-DICTIONARY_LOOKBACK: Final = 4096
+# How far back from the word "stream" the dictionary of its object may begin.
+DICTIONARY_LOOKBACK: Final = 65536
 # The number unpacked_pieces() gives the raw bytes of a piece, which are no stream.
 RAW_PIECE: Final = -1
-# What inflate_checked() says about a stream it did not read to its end.
+# What a checked unpacking says about a stream it did not read to its end.
 LIMIT_REACHED: Final = "limit"
 ENDS_EARLY: Final = "short"
+# The filters of ISO 32000-1, 7.4 that hold pixels and never text: the picture channel reads
+# those, a byte search cannot, so a stream packed this way is known by its name and is never
+# a refusal (measured 23.12.2026 on 23 real files: 31 DCTDecode and 5 CCITTFaxDecode streams
+# in 14 of them; a refusal would void most real scans). The short names are the ones of
+# inline images (8.9.7), accepted because refusing them would cost more than they do.
+IMAGE_FILTERS: Final = frozenset({"DCTDecode", "DCT", "JPXDecode", "CCITTFaxDecode", "CCF", "JBIG2Decode"})
+# The PDF white space of 7.2.3, for the two filters that carry text as digits.
+PDF_WHITESPACE: Final = b"\x00\t\n\x0c\r "
+# What LZW starts with (7.4.4): nine bit codes, 256 clears the table, 257 is the end.
+LZW_WIDTH: Final = 9
+LZW_CLEAR: Final = 256
+LZW_END: Final = 257
+LZW_LIMIT: Final = 12
 
 
 # -- what a probe answers ------------------------------------------------------------------
@@ -468,30 +480,330 @@ def inflate(payload: bytes) -> bytes | None:
     return inflate_checked(payload)[0]
 
 
-def says_deflate(data: bytes, keyword: int) -> bool:
-    """Whether the dictionary in front of a stream names the deflate filter.
+def flate_checked(payload: bytes, parms: Mapping[str, Any]) -> tuple[bytes | None, str]:
+    """FlateDecode as one declared step of a chain; the parameters carry nothing an inflation needs.
 
-    Read from the bytes between the last "obj" and the word "stream", bounded and without
-    a parser. It decides one thing only: whether a stream that did not unpack is a stream
-    that should have (a refusal for the channel that needs it) or one that was never
-    deflated (an image, an uncompressed stream), which the raw bytes cover already.
+    Not inflate_checked: that is the blind pass, and it skips an unpacking that comes out
+    empty because almost any short byte pair inflates to nothing. A stream that DECLARES
+    the deflate filter and unpacks to a complete empty stream is simply empty (LibreOffice
+    writes such placeholders), not a stream that failed.
+    """
+    del parms
+    for window in (15, -15):
+        unpacker = zlib.decompressobj(window)
+        try:
+            out = unpacker.decompress(payload, MAX_STREAM_BYTES)
+        except zlib.error:
+            continue
+        if unpacker.eof:
+            return out, ""
+        if not out:
+            continue
+        return out, LIMIT_REACHED if unpacker.unconsumed_tail else ENDS_EARLY
+    return None, ""
+
+
+def _digits(payload: bytes, end: bytes) -> tuple[bytes, str]:
+    """The digits of a filter that carries text as characters, up to its end marker."""
+    cut = payload.find(end)
+    return (payload[:cut], "") if cut >= 0 else (payload, ENDS_EARLY)
+
+
+def ascii_hex_checked(payload: bytes, parms: Mapping[str, Any]) -> tuple[bytes | None, str]:
+    """ASCIIHexDecode (7.4.2): pairs of digits, white space anywhere, > is the end."""
+    del parms
+    digits, wrong = _digits(payload, b">")
+    flat = bytes(char for char in digits if char not in PDF_WHITESPACE)
+    try:
+        out = bytes.fromhex((flat + b"0" * (len(flat) % 2)).decode("ascii"))
+    except (UnicodeDecodeError, ValueError):
+        return None, ""
+    return (out[:MAX_STREAM_BYTES], LIMIT_REACHED) if len(out) > MAX_STREAM_BYTES else (out, wrong)
+
+
+def ascii85_checked(payload: bytes, parms: Mapping[str, Any]) -> tuple[bytes | None, str]:
+    """ASCII85Decode (7.4.3): groups of five, z for four zeros, ~> is the end."""
+    del parms
+    flat = bytes(char for char in payload if char not in PDF_WHITESPACE)
+    digits, wrong = _digits(flat, b"~>")
+    try:
+        out = base64.a85decode(digits[2:] if digits.startswith(b"<~") else digits)
+    except ValueError:
+        return None, ""
+    return (out[:MAX_STREAM_BYTES], LIMIT_REACHED) if len(out) > MAX_STREAM_BYTES else (out, wrong)
+
+
+def run_length_checked(payload: bytes, parms: Mapping[str, Any]) -> tuple[bytes | None, str]:
+    """RunLengthDecode (7.4.5): a length byte, then a literal run or one byte repeated; 128 is the end."""
+    del parms
+    out = bytearray()
+    place = 0
+    while place < len(payload):
+        length = payload[place]
+        place += 1
+        if length == 128:
+            return bytes(out), ""
+        if length < 128:
+            piece = payload[place : place + length + 1]
+            place += length + 1
+            out += piece
+            if len(piece) < length + 1:
+                return bytes(out), ENDS_EARLY
+        else:
+            if place >= len(payload):
+                return bytes(out), ENDS_EARLY
+            out += payload[place : place + 1] * (257 - length)
+            place += 1
+        if len(out) > MAX_STREAM_BYTES:
+            return bytes(out[:MAX_STREAM_BYTES]), LIMIT_REACHED
+    return bytes(out), ENDS_EARLY
+
+
+def lzw_checked(payload: bytes, parms: Mapping[str, Any]) -> tuple[bytes | None, str]:
+    """LZWDecode (7.4.4): nine to twelve bit codes, the table one entry behind the packer.
+
+    The width grows when the table reaches 2^width - EarlyChange entries: one entry early
+    with the default 1, on time with 0 (the encoder of the test suite is held against
+    pypdf for the default, and the offset between the two is pinned there).
+    """
+    early = parms.get("EarlyChange", 1)
+    early = early if isinstance(early, int) else 1
+    table: dict[int, bytes] = {number: bytes([number]) for number in range(256)}
+    next_code = LZW_END + 1
+    width = LZW_WIDTH
+    out = bytearray()
+    previous: bytes | None = None
+    held = 0
+    bits = 0
+    for byte in payload:
+        held = held << 8 | byte
+        bits += 8
+        while bits >= width:
+            bits -= width
+            code = (held >> bits) & ((1 << width) - 1)
+            if code == LZW_CLEAR:
+                table = {number: bytes([number]) for number in range(256)}
+                next_code = LZW_END + 1
+                width = LZW_WIDTH
+                previous = None
+                continue
+            if code == LZW_END:
+                return bytes(out), ""
+            if previous is None:
+                entry = table.get(code)
+                if entry is None:
+                    return (bytes(out), ENDS_EARLY) if out else (None, "")
+            else:
+                known = table.get(code)
+                if known is not None:
+                    entry = known
+                elif code == next_code:
+                    entry = previous + previous[:1]
+                else:
+                    return (bytes(out), ENDS_EARLY) if out else (None, "")
+                table[next_code] = previous + entry[:1]
+                next_code += 1
+                if next_code == (1 << width) - early and width < LZW_LIMIT:
+                    width += 1
+            out += entry
+            previous = entry
+            if len(out) > MAX_STREAM_BYTES:
+                return bytes(out[:MAX_STREAM_BYTES]), LIMIT_REACHED
+    return (bytes(out), ENDS_EARLY) if out else (None, "")
+
+
+def _paeth(left: int, up: int, corner: int) -> int:
+    """The nearest of the three neighbours (RFC 2083, 6.6), ties in the written order."""
+    spread = left + up - corner
+    best = min((abs(spread - one), index, one) for index, one in enumerate((left, up, corner)))
+    return best[2]
+
+
+def unpredicted(data: bytes, parms: Mapping[str, Any]) -> bytes | None:
+    """The bytes with the predictor of the parameters taken off; None where nobody here can.
+
+    Predictor 2 is the horizontal differencing of TIFF, 10 to 15 are the PNG row filters
+    (the number only says which family, the tag of every row decides). A sample width
+    other than eight bits, an unknown predictor and rows that do not add up are a None,
+    which the caller turns into a refusal: predicted bytes search as noise, and a search
+    over noise would call a file clean that nobody read.
+    """
+    predictor = parms.get("Predictor", 1)
+    if not isinstance(predictor, int) or predictor == 1:
+        return data if predictor == 1 else None
+    columns = parms.get("Columns", 1)
+    colors = parms.get("Colors", 1)
+    depth = parms.get("BitsPerComponent", 8)
+    if not all(isinstance(one, int) and one > 0 for one in (columns, colors, depth)) or depth != 8:
+        return None
+    stride = columns * colors
+    if predictor == 2:
+        rows = [bytearray(data[place : place + stride]) for place in range(0, len(data), stride)]
+        for row in rows:
+            for place in range(colors, len(row)):
+                row[place] = (row[place] + row[place - colors]) % 256
+        return b"".join(bytes(row) for row in rows)
+    if not 10 <= predictor <= 15 or len(data) % (stride + 1):
+        return None
+    previous = bytearray(stride)
+    out = bytearray()
+    for begin in range(0, len(data), stride + 1):
+        tag = data[begin]
+        row = bytearray(data[begin + 1 : begin + 1 + stride])
+        if tag > 4:
+            return None
+        for place in range(len(row)):
+            left = row[place - colors] if place >= colors else 0
+            up = previous[place]
+            corner = previous[place - colors] if place >= colors else 0
+            if tag == 1:
+                row[place] = (row[place] + left) % 256
+            elif tag == 2:
+                row[place] = (row[place] + up) % 256
+            elif tag == 3:
+                row[place] = (row[place] + (left + up) // 2) % 256
+            elif tag == 4:
+                row[place] = (row[place] + _paeth(left, up, corner)) % 256
+        out += row
+        previous = row
+    return bytes(out)
+
+
+# The text filters of 7.4 this reader can take off, under their names and the short forms of
+# inline images (8.9.7). Anything outside this table and IMAGE_FILTERS, a Crypt filter
+# included, is a filter nobody here can take off: a named refusal, never a quiet pass.
+UNPACKERS: Final[dict[str, Callable[[bytes, Mapping[str, Any]], tuple[bytes | None, str]]]] = {
+    "FlateDecode": flate_checked,
+    "Fl": flate_checked,
+    "LZWDecode": lzw_checked,
+    "LZW": lzw_checked,
+    "ASCIIHexDecode": ascii_hex_checked,
+    "AHx": ascii_hex_checked,
+    "ASCII85Decode": ascii85_checked,
+    "A85": ascii85_checked,
+    "RunLengthDecode": run_length_checked,
+    "RL": run_length_checked,
+}
+
+# What declared_filters() says about a stream whose filters hold pixels.
+PICTURE: Final = "picture"
+
+
+def stream_table(data: bytes, keyword: int) -> dict[str, Any] | None:
+    """The dictionary in front of a stream; None where the keyword is no stream at all.
+
+    Read from the bytes between the last "obj" and the word "stream", bounded by the
+    lookback. A keyword that no closed dictionary precedes is a chance hit of the word
+    inside packed bytes, and the walk treats it as it always has: it tries to inflate
+    and owes nobody an answer about filters.
     """
     head = data[max(0, keyword - DICTIONARY_LOOKBACK) : keyword]
-    return DEFLATE in head[max(0, head.rfind(b"obj")) :]
+    if not head.rstrip().endswith(b">>"):
+        return None
+    value = glyphs()._value(head[max(0, head.rfind(b"obj")) :][3:])
+    return value if isinstance(value, dict) else {}
+
+
+def _referenced(data: bytes, number: int) -> Mapping[str, Any] | None:
+    """The newest table written under this object number, found by its bytes; None where none is.
+
+    The same statement glyphs.py rests on: every "n g obj" is found without a cross
+    reference table, and the newest object of a number wins. Decode parameters of a real
+    scanner stand behind such a reference (measured 23.12.2026 on the public corpus), so
+    a walk that could not follow one would refuse real, healthy files.
+    """
+    found: Mapping[str, Any] | None = None
+    for match in re.finditer(rb"(?<!\d)" + str(number).encode() + rb"\s+\d+\s+obj\b", data):
+        end = data.find(b"endobj", match.end())
+        value = glyphs()._value(data[match.end() : end if end > 0 else len(data)])
+        if isinstance(value, dict):
+            found = value
+    return found
+
+
+def declared_filters(table: Mapping[str, Any] | None, data: bytes) -> tuple[list[str], list[Mapping[str, Any]], str]:
+    """What the dictionary of a stream declares: the chain, its parameters, and a verdict.
+
+    The verdict is "" for a chain this reader can take off (an empty one included),
+    PICTURE for a stream whose filter holds pixels, and otherwise the sentence of a
+    refusal: a filter nobody here can take off, or one that stands behind a reference.
+    Decode parameters behind a reference are followed over the bytes (_referenced),
+    because real scanners write them that way.
+    """
+    if not table:
+        return [], [], ""
+    said = table.get("Filter")
+    if said is None:
+        return [], [], ""
+    names = said if isinstance(said, list) else [said]
+    if not all(isinstance(one, str) for one in names):
+        return [], [], "names its filters behind a reference this reader cannot follow"
+    if any(one in IMAGE_FILTERS for one in names):
+        return [], [], PICTURE
+    unknown = [one for one in names if one not in UNPACKERS]
+    if unknown:
+        return [], [], f"names the filter {unknown[0]} nobody here can take off"
+    said_parms = table.get("DecodeParms", table.get("DP"))
+    raw = said_parms if isinstance(said_parms, list) else [said_parms] * len(names)
+    parms: list[Mapping[str, Any]] = []
+    for one in raw[: len(names)] + [None] * (len(names) - len(raw)):
+        if one is not None and not isinstance(one, dict):
+            one = _referenced(data, one.number) if isinstance(one, glyphs().Ref) else None
+            if one is None:
+                return [], [], "names decode parameters this reader cannot read"
+        parms.append(one or {})
+    return [str(one) for one in names], parms, ""
+
+
+def decode_checked(
+    payload: bytes, chain: Sequence[str], parms: Sequence[Mapping[str, Any]]
+) -> tuple[bytes | None, str]:
+    """A declared chain taken off in its order, each step bounded, the predictors included.
+
+    (None, "") where a step did not decode at all; otherwise the bytes and "" for a chain
+    read to its end, LIMIT_REACHED for one cut at MAX_STREAM_BYTES, ENDS_EARLY for one
+    whose data stops before its packer said it would.
+    """
+    out = payload
+    worst = ""
+    for name, parm in zip(chain, parms, strict=True):
+        step, wrong = UNPACKERS[name](out, parm)
+        if step is None:
+            return None, ""
+        if wrong == LIMIT_REACHED:
+            return step, LIMIT_REACHED
+        if parm.get("Predictor", 1) != 1:
+            plain = unpredicted(step, parm)
+            if plain is None:
+                return None, ""
+            step = plain
+        worst = worst or wrong
+        out = step
+    return out, worst
+
+
+def _said_of(chain: Sequence[str]) -> str:
+    """The sentence of a declared chain that did not unpack, the old wording for plain deflate."""
+    if list(chain) == ["FlateDecode"]:
+        return "says it is deflated and does not unpack to its end"
+    return f"says it is packed as {'+'.join(chain)} and does not unpack to its end"
 
 
 def unpacked_pieces(data: bytes, problems: list[tuple[int, str]] | None = None) -> list[tuple[int, bytes]]:
-    """The raw bytes of a piece and every stream of it that inflates, each with its number.
+    """The raw bytes of a piece and every stream of it that unpacks, each with its number.
 
     The raw bytes come first and carry RAW_PIECE instead of a number.
 
     This is the one reader both the raw stream channel and the revision channel search
     through, so neither can unpack more weakly than the other: the same byte walk, the
-    same bound per stream. problems collects what the reader could not look into, by
-    stream number and never by content: a stream that names the deflate filter and does
-    not unpack to its end, one that was cut at the limit, and one that never ends inside
-    the piece. A caller that hands no list gets the pieces and nothing else, which is
-    what the raw stream channel has always done.
+    same bound per stream, the same filters of 7.4 (quick 261223-kxs). A stream that
+    declares a chain is read through it, predictors taken off; one that declares nothing
+    is tried as deflate, which is what the walk has always done. problems collects what
+    the reader could not look into, by stream number and never by content: a declared
+    chain that does not unpack to its end, a stream cut at the limit, one that never ends
+    inside the piece, and a filter nobody here can take off. A stream whose filter holds
+    pixels is no problem and no piece: the picture channel reads those, a byte search
+    cannot (IMAGE_FILTERS). A caller that hands no list gets the pieces and nothing else.
     """
     pieces: list[tuple[int, bytes]] = [(RAW_PIECE, data)]
     for number, keyword, begin, end in stream_spans(data):
@@ -499,15 +811,30 @@ def unpacked_pieces(data: bytes, problems: list[tuple[int, str]] | None = None) 
             if problems is not None:
                 problems.append((number, "begins and does not end"))
             break
-        out, wrong = inflate_checked(data[begin:end])
+        payload = data[begin:end]
+        chain, parms, word = declared_filters(stream_table(data, keyword), data)
+        if word == PICTURE:
+            continue
+        if word:
+            if problems is not None:
+                problems.append((number, word))
+            continue
+        if not chain:
+            out, wrong = inflate_checked(payload)
+            if out is not None:
+                pieces.append((number, out))
+            if problems is not None and wrong == LIMIT_REACHED:
+                problems.append((number, f"is larger than the limit of {MAX_STREAM_BYTES} bytes"))
+            continue
+        out, wrong = decode_checked(payload, chain, parms)
         if out is not None:
             pieces.append((number, out))
         if problems is None:
             continue
         if wrong == LIMIT_REACHED:
             problems.append((number, f"is larger than the limit of {MAX_STREAM_BYTES} bytes"))
-        elif says_deflate(data, keyword) and (out is None or wrong == ENDS_EARLY):
-            problems.append((number, "says it is deflated and does not unpack to its end"))
+        elif out is None or wrong == ENDS_EARLY:
+            problems.append((number, _said_of(chain)))
     return pieces
 
 
@@ -527,7 +854,13 @@ def decrypted(blob: bytes) -> bytes | None:
 
 
 def pdf_raw_stream(spec: Mapping[str, Any], blob: bytes, markers: Mapping[str, str]) -> Finding:
-    """Unpack every stream with zlib, object streams included; search the bytes, then the text they draw."""
+    """Unpack every stream through the shared reader; search the bytes, then the text they draw.
+
+    A stream the reader could not look into is a refusal with its number, never a quiet
+    "nothing found" (quick 261223-kxs): a verdict over a file is only worth something when
+    all of the file was read. A picture is not such a stream; the reader knows the image
+    filters by name and leaves them to the picture channel.
+    """
     finding = Finding()
     data = blob
     if b"/Encrypt" in blob:
@@ -539,7 +872,8 @@ def pdf_raw_stream(spec: Mapping[str, Any], blob: bytes, markers: Mapping[str, s
         else:
             data = plain
             finding.flags.add("decrypted")
-    for number, piece in unpacked_pieces(data):
+    problems: list[tuple[int, str]] = []
+    for number, piece in unpacked_pieces(data, problems):
         place = "raw" if number == RAW_PIECE else f"stream {number}"
         for slot, value in markers.items():
             if slot in finding.where:
@@ -548,6 +882,7 @@ def pdf_raw_stream(spec: Mapping[str, Any], blob: bytes, markers: Mapping[str, s
             if hit:
                 _note(finding, slot, "pdf_raw_stream", place, split)
     _search_drawn(finding, data, markers)
+    finding.refused.extend(f"stream {number} {what}" for number, what in problems)
     return finding
 
 

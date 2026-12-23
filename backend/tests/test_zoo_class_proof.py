@@ -591,6 +591,361 @@ def test_the_raw_stream_channel_finds_nothing_in_the_neutral_pdf() -> None:
     assert sorted(neutral.found) == ["body_text"]
 
 
+# -- the filters of a stream (quick 261223-kxs) --------------------------------------------------
+#
+# Measured 23.12.2026 on 23 real files of the public corpus: the only streams the raw reader
+# passed over were pictures (31 DCTDecode streams in 14 files, 5 CCITTFaxDecode in 2). The
+# text filters of ISO 32000-1, 7.4 are read since: ASCIIHex, ASCII85, LZW, RunLength, chains
+# of them, and the predictors of Flate and LZW. A picture is known by its filter name and is
+# never a refusal (14 of 23 real files would otherwise be invalid); a stream that is damaged,
+# too large, or packed in a way this reader cannot take off is a refusal of the channel,
+# never a quiet "nothing found". The counter reader of every packed fixture is pypdf: a file
+# it cannot read proves nothing about the channel.
+
+# A sentinel, no marker of the table, so it may stand here in the clear.
+FILTER_SENTINEL: Final = "ZOOFILTERSENTINEL"
+
+
+def sentence(value: str) -> bytes:
+    """A content stream that draws the value; long enough that every packer really packs."""
+    make = builder()
+    lines = [make._text(72, 700 - 14 * number, f"Vermerk zur Akte, Abschnitt {number}") for number in range(12)]
+    return b"".join(lines) + make._text(72, 500, f"Merkzeichen {value}")
+
+
+def filtered_pdf(payload: bytes, entries: bytes, extra: tuple[bytes, ...] = ()) -> bytes:
+    """One page whose content stream is packed as the entries say; pypdf is the counter reader."""
+    make = builder()
+    whole = make._page_pdf(b"@", extra=extra)
+    return whole.replace(make._stream(b"@"), make._stream(payload, entries), 1)
+
+
+def own_hex(body: bytes) -> bytes:
+    """ASCIIHexDecode, written from 7.4.2: pairs of digits, white space allowed, > is the end.
+
+    The lines are seven digits short on purpose: the hex shape of a value is one of the
+    forms raw_hit() searches, so an unbroken hex body is found raw already, and only the
+    white space inside the value's digits makes this fixture one that needs the unpacking.
+    """
+    digits = body.hex().upper().encode()
+    return b"\n".join(digits[place : place + 7] for place in range(0, len(digits), 7)) + b">"
+
+
+def own_a85(body: bytes) -> bytes:
+    """ASCII85Decode, written from 7.4.3 over the encoder of the standard library; ~> is the end."""
+    import base64
+
+    return base64.a85encode(body) + b"~>"
+
+
+def own_run_length(body: bytes) -> bytes:
+    """RunLengthDecode, written from 7.4.5: runs of one byte as repeats, the rest as literals.
+
+    The literals are four bytes short on purpose: a longer literal would carry the whole
+    value in one piece, and the raw bytes would find it without any unpacking.
+    """
+    out = bytearray()
+    place = 0
+    while place < len(body):
+        byte = body[place]
+        run = 1
+        while place + run < len(body) and body[place + run] == byte and run < 128:
+            run += 1
+        if run >= 4:
+            out += bytes([257 - run, byte])
+            place += run
+        else:
+            piece = body[place : place + 4]
+            out += bytes([len(piece) - 1]) + piece
+            place += len(piece)
+    return bytes(out + b"\x80")
+
+
+def own_lzw(body: bytes, early: int = 1) -> bytes:
+    """An LZW encoder written from 7.4.4, test side only; pypdf is the counter reader.
+
+    A decoder learns every entry one code behind the encoder, so the encoder has to
+    change its width one code after the decoder's table reaches 2^width - early:
+    at next_code 512 for width 9 with the default EarlyChange 1 (measured against
+    pypdf 7.0.0, whose table index 511 is that very rule), at 513 with 0.
+    """
+    out = bytearray()
+    table: dict[bytes, int] = {bytes([number]): number for number in range(256)}
+    next_code = 258
+    width = 9
+    held = 0
+    bits = 0
+
+    def put(code: int) -> None:
+        nonlocal held, bits
+        held = held << width | code
+        bits += width
+        while bits >= 8:
+            bits -= 8
+            out.append((held >> bits) & 0xFF)
+
+    put(256)
+    run = b""
+    for place in range(len(body)):
+        char = body[place : place + 1]
+        if run + char in table:
+            run += char
+            continue
+        put(table[run])
+        table[run + char] = next_code
+        next_code += 1
+        if next_code == (1 << width) - early + 1 and width < 12:
+            width += 1
+        run = char
+    if run:
+        put(table[run])
+    put(257)
+    if bits:
+        out.append((held << (8 - bits)) & 0xFF)
+    return bytes(out)
+
+
+def png_predicted(body: bytes, columns: int) -> bytes:
+    """The rows of the body under the five PNG filters in turn, written from RFC 2083 (one grey byte per sample)."""
+    padded = body + b" " * (-len(body) % columns)
+    rows = [padded[place : place + columns] for place in range(0, len(padded), columns)]
+    out = bytearray()
+    previous = bytes(columns)
+    for number, row in enumerate(rows):
+        tag = number % 5
+        out.append(tag)
+        for place, byte in enumerate(row):
+            left = row[place - 1] if place else 0
+            up = previous[place]
+            corner = previous[place - 1] if place else 0
+            if tag == 1:
+                byte = (byte - left) % 256
+            elif tag == 2:
+                byte = (byte - up) % 256
+            elif tag == 3:
+                byte = (byte - (left + up) // 2) % 256
+            elif tag == 4:
+                spread = left + up - corner
+                guesses = sorted((abs(spread - one), index, one) for index, one in enumerate((left, up, corner)))
+                byte = (byte - guesses[0][2]) % 256
+            out.append(byte)
+        previous = row
+    return bytes(out)
+
+
+def tiff_predicted(body: bytes, columns: int) -> bytes:
+    """The rows of the body under the TIFF predictor 2, one grey byte per sample."""
+    padded = body + b" " * (-len(body) % columns)
+    out = bytearray()
+    for place in range(0, len(padded), columns):
+        row = padded[place : place + columns]
+        out += bytes([row[0], *((row[index] - row[index - 1]) % 256 for index in range(1, len(row)))])
+    return bytes(out)
+
+
+def read_by_pypdf(blob: bytes) -> bool:
+    """Whether the counter reader sees the sentinel: the fixture is a real file, or it proves nothing."""
+    return any(FILTER_SENTINEL in text for name, text in proof().page_texts(blob) if name == "pypdf")
+
+
+def asked_raw(blob: bytes) -> Any:
+    return proof().CHANNELS["pdf_raw_stream"]({}, blob, {"sentinel": FILTER_SENTINEL})
+
+
+# Each shape with its entries, and whether pypdf can be its counter reader. It cannot for
+# EarlyChange 0 alone: pypdf 7.0.0 hardwires the table index 511, which is EarlyChange 1
+# (measured; pdfminer.six does the same). The EarlyChange 1 twin of the very same encoder
+# is held against pypdf above, so the one step that differs between the two is the offset
+# this pair of cases pins.
+def padded(body: bytes, columns: int) -> bytes:
+    """The body as the predictor shapes write it back: filled to whole rows with spaces."""
+    return body + b" " * (-len(body) % columns)
+
+
+# Each shape: what the stream carries, its entries, the exact bytes the reader owes, and
+# whether pypdf can be its counter reader. It cannot for EarlyChange 0 (pypdf 7.0.0
+# hardwires the table index 511, which is EarlyChange 1; measured, pdfminer.six does the
+# same) and not for LZW under a predictor (measured 23.12.2026: pypdf reads the same rows
+# under Flate and the same LZW without a predictor, but garbles the pair); each half of
+# both cases is held against pypdf through its readable twin.
+PACKED_STREAMS: Final = {
+    "ascii_hex": (lambda body: (own_hex(body), b"/Filter /ASCIIHexDecode ", body), True),
+    "ascii85": (lambda body: (own_a85(body), b"/Filter /ASCII85Decode ", body), True),
+    # The trailing comment line is one long run, so the repeat arm of the filter is walked too.
+    "run_length": (
+        lambda body: (
+            own_run_length(body + b"% " + b"." * 64 + b"\n"),
+            b"/Filter /RunLengthDecode ",
+            body + b"% " + b"." * 64 + b"\n",
+        ),
+        True,
+    ),
+    "lzw": (lambda body: (own_lzw(body), b"/Filter /LZWDecode ", body), True),
+    "lzw_early_change_0": (
+        lambda body: (own_lzw(body, early=0), b"/Filter /LZWDecode /DecodeParms << /EarlyChange 0 >> ", body),
+        False,
+    ),
+    "chain_a85_flate": (
+        lambda body: (own_a85(zlib.compress(body, 9)), b"/Filter [/ASCII85Decode /FlateDecode] ", body),
+        True,
+    ),
+    "flate_png_predictors": (
+        lambda body: (
+            zlib.compress(png_predicted(body, 32), 9),
+            b"/Filter /FlateDecode /DecodeParms << /Predictor 12 /Columns 32 >> ",
+            padded(body, 32),
+        ),
+        True,
+    ),
+    "flate_tiff_predictor": (
+        lambda body: (
+            zlib.compress(tiff_predicted(body, 32), 9),
+            b"/Filter /FlateDecode /DecodeParms << /Predictor 2 /Columns 32 >> ",
+            padded(body, 32),
+        ),
+        True,
+    ),
+    "lzw_png_predictor": (
+        lambda body: (
+            own_lzw(png_predicted(body, 24)),
+            b"/Filter /LZWDecode /DecodeParms << /Predictor 11 /Columns 24 >> ",
+            padded(body, 24),
+        ),
+        False,
+    ),
+}
+
+
+@pytest.mark.parametrize("name", sorted(PACKED_STREAMS))
+def test_pdf_raw_stream_reads_every_text_filter_of_the_standard(name: str) -> None:
+    """Each packed shape alone: pypdf reads the page (the fixture is real), the channel finds the stream.
+
+    The unpacked piece is held byte for byte against what was packed: a hit alone would
+    let a reader pass that mangles everything around the value (seen in the mutation
+    round on the repeat count of RunLengthDecode).
+    """
+    build, counter_readable = PACKED_STREAMS[name]
+    payload, entries, decoded = build(sentence(FILTER_SENTINEL))
+    blob = filtered_pdf(payload, entries)
+
+    found = asked_raw(blob)
+    pieces = proof().unpacked_pieces(blob)
+
+    assert read_by_pypdf(blob) is counter_readable, (
+        f"{name}: the counter reader does not answer as measured, this fixture proves nothing"
+    )
+    # The raw bytes do not carry the value: only the unpacking can have found it.
+    assert proof().raw_hit(payload, FILTER_SENTINEL) == (False, False), name
+    assert found.where == {"sentinel": "pdf_raw_stream:stream 0"}, name
+    assert found.refused == [], name
+    assert [number for number, _piece in pieces] == [proof().RAW_PIECE, 0], name
+    assert pieces[1][1] == decoded, f"{name}: the unpacked piece is not the packed body"
+
+
+def test_a_predictor_is_really_taken_off_and_not_searched_around() -> None:
+    """The twin that separates the predictor from the inflation: without the row filters nothing is found."""
+    body = sentence(FILTER_SENTINEL)
+    payload, _entries, _decoded = PACKED_STREAMS["flate_png_predictors"][0](body)
+    bare = zlib.decompress(payload)
+
+    assert proof().raw_hit(bare, FILTER_SENTINEL) == (False, False), "the rows alone would already carry the value"
+    assert FILTER_SENTINEL.encode() in body
+
+
+def test_a_damaged_declared_stream_is_a_refusal_of_the_raw_channel() -> None:
+    """Could not look is never the same answer as nothing there (the rule of the OCR channel)."""
+    whole = zlib.compress(sentence(FILTER_SENTINEL), 9)
+    blob = filtered_pdf(whole[: len(whole) // 2], b"/Filter /FlateDecode ")
+    sound = filtered_pdf(whole, b"/Filter /FlateDecode ")
+
+    broken = asked_raw(blob)
+    control = asked_raw(sound)
+
+    assert broken.where == {}
+    assert [one for one in broken.refused if "stream 0" in one] != []
+    assert control.where == {"sentinel": "pdf_raw_stream:stream 0"}
+    assert control.refused == []
+
+
+def test_a_stream_over_the_limit_is_a_refusal_of_the_raw_channel(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = proof()
+    filler = b"% " + b"x" * 4096 + b"\n"
+    blob = filtered_pdf(zlib.compress(filler + sentence(FILTER_SENTINEL), 9), b"/Filter /FlateDecode ")
+    within = asked_raw(blob)
+    monkeypatch.setattr(module, "MAX_STREAM_BYTES", 1024)
+
+    result = asked_raw(blob)
+
+    assert within.where == {"sentinel": "pdf_raw_stream:stream 0"}
+    assert result.where == {}, "the value stands behind the limit"
+    assert [one for one in result.refused if "limit" in one and "stream 0" in one] != []
+
+
+def test_a_filter_nobody_can_take_off_is_a_refusal_that_names_it() -> None:
+    """A Crypt filter or an invented name: the stream says how it is packed and the reader cannot look."""
+    body = sentence(FILTER_SENTINEL)
+
+    crypt = asked_raw(filtered_pdf(body, b"/Filter /Crypt "))
+    invented = asked_raw(filtered_pdf(body, b"/Filter /ZooMadeUpDecode "))
+    indirect = asked_raw(filtered_pdf(zlib.compress(body, 9), b"/Filter 9 0 R "))
+
+    assert [one for one in crypt.refused if "Crypt" in one and "stream 0" in one] != []
+    assert [one for one in invented.refused if "ZooMadeUpDecode" in one] != []
+    assert indirect.refused != [], "a filter behind a reference was taken for no filter at all"
+    # The payloads of the two named refusals are plain bytes, so the raw pass still reports them.
+    assert crypt.where == {"sentinel": "pdf_raw_stream:raw"}
+    assert invented.where == {"sentinel": "pdf_raw_stream:raw"}
+
+
+def test_decode_parameters_behind_a_reference_are_followed_over_the_bytes() -> None:
+    """Real scanners write /DecodeParms as a reference (measured 23.12.2026, 1 of 23 corpus files).
+
+    A walk that refused those would void real, healthy files; one that followed them to a
+    missing object would guess. The reference is followed the way glyphs.py finds every
+    object, and only a reference nobody can follow stays a refusal.
+    """
+    body = sentence(FILTER_SENTINEL)
+    payload = zlib.compress(png_predicted(body, 32), 9)
+    entries = b"/Filter /FlateDecode /DecodeParms 6 0 R "
+
+    followed = asked_raw(filtered_pdf(payload, entries, extra=(b"<< /Predictor 12 /Columns 32 >>",)))
+    missing = asked_raw(filtered_pdf(payload, entries))
+
+    assert followed.where == {"sentinel": "pdf_raw_stream:stream 0"}
+    assert followed.refused == []
+    assert missing.where == {}
+    assert [one for one in missing.refused if "stream 0" in one and "parameters" in one] != []
+
+
+def test_a_picture_is_named_by_its_filter_and_never_a_refusal() -> None:
+    """31 of 36 passed over streams of the corpus are DCTDecode pictures: a refusal would void 14 of 23 real files."""
+    jpeg = asked_raw(jpeg_pdf())
+    fax = asked_raw(filtered_pdf(b"\x00\x01\x02\x03", b"/Type /XObject /Subtype /Image /Filter /CCITTFaxDecode "))
+
+    assert jpeg.refused == []
+    assert fax.refused == []
+    assert jpeg.where == {}
+    assert fax.where == {}
+
+
+def test_the_revision_channel_unpacks_the_new_filters_through_the_shared_reader() -> None:
+    """One reader for both channels: a first revision packed as ASCII85 is read, not passed over."""
+    payload = own_a85(zlib.compress(shown(REVISION_SENTINEL), 9))
+    first = (
+        b"1 0 obj\n<< /Filter [/ASCII85Decode /FlateDecode] /Length "
+        + str(len(payload)).encode()
+        + b" >>\nstream\n"
+        + payload
+        + b"\nendstream\nendobj\n"
+    )
+    blob = two_revisions(first, plain_object(2, b"Endfassung"))
+
+    result = asked(blob, "first")
+
+    assert result.where == {"sentinel": "pdf_revisions:first stream 0"}
+    assert result.refused == []
+
+
 # -- pdf_structure -----------------------------------------------------------------------------
 
 

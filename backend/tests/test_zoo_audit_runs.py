@@ -31,7 +31,6 @@ sandbox.yml measures those.
 """
 
 import ast
-import base64
 import json
 import os
 import re
@@ -626,23 +625,22 @@ def test_nothing_on_the_way_of_the_three_container_halves_can_skip() -> None:
     assert silent_ways(source, FINDING_TREE_CASE) == ["finding_file: skip"]
 
 
-def unread_overlay_pdf() -> bytes:
-    """The overlay class with its value where the raw stream channel is mute: a page written in ASCII85.
+def mute_labels_pdf() -> bytes:
+    """The page labels class with its value where the structure channel is mute: plain page text.
 
-    pypdf and pdfminer.six take /ASCII85Decode apart, the shared reader of ci/zoo/proof.py knows
-    deflate alone and passes such a stream over. That is what a finding is made of here: one
-    channel mute, the other one with the value. No file of the zoo has this shape.
+    The raw stream channel reads the value out of the content stream, the structure channel
+    finds no /PageLabels tree to read it from. Until quick 261223-kxs this fixture hid the
+    value in an ASCII85 stream of the overlay class instead, with the raw stream channel as
+    the mute one; that channel takes every text filter of 7.4 apart now, so the one honest
+    mute left among these primitives is a structure target the file simply does not have.
     """
-    make = gate.builder()
-    value = zoo_markers.marker("pdf_overlay", "covered_text")
-    content = make.HEAD + make._text(72, 600, f"Vermerk {value}")
-    hidden = make._stream(base64.a85encode(content) + b"~>", b"/Filter /ASCII85Decode ")
-    return make._page_pdf(content).replace(make._stream(content), hidden, 1)
+    value = zoo_markers.marker("pdf_page_labels", "page_label")
+    return gate.plain_pdf(f"Vermerk {value}")
 
 
 def name_a_finding(patch: pytest.MonkeyPatch, folder: Path) -> None:
     """A list with one finding in the place of the real one, which may be empty."""
-    named = {"key": "pdf_overlay", "channel": "pdf_raw_stream", "slots": ["covered_text"]}
+    named = {"key": "pdf_page_labels", "channel": "pdf_structure", "slots": ["page_label"]}
     path = folder / "forged_findings.json"
     path.write_text(json.dumps({"entries": [named]}), encoding="utf-8", newline="\n")
     patch.setattr(gate, "FINDINGS", str(path))
@@ -660,38 +658,38 @@ def test_the_three_container_halves_pass_on_files_that_are_sound_and_are_red_on_
     files.mkdir()
     monkeypatch.setenv(gate.ZOO_ENV, str(tmp_path))
     name_a_finding(monkeypatch, tmp_path)
-    odt, neutral, overlay = files / "odt_conditional_text.odt", files / "neutral_odt.odt", files / "pdf_overlay.pdf"
-    value = zoo_markers.marker("pdf_overlay", "covered_text")
+    odt, neutral, labels = files / "odt_conditional_text.odt", files / "neutral_odt.odt", files / "pdf_page_labels.pdf"
 
     odt.write_bytes(gate.conditional_odt())
     neutral.write_bytes(gate.neutral_odt())
-    overlay.write_bytes(unread_overlay_pdf())
+    labels.write_bytes(mute_labels_pdf())
     sound = {
         "entry": run_entry(ENTRY_CASE, "odt_conditional_text"),
         "counterpart": run_entry(COUNTERPART_CASE, "odt_conditional_text", "neutral_odt"),
         "finding": run_entry(FINDING_CASE),
         # A class with a named finding: its entry case holds the missing slot against the list.
-        "entry of a finding": run_entry(ENTRY_CASE, "pdf_overlay"),
+        "entry of a finding": run_entry(ENTRY_CASE, "pdf_page_labels"),
     }
     # The class file carries no value of its class, the counterpart carries one, and the file of
-    # the finding carries its value where the mute channel finds it: the reason of the finding is gone.
+    # the finding carries its value where the mute channel finds it: the reason of the finding is gone
+    # (struct_pdf writes the very marker into the /PageLabels number tree).
     odt.write_bytes(gate.neutral_odt())
     neutral.write_bytes(gate.conditional_odt())
-    overlay.write_bytes(gate.plain_pdf(f"Vermerk {value}"))
+    labels.write_bytes(gate.struct_pdf())
     unsound = {
         "entry": run_entry(ENTRY_CASE, "odt_conditional_text"),
         "counterpart": run_entry(COUNTERPART_CASE, "odt_conditional_text", "neutral_odt"),
         "finding": run_entry(FINDING_CASE),
-        "entry of a finding": run_entry(ENTRY_CASE, "pdf_overlay"),
+        "entry of a finding": run_entry(ENTRY_CASE, "pdf_page_labels"),
     }
     # A file of the finding class that carries its value nowhere: EVERY channel misses the slot
     # then, the named one included. The slots missing over the whole entry are the ones the list
     # names, so an entry case that looked at them alone would pass on a file without any value
     # (measured 23.12.2026 on a zoo LibreOffice built here, with the counterpart in its place).
-    overlay.write_bytes(gate.neutral_pdf())
+    labels.write_bytes(gate.neutral_pdf())
     empty = {
         "finding": run_entry(FINDING_CASE),
-        "entry of a finding": run_entry(ENTRY_CASE, "pdf_overlay"),
+        "entry of a finding": run_entry(ENTRY_CASE, "pdf_page_labels"),
     }
     stale = {
         "another counterpart than the table names": run_entry(COUNTERPART_CASE, "odt_conditional_text", "neutral_pdf"),
@@ -712,7 +710,7 @@ def test_the_three_container_halves_fail_without_the_run_the_table_the_module_or
     files.mkdir()
     (files / "odt_conditional_text.odt").write_bytes(gate.conditional_odt())
     (files / "neutral_odt.odt").write_bytes(gate.neutral_odt())
-    (files / "pdf_overlay.pdf").write_bytes(unread_overlay_pdf())
+    (files / "pdf_page_labels.pdf").write_bytes(mute_labels_pdf())
     calls = {
         ENTRY_CASE: ("odt_conditional_text",),
         COUNTERPART_CASE: ("odt_conditional_text", "neutral_odt"),

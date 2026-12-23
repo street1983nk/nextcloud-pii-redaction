@@ -379,13 +379,18 @@ def broken_maps(width: int) -> dict[str, bytes | None]:
 NO_NAME: Final = "has a ToUnicode map that names no character"
 FAULTS: Final = {
     "cut": NO_NAME,
-    "empty": "has a ToUnicode map that does not unpack",
+    # A declared empty stream unpacks to a complete empty map since quick 261223-kxs, so the
+    # fault of this font is no longer "does not unpack": the map is there and names nothing.
+    "empty": NO_NAME,
     "foreign": "shows a code its map does not name",
     "garbled": "has a ToUnicode map that does not unpack",
     "no-block-end": NO_NAME,
     "none": "carries no ToUnicode map and nothing else that names its characters",
     "to-null": NO_NAME,
 }
+# The two maps whose stream itself is damaged: since quick 261223-kxs the channel refuses the
+# stream as well, by its number (the map is stream 1 of the file, behind the page content).
+STREAM_FAULTS: Final = frozenset({"cut", "garbled"})
 
 
 def test_every_broken_map_has_a_case() -> None:
@@ -401,8 +406,11 @@ def test_a_font_without_a_usable_map_is_a_refusal_and_never_a_quiet_nothing(widt
     # Positive control: the same page with its own map is read, and nothing is refused.
     sound = asked(drawn_pdf(content, width, packed(cmap(numbers, width))))
 
+    expected = [f"drawn text of object 3: font 6 {FAULTS[fault]}"]
+    if fault in STREAM_FAULTS:
+        expected.append("stream 1 says it is deflated and does not unpack to its end")
     assert result.where == {}
-    assert result.refused == [f"drawn text of object 3: font 6 {FAULTS[fault]}"]
+    assert result.refused == expected
     assert not any(VALUE in reason for reason in result.refused)
     assert sorted(sound.where) == ["sentinel"]
     assert sound.refused == []
@@ -610,11 +618,12 @@ def test_a_code_win_ansi_leaves_unused_is_no_letter_nobody_can_read(code: int) -
 
 
 @pytest.mark.parametrize("damage", ["cut-at-once", "garbled"])
-def test_a_damaged_content_stream_is_still_passed_over_as_before(damage: str) -> None:
-    """The known point (d): the raw stream channel says nothing about a stream that does not unpack.
+def test_a_damaged_content_stream_is_a_refusal_of_the_channel(damage: str) -> None:
+    """The known point (d) of quick 261223-gzr, closed by quick 261223-kxs.
 
-    It is not solved here and not made worse, and this case says so aloud: when it turns red
-    because the channel refuses, the point is closed and the case has to say that instead.
+    A content stream that declares the deflate filter and does not unpack was passed over
+    without a word until then; the channel refuses it with its number now, and still says
+    nothing it cannot know about the value.
     """
     numbers = numbered(LINE + OTHER)
     content = shown(codes(LINE, numbers, 2))
@@ -623,8 +632,10 @@ def test_a_damaged_content_stream_is_still_passed_over_as_before(damage: str) ->
     broken = blob.replace(packed(content), packed(b"", payload=payload), 1)
 
     assert broken != blob
-    assert (asked(broken).where, asked(broken).refused) == ({}, [])
+    assert asked(broken).where == {}
+    assert asked(broken).refused == ["stream 0 says it is deflated and does not unpack to its end"]
     assert sorted(asked(blob).where) == ["sentinel"]
+    assert asked(blob).refused == []
 
 
 def test_a_value_in_the_bytes_keeps_the_place_it_always_had() -> None:
