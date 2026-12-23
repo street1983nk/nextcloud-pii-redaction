@@ -75,10 +75,13 @@ ESRCH at the entry of a collected leader for a loss of sight.
     of a zombie, the read of an entry that was opened before the leader was
     collected (ESRCH) and the open after it (ENOENT), and that the count of
     the product takes both for 0. Deterministic, no luck involved.
-(g) l_02_01_exit_race: short children one after the other while a thread counts
-    the group of the one that runs, with the count of the product and without
-    a pause. Expected: never a loss of sight; the line says how often the
-    entry of the leader answered ENOENT and how often ESRCH.
+(g) l_02_01_exit_race: a held leader first, alive until a count of the thread
+    saw it live and watched until one saw it gone (the positive controls,
+    deterministic since quick 261223-erx); then short children one after the
+    other while the thread counts the group of the one that runs, with the
+    count of the product and without a pause. Expected: never a loss of
+    sight; the line says how often the entry of the leader answered ENOENT
+    and how often ESRCH.
 (h) l_02_01_exit_product: the same through run_child, with the real watch
     counting without a pause. Expected: every child a success, no answer of
     the watch, no line.
@@ -95,7 +98,7 @@ ESRCH at the entry of a collected leader for a loss of sight.
         open_after_collect=<class/errno> count_after=<n> race_read=<class/errno> count_race=<n>
     AR-MEASURE ar=L-02-01 key=l_02_01_exit_race children=<n> exit_codes=<codes> counts=<n>
         live=<n> gone=<n> lost=<words|-> leader_ok=<n> enoent=<n> esrch=<n> other=<words|->
-        ms=<n> budget_s=<s> most=<n>
+        sync_live_ms=<ms> sync_gone_ms=<ms> ms=<n> budget_s=<s> most=<n>
     AR-MEASURE ar=L-02-01 key=l_02_01_exit_hidden kernel=<release> asked_live=<there|class/errno>
         blind_live=<word> asked_zombie=<...> blind_zombie=<word> exit=<n> asked_gone=<class/errno>
         blind_gone=<n> real_gone=<n> orphans=<n> asked_orphaned=<class/errno> count_orphaned=<n>
@@ -989,6 +992,11 @@ class ExitRace:
         with self._lock:
             tally[word] += 1
 
+    def tally(self, word: str) -> int:
+        """How many counts have answered word so far; read under the lock, for the barrier of a measurement."""
+        with self._lock:
+            return self.answers[word]
+
     def size(self, pgid: int, *, limit: int) -> int | groupwatch.SightLost:
         first = [True]
 
@@ -1078,6 +1086,23 @@ def _put_away(held: subprocess.Popen[bytes]) -> None:
     if held.poll() is None:
         held.kill()
         held.wait(timeout=EXIT_WAIT_S)
+
+
+def _until_seen(race: ExitRace, word: str, *, deadline_s: float = EXIT_WAIT_S) -> int:
+    """Wait until a count of the race has answered word; how long that took, in ms.
+
+    The barrier of the exit race measurement (quick 261223-erx): its positive
+    controls must not hang on the tempo of the runner. The held leader lives
+    until this barrier saw the answer live, so live=0 can only mean a counting
+    thread that does not count, never a runner too slow for the life of a
+    short child (run 51309656625, arm64: live=0 over 112620 counts, where the
+    same code had answered live=2 in the morning).
+    """
+    started = time.monotonic()
+    while race.tally(word) == 0 and time.monotonic() - started < deadline_s:
+        time.sleep(0.001)
+    assert race.tally(word) > 0, f"no count answered {word} within {deadline_s}s"
+    return round((time.monotonic() - started) * 1000)
 
 
 def _state(stat: bytes) -> str:
@@ -1204,6 +1229,13 @@ def test_l_02_01_a_child_that_ends_is_never_a_loss_of_sight_for_the_count(
     then, the count must never call it a loss of sight. How often it answered
     ENOENT and how often ESRCH stands in the line; esrch=0 would only say that
     this run did not hit the window, which is why nothing is asserted on it.
+
+    The positive controls do not race (quick 261223-erx): before the short
+    children, a held leader of our own lives until a count saw it live and
+    stays the watched pid until a count saw it gone, both behind _until_seen.
+    Whether a count falls into the life of a short child is the runner's luck
+    (run 51309656625, arm64: live=0 over 112620 counts); whether the thread
+    counts at all is not, and only that is what the controls must prove.
     """
     true = shutil.which("true")
     assert true is not None, "no /bin/true in the image"
@@ -1222,6 +1254,20 @@ def test_l_02_01_a_child_that_ends_is_never_a_loss_of_sight_for_the_count(
     started = time.monotonic()
     thread.start()
     try:
+        # The positive controls first, deterministic: a held leader whose end is
+        # in the hand of the test. It lives until a count of the thread saw it
+        # live, and it stays the watched pid until a count saw it gone; only the
+        # race below is left to the tempo of the runner.
+        held = _held_child()
+        try:
+            watched[0] = held.pid
+            sync_live_ms = _until_seen(race, LIVE)
+            _let_end(held)
+            codes[held.wait(timeout=EXIT_WAIT_S)] += 1
+            sync_gone_ms = _until_seen(race, GONE)
+        finally:
+            _put_away(held)
+        started = time.monotonic()
         while sum(codes.values()) < EXIT_RACE_CHILDREN and time.monotonic() - started < EXIT_RACE_S:
             short = subprocess.Popen(  # noqa: S603 - a fixed tool without an argument
                 [true],
@@ -1242,6 +1288,8 @@ def test_l_02_01_a_child_that_ends_is_never_a_loss_of_sight_for_the_count(
         "children": children,
         "exit_codes": ",".join(f"{code}x{number}" for code, number in sorted(codes.items())) or DASH,
         **race.fields(),
+        "sync_live_ms": sync_live_ms,
+        "sync_gone_ms": sync_gone_ms,
         "ms": ms,
         "budget_s": EXIT_RACE_S,
         "most": EXIT_RACE_CHILDREN,

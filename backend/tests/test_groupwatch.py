@@ -23,6 +23,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import types
 from collections.abc import Callable, Generator, Mapping
@@ -1378,6 +1379,73 @@ def test_the_judge_of_the_exit_measurements_refuses_a_run_that_measured_nothing(
     ]
     quiet.answers[gw_container.GONE] += 1
     assert gw_container.exit_race_problems(quiet, children=20, floor=20) == []
+
+
+def test_the_tally_is_read_under_its_lock_for_the_barrier(tmp_path: Path) -> None:
+    race = _race_on(tmp_path)
+
+    assert race.tally(gw_container.LIVE) == 0
+    race.size(LEADER, limit=64)
+
+    assert race.tally(gw_container.LIVE) == 1
+    assert race.tally(gw_container.GONE) == 0
+
+
+def test_the_barrier_returns_only_once_a_count_has_answered(tmp_path: Path) -> None:
+    # The barrier of quick 261223-erx: the container measurement holds its
+    # leader alive until a count of the thread saw it, so the positive control
+    # "a count saw a living leader" never hangs on the tempo of the runner.
+    # Here the one count comes late, and the barrier must wait for it.
+    race = _race_on(tmp_path)
+
+    def late_count() -> None:
+        time.sleep(0.25)
+        race.size(LEADER, limit=64)
+
+    thread = threading.Thread(target=late_count)
+    thread.start()
+    try:
+        waited_ms = gw_container._until_seen(race, gw_container.LIVE, deadline_s=5.0)
+        seen = race.tally(gw_container.LIVE)
+    finally:
+        thread.join(timeout=5.0)
+
+    assert seen == 1, "the barrier came back before any count had answered"
+    assert waited_ms >= 100, f"the barrier waited {waited_ms}ms, under the 250ms the count took"
+
+
+def test_the_barrier_gives_up_at_its_deadline_and_names_the_missing_answer(tmp_path: Path) -> None:
+    quiet = _race_on(tmp_path)
+
+    with pytest.raises(AssertionError, match="no count answered live"):
+        gw_container._until_seen(quiet, gw_container.LIVE, deadline_s=0.05)
+
+
+def test_the_red_arm64_run_is_the_missed_window_and_no_path_of_the_entry_fix(tmp_path: Path) -> None:
+    """Sandbox run 51309656625 (arm64): children=137 counts=112620 live=0 gone=112620 lost=-.
+
+    The same picture, made deterministically with the real count: every count
+    runs only once the leader is collected, as on a runner whose counting
+    thread never got the life of one short child. Every answer is then the
+    honest gone, nothing is lost, and the judge names exactly the one missing
+    positive control, in the words of the red run. The paths that quick
+    261223-kxs touched cannot have made that run: a PermissionError at a
+    member entry stands in lost (AT_ENTRY), and lost was empty there.
+    """
+    beside = _race_on(tmp_path / "beside", {str(LEADER): _os_error(errno.ENOENT)})
+    for _ in range(137):
+        assert beside.size(LEADER, limit=64) == 0
+    assert dict(beside.answers) == {gw_container.GONE: 137}
+    assert beside.fields()["lost"] == gw_container.DASH
+    assert beside.fields()["enoent"] == 137
+    assert gw_container.exit_race_problems(beside, children=137, floor=gw_container.EXIT_RACE_FLOOR) == [
+        "no count saw a living leader"
+    ]
+
+    entry = _race_on(tmp_path / "kxs", {"101": _os_error(errno.EACCES)})
+    counted = entry.size(LEADER, limit=64)
+    assert isinstance(counted, groupwatch.SightLost)
+    assert entry.lost == [f"lost/entry/PermissionError/{errno.EACCES}"]
 
 
 def test_the_state_of_a_stat_line_is_read_behind_the_command() -> None:
