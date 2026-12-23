@@ -14,7 +14,7 @@ dependencies = [
     # Same pins as Findling 1.6.x. nc-py-api owns the AppAPI contract (signed
     # requests, /enabled, /heartbeat, /init, declarative settings); the sync API
     # disappears in 0.31.0, so only the async entry points are used.
-    "nc-py-api[app]==0.30.3",
+    "nc-py-api[app]==0.31.0",
     "fastapi==0.162.0",
     # Owner cleared both on 07.11.2026 (plan 01-01, task 1). PyMuPDF 2.1 renders
     # page 1 and writes the placeholder PDF; it pulls onnxruntime, networkx,
@@ -22,14 +22,14 @@ dependencies = [
     # streams the file gateway in nc.py (later plans); starlette.testclient needs
     # it as well, so it is pinned once, here, and not again in the dev group.
     "pymupdf==2.1",
-    "httpx==0.28.1",
+    "httpx==0.29.0",
     # Plan 02-02, owner cleared on 17.11.2026 (package gate). They ship in the
     # production image so the --network none proof (RES-02, D-02-09) runs on the
     # real stack. Versions from CLAUDE.md "Recommended Stack", unless noted.
     # pikepdf: structure pass and raw object checks after PyMuPDF (MPL-2.0).
     "pikepdf==10.17.0",
     # lxml: DOCX/ODT XML, parser always with resolve_entities=False, no_network=True.
-    "lxml==6.1.3",
+    "lxml==6.2.1",
     # presidio-analyzer: pattern recognizers and context words (MIT). Caps numpy <2.5.
     "presidio-analyzer==2.2.366",
     # spacy: NER and tokenisation; the models come as checked wheels at runtime,
@@ -68,7 +68,7 @@ dev = [
     "pyright==1.1.414",
     "vulture==2.16",
     "pytest==9.2.0",
-    "pytest-asyncio==1.4.1.post1",
+    "pytest-asyncio==1.5.0",
     "pytest-cov==7.1.0",
     # Phase 4, the four measuring packages of the leak zoo and the eval harness.
     # Owner cleared them on 18.12.2026 (plan 04-01, task 1, package gate) as
