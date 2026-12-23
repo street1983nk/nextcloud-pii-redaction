@@ -259,12 +259,8 @@ def _entries(
     span = next(after, None)
     position = 0
     while match := OBJECT.search(data, position):
-        # An "n g obj" inside a stream is a chance hit in packed bytes and no object.
-        while span is not None and span[2] <= match.start() and 0 <= span[3] <= match.start():
+        while span is not None and 0 <= span[3] <= match.start():
             span = next(after, None)
-        if span is not None and span[2] <= match.start():
-            position = len(data) if span[3] < 0 else span[3]
-            continue
         end = data.find(END_OF_OBJECT, match.end())
         end = len(data) if end < 0 else end
         own = span if span is not None and span[1] < end else None
@@ -282,6 +278,7 @@ def _entries(
         yield place, Entry(number, value, stream)
         if stream is not None and isinstance(value, dict) and value.get("Type") == "ObjStm":
             yield from ((place, entry) for entry in _packed(value, stream))
+        # Behind the stream: an "n g obj" inside of it is a chance hit in packed bytes and no object.
         position = len(data) if own[3] < 0 else own[3]
 
 

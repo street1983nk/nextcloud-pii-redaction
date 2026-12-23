@@ -295,18 +295,20 @@ def test_a_font_may_come_out_of_a_graphics_state_and_out_of_the_node_above_the_p
     text, mapped = codes(LINE, numbers, 1), packed(cmap(numbers, 1))
     by_state = drawn_pdf(b"BT /F1 9 Tf /G1 gs 72 600 Td " + text + b" Tj ET\n", 1, mapped)
     by_state = by_state.replace(b"/Resources << ", b"/Resources << /ExtGState << /G1 << /Font [6 0 R 12] >> >> ")
-    whole = drawn_pdf(shown(text), 1, mapped)
-    fonts = b"/Resources << /Font << /F1 4 0 R /F2 6 0 R >> >>"
-    # Another set of fonts under the same names stands in the file, so nothing but the parent decides.
-    above = whole.replace(fonts, b"").replace(b"/Kids [3 0 R]", b"/Kids [3 0 R] " + fonts)
-
-    assert fonts in whole
-    assert above.count(fonts) == 1
     assert sorted(asked(by_state).where) == ["sentinel"]
-    assert sorted(asked(above).where) == ["sentinel"]
-    assert asked(above).refused == []
-    pages = reader().read(above, dict(proof().unpacked_pieces(above)[1:]), proof().stream_spans(above))
-    assert [piece.trouble for piece in pages] == [()]
+
+    # The page names no fonts; the node two levels above it does. A second set under the same
+    # names stands in the file with a font nobody can read, so only the right node reads the page.
+    fonts = b"/Resources << /Font << /F1 4 0 R /F2 6 0 R >> >>"
+    between = b"<< /Type /Pages /Kids [3 0 R] /Count 1 /Parent 2 0 R >>"
+    extra = (between, font_objects(1, None)[0], b"<< /Font << /F1 4 0 R /F2 11 0 R >> >>")
+    for line, wanted in ((LINE, ["sentinel"]), (OTHER, [])):
+        whole = drawn_pdf(shown(codes(line, numbers, 1)), 1, mapped, extra=extra)
+        assert whole.count(fonts) == 1
+        above = whole.replace(fonts, b"").replace(b"/Parent 2 0 R /MediaBox", b"/Parent 10 0 R /MediaBox")
+        above = above.replace(b"/Pages /Kids [3 0 R]", b"/Pages " + fonts + b" /Kids [10 0 R]", 1)
+        assert sorted(asked(above).where) == wanted
+        assert asked(above).refused == []
 
 
 def test_the_length_of_a_code_comes_from_the_font_and_not_from_a_map_that_errs() -> None:
@@ -582,6 +584,26 @@ def test_ticks_and_pictures_are_no_text_nobody_can_read() -> None:
     assert (page(b"ZapfDingbats").where, page(b"ZapfDingbats").refused) == ({}, [])
     # Positive control: forty codes of a font of letters that names none of them are a gap.
     assert page(b"Garamond").refused != []
+
+
+def test_a_set_of_fonts_without_the_name_a_stream_uses_is_no_set_it_could_mean() -> None:
+    numbers = numbered(LINE + OTHER)
+    fewer = b"<< /Font << /F1 4 0 R >> >>"
+    blob = drawn_pdf(shown(codes(OTHER, numbers, 2)), 2, packed(cmap(numbers, 2)), extra=(fewer,))
+    lost = blob.replace(
+        b"xref\n0 ", b"20 0 obj\n" + packed(shown(codes(OTHER * 2, numbers, 2))) + b"\nendobj\nxref\n0 ", 1
+    )
+
+    assert (asked(lost).where, asked(lost).refused) == ({}, [])
+
+
+@pytest.mark.parametrize("code", [0x07, 0x81], ids=["control", "unused"])
+def test_a_code_win_ansi_leaves_unused_is_no_letter_nobody_can_read(code: int) -> None:
+    """Annex D.2, note 3: an unused code is a bullet; below the space the table has no character at all."""
+    make = builder()
+    content = b"BT /F1 12 Tf 72 600 Td (" + f"\\{code:03o}".encode() * 40 + b") Tj ET\n"
+
+    assert (asked(make._page_pdf(content)).where, asked(make._page_pdf(content)).refused) == ({}, [])
 
 
 # -- what stays as it was ------------------------------------------------------------------------
