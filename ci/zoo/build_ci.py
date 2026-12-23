@@ -41,7 +41,8 @@ down in ci/zoo/recipes/stage_a.md:
 
   * LibreOffice writes page text as glyph ids with a ToUnicode map, so a raw
     byte search finds no page text in its PDFs at all. pypdf and pdfminer.six
-    both read it. The four structure variants therefore carry their marker in
+    both read it, and since 23.12.2026 the raw stream channel does as well, over
+    that map (ci/zoo/glyphs.py). The four structure variants therefore carry their marker in
     the document properties as well, which is what puts it inside the
     compressed object stream of the objstm variant.
   * ActualText is written for the soft hyphen only, as a Span of the structure

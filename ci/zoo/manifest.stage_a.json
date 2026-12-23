@@ -183,6 +183,76 @@
    "personal_data": "none, every name, number and address is invented"
   },
   {
+   "key": "pdf_actualtext",
+   "file": "files/pdf_actualtext.pdf",
+   "sha256": null,
+   "bytes": null,
+   "rebuilt_each_run": true,
+   "markers": {
+    "actual_text": "PIIKANARIE7Q4XZ9ZACTTXT"
+   },
+   "proof": [
+    {
+     "kind": "pdf_text_two",
+     "slots": [
+      "actual_text"
+     ]
+    },
+    {
+     "kind": "pdf_raw_stream",
+     "slots": [
+      "actual_text"
+     ]
+    }
+   ],
+   "normalise": true,
+   "origin": {
+    "stage": "A",
+    "tool": "LibreOffice",
+    "version": "unpinned, measured per run (/app/tool-versions.txt, zoo-build.json)",
+    "os": "Debian trixie of the test image, amd64 and arm64",
+    "built": "2026-12-18 and again in every CI run",
+    "recipe": "ci/zoo/recipes/stage_a.md"
+   },
+   "licence": "CC0-1.0, written for this test set",
+   "personal_data": "none, every name, number and address is invented"
+  },
+  {
+   "key": "pdf_overlay",
+   "file": "files/pdf_overlay.pdf",
+   "sha256": null,
+   "bytes": null,
+   "rebuilt_each_run": true,
+   "markers": {
+    "covered_text": "PIIKANARIE7Q4XZ9ZOVRLAY"
+   },
+   "proof": [
+    {
+     "kind": "pdf_text_two",
+     "slots": [
+      "covered_text"
+     ]
+    },
+    {
+     "kind": "pdf_raw_stream",
+     "slots": [
+      "covered_text"
+     ]
+    }
+   ],
+   "normalise": true,
+   "origin": {
+    "stage": "A",
+    "tool": "LibreOffice",
+    "version": "unpinned, measured per run (/app/tool-versions.txt, zoo-build.json)",
+    "os": "Debian trixie of the test image, amd64 and arm64",
+    "built": "2026-12-18 and again in every CI run",
+    "recipe": "ci/zoo/recipes/stage_a.md"
+   },
+   "licence": "CC0-1.0, written for this test set",
+   "personal_data": "none, every name, number and address is invented"
+  },
+  {
    "key": "pdf_page_labels",
    "file": "files/pdf_page_labels.pdf",
    "sha256": null,
@@ -235,6 +305,41 @@
      "fuzzy": true,
      "slots": [
       "glyph_run"
+     ]
+    }
+   ],
+   "normalise": true,
+   "origin": {
+    "stage": "A",
+    "tool": "LibreOffice",
+    "version": "unpinned, measured per run (/app/tool-versions.txt, zoo-build.json)",
+    "os": "Debian trixie of the test image, amd64 and arm64",
+    "built": "2026-12-18 and again in every CI run",
+    "recipe": "ci/zoo/recipes/stage_a.md"
+   },
+   "licence": "CC0-1.0, written for this test set",
+   "personal_data": "none, every name, number and address is invented"
+  },
+  {
+   "key": "pdf_shared_header_xobject",
+   "file": "files/pdf_shared_header_xobject.pdf",
+   "sha256": null,
+   "bytes": null,
+   "rebuilt_each_run": true,
+   "markers": {
+    "header_xobject": "PIIKANARIE7Q4XZ9ZHDRXOB"
+   },
+   "proof": [
+    {
+     "kind": "pdf_raw_stream",
+     "slots": [
+      "header_xobject"
+     ]
+    },
+    {
+     "kind": "pdf_text_two",
+     "slots": [
+      "header_xobject"
      ]
     }
    ],

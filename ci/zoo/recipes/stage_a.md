@@ -76,30 +76,30 @@ wurden. Sie sind der Grund fuer mehrere Entscheidungen weiter unten.
    Ressourcenverzeichnis stehen, aber jede nur von einer Seite gezeichnet werden. Folge: das
    geteilte XObject von Z06 ist ein **Bild**-XObject, kein Form-XObject.
 
-## Offene Befunde seit dem 22.12.2026: Z02, Z06 und P1
+## Geschlossen am 23.12.2026: die offenen Befunde Z02, Z06 und P1
 
-Messung 1 hat eine Folge, die bis zum 22.12.2026 niemand gezogen hat. Die Klassentabelle nennt
-fuer `pdf_actualtext` (Z02), `pdf_shared_header_xobject` (Z06) und `pdf_overlay` (P1) **zwei**
-Kanaele auf denselben Slot: `pdf_text_two` und `pdf_raw_stream`. Der Rohstromkanal kann den Wert
-in einer LibreOffice-PDF aber nie finden, weil er im gezeichneten Seitentext steht und dort nur
-als Glyphennummern. Bisher fiel das nicht auf: `probe()` fragte einen spaeteren Kanal nur nach
-dem, was ein frueherer nicht gefunden hatte, und meldete die Summe.
+Die Klassentabelle nennt für `pdf_actualtext` (Z02), `pdf_shared_header_xobject` (Z06) und
+`pdf_overlay` (P1) zwei Kanäle auf denselben Slot: `pdf_text_two` und `pdf_raw_stream`. Seit dem
+22.12.2026 gilt eine Klasse erst als bewiesen, wenn **jeder** Kanal jeden Slot findet, den er
+nennt, und der Rohstromkanal fand in einer LibreOffice-PDF nichts: der gezeichnete Text steht dort
+nur als Glyphennummern (Messung 1). Die drei Klassen waren deshalb offen.
 
-Seit der Owner-Freigabe vom 22.12.2026 gilt eine Klasse erst als bewiesen, wenn **jeder** Kanal
-jeden Slot findet, den er nennt. Die drei Klassen sind deshalb **offen**: sie stehen in
-`ci/zoo/open_findings.json`, tragen keinen Eintrag in `manifest.stage_a.json`, und
-`ci/zoo/check_manifest.py --strict` nennt sie mit ihrem Kanal. Gebaut und gemessen werden sie
-weiter in jedem Lauf: der Erzeuger haelt die Datei gegen den Befund (der genannte Kanal verfehlt
-genau die genannten Slots, jeder andere findet alles) und bricht mit Exit 2 ab, wenn der Befund
-nicht mehr stimmt. Dann ist der Eintrag faellig oder die Datei hat sich geaendert.
+Geschlossen ist das am Kanal und nicht an der Tabelle (Quick 261223-gzr). `pdf_raw_stream` liest
+seither auch, was eine Seite zeichnet: `ci/zoo/glyphs.py` geht die Inhaltsströme durch und macht
+aus den Glyphennummern über die ToUnicode-Zuordnung der Schrift wieder Zeichen (ISO 32000-1,
+9.10.2 und 9.10.3). Sagt eine Schrift nicht, was ihre Nummern bedeuten, und könnte der Wert dort
+stehen, verweigert der Kanal; "nicht lesbar" ist nie "nicht da".
 
-**Grenze dieser Messung.** Am 22.12.2026 ist das an Dateien gemessen, die LibreOffice 26.2.4.2
-unter Windows nach genau diesen Rezepten geschrieben hat (`pdf_raw_stream` findet nichts,
-`pdf_text_two` findet den Wert mit beiden Lesern). Im Container belegt es bisher nur Messung 1
-vom 18.12.2026; den Befund selbst misst dort erst der naechste CI-Lauf nach.
+| Klasse | Kanal | Fundort an der Datei von LibreOffice 26.2.4.2 (Windows, Rezepte unten) |
+|---|---|---|
+| Z02 `pdf_actualtext` | `pdf_raw_stream` allein | gezeichneter Text der Seite, in einer Zeichenkette |
+| Z06 `pdf_shared_header_xobject` | `pdf_raw_stream` allein | gezeichneter Text der Seite, in einer Zeichenkette |
+| P1 `pdf_overlay` | `pdf_raw_stream` allein | gezeichneter Text der Seite, in einer Zeichenkette |
 
-Die Tabelle ist nicht geaendert. Vorgeschlagen ist, `pdf_raw_stream` aus den drei Eintraegen zu
-nehmen; das ist eine Vertragsaenderung und Sache des Owners.
+**Grenze dieser Messung.** Gemessen ist das an Dateien, die LibreOffice 26.2.4.2 unter Windows nach
+genau diesen Rezepten geschrieben hat. Im Container (LibreOffice 26.8.3.1 von Debian) belegt es erst
+der nächste CI-Lauf: der Erzeuger hält dort jede Datei Kanal für Kanal gegen ihren Eintrag und
+bricht mit Exit 2 ab, wenn einer der beiden Kanäle den Wert nicht findet.
 
 ## Die Rezepte
 

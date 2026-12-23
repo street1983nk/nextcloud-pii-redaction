@@ -300,16 +300,31 @@ def test_the_builder_holds_a_named_open_finding_against_the_file_of_the_run() ->
     assert "did not find the slots ['sentinel']" in str(nowhere.value)
 
 
-def test_the_open_findings_of_this_plan_are_classes_it_builds_and_the_fragment_leaves_out() -> None:
+def test_the_open_findings_of_this_plan_are_classes_it_builds_and_the_fragment_leaves_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The real list, which may name no class of this plan, and a forged one that does."""
     module = builder()
-    named = {key: item for key, item in module.open_findings().items() if key in plan_keys()}
-    written = {record["key"] for record in module.fragment(table())["entries"]}
-    labels = {key: [in_the_table_label(channel) for channel in classes()[key]["proof"]] for key in named}
 
-    assert sorted(named) != [], "the list names no class of this plan, so these cases judge nothing"
-    assert [key for key in named if key not in set(module.RECIPES) | set(module.VARIANTS) | set(module.LABELS)] == []
-    assert [key for key in named if key in written] == []
-    assert [key for key, item in named.items() if item["channel"] not in labels[key]] == []
+    def problems() -> tuple[list[str], list[str]]:
+        named = {key: item for key, item in module.open_findings().items() if key in plan_keys()}
+        written = {record["key"] for record in module.fragment(table())["entries"]}
+        labels = {key: [in_the_table_label(channel) for channel in classes()[key]["proof"]] for key in named}
+        wrong = [key for key in named if key not in set(module.RECIPES) | set(module.VARIANTS) | set(module.LABELS)]
+        wrong += [key for key in named if key in written]
+        wrong += [key for key, item in named.items() if item["channel"] not in labels[key]]
+        return wrong, sorted(set(plan_keys()) - written)
+
+    real = problems()
+    forged = {"key": "pdf_overlay", "channel": "pdf_raw_stream", "slots": ["covered_text"]}
+    (tmp_path / "forged.json").write_text(json.dumps({"entries": [forged]}), encoding="utf-8", newline="\n")
+    monkeypatch.setattr(module, "FINDINGS", str(tmp_path / "forged.json"))
+    held = problems()
+
+    assert real[0] == []
+    # Since quick 261223-gzr no class of this plan is open: the fragment leaves none out.
+    assert real[1] == []
+    assert held == ([], ["pdf_overlay"])
     assert module.open_findings(ZOO / "no-such-list.json") == {}
 
 

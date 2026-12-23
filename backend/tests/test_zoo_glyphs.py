@@ -281,8 +281,17 @@ def broken_maps(width: int) -> dict[str, bytes | None]:
     }
 
 
+# A constant, because the collection of the container run has no ci/ to build a file with
+# (tests/test_collection_reads_no_files.py). The case below holds it against broken_maps().
+FAULTS: Final = ("cut", "empty", "foreign", "garbled", "no-block-end", "none", "to-nothing")
+
+
+def test_every_broken_map_has_a_case() -> None:
+    assert sorted(broken_maps(1)) == list(FAULTS)
+
+
 @WIDTHS
-@pytest.mark.parametrize("fault", sorted(broken_maps(1)))
+@pytest.mark.parametrize("fault", FAULTS)
 def test_a_font_without_a_usable_map_is_a_refusal_and_never_a_quiet_nothing(width: int, fault: str) -> None:
     numbers = numbered(LINE + OTHER)
     content = shown(codes(LINE, numbers, width))

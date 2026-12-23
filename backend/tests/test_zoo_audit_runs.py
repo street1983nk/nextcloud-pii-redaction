@@ -31,6 +31,8 @@ sandbox.yml measures those.
 """
 
 import ast
+import base64
+import json
 import os
 import re
 import shutil
@@ -338,12 +340,16 @@ def test_a_run_without_the_list_of_open_findings_is_a_failure_and_never_a_skip(
     real = outcome(gate.findings_of_this_run)
     monkeypatch.setattr(gate, "ZOO", tmp_path)
     absent = outcome(gate.findings_of_this_run)
+    (tmp_path / gate.FINDINGS).write_text('{"note": []}', encoding="utf-8")
+    shapeless = outcome(gate.findings_of_this_run)
     (tmp_path / gate.FINDINGS).write_text('{"entries": []}', encoding="utf-8")
     empty = outcome(gate.findings_of_this_run)
 
     assert real == "passed"
     assert absent == "failed"
-    assert empty == "failed"
+    assert shapeless == "failed"
+    # A list that is there and names nothing is an answer: every channel has to find everything.
+    assert empty == "passed"
 
 
 def run_case(key: str, index: int, label: str) -> str:
@@ -448,17 +454,20 @@ def test_an_empty_or_thinner_list_of_cases_is_a_failure_inside_the_container(
 
 ENTRY_CASE: Final = "test_every_entry_of_stage_a_proves_its_class_at_the_file_of_this_run"
 COUNTERPART_CASE: Final = "test_the_channels_of_every_class_find_nothing_in_its_counterpart_of_this_run"
-FINDING_CASE: Final = "test_every_open_finding_of_stage_a_still_holds_at_the_file_of_this_run"
+FINDING_CASE: Final = "test_every_open_finding_of_stage_a_still_holds_at_the_files_of_this_run"
 HALVES_COUNT_CASE: Final = "test_the_stage_a_halves_of_the_entry_tests_have_a_case_for_every_class_in_this_run"
 ENTRY_TREE_CASE: Final = "test_every_delivered_entry_proves_its_class_through_its_own_channels"
 FINDING_TREE_CASE: Final = "test_every_open_finding_still_holds_at_its_file"
-RUN_CASES: Final = (ENTRY_CASE, COUNTERPART_CASE, FINDING_CASE)
+# The two halves with a case per class. The findings have one case per half, which reads the
+# list when it runs: a list that is empty would be an empty parametrisation and so a skip.
+LISTED_CASES: Final = (ENTRY_CASE, COUNTERPART_CASE)
+RUN_CASES: Final = (*LISTED_CASES, FINDING_CASE)
 TREE_CASES: Final = (ENTRY_TREE_CASE, FINDING_TREE_CASE)
-ENTRY_SELECT: Final = " or ".join(RUN_CASES)
+FINDING_CASES: Final = (FINDING_CASE, FINDING_TREE_CASE)
+ENTRY_SELECT: Final = " or ".join(LISTED_CASES)
 # What a case is about, as a word of its own; a case is (kind, class key).
 ENTRY: Final = "entry"
 COUNTERPART: Final = "counterpart"
-FINDING: Final = "finding"
 
 
 def cases_of(name: str) -> list[str]:
@@ -475,7 +484,7 @@ def in_container(name: str) -> bool:
 
 
 def entry_cases() -> dict[tuple[str, str], str]:
-    """Every case of the three tests, from the class table and the list of open findings alone.
+    """Every case of the two listed tests, from the class table alone.
 
     The value is the stage of the file the case reads: the file of the class itself, and for
     a counterpart case the file of the counterpart.
@@ -486,26 +495,21 @@ def entry_cases() -> dict[tuple[str, str], str]:
         found[(ENTRY, key)] = entry["stage"]
         if entry["counterpart"]:
             found[(COUNTERPART, key)] = table[entry["counterpart"]]["stage"]
-    for key in gate.open_findings():
-        found[(FINDING, key)] = table[key]["stage"]
     return found
 
 
 def entry_places() -> dict[tuple[str, str], str]:
-    """Where every case of the three tests runs: container, tree, judged elsewhere, or nowhere."""
+    """Where every case of the two listed tests runs: container, tree, judged elsewhere, or nowhere."""
     run = {
         ENTRY: set(cases_of(ENTRY_CASE)) if in_container(ENTRY_CASE) else set(),
         COUNTERPART: set(cases_of(COUNTERPART_CASE)) if in_container(COUNTERPART_CASE) else set(),
-        FINDING: set(cases_of(FINDING_CASE)) if in_container(FINDING_CASE) else set(),
     }
     tree = {
         ENTRY: set() if in_container(ENTRY_TREE_CASE) else set(cases_of(ENTRY_TREE_CASE)),
         COUNTERPART: set(),
-        FINDING: set() if in_container(FINDING_TREE_CASE) else set(cases_of(FINDING_TREE_CASE)),
     }
     reach = {
         ENTRY: lambda key: gate.file_of(key, gate.delivered()),
-        FINDING: gate.finding_file,
     }
     found: dict[tuple[str, str], str] = {}
     for (kind, key), stage in entry_cases().items():
@@ -519,8 +523,8 @@ def entry_places() -> dict[tuple[str, str], str]:
     return found
 
 
-def test_every_case_of_the_three_entry_tests_has_a_place_where_it_runs() -> None:
-    """60 cases, and none of them sleeps without a name: 44 in the container, 13 in the tree, 3 judged elsewhere.
+def test_every_case_of_the_two_listed_entry_tests_has_a_place_where_it_runs() -> None:
+    """55 cases, and none of them sleeps without a name: 41 in the container, 11 in the tree, 3 judged elsewhere.
 
     Until 23.12.2026 it was 13 in the tree and 47 skipped, 41 of them for a file of stage A
     that stands in no tree and was asked for in no container run.
@@ -532,14 +536,20 @@ def test_every_case_of_the_three_entry_tests_has_a_place_where_it_runs() -> None
     handed_over = sorted(key for kind, key in elsewhere if key in gate.open_findings())
 
     assert sorted(case for case, place in found.items() if place == "nowhere") == []
-    assert Counter(found.values()) == {"container": 44, "tree": 13, "judged elsewhere": 3}
-    assert kinds == {ENTRY: 29, COUNTERPART: 26, FINDING: 5}
+    assert Counter(found.values()) == {"container": 41, "tree": 11, "judged elsewhere": 3}
+    assert kinds == {ENTRY: 29, COUNTERPART: 26}
     assert elsewhere == [(ENTRY, "docx_cropped_image"), (ENTRY, "pdf_named_dests"), (ENTRY, "pdf_structtree")]
     assert [key for _, key in elsewhere if key not in handed_over] == list(HELD_BACK)
-    assert [found[(FINDING, key)] for key in handed_over] == ["tree", "tree"]
     # No case of the counterpart test has a place in the tree: every counterpart is a file of stage A.
     assert {place for (kind, _), place in found.items() if kind == COUNTERPART} == {"container"}
-    assert len(found) == 60
+    assert len(found) == 55
+
+
+def test_the_two_finding_cases_carry_no_parametrisation_that_could_run_empty() -> None:
+    """One case each, one in the container and one in the tree, so an empty list cannot turn into a skip."""
+    kinds = {name: {mark.name for mark in getattr(getattr(gate, name), "pytestmark", [])} for name in FINDING_CASES}
+
+    assert kinds == {FINDING_CASE: {"container"}, FINDING_TREE_CASE: set()}
 
 
 def test_the_marker_hook_runs_the_three_container_halves_in_the_container_and_only_there() -> None:
@@ -557,15 +567,15 @@ def test_the_marker_hook_runs_the_three_container_halves_in_the_container_and_on
 
 
 def run_names() -> list[str]:
-    """Every case of the three container halves as the forged run names it, from the table alone."""
-    test_of = {ENTRY: ENTRY_CASE, COUNTERPART: COUNTERPART_CASE, FINDING: FINDING_CASE}
+    """Every case of the two listed container halves as the forged run names it, from the table alone."""
+    test_of = {ENTRY: ENTRY_CASE, COUNTERPART: COUNTERPART_CASE}
     return sorted(f"{test_of[kind]}[{key}]" for (kind, key), stage in entry_cases().items() if stage == "A")
 
 
-def test_a_container_run_with_an_empty_zoo_fails_every_case_of_the_three_halves_and_skips_none(
+def test_a_container_run_with_an_empty_zoo_fails_every_case_of_the_listed_halves_and_skips_none(
     tmp_path: Path,
 ) -> None:
-    """The selection and the hook together, on the real tree: 44 selected, 44 red, each for its missing file."""
+    """The selection and the hook together, on the real tree: 41 selected, 41 red, each for its missing file."""
     wanted = run_names()
 
     code, outcomes, reasons = forged_run(
@@ -573,30 +583,30 @@ def test_a_container_run_with_an_empty_zoo_fails_every_case_of_the_three_halves_
         forged_zoo(tmp_path, with_files=False),
         tmp_path / "storage",
         ENTRY_SELECT,
-        (*RUN_CASES, *TREE_CASES),
+        (*LISTED_CASES, *TREE_CASES),
     )
 
     assert code == 1
     assert sorted(outcomes) == wanted
-    assert Counter(outcomes.values()) == {"FAILED": 44}
+    assert Counter(outcomes.values()) == {"FAILED": 41}
     assert [name for name in wanted if "the zoo of this run carries no" not in reasons.get(name, "")] == []
 
 
-def test_a_container_run_without_ci_in_the_image_fails_every_case_of_the_three_halves_and_skips_none(
+def test_a_container_run_without_ci_in_the_image_fails_every_case_of_the_listed_halves_and_skips_none(
     tmp_path: Path,
 ) -> None:
-    """Without the mount there is no table and no list: the cases are the same all the same, and each says why."""
+    """Without the mount there is no table: the cases are the same all the same, and each says why."""
     wanted = run_names()
     app = image_layout(tmp_path)
     assert not (tmp_path / "ci").exists()
 
     code, outcomes, reasons = forged_run(
-        app, forged_zoo(tmp_path, with_files=True), tmp_path / "storage", ENTRY_SELECT, (*RUN_CASES, *TREE_CASES)
+        app, forged_zoo(tmp_path, with_files=True), tmp_path / "storage", ENTRY_SELECT, (*LISTED_CASES, *TREE_CASES)
     )
 
     assert code == 1
     assert sorted(outcomes) == wanted
-    assert Counter(outcomes.values()) == {"FAILED": 44}
+    assert Counter(outcomes.values()) == {"FAILED": 41}
     assert [name for name in wanted if "is not in this image" not in reasons.get(name, "")] == []
 
 
@@ -616,6 +626,28 @@ def test_nothing_on_the_way_of_the_three_container_halves_can_skip() -> None:
     assert silent_ways(source, FINDING_TREE_CASE) == ["finding_file: skip"]
 
 
+def unread_overlay_pdf() -> bytes:
+    """The overlay class with its value where the raw stream channel is mute: a page written in ASCII85.
+
+    pypdf and pdfminer.six take /ASCII85Decode apart, the shared reader of ci/zoo/proof.py knows
+    deflate alone and passes such a stream over. That is what a finding is made of here: one
+    channel mute, the other one with the value. No file of the zoo has this shape.
+    """
+    make = gate.builder()
+    value = zoo_markers.marker("pdf_overlay", "covered_text")
+    content = make.HEAD + make._text(72, 600, f"Vermerk {value}")
+    hidden = make._stream(base64.a85encode(content) + b"~>", b"/Filter /ASCII85Decode ")
+    return make._page_pdf(content).replace(make._stream(content), hidden, 1)
+
+
+def name_a_finding(patch: pytest.MonkeyPatch, folder: Path) -> None:
+    """A list with one finding in the place of the real one, which may be empty."""
+    named = {"key": "pdf_overlay", "channel": "pdf_raw_stream", "slots": ["covered_text"]}
+    path = folder / "forged_findings.json"
+    path.write_text(json.dumps({"entries": [named]}), encoding="utf-8", newline="\n")
+    patch.setattr(gate, "FINDINGS", str(path))
+
+
 def run_entry(name: str, *case: str) -> str:
     return outcome(lambda: getattr(gate, name)(*case))
 
@@ -627,16 +659,17 @@ def test_the_three_container_halves_pass_on_files_that_are_sound_and_are_red_on_
     files = tmp_path / "files"
     files.mkdir()
     monkeypatch.setenv(gate.ZOO_ENV, str(tmp_path))
+    name_a_finding(monkeypatch, tmp_path)
     odt, neutral, overlay = files / "odt_conditional_text.odt", files / "neutral_odt.odt", files / "pdf_overlay.pdf"
     value = zoo_markers.marker("pdf_overlay", "covered_text")
 
     odt.write_bytes(gate.conditional_odt())
     neutral.write_bytes(gate.neutral_odt())
-    overlay.write_bytes(gate.overlay_pdf())
+    overlay.write_bytes(unread_overlay_pdf())
     sound = {
         "entry": run_entry(ENTRY_CASE, "odt_conditional_text"),
         "counterpart": run_entry(COUNTERPART_CASE, "odt_conditional_text", "neutral_odt"),
-        "finding": run_entry(FINDING_CASE, "pdf_overlay"),
+        "finding": run_entry(FINDING_CASE),
         # A class with a named finding: its entry case holds the missing slot against the list.
         "entry of a finding": run_entry(ENTRY_CASE, "pdf_overlay"),
     }
@@ -648,7 +681,7 @@ def test_the_three_container_halves_pass_on_files_that_are_sound_and_are_red_on_
     unsound = {
         "entry": run_entry(ENTRY_CASE, "odt_conditional_text"),
         "counterpart": run_entry(COUNTERPART_CASE, "odt_conditional_text", "neutral_odt"),
-        "finding": run_entry(FINDING_CASE, "pdf_overlay"),
+        "finding": run_entry(FINDING_CASE),
         "entry of a finding": run_entry(ENTRY_CASE, "pdf_overlay"),
     }
     # A file of the finding class that carries its value nowhere: EVERY channel misses the slot
@@ -657,20 +690,18 @@ def test_the_three_container_halves_pass_on_files_that_are_sound_and_are_red_on_
     # (measured 23.12.2026 on a zoo LibreOffice built here, with the counterpart in its place).
     overlay.write_bytes(gate.neutral_pdf())
     empty = {
-        "finding": run_entry(FINDING_CASE, "pdf_overlay"),
+        "finding": run_entry(FINDING_CASE),
         "entry of a finding": run_entry(ENTRY_CASE, "pdf_overlay"),
     }
     stale = {
         "another counterpart than the table names": run_entry(COUNTERPART_CASE, "odt_conditional_text", "neutral_pdf"),
         "a class of stage B": run_entry(ENTRY_CASE, "docx_properties"),
-        "a class without a finding": run_entry(FINDING_CASE, "odt_conditional_text"),
     }
 
     assert sound == dict.fromkeys(sound, "passed")
     assert unsound == dict.fromkeys(unsound, "red")
     assert empty == dict.fromkeys(empty, "red")
     assert set(stale.values()) <= {"red", "failed"}, stale
-    assert stale["a class without a finding"] == "failed"
 
 
 def test_the_three_container_halves_fail_without_the_run_the_table_the_module_or_the_list(
@@ -681,12 +712,13 @@ def test_the_three_container_halves_fail_without_the_run_the_table_the_module_or
     files.mkdir()
     (files / "odt_conditional_text.odt").write_bytes(gate.conditional_odt())
     (files / "neutral_odt.odt").write_bytes(gate.neutral_odt())
-    (files / "pdf_overlay.pdf").write_bytes(gate.overlay_pdf())
+    (files / "pdf_overlay.pdf").write_bytes(unread_overlay_pdf())
     calls = {
         ENTRY_CASE: ("odt_conditional_text",),
         COUNTERPART_CASE: ("odt_conditional_text", "neutral_odt"),
-        FINDING_CASE: ("pdf_overlay",),
+        FINDING_CASE: (),
     }
+    name_a_finding(monkeypatch, tmp_path)
 
     def all_three() -> dict[str, str]:
         return {name: run_entry(name, *case) for name, case in calls.items()}
@@ -701,7 +733,7 @@ def test_the_three_container_halves_fail_without_the_run_the_table_the_module_or
         patch.setattr(gate, "PROOF", tmp_path / "proof.py")
         no_module = all_three()
     with monkeypatch.context() as patch:
-        patch.setattr(gate, "ZOO", tmp_path)
+        patch.setattr(gate, "FINDINGS", str(tmp_path / "no-such-list.json"))
         no_list = all_three()
     with monkeypatch.context() as patch:
         patch.setattr(zoo_markers, "CLASSES_JSON", tmp_path / "classes.json")
@@ -723,12 +755,12 @@ def test_the_three_container_halves_fail_without_the_run_the_table_the_module_or
     assert all_three() == dict.fromkeys(calls, "passed")
 
 
-def test_an_empty_or_thinner_list_of_any_of_the_three_halves_is_a_failure_inside_the_container(
+def test_an_empty_or_thinner_list_of_either_listed_half_is_a_failure_inside_the_container(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The container run itself turns red on a list that lost cases; an empty one would else be one skip."""
     count = getattr(gate, HALVES_COUNT_CASE)
-    lists = ("STAGE_A_ENTRIES", "STAGE_A_COUNTERPARTS", "STAGE_A_FINDINGS")
+    lists = ("STAGE_A_ENTRIES", "STAGE_A_COUNTERPARTS")
     emptied: dict[str, str] = {}
     thinner: dict[str, str] = {}
 
@@ -743,15 +775,11 @@ def test_an_empty_or_thinner_list_of_any_of_the_three_halves_is_a_failure_inside
     with monkeypatch.context() as patch:
         patch.setattr(gate, "PROOF", tmp_path / "proof.py")
         no_module = outcome(count)
-    with monkeypatch.context() as patch:
-        patch.setattr(gate, "ZOO", tmp_path)
-        no_list = outcome(count)
 
     assert whole == "passed"
     assert emptied == dict.fromkeys(lists, "red")
     assert thinner == dict.fromkeys(lists, "red")
     assert no_module == "failed"
-    assert no_list == "failed"
 
 
 def test_no_assert_of_this_module_can_print_a_marker() -> None:
