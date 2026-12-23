@@ -359,6 +359,8 @@ READERS: Final = {
 # The one place of the product that reads pictures: MuPDF's built in engine, no call of the tool.
 PRODUCT_READER: Final = "backend/src/pii_redaction_backend/workers/index_ocr.py"
 BUILT_IN_CALLS: Final = ("get_textpage_ocr", "pdfocr_tobytes", "pdfocr_save")
+# Folders below the three roots that hold no source of this repository (see .gitignore).
+NO_SOURCE: Final = frozenset({"out", "node_modules", "__pycache__", ".venv"})
 
 
 def sources() -> Iterator[tuple[str, str]]:
@@ -366,7 +368,9 @@ def sources() -> Iterator[tuple[str, str]]:
     roots = (("ci", CI_ROOT), ("backend/src", BACKEND_ROOT / "src"), ("backend/tests", BACKEND_ROOT / "tests"))
     for name, root in roots:
         for path in sorted(root.rglob("*.py")):
-            if "out" in path.relative_to(root).parts or path == THIS_FILE:
+            # Outputs of runs and installed packages of the end-to-end tests are no source of this
+            # repository; a package of another language may carry Python this interpreter cannot parse.
+            if NO_SOURCE.intersection(path.relative_to(root).parts) or path == THIS_FILE:
                 continue
             yield f"{name}/{path.relative_to(root).as_posix()}", path.read_text(encoding="utf-8")
 
