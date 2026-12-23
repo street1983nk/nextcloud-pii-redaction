@@ -844,12 +844,21 @@ def test_the_occupancy_matches_the_stratification(local: dict[str, Any], samplin
 
 
 def test_a_cell_of_the_test_set_that_is_empty_names_its_reason(local: dict[str, Any]) -> None:
+    """Until 23.12.2026 the French scan cells were empty for a missing OCR language file.
+    Plan 04-19 rebuilt them with the file the owner laid down, so the set is complete now;
+    the rule that an empty cell carries a reason and never documents stays, measured on a
+    prepared state instead of a vanished one."""
     reasons = {str(cell): str(reason) for cell, reason in dict(local.get("blocked_cells") or {}).items()}
-    assert reasons, "this test set has empty cells, and they name their reason"
     held = actual_occupancy(list(local["files"]))
     for cell, reason in reasons.items():
         assert reason.strip()
         assert held.get(cell, 0) == 0, f"{cell} carries a reason and documents at the same time"
+    assert reasons == {}, "since plan 04-19 the test set is complete; an empty cell would be a regression"
+    # Positive control of the rule: a cell that carries a reason and documents at once is caught.
+    occupied = next(iter(held))
+    prepared = {occupied: "prepared reason of this test"}
+    caught = [cell for cell, reason in prepared.items() if reason.strip() and held.get(cell, 0) != 0]
+    assert caught == [occupied]
 
 
 # -- the counter controls of the local manifest ---------------------------------------------------
