@@ -716,6 +716,10 @@ TESSERACT: Final = "tesseract"
 # The languages of the picture channel (ci/zoo/proof.py, OCR_LANGUAGES): the class makes its
 # claims about that reading, so this one asks the engine the same way. Held by the count case.
 LANGUAGES: Final = "deu+eng"
+# What the engine writes on stderr for a language it could not load while it reads on with the
+# rest (src/ccmain/tessedit.cpp of 5.5.0, init_tesseract; measured with 5.4.0 on 23.12.2026).
+# tests/test_zoo_ocr_languages.py holds the line against the engine of every container run.
+LANGUAGE_LOST: Final = "Failed loading language"
 OCR_TIMEOUT_S: Final = 120.0
 SLOTS: Final = ("image_only", "invisible_text", "image_unread")
 RESOLUTIONS: Final = (300, 600)
@@ -892,11 +896,18 @@ def read_picture(picture: Picture, dpi: int) -> str:
             )
         except subprocess.TimeoutExpired:
             pytest.fail(f"{TESSERACT} did not answer within {OCR_TIMEOUT_S:.0f} s on {picture.name} at {dpi}")
+    said = done.stderr.decode(errors="replace").strip().splitlines()
     if done.returncode != 0:
-        said = done.stderr.decode(errors="replace").strip().splitlines()
         pytest.fail(
             f"{TESSERACT} ended with exit {done.returncode} on {picture.name} at {dpi}: {' / '.join(said[-2:])}"
         )
+    # Exit 0 is no proof that every language read: the engine goes on with the ones that are
+    # left and says so on stderr only (quick 261223-ocl). The channel module asks every language
+    # alone and judges by the exit code; this reader judges by the line of the very reading, so
+    # the two rest on different answers of the tool.
+    lost = [line.strip() for line in said if LANGUAGE_LOST in line]
+    if lost:
+        pytest.fail(f"{TESSERACT} read {picture.name} at {dpi} without every language of {LANGUAGES}: {lost[0]}")
     return done.stdout.decode(errors="replace")
 
 
