@@ -60,6 +60,31 @@ der Durchrutscher liegt also NICHT in den Zoo-Dateien, sondern in der gemessenen
 Schreibform. Folgerung: pdf_revisions liest die gezeichnete Schrift des befragten Stücks
 über ci/zoo/glyphs.py, mit denselben Verweigerungen für blinde Stellen.
 
-## Nachher-Stand
+## Nachher-Stand (23.12.2026, nach allen vier Aufgaben)
 
-Siehe SUMMARY.md nach Abschluss der Arbeit.
+- `check_manifest --strict`: `entries=29 findings=0 open=1`, Exit 1 (gewachsen um die neue
+  Klasse Z21; offen bleibt docx_cropped_image wie vorher).
+- Messung 1 wiederholt: Zoo-Dateien und Korpus unverändert lesbar; der Kanal pdf_raw_stream
+  verweigert auf **keiner** der 31 echten Dateien (Zoo 8, Korpus 23). Eine Korpusdatei
+  (de-vermerk-01.pdf) trägt /DecodeParms hinter einer Referenz an zwei Flate-Bildern; der
+  Leser löst die Referenz über die Bytes auf, statt zu verweigern.
+- Messung 2 wiederholt: die Datei mit beiden Formen trägt in names_dests jetzt BEIDE Werte
+  (Baum-Lesung, Katalog-Lesung, Bibliothekssicht); der Baumwert ist nicht mehr stumm.
+- Messung 3 wiederholt: der nur gezeichnete Wert der ersten Revision wird gefunden
+  (`pdf_revisions:first drawn text of object 3`); die drei eingefrorenen Revisions-Dateien
+  finden ihre Slots unverändert über Bytes.
+- Vollsuite: siehe SUMMARY.md (Zahlen gewachsen, nichts geschrumpft).
+
+## Mutationsrunden (jede Mutation macht Tests rot)
+
+- Aufgabe 1 (8): LZW-Breitenwechsel, Paeth→Up, unbekannter Filter still, Bild als Problem,
+  Kette rückwärts, Probleme nicht verweigert, Hex ohne Leerraum, RunLength-Zählung 256
+  statt 257 (überlebte zuerst; gefangen nach dem Byte-genauen Stückvergleich im Test).
+- Aufgabe 2 (5): Katalog-Lesung aus dem Sammelziel (überlebte zuerst, weil die
+  Bibliothekssicht sie auf der Messdatei verdeckt; gefangen nach dem Pin der drei Lesungen),
+  Baum-Lesung weg, Baum liest Werte statt Namen, Katalog über die Bibliothek, Ringschutz weg
+  (hängt im Ring-Test in einer Endlosschleife; Lauf abgebrochen, Schutz wiederhergestellt).
+- Aufgabe 3 (3): Glyphenlesung aus, ganze Datei statt Stück, Ort ohne Revisionswort.
+- Aufgabe e: die fünf roten Läufe vor dem Fix sind die Mutationsbelege (Zählung überspringt
+  EPERM; killpg-EPERM verlässt _kill_group in Wache, child und reap_group); ESRCH-Zwilling
+  als Positivkontrolle war schon vorher grün.
