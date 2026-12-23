@@ -36,6 +36,7 @@ import functools
 import importlib.util
 import json
 import os
+import re
 from collections.abc import Iterable
 from pathlib import Path
 from types import ModuleType
@@ -208,9 +209,13 @@ def test_a_pinned_digest_of_the_wrong_shape_is_an_error(holdout: ModuleType, tmp
             holdout.pinned_digest(pinned)
 
 
-def test_the_repository_pins_no_digest_yet() -> None:
-    """Plan 04-19 seals the real holdout and writes this file; before that every opening is an error."""
-    assert not (REPO_ROOT / "ci" / "eval" / "holdout.sha256").exists()
+def test_the_repository_pins_the_digest_of_the_sealed_holdout(holdout: ModuleType) -> None:
+    """Plan 04-19 sealed the real holdout; the digest stands in the tree before any measurement."""
+    pinned = holdout.pinned_digest()
+
+    assert len(pinned) == 64
+    # The same digest and nothing else is what the split of the drawing recorded.
+    assert split_file()["archive"]["sha256"] == pinned
 
 
 # -- both ways of the key, and neither chosen --------------------------------------------
@@ -511,7 +516,9 @@ def test_the_sealed_archive_and_a_key_file_are_barred_from_the_tree(holdout: Mod
     assert "ci/eval/out/" in ignored
     assert holdout.SEALED_ARCHIVE.name.endswith(".sealed")
     assert holdout.SEALED_ARCHIVE.parent.name == holdout.HOLDOUT_DIRNAME
-    assert not holdout.SEALED_ARCHIVE.exists()
+    # Since plan 04-19 the archive may lie here on the sealing machine; the tree never
+    # takes it, because its whole folder is barred by the ci/eval/out/ line above.
+    assert holdout.SEALED_ARCHIVE.relative_to(REPO_ROOT).as_posix().startswith("ci/eval/out/")
 
 
 def test_the_vault_imports_nothing_of_the_product(holdout: ModuleType) -> None:
@@ -528,3 +535,142 @@ def test_the_vault_imports_nothing_of_the_product(holdout: ModuleType) -> None:
     assert [name for name in imported if name.split(".")[0] in forbidden] == []
     assert any(name.startswith("cryptography") for name in imported), imported
     assert holdout.ADDITIONAL_DATA == b"pii-holdout-v1"
+
+
+# -- the sealed real holdout of plan 04-19 ----------------------------------------------------
+
+SPLIT_FILE = REPO_ROOT / "ci" / "eval" / "holdout_split.json"
+SAMPLING_FILE = REPO_ROOT / "ci" / "corpus" / "sampling.json"
+TESTSET_MANIFEST = REPO_ROOT / "ci" / "corpus" / "testset_manifest.json"
+#: What a string of the split may look like: an identifier, a cell name, a digest or a
+#: count key. A gold value like "Anna Beispiel" carries a space and a capital letter
+#: behind a lower case start and fits none of these; prose lives in "about" alone.
+SPLIT_WORD = re.compile(r"\A[a-z0-9][a-z0-9_/.:-]{0,79}\Z")
+
+
+@functools.cache
+def split_file() -> dict[str, object]:
+    return json.loads(SPLIT_FILE.read_text(encoding="utf-8"))
+
+
+@functools.cache
+def sampling_file() -> dict[str, object]:
+    return json.loads(SAMPLING_FILE.read_text(encoding="utf-8"))
+
+
+@functools.cache
+def manifest_rows() -> tuple[dict[str, object], ...]:
+    return tuple(json.loads(TESTSET_MANIFEST.read_text(encoding="utf-8"))["files"])
+
+
+def split_ids() -> set[str]:
+    return {doc_id for cell in split_file()["cells"].values() for doc_id in cell["doc_ids"]}
+
+
+def free_text_findings(node: object, path: str = "split") -> list[str]:
+    """Every string of the split that is no identifier shaped word; the place, never the value."""
+    if isinstance(node, dict):
+        found: list[str] = []
+        for key, value in node.items():
+            if key == "about" and isinstance(value, str):
+                continue
+            if not SPLIT_WORD.match(str(key)):
+                found.append(f"{path}: a key that is no identifier shaped word")
+                continue
+            found.extend(free_text_findings(value, f"{path}.{key}"))
+        return found
+    if isinstance(node, list | tuple):
+        return [finding for at, value in enumerate(node) for finding in free_text_findings(value, f"{path}[{at}]")]
+    if isinstance(node, str) and not SPLIT_WORD.match(node):
+        return [f"{path}: a string that is no identifier shaped word"]
+    return []
+
+
+def test_the_split_names_every_holdout_document_and_no_development_one() -> None:
+    held = {str(row["doc_id"]) for row in manifest_rows() if row["part"] == "holdout"}
+    development = {str(row["doc_id"]) for row in manifest_rows() if row["part"] == "development"}
+    named = split_ids()
+
+    assert named == held
+    assert named & development == set()
+    assert len(named) == split_file()["documents"]
+    # Positive control of the disjointness check itself: one development id put in is caught.
+    assert (named | set(sorted(development)[:1])) & development != set()
+
+
+def test_the_split_occupies_every_holdout_cell_as_sampling_prescribes() -> None:
+    plan = sampling_file()["holdout"]
+    per_cell = plan["cells"]["documents_per_cell"]
+    wanted = {
+        f"holdout/{language}/{fmt}": int(per_cell[language])
+        for language in sampling_file()["languages"]
+        for fmt in sampling_file()["formats"]
+    }
+
+    counted = {name: len(cell["doc_ids"]) for name, cell in split_file()["cells"].items()}
+
+    assert counted == wanted
+    assert sum(counted.values()) == int(plan["total"]) == int(split_file()["documents"])
+    # Every document of a cell really carries that language and that format in its row.
+    rows = {str(row["doc_id"]): row for row in manifest_rows()}
+    for name, cell in split_file()["cells"].items():
+        _, language, fmt = name.split("/")
+        for doc_id in cell["doc_ids"]:
+            assert rows[doc_id]["language"] == language, doc_id
+            assert rows[doc_id]["format"] == fmt, doc_id
+
+
+def test_the_split_reports_doctype_and_name_origin_as_balance_without_a_target() -> None:
+    """The two balance axes are shown, never judged: no target stands beside them (04-08)."""
+    balance = split_file()["balance_only"]
+
+    assert sorted(balance) == sorted(sampling_file()["strata"]["holdout_balance_only"])
+    closed = {"doctype": set(sampling_file()["doctypes"]), "name_origin": set(sampling_file()["name_origins"])}
+    for axis, per_language in balance.items():
+        assert sorted(per_language) == sorted(sampling_file()["languages"]), axis
+        for language, counts in per_language.items():
+            assert counts, (axis, language)
+            assert set(counts) <= closed[axis], (axis, language)
+            assert all(isinstance(count, int) and count > 0 for count in counts.values()), (axis, language)
+    # No target occupancy anywhere under the balance block, by word and not by promise.
+    assert "target" not in json.dumps(balance)
+
+
+def test_the_split_carries_no_text_no_gold_value_and_no_file_content() -> None:
+    assert free_text_findings(split_file()) == []
+    # Positive control on the same walk: a value and a key of the gold shape are caught.
+    assert free_text_findings({"x": "Anna Beispiel, Musterweg 3"}) != []
+    assert free_text_findings({"Anna Beispiel": 1}) != []
+    raw = SPLIT_FILE.read_text(encoding="utf-8")
+    assert '"text"' not in raw
+    assert '"gold":' not in raw
+    assert "holdout" in raw
+
+
+def test_the_register_carries_exactly_the_one_probe_opening(holdout: ModuleType) -> None:
+    """The first opening is the probe of the seal, and until the gate runs it stays the only one."""
+    records = lines_of(OPENINGS)
+
+    assert len(records) == 1
+    assert list(records[0]) == RECORD_KEYS
+    assert "04-19" in records[0]["reason"]
+    assert records[0]["archive_sha256"] == holdout.pinned_digest()
+
+
+def test_an_archive_that_is_not_the_pinned_one_is_refused_against_the_real_pin(
+    holdout: ModuleType, key: bytes, register: Path
+) -> None:
+    """The counter check of the pinning: a foreign or changed archive never opens here."""
+    foreign = holdout.seal(PREPARED_PLAIN, key)
+    assert holdout.digest(foreign) != holdout.pinned_digest()
+
+    with pytest.raises(holdout.ArchiveDigestMismatch) as caught:
+        holdout.open_sealed(foreign, key, None, PREPARED_REASON, openings_path=register)
+
+    assert holdout.pinned_digest() in str(caught.value)
+    assert lines_of(register) == []
+    # And with its digest followed up, a wrong key still ends in the seal error: the pin
+    # is the first gate, the seal the second, and neither opening left a line.
+    with pytest.raises(holdout.SealBroken):
+        holdout.open_sealed(foreign, os.urandom(32), holdout.digest(foreign), PREPARED_REASON, openings_path=register)
+    assert lines_of(register) == []

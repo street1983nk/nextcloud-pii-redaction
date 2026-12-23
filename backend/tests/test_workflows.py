@@ -17,8 +17,11 @@
   command: the certificate request is read with gh pr view only (owner rule).
 """
 
+import functools
+import importlib.util
 import re
 from pathlib import Path
+from types import ModuleType
 
 from pii_redaction_backend import APP_ID
 from tests.conftest import REPO_ROOT
@@ -36,6 +39,7 @@ REQUIRED = (
     "deploy-harp.yml",
     "security.yml",
     "sandbox.yml",
+    "gate.yml",
 )
 
 
@@ -1683,3 +1687,84 @@ def test_self_the_oom_gate_rules_fire() -> None:
     assert oom_gate_problems(no_call) == ["the OOM records step does not judge the records with ci/oom_records.py"]
     swallowed = source.replace(OOM_GATE_CALL, f"{OOM_GATE_CALL} || true")
     assert oom_gate_problems(swallowed) == ["the OOM records step swallows the verdict"]
+
+
+# -- the gate of the sealed holdout (plan 04-19) -----------------------------------------------
+#
+# The name of the key variable is NEVER written here: the path gate of
+# tests/test_holdout_seal.py bars every module but the vault from naming it, and this
+# module obeys that gate instead of tunnelling under it. The name is read out of the
+# vault itself, so there is exactly one place that spells it.
+
+GATE = WORKFLOWS / "gate.yml"
+GATE_ENVIRONMENT = "release-gate"
+
+
+@functools.cache
+def vault_module() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("ci_eval_holdout", REPO_ROOT / "ci" / "eval" / "holdout.py")
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def gate_key_findings(sources: dict[str, str], key_name: str) -> list[str]:
+    """Every workflow beside the gate that names the holdout key variable, and every
+    shape of gate.yml under which another job could receive it."""
+    found: list[str] = []
+    gate = sources.get("gate.yml", "")
+    if not gate:
+        return ["gate.yml is missing"]
+    for name, source in sorted(sources.items()):
+        if name != "gate.yml" and key_name in source:
+            found.append(f"{name}: names the holdout key variable")
+    jobs = gate.split("\njobs:\n", 1)
+    if len(jobs) != 2:
+        return [*found, "gate.yml: carries no jobs block"]
+    if key_name in jobs[0]:
+        found.append("gate.yml: the key stands above the jobs block")
+    names = re.findall(r"^ {2}([\w-]+):$", jobs[1], re.MULTILINE)
+    if names != ["gate"]:
+        found.append(f"gate.yml: expected exactly the one job gate, found {names}")
+    lines = [line for line in gate.splitlines() if key_name in line]
+    if len(lines) != 1 or f"secrets.{key_name}" not in lines[0]:
+        found.append("gate.yml: the key has to stand on exactly one line, taken from the secrets of the environment")
+    if f"environment: {GATE_ENVIRONMENT}" not in jobs[1]:
+        found.append(f"gate.yml: the gate job does not run in the environment {GATE_ENVIRONMENT}")
+    return found
+
+
+def test_the_gate_runs_by_hand_only_with_read_permissions() -> None:
+    assert GATE.is_file(), "gate.yml is missing"
+    source = GATE.read_text(encoding="utf-8")
+    block = on_block(source)
+
+    assert re.findall(r"^ {2}(\w+):", block, re.MULTILINE) == ["workflow_dispatch"]
+    assert re.search(r"^permissions:\n  contents: read\n", source, re.MULTILINE), "permissions must be contents: read"
+
+
+def test_only_the_gate_job_of_the_gate_workflow_names_the_holdout_key() -> None:
+    sources = {path.name: path.read_text(encoding="utf-8") for path in workflow_files()}
+
+    assert gate_key_findings(sources, vault_module().KEY_VAR) == []
+
+
+def test_self_the_gate_key_rules_fire() -> None:
+    key_name = vault_module().KEY_VAR
+    sources = {path.name: path.read_text(encoding="utf-8") for path in workflow_files()}
+    assert gate_key_findings(sources, key_name) == []
+
+    leaked = {**sources, "python.yml": sources["python.yml"] + f"\n# {key_name}\n"}
+    assert gate_key_findings(leaked, key_name) == ["python.yml: names the holdout key variable"]
+
+    second_job = {**sources, "gate.yml": sources["gate.yml"] + "\n  sneaky:\n    runs-on: ubuntu-24.04\n"}
+    assert gate_key_findings(second_job, key_name) == ["gate.yml: expected exactly the one job gate, found ['gate', 'sneaky']"]
+
+    without = {**sources, "gate.yml": sources["gate.yml"].replace(f"secrets.{key_name}", "secrets.OTHER")}
+    assert "the key has to stand on exactly one line" in " ".join(gate_key_findings(without, key_name))
+
+    gone = dict(sources)
+    del gone["gate.yml"]
+    assert gate_key_findings(gone, key_name) == ["gate.yml is missing"]
