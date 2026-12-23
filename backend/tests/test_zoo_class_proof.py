@@ -1610,20 +1610,25 @@ def test_every_entry_of_stage_a_proves_its_class_at_the_file_of_this_run(key: st
     """Every class of stage A through all its channels, at the file the run built.
 
     A class the list of open findings names carries no entry, and in the tree its case
-    hands over to the finding case with a skip. No skip stands here: the probe has to miss
-    exactly the slots the list names and nothing else, so the list is measured and never
-    believed. For every other class nothing may be missing at all.
+    hands over to the finding case with a skip. No skip stands here: the channel the list
+    names has to miss exactly the slots the list names, and no other channel may miss
+    anything, so the list is measured and never believed. For every other class no channel
+    may miss anything at all. The judgment is channel by channel on purpose: over the whole
+    entry a file without any value misses the very same slots as a file with the named
+    finding, and would pass.
     """
     module = in_the_image()
     entry = classes()[key]
     stage = entry["stage"]
     named = findings_of_this_run().get(key)
     expected = sorted(named["slots"]) if named else []
+    mute = {named["channel"]: tuple(expected)} if named else {}
 
     result = module.probe(entry, file_of_this_run(key).read_bytes())
 
     assert stage == "A", key
     assert sorted(result.missing) == expected, key
+    assert result.mute == mute, key
     assert result.refused == (), key
 
 
