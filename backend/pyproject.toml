@@ -37,7 +37,8 @@ dependencies = [
     "spacy==3.8.18",
     # gliner2 WITHOUT the [local] extra (that one pulls peft); torch, transformers
     # and safetensors are pinned below instead (tests/test_dependencies.py).
-    "gliner2==2.1.0",
+    # 2.2.0: owner cleared on 2026-12-23 after a detection counter-check against 2.1.0.
+    "gliner2==2.2.0",
     # torch only from the PyTorch CPU index (see [tool.uv.sources]); from PyPI it
     # would pull the CUDA stack.
     "torch==2.15.0",

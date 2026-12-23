@@ -51,7 +51,7 @@ CPU_INDEX = "https://download.pytorch.org/whl/cpu"
 STACK = {
     "presidio-analyzer": "2.2.366",
     "spacy": "3.8.18",
-    "gliner2": "2.1.0",
+    "gliner2": "2.2.0",  # owner cleared on 2026-12-23 (detection counter-check green)
     "torch": "2.15.0",
     "transformers": "5.27.0",
     "huggingface-hub": "2.4.0",
