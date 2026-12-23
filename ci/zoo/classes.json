@@ -27,7 +27,8 @@
      "kind": "pdf_structure",
      "targets": [
       "struct_alt",
-      "struct_text"
+      "struct_text",
+      "outlines"
      ],
      "slots": [
       "alt_text",
@@ -56,7 +57,8 @@
      "alt_text"
     ]
    },
-   "counterpart": "neutral_pdf"
+   "counterpart": "neutral_pdf",
+   "note_de": "Am 22.12.2026 gemessen: Word schreibt die Überschrift nicht in den Strukturbaum (weder /ActualText noch /T noch /E), sondern als /Title des Lesezeichens und als Glyphennummern in den Seiteninhalt. Entscheid vom 23.12.2026: der Kanal liest das Lesezeichen als eigenes Ziel outlines (ISO 32000-1, 12.3.3), kein Kanal und kein Fundort ist aus dem Eintrag genommen."
   },
   {
    "key": "pdf_actualtext",

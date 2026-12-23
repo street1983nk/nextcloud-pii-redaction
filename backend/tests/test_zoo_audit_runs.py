@@ -524,7 +524,7 @@ def entry_places() -> dict[tuple[str, str], str]:
 
 
 def test_every_case_of_the_two_listed_entry_tests_has_a_place_where_it_runs() -> None:
-    """55 cases, and none of them sleeps without a name: 41 in the container, 11 in the tree, 3 judged elsewhere.
+    """55 cases, and none of them sleeps without a name: 41 in the container, 12 in the tree, 2 judged elsewhere.
 
     Until 23.12.2026 it was 13 in the tree and 47 skipped, 41 of them for a file of stage A
     that stands in no tree and was asked for in no container run.
@@ -536,9 +536,9 @@ def test_every_case_of_the_two_listed_entry_tests_has_a_place_where_it_runs() ->
     handed_over = sorted(key for kind, key in elsewhere if key in gate.open_findings())
 
     assert sorted(case for case, place in found.items() if place == "nowhere") == []
-    assert Counter(found.values()) == {"container": 41, "tree": 11, "judged elsewhere": 3}
+    assert Counter(found.values()) == {"container": 41, "tree": 12, "judged elsewhere": 2}
     assert kinds == {ENTRY: 29, COUNTERPART: 26}
-    assert elsewhere == [(ENTRY, "docx_cropped_image"), (ENTRY, "pdf_named_dests"), (ENTRY, "pdf_structtree")]
+    assert elsewhere == [(ENTRY, "docx_cropped_image"), (ENTRY, "pdf_named_dests")]
     assert [key for _, key in elsewhere if key not in handed_over] == list(HELD_BACK)
     # No case of the counterpart test has a place in the tree: every counterpart is a file of stage A.
     assert {place for (kind, _), place in found.items() if kind == COUNTERPART} == {"container"}

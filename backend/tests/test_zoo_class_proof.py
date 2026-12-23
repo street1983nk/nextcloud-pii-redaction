@@ -623,14 +623,9 @@ def outline_pdf(titles: list[bytes], *, ring: bool = False) -> bytes:
     first = 7
     bodies = []
     for index, title in enumerate(titles):
-        number = first + index
-        follow = first if ring else number + 1
-        link = (
-            b""
-            if index + 1 == len(titles) and not ring
-            else (b" /First %d 0 R" if index % 3 == 2 else b" /Next %d 0 R")
-        )
-        link = link % follow if link else link
+        last = index + 1 == len(titles)
+        follow = first if last else first + index + 1
+        link = (b" /First %d 0 R" if index % 3 == 2 else b" /Next %d 0 R") % follow if ring or not last else b""
         bodies.append(b"<< /Title " + title + b" /Parent 6 0 R /Dest [3 0 R /XYZ 0 800 0]" + link + b" >>")
     root = b"<< /Type /Outlines /First 7 0 R /Last %d 0 R /Count %d >>" % (first + len(titles) - 1, len(titles))
     return make._page_pdf(
@@ -656,6 +651,8 @@ def test_pdf_structure_reads_the_title_of_every_bookmark_as_a_target_of_its_own(
         "child": outline_pdf([other, other, other, plain, other]),
         "late": outline_pdf([other] * 400 + [plain]),
         "ring": outline_pdf([other, plain], ring=True),
+        # 0xAD and 0x7F stand for no letter in PDFDocEncoding, so pypdf hands out bytes and no text.
+        "bytes": outline_pdf([b"(\xad\x7f" + value.encode() + b")"]),
     }
 
     found = {name: asked_for_titles(blob, value) for name, blob in files.items()}

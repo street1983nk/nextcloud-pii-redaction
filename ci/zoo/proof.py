@@ -652,11 +652,36 @@ def page_label_prefixes(blob: bytes) -> list[str]:
         return []
 
 
+def outline_titles(outlines: Any) -> list[str]:
+    """The /Title of every item of a document outline (ISO 32000-1, 12.3.3).
+
+    The items of a level are a linked list over /Next and the children of an item begin at its
+    /First, so the walk is a loop with a stack: a recursion would end at the first long
+    chapter list. Nothing else of an item is followed. /Dest, /A and /SE lead out of the
+    outline, into the pages and the structure tree, and what stands there is no bookmark. Every
+    item is visited once, so a ring ends the walk, and there is no count that cuts it off.
+    """
+    titles: list[str] = []
+    seen: set[int] = set()
+    waiting = [outlines]
+    while waiting:
+        item = waiting.pop()
+        if item is None or id(item) in seen:
+            continue
+        seen.add(id(item))
+        title = _get(item, "/Title")
+        if isinstance(title, (str, bytes)):
+            titles.append(title if isinstance(title, str) else title.decode("latin-1"))
+        waiting += [_get(item, "/Next"), _get(item, "/First")]
+    return titles
+
+
 def structure_texts(blob: bytes) -> dict[str, list[str]]:
-    """What the four targets of the structure channel read, by target name."""
+    """What the five targets of the structure channel read, by target name."""
     from pypdf import PdfReader
 
     out: dict[str, list[str]] = {"struct_alt": [], "struct_text": [], "page_labels": [], "names_dests": []}
+    out["outlines"] = []
     try:
         reader = PdfReader(BytesIO(blob))
         if reader.is_encrypted:
@@ -681,6 +706,7 @@ def structure_texts(blob: bytes) -> dict[str, list[str]]:
         out["names_dests"] = [str(name) for name in reader.named_destinations]
     except Exception:  # the name tree of a prepared file may be anything
         out["names_dests"] = []
+    out["outlines"] = outline_titles(_get(root, "/Outlines"))
     return out
 
 
@@ -693,7 +719,13 @@ def _get(root: Any, key: str) -> Any:
 
 
 def pdf_structure(spec: Mapping[str, Any], blob: bytes, markers: Mapping[str, str]) -> Finding:
-    """pypdf: the structure tree and its alternative texts, page labels, the name tree.
+    """pypdf: the structure tree and its alternative texts, page labels, the name tree, the outline.
+
+    The outline is a target of its own and no part of struct_text: the catalog names the two
+    under different keys (ISO 32000-1, Table 28), a file may carry either without the other,
+    and 12.3.3 calls the outline a table of contents that displays the structure of the
+    document. Word writes a heading there and nowhere in its structure tree (Z01, measured
+    22.12.2026), so a hit says which of the two carried it.
 
     The target page_labels carries two readings, the declared prefixes of the
     number tree first and the computed form of pypdf behind them, so a hit in

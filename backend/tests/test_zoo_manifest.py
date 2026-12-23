@@ -141,7 +141,7 @@ CHANNELS = {
     "pdf_revisions": ({"revision"}, set()),
     "embedded_image_ocr": ({"dpi"}, {"members"}),
 }
-STRUCTURE_TARGETS = frozenset({"struct_alt", "struct_text", "page_labels", "names_dests"})
+STRUCTURE_TARGETS = frozenset({"struct_alt", "struct_text", "page_labels", "names_dests", "outlines"})
 # How phase 5 puts a marker back in (pattern 8 of the research): always a foreign step.
 MUTATIONS = {
     "zip_member_replace": {"members"},

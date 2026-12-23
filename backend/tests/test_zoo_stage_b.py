@@ -85,7 +85,6 @@ HELD_BACK_PINS: dict[str, tuple[str, int]] = {
     # proved only when every channel finds every slot it names. The reason stands in
     # ci/zoo/open_findings.json and is measured on every run in tests/test_zoo_class_proof.py.
     "pdf_named_dests.pdf": ("ec71583aea938109983f9400dc6b1fc41ed7b54879426d35afd35116d8640fe4", 18166),
-    "pdf_structtree.pdf": ("f21ba0be873aeb7bb65f5591463e3b0c2aec72ebcf864178a0c7cfa444588a3d", 34058),
 }
 # What the recipe section of a held back class has to carry: where its limit lies and which plan
 # writes the entry once that limit falls. Two tests hold these words, so neither can go quietly.
@@ -101,7 +100,7 @@ COUNTER_PINS = {"acrobat_sanitized.pdf": "backend/tests/test_zoo_acrobat.py"}
 # the engine question below has no answer for it, and its own question is asked where the
 # channels are (tests/test_zoo_class_proof.py). The names are a constant, because pytest reads
 # a parametrisation at import, and a test below holds them against the list.
-OPEN_FINDING_PINS = ("pdf_named_dests.pdf", "pdf_structtree.pdf")
+OPEN_FINDING_PINS = ("pdf_named_dests.pdf",)
 FINDINGS = ZOO / "open_findings.json"
 # What is held back by the engine of the environment, and by nothing else.
 ENGINE_HELD = sorted(set(HELD_BACK_PINS) - set(COUNTER_PINS) - set(OPEN_FINDING_PINS))

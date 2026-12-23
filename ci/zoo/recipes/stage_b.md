@@ -272,28 +272,32 @@ als Nothing. Kein Handgriff in der Oberflaeche und kein nachgebautes XML.
   `AlternativeText` traegt den Marker `alt_text`; Export als PDF mit
   `CreateBookmarks = wdExportCreateHeadingBookmarks` und `DocStructureTags = true`.
 - **Nachweis:** `pdf_structure` findet `alt_text` unter `struct_alt` (Word schreibt
-  Titel und Beschreibung des Bildes zusammen in `/Alt`); `pdf_raw_stream` findet
-  `heading` im Rohbestand, weil Word die Ueberschrift als `/Title` des Lesezeichens
+  Titel und Beschreibung des Bildes zusammen in `/Alt`) und `heading` unter `outlines`;
+  `pdf_raw_stream` findet `heading` im Rohbestand, weil Word die Ueberschrift als `/Title` des Lesezeichens
   schreibt.
 - **Grenze, gemessen:** der Fliesstext einer Word-PDF ist **nicht** im Klartext
   auffindbar. Word bettet Teilschriften mit eigener Kodierung ein, der Inhaltsstrom
   traegt Glyphennummern (`<0001000200020003>` statt Buchstaben). Ohne die
-  Ueberschriften-Lesezeichen bleibt der Marker `heading` in beiden Kanaelen dieser
-  Klasse unauffindbar (erster Lauf mit `CreateBookmarks = 0`: `missing ['heading']`).
+  Ueberschriften-Lesezeichen war der Marker `heading` in beiden Kanaelen dieser
+  Klasse unauffindbar (erster Lauf mit `CreateBookmarks = 0`: `missing ['heading']`; damals
+  las noch kein Kanal Glyphennummern).
   `/ActualText`, `/T` und `/E` schreibt dieser Build fuer Ueberschriften nicht.
 - **Ursache in der Wirklichkeit:** Alternativtexte und die Lesezeichenstruktur einer
   getaggten PDF ueberleben jede Schwaerzung, die nur den sichtbaren Text anfasst.
-- **Offener Befund seit dem 22.12.2026.** Seit diesem Tag gilt eine Klasse erst als
-  bewiesen, wenn **jeder** ihrer Kanaele jeden Slot findet, den er nennt (Owner-Freigabe).
-  Der Kanal `pdf_structure` findet `alt_text`, aber `heading` in dieser Datei nie: die
-  Ueberschrift steht als `/Title` des Lesezeichens und als Glyphennummern im Seiteninhalt,
-  und der Strukturbaum traegt fuer sie weder `/ActualText` noch `/T` noch `/E`. Die Klasse
-  ist deshalb offen: sie traegt keinen Eintrag mehr in `manifest.stage_b.json`, die Datei
-  bleibt eingefroren und in `HELD_BACK_PINS` gepinnt, und der Grund steht in
-  `ci/zoo/open_findings.json` und wird bei jedem Lauf an der Datei nachgemessen
-  (`backend/tests/test_zoo_class_proof.py`). Der Eintrag kommt zurueck, wenn der Owner ueber
-  den Tabelleneintrag entschieden hat; die Liste nennt den Vorschlag (`heading` nur noch
-  beim Rohstromkanal, oder ein Strukturziel `outlines`). Geaendert ist an der Tabelle nichts.
+- **Befund vom 22.12.2026, geschlossen am 23.12.2026.** Seit dem 22.12.2026 gilt eine Klasse
+  erst als bewiesen, wenn **jeder** ihrer Kanaele jeden Slot findet, den er nennt
+  (Owner-Freigabe). `pdf_structure` fand `alt_text`, aber `heading` nie: der Kanal kannte nur
+  den Strukturbaum, und Word legt die Ueberschrift nicht dort ab. Gestaerkt wurde der Kanal,
+  nicht die Tabelle geschwaecht: er liest jetzt auch die Titel der Lesezeichen, als eigenes
+  Ziel `outlines`. Eigenes Ziel und kein Teil von `struct_text`, weil es zwei verschiedene
+  Baeume sind: ISO 32000-1 fuehrt `/Outlines` und `/StructTreeRoot` in Tabelle 28 als zwei
+  Eintraege des Katalogs, 12.3.3 nennt die Lesezeichen ein sichtbares Inhaltsverzeichnis,
+  das die Struktur des Dokuments zeigt, mit `/Title` als Pflichtfeld (Tabelle 153), und
+  `/T`, `/ActualText` und `/E` eines Strukturelements sind freiwillig (Tabelle 323). Ein
+  Treffer nennt damit, welcher der beiden Baeume den Wert trug. Der Rohkanal liest die
+  Ueberschrift seit demselben Tag zusaetzlich aus dem Seiteninhalt, ueber die
+  ToUnicode-Zuordnung (`ci/zoo/glyphs.py`). Die Datei ist unveraendert, der Eintrag steht
+  wieder in `manifest.stage_b.json`.
 
 ## Z03 `pdf_page_labels`: Seitenlabels
 
