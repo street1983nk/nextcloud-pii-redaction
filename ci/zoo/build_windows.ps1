@@ -187,7 +187,7 @@ function pdf_structtree {
 }
 
 function pdf_named_dests {
-    <#  Z04: a Word bookmark whose name carries the canary, plus a cross reference. #>
+    <#  Z04 as Word writes it, for the measurement only: the class file comes from build_acrobat_dests.ps1. #>
     param($Word, [string] $Out)
     $marker = Read-Markers 'pdf_named_dests'
     $doc = $Word.Documents.Add()
@@ -197,7 +197,8 @@ function pdf_named_dests {
         $doc.Content.InsertAfter('a cross reference stands here')
         [void] $doc.Bookmarks.Add($marker.dest_name, $doc.Paragraphs.Item(1).Range)
         [void] $doc.Hyperlinks.Add($doc.Paragraphs.Item(2).Range, '', $marker.dest_name, 'jump to the target')
-        $file = 'pdf_named_dests.pdf'
+        # Another name on purpose, or a full run would overwrite the frozen file of Acrobat.
+        $file = 'pdf_named_dests.word.pdf'
         Export-Pdf -Document $doc -Path (Join-Path $Out $file) -Bookmarks $wdExportCreateWordBookmarks
     }
     finally { $doc.Close($wdDoNotSaveChanges) }
@@ -208,7 +209,8 @@ function pdf_named_dests {
             'Documents.Add',
             'Bookmarks.Add with the canary as the bookmark name',
             'Hyperlinks.Add as a cross reference to that bookmark',
-            'ExportAsFixedFormat(CreateBookmarks=wdExportCreateWordBookmarks, DocStructureTags)'
+            'ExportAsFixedFormat(CreateBookmarks=wdExportCreateWordBookmarks, DocStructureTags)',
+            'limit: the export writes bookmarks with a direct target and no name tree at all'
         )
     }
 }

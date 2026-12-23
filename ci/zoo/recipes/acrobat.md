@@ -1,9 +1,9 @@
-# Rezepte der Acrobat-Runde: die zwei Klassen, die Acrobat schreibt
+# Rezepte der Acrobat-Runde: die Klassen, die Acrobat schreibt
 
 Erzeuger: Adobe Acrobat von Hand auf dem Windows-Rechner (Plan 04-15, Owner-Aufgabe
 nach D-04-02 vom 17.12.2026). Es gibt hier **kein** Skript: Acrobat hat keine
-Kommandozeile fuer diese Handgriffe, also ist jeder Schritt unten einzeln
-aufgeschrieben und wird einzeln abgehakt. Die Marker stehen ausschliesslich in
+Kommandozeile fuer diese Handgriffe, also ist jeder Schritt unten einzeln aufgeschrieben
+und wird einzeln abgehakt (Ausnahme: Z04, siehe unten). Die Marker stehen ausschliesslich in
 `ci/zoo/classes.json`; weder dieses Rezept noch ein Test nennt einen Kanarienwert
 (T-04-04).
 
@@ -26,6 +26,10 @@ Klasse mit dem Werkzeug entsteht, das Behoerden tatsaechlich einsetzen."):
 | P2 | `pdf_incremental` | eingefroren am 22.12.2026, nach einem Tag offen | Positivkontrolle inkrementelles Speichern: der alte Stand steht gepackt in der ersten Revision |
 
 Ihre Abschnitte stehen hinter Z20, ihre Befunde hinter den drei Befunden der ersten Runde.
+
+Seit dem 23.12.2026 steht hier auch Z04 `pdf_named_dests` aus Plan 04-11, weil Word keinen
+Namensbaum schreibt und Acrobat schon. Diese eine Datei entsteht nicht von Hand, sondern mit
+`ci/zoo/build_acrobat_dests.ps1`; ihr Abschnitt steht hinter P2.
 
 ## Stand: beide Handrunden sind am 22.12.2026 gelaufen
 
@@ -66,7 +70,7 @@ abgelaufen ist; sie waere dann offen und ginge als Befund in das Register von Pl
 (T-04-41). Eine falsche Herkunftsangabe waere schlimmer als eine fehlende Datei: sie
 wuerde eine Eigenschaft belegen, die niemand mehr nachpruefen kann.
 
-`ci/zoo/manifest.acrobat.json` traegt seit dem 22.12.2026 alle vier Eintraege, und
+`ci/zoo/manifest.acrobat.json` traegt seit dem 22.12.2026 alle vier Eintraege der Handrunden, und
 `backend/tests/test_zoo_acrobat.py` ueberspringt keinen Fall mehr. Der Test ist so gebaut
 geblieben, wie er fuer die offene Runde geschrieben wurde: fehlt ein Eintrag wieder,
 ueberspringt jeder Fall dieser Klasse mit einem sichtbaren Grund (`pytest -rs`) und besteht
@@ -537,6 +541,46 @@ und das unterscheidet sie von Z20. Gezaehlt wird die Revision weiter byteweise a
 der falschen Stelle geschnitten, und der Kanal verweigert dann, weil der Strom nicht endet.
 `ci/zoo/check_manifest.py --strict` nennt die Klasse seit dem 22.12.2026 nicht mehr als offen.
 
+## Z04 `pdf_named_dests`: der Anker einer Webseite wird ein Schluessel im Namensbaum
+
+- **Werkzeug:** Adobe Acrobat 26.003.22210, Umwandlung einer HTML-Datei in PDF, gesteuert ueber
+  die eigene OLE-Schnittstelle (`AcroExch.AVDoc.Open` auf die HTML-Datei, `PDDoc.Save` mit
+  `PDSaveFull`). Der Erzeuger im Dokument heisst `Acrobat Web Capture 15.0`.
+- **Schritt:** `powershell -NoProfile -ExecutionPolicy Bypass -File ci/zoo/build_acrobat_dests.ps1
+  -Out <Ordner>`. Acrobat darf dabei nicht schon laufen. Gebaut am 23.12.2026, 70781 Byte.
+- **Was das Skript schreibt:** eine Seite mit einer Ueberschrift, deren `id` der Marker ist. Es
+  zeigt absichtlich kein Verweis darauf: mit Verweis steht der Name dreimal in der Datei, im
+  Baum, im Sprungziel des Verweises und in dessen Adresse (gemessen), ohne genau einmal.
+- **Wer einen Namensbaum schreibt, am 23.12.2026 an erzeugten Dateien gemessen:**
+
+| Werkzeug | Wo das benannte Ziel steht |
+|---|---|
+| Microsoft Word 16.0 | nirgends, nur Lesezeichen mit direktem Ziel |
+| LibreOffice 26.2.4.2 (`ExportBookmarksToPDFDestination`) | `/Dests` im Katalog, die Form von PDF 1.1 |
+| Chromium (Skia m159) | `/Dests` im Katalog |
+| reportlab 4.5.1 | `/Dests` im Katalog |
+| Adobe Acrobat, Umwandlung einer Webseite | **`/Names` mit `/Dests`, der Namensbaum von PDF 1.2** |
+
+  ISO 32000-1, 12.3.2.3, beschreibt beide Formen; Tabelle 31 nennt den Namensbaum unter
+  `/Names`, Tabelle 28 das alte Verzeichnis unter `/Dests`.
+- **Nachweis:** `pdf_structure` findet `dest_name` unter `names_dests`, `pdf_raw_stream` findet
+  ihn roh. Der Schluessel ist kein reiner Text: Acrobat stellt dem Ankernamen 16 Byte voran, die
+  `/ID` des Seitensatzes, zu dem er gehoert. Beide Kanaele suchen den Wert darin und nicht den
+  ganzen Schluessel. Gegenprobe mit dem zweiten Leser: pdfminer.six schlaegt den Schluessel im
+  Baum nach und landet auf der Seite. Nimmt man den Baum aus dem Katalog, schweigt
+  `pdf_structure`, und der Rohkanal findet den Wert weiter.
+- **Grenze, gemessen:** Acrobat schreibt den vollen Pfad der Quelle in die Fusszeile, in den
+  zweiten Namensbaum `/URLS` und bei einem Verweis in dessen Adresse. Das Skript baut deshalb
+  in `C:\Users\Public\Documents\zoo-z04` und loescht den Ordner danach; ein Test haelt fest,
+  dass die Datei keinen anderen Pfad und keine Person nennt.
+- **Verworfene Wege:** Distiller fragt vor dem ersten Lauf nach der Vertrauenswuerdigkeit der
+  Quelle, und diese Frage beantwortet kein Skript; die PDFMaker-Schnittstelle in Word brach
+  dreimal mit einem Absturz von Word ab.
+- **Ursache in der Wirklichkeit:** Textmarken und Anker heissen in Fachverfahren oft nach
+  Aktenzeichen oder Personen, und der Name ueberlebt jede Schwaerzung, die nur Seiten ansieht.
+
+---
+
 ## Was die freien Werkzeuge messbar anders machen
 
 Dieser Abschnitt trennt zwei Dinge streng: was am 22.12.2026 **gemessen** ist, und was
@@ -675,8 +719,10 @@ fand. Zwei Dinge folgten daraus, und keines ist eine Eigenschaft von Acrobat:
 Das Audit dazu, am 22.12.2026: von 20 Kanaelen der Klassendateien im Baum waren 4 stumm.
 Einer war dieser, einer ist die Bild-OCR von Z07 ohne Leseengine auf diesem Rechner, und zwei
 sind Kanaele, die ihren Slot in einer Word-Datei nie finden koennen (Z01 und Z04). Dazu
-kommen drei der Stufe A (Z02, Z06, P1). Die fuenf letzten stehen als benannte offene Befunde
-in `ci/zoo/open_findings.json`; die Rezepte `stage_b.md` und `stage_a.md` nennen je den Grund.
+kommen drei der Stufe A (Z02, Z06, P1). Die fuenf letzten standen einen Tag als benannte offene
+Befunde in `ci/zoo/open_findings.json` und sind seit dem 23.12.2026 geschlossen, ohne dass die
+Tabelle etwas verloren haette: der Rohkanal liest Glyphennummern, der Strukturkanal liest
+Lesezeichen, und Z04 kommt aus Acrobat. Die Rezepte nennen je den Grund.
 
 ## Was nach der Runde zu tun ist
 

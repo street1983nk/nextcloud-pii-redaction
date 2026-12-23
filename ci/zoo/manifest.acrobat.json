@@ -37,7 +37,11 @@
   "pdf_revisions:first in stream 3 of the first revision, pdf_raw_stream in stream 3. No channel of",
   "the class table was changed for it. The file also carries the value of the slot sign_cn of",
   "pdf_signature, in /Name and in the certificate, because the same digital id signed it; that is",
-  "named here and held by a test, not hidden."
+  "named here and held by a test, not hidden.",
+  "Since 23.12.2026 the fragment also carries pdf_named_dests (Z04) of plan 04-11. Word was to build it",
+  "and writes no name tree at all; the page to PDF conversion of the same Acrobat writes every anchor of",
+  "the page into /Names /Dests. This file is built by a script, ci/zoo/build_acrobat_dests.ps1, and not by",
+  "hand. The value stands in it once, as the key of that tree, and both channels of the class find it there."
  ],
  "entries": [
   {
@@ -181,6 +185,43 @@
    "licence": "written for this repository, AGPL-3.0-or-later like the repository",
    "personal_data": "none (no real person, invented text only; the annotation author is the neutral Sachbearbeitung Fachbereich 3, the name of the signer is a canary value of the class pdf_signature, and the certificate carries the address fachbereich3@musterbehoerde.invalid)",
    "normalise": false
+  },
+  {
+   "key": "pdf_named_dests",
+   "file": "files/pdf_named_dests.pdf",
+   "sha256": "b646eeda54e2fadad3756d35a4e12536915002cfab65fc532f3708ef792a9816",
+   "bytes": 70781,
+   "markers": {
+    "dest_name": "PIIKANARIE7Q4XZ9ZDESTNM"
+   },
+   "proof": [
+    {
+     "kind": "pdf_structure",
+     "targets": [
+      "names_dests"
+     ],
+     "slots": [
+      "dest_name"
+     ]
+    },
+    {
+     "kind": "pdf_raw_stream",
+     "slots": [
+      "dest_name"
+     ]
+    }
+   ],
+   "origin": {
+    "stage": "B",
+    "tool": "Adobe Acrobat",
+    "version": "26.003.22210",
+    "os": "Microsoft Windows 11 Pro 10.0.26200",
+    "built": "2026-12-23",
+    "recipe": "recipes/acrobat.md"
+   },
+   "licence": "written for this repository, AGPL-3.0-or-later like the repository",
+   "personal_data": "none (no real person, invented text only)",
+   "normalise": true
   }
  ]
 }

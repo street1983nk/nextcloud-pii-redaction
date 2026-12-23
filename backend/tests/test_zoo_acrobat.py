@@ -657,8 +657,7 @@ def test_a_revision_count_of_two_is_no_proof_of_a_stale_revision() -> None:
     """Measured 22.12.2026: the plain PDF export of Word already carries two %%EOF.
 
     stage_b_neutral.pdf (27425 bytes) has %%EOF at 27239 and at 27420, two startxref,
-    one /Prev and one /XRefStm, and the same holds for pdf_structtree.pdf and
-    pdf_named_dests.pdf. Word writes a hybrid cross reference table, so a count of two
+    one /Prev and one /XRefStm, and the same holds for pdf_structtree.pdf. Word writes a hybrid cross reference table, so a count of two
     is the normal state of a one-save file and not a finding. The proof of Z20 is the
     value in the FIRST revision, and the channel judges it that way: here it runs on
     the neutral file, refuses nothing, and finds nothing.

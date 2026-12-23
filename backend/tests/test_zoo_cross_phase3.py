@@ -51,7 +51,8 @@ ZOO_ENV = "PII_ZOO"
 # Zoo key -> zoo slot -> case class of phase 3. Only classes that really stand in both
 # namespaces; a slot without a counterpart in phase 3 is left out instead of invented.
 PAIRS: dict[str, dict[str, str]] = {
-    "pdf_named_dests": {"dest_name": "pdf_outlines"},
+    # The title of a bookmark: Word puts a heading there (Z01), and phase 3 wrote one by hand.
+    "pdf_structtree": {"heading": "pdf_outlines"},
     "pdf_actualtext": {"actual_text": "pdf_actualtext"},
     "pdf_incremental": {"old_revision": "pdf_older_revision"},
     "docx_textbox_fallback": {"choice": "docx_textbox_choice", "fallback": "docx_textbox_fallback"},
@@ -61,7 +62,7 @@ PAIRS: dict[str, dict[str, str]] = {
     "docx_properties": {"core_creator": "docx_core_creator"},
 }
 # What phase 3 has no fixture for at all; named here so nobody looks for one.
-WITHOUT_COUNTERPART = ("pdf_structtree", "pdf_page_labels", "docx_cropped_image", "docx_smartart", "docx_chart_cache")
+WITHOUT_COUNTERPART = ("pdf_named_dests", "pdf_page_labels", "docx_cropped_image", "docx_smartart", "docx_chart_cache")
 
 
 class CrossFinding(UserWarning):
@@ -157,7 +158,7 @@ def test_both_halves_of_a_double_class_answer_the_same_channel(
 
 def test_a_real_difference_is_really_reported_as_a_finding(phase3: dict[str, Path]) -> None:
     """Positive control of the finding: a pair that must differ does raise the warning."""
-    key, slot = "pdf_named_dests", "dest_name"
+    key, slot = "pdf_structtree", "heading"
     files = delivered()
     if key not in files:
         pytest.skip(f"{key}: plan {classes()[key]['plan']} has not delivered the zoo half yet")

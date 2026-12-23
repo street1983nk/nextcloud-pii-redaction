@@ -80,11 +80,6 @@ HELD_BACK_PINS: dict[str, tuple[str, int]] = {
     # corpus gate needs this pin to excuse it. What it proves stands in
     # tests/test_zoo_acrobat.py: no channel of Z19 finds the value in it any more.
     "acrobat_sanitized.pdf": ("164aa9e761cc67610f1816d951f4ff32b7a400701c3d5e7f213594f72b7f71ad", 4221),
-    # Frozen, proved by one of its two channels, and without an entry since 22.12.2026: the
-    # other channel cannot find a slot the class table promises it, and a class counts as
-    # proved only when every channel finds every slot it names. The reason stands in
-    # ci/zoo/open_findings.json and is measured on every run in tests/test_zoo_class_proof.py.
-    "pdf_named_dests.pdf": ("ec71583aea938109983f9400dc6b1fc41ed7b54879426d35afd35116d8640fe4", 18166),
 }
 # What the recipe section of a held back class has to carry: where its limit lies and which plan
 # writes the entry once that limit falls. Two tests hold these words, so neither can go quietly.
@@ -100,7 +95,8 @@ COUNTER_PINS = {"acrobat_sanitized.pdf": "backend/tests/test_zoo_acrobat.py"}
 # the engine question below has no answer for it, and its own question is asked where the
 # channels are (tests/test_zoo_class_proof.py). The names are a constant, because pytest reads
 # a parametrisation at import, and a test below holds them against the list.
-OPEN_FINDING_PINS = ("pdf_named_dests.pdf",)
+# Empty since 23.12.2026: Z01 has its entry again, and the file of Z04 comes from Acrobat now.
+OPEN_FINDING_PINS: tuple[str, ...] = ()
 FINDINGS = ZOO / "open_findings.json"
 # What is held back by the engine of the environment, and by nothing else.
 ENGINE_HELD = sorted(set(HELD_BACK_PINS) - set(COUNTER_PINS) - set(OPEN_FINDING_PINS))
@@ -136,7 +132,8 @@ MAX_TOTAL_BYTES = 2 * 1024 * 1024
 # was 624 kB of the 2 MB then (owner approval 22.12.2026). Since the signed file of Z05
 # came in on the same day (plan 04-13, 82607 bytes, under the limit and no exception) the
 # folder carried 706533 bytes, and with the file of P2 (122661 bytes, no exception either) it
-# carries 829194 bytes, 829 kB of the 2 MB.
+# carried 829194 bytes. With the file of Z04 from Acrobat in place of the one from Word (70781
+# bytes for 18166) it carries 881809 bytes, 881 kB of the 2 MB.
 OVER_BUDGET = {"files/pdf_acrobat_incremental.pdf": 400 * 1024}
 
 

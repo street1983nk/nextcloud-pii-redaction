@@ -10,19 +10,8 @@
   "the tree, ci/zoo/build_ci.py right behind the build of stage A and the container case of",
   "tests/test_container_zoo_build.py for the files of that run. A finding whose reason no longer holds",
   "turns those red, and so does a class with an entry and a finding at once.",
-  "channel is the label of ci/zoo/proof.py: the kind, plus :revision or @dpi where an entry has them."
+  "channel is the label of ci/zoo/proof.py: the kind, plus :revision or @dpi where an entry has them.",
+  "The list is empty since 23.12.2026: all five findings were closed by a stronger channel or a truer file, and no slot, no channel and no target was taken out of the table for it."
  ],
- "entries": [
-  {
-   "key": "pdf_named_dests",
-   "channel": "pdf_structure",
-   "slots": [
-    "dest_name"
-   ],
-   "measured": "2026-12-22",
-   "measured_on": "Microsoft Word 16.0 on Windows, the frozen file of plan 04-11",
-   "reason": "Word writes no name tree: the catalogue of the file carries /Outlines with direct /Dest arrays and neither /Names nor /Dests, and pypdf reads zero named destinations. The value stands as the /Title of an outline item only, so the target names_dests of pdf_structure cannot reach it. pdf_raw_stream finds it in the outline title.",
-   "proposal": "classes.json, pdf_named_dests, proof[0] (pdf_structure): a new structure target 'outlines' that reads /Outlines /Title through pypdf, targets [names_dests] becomes [outlines]. Alternative: drop proof[0] and keep pdf_raw_stream alone, or build the class with a tool that writes a real name tree."
-  }
- ]
+ "entries": []
 }

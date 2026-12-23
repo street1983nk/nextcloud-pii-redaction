@@ -7,8 +7,9 @@
     "origin.version is the ProductVersion of WINWORD.EXE, origin.recipe names the recipe with",
     "the COM steps, the measured limits and the reason why a class is missing here.",
     "A class that stands in ci/zoo/open_findings.json has no entry here although its file is frozen:",
-    "one channel of it cannot find a slot the class table promises, the reason is measured on",
-    "every run, and the entry comes back once the owner has decided about the table."
+    "one channel of it cannot find a slot the class table promises, and the reason is measured on every run.",
+    "pdf_named_dests is no file of Word any more: Word writes no name tree, so its entry stands in",
+    "manifest.acrobat.json since 23.12.2026."
   ],
   "entries": [
     {

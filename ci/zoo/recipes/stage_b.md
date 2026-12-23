@@ -318,31 +318,27 @@ als Nothing. Kein Handgriff in der Oberflaeche und kein nachgebautes XML.
   waere ein Scheinnachweis und ist unterlassen. Geeignete Werkzeuge waeren Adobe
   Acrobat (Plan 04-15) oder qpdf (Stufe A).
 
-## Z04 `pdf_named_dests`: benannte Ziele
+## Z04 `pdf_named_dests`: benannte Ziele, seit dem 23.12.2026 nicht mehr aus Word
 
-- **Werkzeug:** Word, Textmarke und Querverweis, Export mit
-  `CreateBookmarks = wdExportCreateWordBookmarks`.
-- **Schritte:** `Bookmarks.Add` mit dem Marker als Textmarkenname,
-  `Hyperlinks.Add` als Querverweis darauf, Export als getaggte PDF.
-- **Nachweis:** `pdf_raw_stream` findet `dest_name` im Klartext, als
-  `17 0 obj <</Title(...)/Parent 16 0 R/Dest[ 3 0 R/XYZ ...]>>`.
-- **Grenze, gemessen:** Word schreibt **keinen Namensbaum**. Es entsteht `/Outlines`
-  mit direkten Zielen, nicht `/Names` mit `/Dests`. Der Kanal `pdf_structure` mit
-  dem Ziel `names_dests` findet deshalb nichts (pypdf `named_destinations` ist leer),
-  und der Nachweis laeuft ueber den zweiten Kanal der Klasse. Das ist ein Befund fuer
-  Phase 5: wer benannte Ziele nur im Namensbaum sucht, uebersieht die Word-Variante
-  vollstaendig.
-- **Ursache in der Wirklichkeit:** Textmarkennamen tragen in Behoerdenvorlagen oft
-  Aktenzeichen oder Namen, und sie landen unveraendert in der PDF.
-- **Offener Befund seit dem 22.12.2026.** Seit diesem Tag gilt eine Klasse erst als
-  bewiesen, wenn **jeder** ihrer Kanaele jeden Slot findet, den er nennt (Owner-Freigabe).
-  Der Kanal `pdf_structure` findet `dest_name` in dieser Datei nie, aus dem oben
-  gemessenen Grund. Die Klasse ist deshalb offen: sie traegt keinen Eintrag mehr in
-  `manifest.stage_b.json`, die Datei bleibt eingefroren und in `HELD_BACK_PINS` gepinnt,
-  und der Grund steht in `ci/zoo/open_findings.json` und wird bei jedem Lauf an der Datei
-  nachgemessen (`backend/tests/test_zoo_class_proof.py`). Der Eintrag kommt zurueck, wenn
-  der Owner ueber den Tabelleneintrag entschieden hat; die Liste nennt den Vorschlag (ein
-  Strukturziel `outlines` statt `names_dests`). Geaendert ist an der Tabelle nichts.
+- **Gebaut war:** Word, `Bookmarks.Add` mit dem Marker als Textmarkenname, `Hyperlinks.Add` als
+  Querverweis darauf, Export mit `CreateBookmarks = wdExportCreateWordBookmarks`.
+- **Grenze, gemessen:** Word schreibt **keinen Namensbaum**. Es entsteht `/Outlines` mit
+  direkten Zielen (`<</Title(...)/Parent 16 0 R/Dest[ 3 0 R/XYZ ...]>>`), weder `/Names` noch
+  `/Dests`. pypdf nennt fuer die Datei kein benanntes Ziel, der Kanal `pdf_structure` mit dem
+  Ziel `names_dests` konnte also nie etwas finden, und die Datei belegte die Klasse nicht,
+  deren Namen sie trug. Der Textmarkenname als Titel eines Lesezeichens ist das Leck von Z01,
+  und dort liest ihn der Kanal jetzt (Ziel `outlines`).
+- **Befund vom 22.12.2026, geschlossen am 23.12.2026.** Die Klasse kommt jetzt aus Adobe
+  Acrobat, das nachweislich einen Namensbaum schreibt: Rezept und Messung in `acrobat.md`,
+  Abschnitt Z04, Eintrag in `manifest.acrobat.json`. An Kanaelen, Zielen und Fundorten der
+  Tabelle ist nichts geaendert, nur am Werkzeug. Die Word-Datei (18166 Byte, sha256
+  `ec71583aea938109983f9400dc6b1fc41ed7b54879426d35afd35116d8640fe4`) steht noch in der
+  Versionsgeschichte.
+- **Der Erzeuger** `build_windows.ps1` kann die Word-Fassung fuer eine Messung weiter bauen
+  und schreibt sie unter `pdf_named_dests.word.pdf`, damit ein voller Lauf die eingefrorene
+  Datei nicht ueberschreibt.
+- **Fuer Phase 5:** wer benannte Ziele nur im Namensbaum sucht, uebersieht die Lesezeichen
+  von Word und das Verzeichnis `/Dests` von LibreOffice und Chromium.
 
 ## Z07 `docx_cropped_image`: beschnittenes Bild
 

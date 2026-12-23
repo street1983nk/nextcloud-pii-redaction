@@ -141,7 +141,7 @@
    "title_de": "Benannte Ziele: Textmarkenname traegt die Kanarie",
    "format": "pdf",
    "stage": "B",
-   "tool": "Microsoft Word",
+   "tool": "Adobe Acrobat",
    "proof": [
     {
      "kind": "pdf_structure",
@@ -172,7 +172,8 @@
      "dest_name"
     ]
    },
-   "counterpart": "neutral_pdf"
+   "counterpart": "neutral_pdf",
+   "note_de": "Am 22.12.2026 gemessen: Word schreibt keinen Namensbaum, sondern Lesezeichen mit direktem Ziel. Am 23.12.2026 gemessen: LibreOffice 26.2.4.2, Chromium (Skia) und reportlab legen benannte Ziele im Verzeichnis /Dests des Katalogs ab (PDF 1.1), Adobe Acrobat schreibt beim Umwandeln einer Webseite jeden Anker in den Namensbaum /Names /Dests (PDF 1.2, ISO 32000-1, 12.3.2.3). Entscheid vom 23.12.2026: die Datei kommt aus Acrobat, Kanäle und Fundort des Eintrags sind unverändert."
   },
   {
    "key": "pdf_signature",
