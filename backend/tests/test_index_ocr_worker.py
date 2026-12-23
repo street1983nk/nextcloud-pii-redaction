@@ -339,3 +339,142 @@ def test_a_page_too_large_even_at_the_lowest_dpi_is_reported_unread(
     assert answer["verdict"] == "failed"
     assert "image_text_unread" in _types(answer)
     assert calls == []
+
+
+# -- a language the engine cannot load (quick 261223-ocl) --------------------------------------------------
+#
+# MuPDF's built in Tesseract reads on with what is left when one language of "deu+eng+fra"
+# does not load: get_textpage_ocr returns a text page, and nothing in it says that a
+# language is gone. Measured on 23.12.2026 with PyMuPDF 2.1 on language data of its own
+# folder: without deu the words came back without their umlauts and the call ended like any
+# other; only without ANY language it raised "Tesseract language initialisation failed".
+# An empty and a truncated language file behave like a missing one. The same loop as in the
+# tool: src/ccmain/tessedit.cpp of Tesseract 5.5.0, init_tesseract.
+
+LANGUAGES = ("deu", "eng", "fra")
+
+
+def _engine(
+    monkeypatch: pytest.MonkeyPatch,
+    folder: Path,
+    *,
+    listed: tuple[str, ...] = LANGUAGES,
+    loadable: tuple[str, ...] = LANGUAGES,
+) -> list[dict[str, Any]]:
+    """MuPDF's engine on the call boundary, as measured: it reads while one language loads, and raises when none does.
+
+    A language loads when its file lies in the folder and is not empty. The reading itself is
+    the plain text page, so no Tesseract is needed here; what is held is the rule, on every
+    call the worker makes.
+    """
+    folder.mkdir(parents=True, exist_ok=True)
+    for language in listed:
+        (folder / f"{language}.traineddata").write_bytes(b"model" if language in loadable else b"")
+    calls: list[dict[str, Any]] = []
+
+    def get_textpage_ocr(self: Any, **kwargs: Any) -> Any:
+        calls.append(kwargs)
+        asked = str(kwargs.get("language", "eng")).split("+")
+        files = [Path(str(kwargs.get("tessdata"))) / f"{language}.traineddata" for language in asked]
+        if not [path for path in files if path.is_file() and path.stat().st_size > 0]:
+            msg = "code=3: Tesseract language initialisation failed"
+            raise RuntimeError(msg)
+        return self.get_textpage()
+
+    monkeypatch.setattr(pymupdf.Page, "get_textpage_ocr", get_textpage_ocr)
+    monkeypatch.setattr(worker, "TESSDATA", str(folder))
+    return calls
+
+
+# (the files in the folder, the ones that load, the language that is gone)
+HALVES = [
+    pytest.param(("eng", "fra"), ("eng", "fra"), id="deu-absent"),
+    pytest.param(("deu", "fra"), ("deu", "fra"), id="eng-absent"),
+    pytest.param(("deu", "eng"), ("deu", "eng"), id="fra-absent"),
+    pytest.param(LANGUAGES, ("eng", "fra"), id="deu-empty"),
+    pytest.param(LANGUAGES, ("deu", "fra"), id="eng-empty"),
+    pytest.param(LANGUAGES, ("deu", "eng"), id="fra-empty"),
+]
+
+
+def test_the_forged_engine_reads_with_one_language_and_raises_with_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The model is the measurement: a text page while one language loads, an error only when none does."""
+    folder = tmp_path / "tessdata"
+    _engine(monkeypatch, folder, listed=LANGUAGES, loadable=("eng",))
+    with pymupdf.open() as document:
+        page = document.new_page()
+        half = page.get_textpage_ocr(language="deu+eng+fra", tessdata=str(folder))
+        alone = page.get_textpage_ocr(language="eng", tessdata=str(folder))
+        with pytest.raises(RuntimeError, match="language initialisation failed"):
+            page.get_textpage_ocr(language="deu", tessdata=str(folder))
+        with pytest.raises(RuntimeError, match="language initialisation failed"):
+            page.get_textpage_ocr(language="deu+fra", tessdata=str(folder))
+    assert half is not None
+    assert alone is not None
+
+
+@pytest.mark.parametrize(("listed", "loadable"), HALVES)
+def test_a_page_read_without_one_of_its_languages_is_failed_and_never_ok(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    no_process: list[str],
+    listed: tuple[str, ...],
+    loadable: tuple[str, ...],
+) -> None:
+    """The reading itself would come back: the worker has to refuse before it believes it."""
+    pdf, outdir = _indexed(tmp_path)
+    before = len(load(outdir / INDEX_DIR).units)
+    _engine(monkeypatch, tmp_path / "tessdata", listed=listed, loadable=loadable)
+    assert worker.main([str(pdf), "1", str(outdir)]) == 0
+    answer = _answer(outdir)
+    _check_shape(answer)
+    assert answer["verdict"] == "failed"
+    assert answer["words"] == 0
+    unread = [hint for hint in answer["hints"] if hint["type"] == "image_text_unread"]
+    assert len(unread) == 1
+    assert unread[0]["page"] == 1
+    assert no_process == []
+    assert len(load(outdir / INDEX_DIR).units) == before
+
+
+@pytest.mark.parametrize(("listed", "loadable"), HALVES)
+def test_words_read_without_one_language_never_reach_the_index(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, listed: tuple[str, ...], loadable: tuple[str, ...]
+) -> None:
+    """The OCR result is replaced by a synthetic one with two words; with half an engine none of it may be kept."""
+    pdf, outdir = _indexed(tmp_path)
+    before = len(load(outdir / INDEX_DIR).units)
+    _engine(monkeypatch, tmp_path / "tessdata", listed=listed, loadable=loadable)
+    monkeypatch.setattr(worker, "read_ocr", lambda _page, _dpi: _raw(_glyphless("Abc Def", 120.0, 120.0)))
+    assert worker.main([str(pdf), "1", str(outdir)]) == 0
+    answer = _answer(outdir)
+    assert answer["verdict"] == "failed"
+    assert answer["words"] == 0
+    assert "image_text_unread" in _types(answer)
+    assert "image_text_ocr" not in _types(answer)
+    assert len(load(outdir / INDEX_DIR).units) == before
+
+
+def test_with_every_language_loaded_the_same_page_is_ok(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The positive control: the same two calls on a whole engine are ok, so failed above is no fixed answer."""
+    pdf, outdir = _indexed(tmp_path)
+    before = len(load(outdir / INDEX_DIR).units)
+    calls = _engine(monkeypatch, tmp_path / "tessdata")
+    assert worker.main([str(pdf), "1", str(outdir)]) == 0
+    plain = _answer(outdir)
+    (outdir / "ocr-1.json").unlink()
+    monkeypatch.setattr(worker, "read_ocr", lambda _page, _dpi: _raw(_glyphless("Abc Def", 120.0, 120.0)))
+    assert worker.main([str(pdf), "1", str(outdir)]) == 0
+    words = _answer(outdir)
+    assert plain["verdict"] == "ok"
+    assert "image_text_unread" not in _types(plain)
+    assert words["verdict"] == "ok"
+    assert words["words"] == 2
+    assert len(load(outdir / INDEX_DIR).units) == before + 1
+    # The reading itself asked for the three languages in one call, with the folder named.
+    reading = [call for call in calls if call.get("language") == EXPECTED_LANGUAGE]
+    assert len(reading) == 1
+    assert reading[0]["tessdata"] == str(tmp_path / "tessdata")
+    assert reading[0]["full"] is False
