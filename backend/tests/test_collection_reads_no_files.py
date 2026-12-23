@@ -17,8 +17,8 @@ module that reads ci/ when it runs in the container has to take the folder from
 the place sandbox.yml names (PII_CI, conftest.CI_ROOT) and never from the
 repository root, because in the image parents[2] of these files is "/" and a
 path below it is right by accident only. The gate is not the mount in the
-workflow, which is the pattern of the fix: it is the source of the five modules
-the container run imports.
+workflow, which is the pattern of the fix: it is the source of the modules
+the container run imports, named in CONTAINER_CI_READERS.
 """
 
 import re
@@ -47,6 +47,7 @@ CONTAINER_CI_READERS = (
     "test_zoo_class_proof.py",
     "test_container_zoo_build.py",
     "test_container_zoo_mrc.py",
+    "test_zoo_ocr_languages.py",
 )
 # Joined from two pieces at import, so this module never reports its own gate
 # line and the forged source above stays the one place where it stands whole.
@@ -101,7 +102,7 @@ def test_the_container_collection_needs_no_file_outside_the_image(tmp_path: Path
 
 
 def test_no_module_of_the_container_run_builds_its_ci_path_from_the_repository_root() -> None:
-    """In the image parents[2] of these five modules is "/", so a path below it is right by accident."""
+    """In the image parents[2] of these modules is "/", so a path below it is right by accident."""
     found = {
         name: accidental_ci_paths((BACKEND_ROOT / "tests" / name).read_text(encoding="utf-8"))
         for name in CONTAINER_CI_READERS
