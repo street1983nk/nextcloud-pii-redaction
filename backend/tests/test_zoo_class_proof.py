@@ -1242,7 +1242,10 @@ def test_pdf_revisions_never_reports_a_value_of_the_appended_part_as_first(packe
     second = asked(blob, "second")
 
     assert first.where == {}
-    assert first.refused == []
+    # The content of this spare image names no font, so nobody can read what it draws, and the
+    # value fits the gap: since quick 261223-kxs that is a refusal of the piece, never a quiet
+    # "no" (the realistic twin with a readable first revision stands in test_zoo_glyphs.py).
+    assert first.refused == ["the first revision: drawn text of object 1: text without a font"]
     # The stream is counted over the whole file, as the raw stream channel counts it.
     assert second.where == {"sentinel": "pdf_revisions:second stream 1" if packed else "pdf_revisions:second"}
     assert second.refused == []

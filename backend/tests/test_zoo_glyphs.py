@@ -239,6 +239,70 @@ def test_drawn_text_of_an_old_state_and_of_a_stream_nobody_uses_is_read_as_well(
     assert (clean.where, clean.refused) == ({}, [])
 
 
+def appended(old: bytes) -> bytes:
+    """An incremental update behind the whole file: the old state ends at the first %%EOF."""
+    return old + b"5 0 obj\n<< /Note (Endfassung) >>\nendobj\ntrailer\n<< /Prev 0 >>\nstartxref\n9\n%%EOF\n"
+
+
+def asked_revision(blob: bytes, revision: str) -> Any:
+    spec = {"kind": "pdf_revisions", "revision": revision, "slots": ["sentinel"]}
+    return proof().pdf_revisions(spec, blob, {"sentinel": VALUE})
+
+
+def test_a_value_drawn_in_the_first_revision_is_found_by_the_revision_channel() -> None:
+    """The slip of quick 261223-kxs, measured first: a first revision written as Word and
+    LibreOffice really write (glyph numbers of a subset, ToUnicode map, packed content)
+    went through the revision channel without a hit and without a refusal, while the raw
+    stream channel found the same value over the map. The channel reads the drawn text of
+    the piece it was asked for now, with the same reader and the same refusals.
+    """
+    blob = appended(subset_pdf(LINE, 2))
+
+    first = asked_revision(blob, "first")
+    second = asked_revision(blob, "second")
+
+    # The premise of the slip: no raw byte of the first revision carries the value.
+    assert proof().raw_hit(proof().first_revision(blob), VALUE) == (False, False)
+    assert first.where == {"sentinel": "pdf_revisions:first drawn text of object 3"}
+    assert first.refused == []
+    assert second.where == {}, "the appended part does not carry the value"
+    assert second.refused == []
+
+
+def test_a_drawn_value_of_the_appended_part_is_read_by_the_raw_channel_and_never_reported_as_first() -> None:
+    """The appended part is deliberately no drawn reading of its own.
+
+    An incremental update names objects of the old state by design (its fonts above all),
+    so a drawn reading of that piece alone would refuse nearly every real update; what it
+    draws is read by the raw stream channel over the whole file, where those fonts are.
+    """
+    numbers = numbered(LINE + OTHER)
+    new_page = b"5 0 obj\n" + packed(shown(codes(LINE, numbers, 2))) + b"\nendobj\nstartxref\n0\n%%EOF\n"
+    blob = subset_pdf(OTHER, 2) + new_page
+
+    first = asked_revision(blob, "first")
+    second = asked_revision(blob, "second")
+    whole = asked(blob)
+
+    assert proof().revisions(blob) == 2
+    assert first.where == {}
+    assert first.refused == []
+    assert (second.where, second.refused) == ({}, [])
+    assert whole.where == {"sentinel": "pdf_raw_stream:drawn text of object 3"}, "the page draws the new content"
+
+
+def test_a_gap_the_value_fits_is_a_refusal_of_the_revision_as_well() -> None:
+    """The same three words as in the raw stream channel: there, not there, nobody can say."""
+    blob = appended(subset_pdf(LINE, 2, tounicode=packed(b"")))
+
+    first = asked_revision(blob, "first")
+
+    assert first.where == {}
+    assert first.refused == [
+        f"the first revision: drawn text of object 3: font 6 {NO_NAME}",
+    ]
+
+
 def test_the_objects_of_an_object_stream_are_objects() -> None:
     """Page, resources and font packed into one object stream (7.5.7), as Word and Acrobat write them."""
     plain = subset_pdf(LINE, 2)

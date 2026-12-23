@@ -905,20 +905,29 @@ def drawn_text(data: bytes) -> tuple[Any, ...]:
     return glyphs().read(data, dict(unpacked_pieces(data)[1:]), stream_spans(data))
 
 
-def _search_drawn(finding: Finding, data: bytes, markers: Mapping[str, str]) -> None:
+def _search_drawn(
+    finding: Finding,
+    data: bytes,
+    markers: Mapping[str, str],
+    channel: str = "pdf_raw_stream",
+    place: str = "",
+    said: str = "",
+) -> None:
     """Search what the pages draw for every value the bytes themselves did not show.
 
     A value that fits a place whose codes nobody can read is a refusal: this channel can then
-    say neither that it is there nor that it is not.
+    say neither that it is there nor that it is not. The revision channel reads one piece of
+    the file through the same pass (quick 261223-kxs) and hands its own channel name, the
+    revision in front of the place, and the words of its refusals.
     """
     for slot, value in markers.items():
         if slot in finding.where:
             continue
         seen = glyphs().look(drawn_text(data), value)
         if seen.number is not None:
-            _note(finding, slot, "pdf_raw_stream", f"drawn text of object {seen.number}", seen.torn)
+            _note(finding, slot, channel, f"{place}drawn text of object {seen.number}", seen.torn)
         for reason in seen.blind:
-            if (words := f"drawn text of {reason}") not in finding.refused:
+            if (words := f"{said}drawn text of {reason}") not in finding.refused:
                 finding.refused.append(words)
 
 
@@ -1159,16 +1168,26 @@ def pdf_revisions(spec: Mapping[str, Any], blob: bytes, markers: Mapping[str, st
     """Count the %%EOF and search the state up to the first one, or what was appended to it.
 
     Still without any parser: the file is cut at its first %%EOF, byte wise, and the piece
-    that was asked for is searched raw and in every stream of it that inflates. The second
-    half is what the channel lacked until 22.12.2026. A tool that rewrites a document
-    deflates its streams while it does (measured: Acrobat, on the first signature), so an
-    old state that stands in front of an appended part is as a rule a packed one, and a
-    search over raw bytes alone reported such a file as carrying nothing.
+    that was asked for is searched raw, in every stream of it that unpacks, and in the
+    text its pages draw. The second half is what the channel lacked until 22.12.2026 (a
+    tool that rewrites a document deflates its streams while it does; measured: Acrobat,
+    on the first signature). The third came with quick 261223-kxs: a first revision as
+    Word and LibreOffice really write it draws its text as glyph numbers of a subset, and
+    a value of it went through this channel without a hit and without a refusal (measured,
+    MESSUNGEN.md of that task) while the raw stream channel read it over the ToUnicode
+    map. The same reader reads here, on the first revision alone, which is a whole file
+    by construction: what it cannot explain is a refusal where the value could stand,
+    never a quiet miss. The appended part is deliberately NOT read this way: an
+    incremental update names objects of the old state by design (its fonts above all),
+    so a drawn reading of that piece alone would refuse nearly every real update
+    (measured on the zoo's own incremental fixture); what the appended part draws is
+    read by the raw stream channel over the whole file, where those fonts are.
 
     The place says where in the revision the value stood. "first" and "second" alone are a
     hit in the raw bytes, exactly as before; "first stream 3" is a hit in the unpacked
-    stream 3, counted over the whole file as the raw stream channel counts it. The first
-    word of a place is therefore always the revision.
+    stream 3, counted over the whole file as the raw stream channel counts it; "first
+    drawn text of object 5" is a hit in what that object draws. The first word of a place
+    is therefore always the revision.
 
     A stream of the piece this channel could not look into is a refusal with its number,
     never a quiet "nothing found": the verdict over a revision is only worth something
@@ -1192,6 +1211,8 @@ def pdf_revisions(spec: Mapping[str, Any], blob: bytes, markers: Mapping[str, st
             hit, split = raw_hit(part, value)
             if hit:
                 _note(finding, slot, "pdf_revisions", where, split)
+    if wanted == "first":
+        _search_drawn(finding, piece, markers, "pdf_revisions", f"{wanted} ", f"the {wanted} revision: ")
     finding.refused.extend(f"the {wanted} revision: stream {number + offset} {what}" for number, what in problems)
     return finding
 
