@@ -574,8 +574,6 @@ class _Reader:
         # Content to the readings of it, one per set of fonts. Both keys are identities of
         # entries and fonts, so everything they name is kept alive below.
         self.pieces: dict[tuple[int, ...], dict[tuple[int, ...], Drawn]] = {}
-        # The same for the pieces whose own resources do not name every font they use.
-        self.guessed: dict[tuple[int, ...], dict[tuple[int, ...], Drawn]] = {}
         self.fonts: dict[tuple[int, ...], Font] = {}
         self.used: set[int] = set()
         self.sets: list[Mapping[str, Any]] | None = None
@@ -606,7 +604,7 @@ class _Reader:
                 continue
             if value.keys() & NEVER_CONTENT:
                 continue
-            if TEXT_OBJECT.search(entry.stream) and FONT_USED.search(entry.stream):
+            if TEXT_OBJECT.search(entry.stream):
                 self.piece(state, entry.number, (entry,), None)
 
     def tables(self, state: State) -> Iterator[Mapping[str, Any]]:
@@ -633,12 +631,10 @@ class _Reader:
         own = state.table(state.table(resources).get("Font"))
         graphics = state.table(state.table(resources).get("ExtGState"))
         sets: list[Mapping[str, Any]] = [own]
-        pieces = self.pieces
         if not own.keys() >= set(names):
-            pieces = self.guessed
             self.sets = list(self.tables(state)) if self.sets is None else self.sets
             sets = [one for one in self.sets if one.keys() >= set(names)] or sets
-        held = pieces.setdefault(tuple(id(part) for part in parts), {})
+        held = self.pieces.setdefault(tuple(id(part) for part in parts), {})
         for fonts in sets:
             named = {name: self.font(state, fonts[name]) for name in names if name in fonts}
             key = tuple(id(font) for font in named.values())
@@ -664,12 +660,8 @@ class _Reader:
         return self.fonts[key]
 
     def drawn(self) -> tuple[Drawn, ...]:
-        """Every piece. Of the sets of fonts tried on one that names none, those that read it whole count."""
-        out = [one for held in self.pieces.values() for one in held.values()]
-        for held in self.guessed.values():
-            whole = [one for one in held.values() if not one.trouble]
-            out.extend(whole or held.values())
-        return tuple(out)
+        """Every piece in every reading. Where several sets of fonts could be meant, a gap in one counts."""
+        return tuple(one for held in self.pieces.values() for one in held.values())
 
 
 def read(data: bytes, unpacked: Mapping[int, bytes], spans: Iterable[tuple[int, int, int, int]]) -> tuple[Drawn, ...]:

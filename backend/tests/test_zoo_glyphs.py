@@ -16,6 +16,7 @@ and the difference between "not there" and "nobody can say" is the subject of ha
 
 import functools
 import importlib.util
+import re
 import zlib
 from collections.abc import Sequence
 from pathlib import Path
@@ -261,6 +262,96 @@ def test_the_objects_of_an_object_stream_are_objects() -> None:
     assert sorted(asked(blob).where) == ["sentinel"]
 
 
+def test_an_encrypted_file_is_read_in_its_plain_form() -> None:
+    from io import BytesIO
+
+    from pypdf import PdfWriter
+
+    out = {}
+    for name, text in (("with", LINE), ("without", OTHER)):
+        writer = PdfWriter(clone_from=BytesIO(subset_pdf(text, 2)))
+        writer.encrypt("", algorithm="AES-256")
+        buffer = BytesIO()
+        writer.write(buffer)
+        out[name] = asked(buffer.getvalue())
+
+    assert sorted(out["with"].where) == ["sentinel"]
+    assert "decrypted" in out["with"].flags
+    assert (out["without"].where, out["without"].refused) == ({}, [])
+
+
+@pytest.mark.parametrize("operator", [b"'", b'"'], ids=["quote", "double-quote"])
+def test_the_two_operators_that_begin_a_line_show_text_as_well(operator: bytes) -> None:
+    numbers = numbered(LINE + OTHER)
+    before = b"0 0 " if operator == b'"' else b""
+    content = b"BT /F2 12 Tf 72 600 Td " + before + codes(LINE, numbers, 1) + operator + b" ET\n"
+
+    assert sorted(asked(drawn_pdf(content, 1, packed(cmap(numbers, 1)))).where) == ["sentinel"]
+
+
+def test_a_font_may_come_out_of_a_graphics_state_and_out_of_the_node_above_the_page() -> None:
+    """/Font of an ExtGState (8.4.5) and resources a page inherits (7.7.3.4)."""
+    numbers = numbered(LINE + OTHER)
+    text, mapped = codes(LINE, numbers, 1), packed(cmap(numbers, 1))
+    by_state = drawn_pdf(b"BT /F1 9 Tf /G1 gs 72 600 Td " + text + b" Tj ET\n", 1, mapped)
+    by_state = by_state.replace(b"/Resources << ", b"/Resources << /ExtGState << /G1 << /Font [6 0 R 12] >> >> ")
+    whole = drawn_pdf(shown(text), 1, mapped)
+    fonts = b"/Resources << /Font << /F1 4 0 R /F2 6 0 R >> >>"
+    # Another set of fonts under the same names stands in the file, so nothing but the parent decides.
+    above = whole.replace(fonts, b"").replace(b"/Kids [3 0 R]", b"/Kids [3 0 R] " + fonts)
+
+    assert fonts in whole
+    assert above.count(fonts) == 1
+    assert sorted(asked(by_state).where) == ["sentinel"]
+    assert sorted(asked(above).where) == ["sentinel"]
+    assert asked(above).refused == []
+    pages = reader().read(above, dict(proof().unpacked_pieces(above)[1:]), proof().stream_spans(above))
+    assert [piece.trouble for piece in pages] == [()]
+
+
+def test_the_length_of_a_code_comes_from_the_font_and_not_from_a_map_that_errs() -> None:
+    """9.4.3 and 9.7.5.2: one byte in a simple font, two under Identity-H, and what an own CMap says."""
+    numbers = numbered(LINE + OTHER)
+    simple = cmap(numbers, 1).replace(b"<00> <FF>", b"<0000> <FFFF>")
+    identity = cmap(numbers, 2).replace(b"<0000> <FFFF>", b"<00> <FF>")
+    own = b"begincmap 1 begincodespacerange <00> <FF> endcodespacerange endcmap"
+    one_byte = drawn_pdf(shown(codes(LINE, numbers, 1)), 2, packed(cmap(numbers, 2)), extra=(packed(own),))
+
+    assert sorted(asked(drawn_pdf(shown(codes(LINE, numbers, 1)), 1, packed(simple))).where) == ["sentinel"]
+    assert sorted(asked(drawn_pdf(shown(codes(LINE, numbers, 2)), 2, packed(identity))).where) == ["sentinel"]
+    assert sorted(asked(one_byte.replace(b"/Encoding /Identity-H", b"/Encoding 10 0 R")).where) == ["sentinel"]
+    # Negative twin: the same strings under Identity-H are half as many codes, and none of them is known.
+    assert asked(one_byte).where == {}
+    assert asked(one_byte).refused != []
+
+
+def test_an_ocr_layer_whose_map_names_every_code_after_itself_is_read() -> None:
+    """The invisible text of a scan: <0000> <FFFF> <0000>, measured on the scans of ci/corpus."""
+    themselves = {char: ord(char) for char in LINE}
+    mapped = b"begincmap 1 begincodespacerange <0000> <FFFF> endcodespacerange 1 beginbfrange <0000> <FFFF> <0000>"
+    blob = drawn_pdf(b"3 Tr " + shown(codes(LINE, themselves, 2)), 2, packed(mapped + b" endbfrange endcmap"))
+
+    assert sorted(asked(blob).where) == ["sentinel"]
+
+
+def test_a_ligature_and_an_invisible_character_do_not_hide_a_value() -> None:
+    drawn = "Schi\ufb00\u00adahrts\u200bamt"
+    numbers = numbered(drawn)
+    blob = drawn_pdf(shown(codes(drawn, numbers, 2)), 2, packed(cmap(numbers, 2)))
+
+    assert sorted(asked(blob, "Schiffahrtsamt").where) == ["sentinel"]
+    assert (asked(blob, "Schiffahrtsbau").where, asked(blob, "Schiffahrtsbau").refused) == ({}, [])
+
+
+def test_what_looks_like_an_object_inside_a_stream_is_none() -> None:
+    """Packed bytes can spell "3 0 obj"; read as an object they would take the place of the page."""
+    trap = builder()._stream(b"3 0 obj\n<< /Type /Page /Contents 11 0 R >>\nendobj", b"/Type /Metadata ")
+    numbers = numbered(LINE + OTHER)
+    blob = drawn_pdf(shown(codes(LINE, numbers, 2)), 2, packed(cmap(numbers, 2)), extra=(trap,))
+
+    assert asked(blob).where == {"sentinel": "pdf_raw_stream:drawn text of object 3"}
+
+
 # -- nobody can say ------------------------------------------------------------------------------
 
 
@@ -277,17 +368,26 @@ def broken_maps(width: int) -> dict[str, bytes | None]:
         "garbled": packed(b"", payload=b"\x00\x01\x02 this was never deflated \xff"),
         "no-block-end": packed(text.replace(b"endbfchar", b"")),
         "foreign": packed(cmap(foreign, width)),
-        "to-nothing": packed(cmap(dict.fromkeys(numbers, 0) | {"\ufffd": 1}, width)),
+        "to-null": packed(re.sub(rb"> <[0-9A-F]{4}>\n", b"> <0000>\n", text)),
     }
 
 
 # A constant, because the collection of the container run has no ci/ to build a file with
 # (tests/test_collection_reads_no_files.py). The case below holds it against broken_maps().
-FAULTS: Final = ("cut", "empty", "foreign", "garbled", "no-block-end", "none", "to-nothing")
+NO_NAME: Final = "has a ToUnicode map that names no character"
+FAULTS: Final = {
+    "cut": NO_NAME,
+    "empty": "has a ToUnicode map that does not unpack",
+    "foreign": "shows a code its map does not name",
+    "garbled": "has a ToUnicode map that does not unpack",
+    "no-block-end": NO_NAME,
+    "none": "carries no ToUnicode map and nothing else that names its characters",
+    "to-null": NO_NAME,
+}
 
 
 def test_every_broken_map_has_a_case() -> None:
-    assert sorted(broken_maps(1)) == list(FAULTS)
+    assert sorted(broken_maps(1)) == sorted(FAULTS)
 
 
 @WIDTHS
@@ -300,7 +400,7 @@ def test_a_font_without_a_usable_map_is_a_refusal_and_never_a_quiet_nothing(widt
     sound = asked(drawn_pdf(content, width, packed(cmap(numbers, width))))
 
     assert result.where == {}
-    assert [reason for reason in result.refused if "font 6" in reason and "object 3" in reason] != []
+    assert result.refused == [f"drawn text of object 3: font 6 {FAULTS[fault]}"]
     assert not any(VALUE in reason for reason in result.refused)
     assert sorted(sound.where) == ["sentinel"]
     assert sound.refused == []
@@ -422,6 +522,68 @@ def test_no_refusal_about_drawn_text_when_every_value_was_found() -> None:
     assert both.refused != []
 
 
+def test_a_value_the_bytes_show_is_no_question_for_the_drawn_text() -> None:
+    """Found in the properties, and a page nobody can read beside it: the answer is there, so nothing is refused."""
+    numbers = numbered(LINE + OTHER)
+    page = shown(codes(LINE, numbers, 2))
+    blob = drawn_pdf(page, 2, None).replace(
+        b"trailer\n<< ", b"trailer\n<< /Info << /Title (" + VALUE.encode() + b") >> "
+    )
+
+    assert asked(blob).where == {"sentinel": "pdf_raw_stream:raw"}
+    assert asked(blob).refused == []
+
+
+def test_one_reason_is_said_once_however_many_values_it_hides() -> None:
+    numbers = numbered(LINE + OTHER)
+    blob = drawn_pdf(shown(codes(LINE, numbers, 2)), 2, None)
+
+    both = proof().CHANNELS[KIND]({"kind": KIND}, blob, {"one": VALUE, "two": VALUE[::-1]})
+
+    assert both.where == {}
+    assert len(both.refused) == 1
+
+
+def test_a_stream_nobody_uses_is_refused_when_one_of_the_fonts_it_could_mean_is_unreadable() -> None:
+    """Two sets of fonts carry the name. That one of them reads the text does not say that it is the right one."""
+    numbers = numbered(LINE + OTHER)
+    text = shown(codes(LINE, numbers, 2))
+    foreign = {char: number for number, char in enumerate(reversed(numbers), start=1)}
+    second = b"<< /Font << /F2 10 0 R >> >>"
+    silent = font_objects(2, None)[0]
+    blob = drawn_pdf(shown(codes(OTHER, foreign, 2)), 2, packed(cmap(foreign, 2)), extra=(silent, second))
+    lost = blob.replace(b"xref\n0 ", b"20 0 obj\n" + packed(text) + b"\nendobj\nxref\n0 ", 1)
+    alone = lost.replace(second, b"<< /Fonts << /F2 10 0 R >> >>"[: len(second)], 1).replace(
+        b"/Fonts << /F2", b"/Other << /F2"
+    )
+
+    assert asked(lost).where == {}
+    assert [reason for reason in asked(lost).refused if "object 20" in reason and "font 10" in reason] != []
+    # The twin without the second set reads the stream to its end, with the letters of the only font there is.
+    assert (asked(alone).where, asked(alone).refused) == ({}, [])
+
+
+def test_ticks_and_pictures_are_no_text_nobody_can_read() -> None:
+    """Forty ticks of an embedded picture font, and a picture whose bytes spell a text operator."""
+    make = builder()
+    numbers = numbered(LINE + OTHER)
+    ticks = b"BT /F3 12 Tf 72 500 Td (" + b"4" * 40 + b") Tj ET\n"
+    picture = make._stream(
+        b"BT /F9 1 Tf " + codes(LINE, numbers, 2) + b" Tj ET", b"/Type /XObject /Subtype /Image /Width 9 /Height 9 "
+    )
+    descriptor = b"<< /Type /FontDescriptor /FontName /ABCDEF+ZapfDingbats /Flags 4 /FontFile3 9 0 R >>"
+
+    def page(name: bytes) -> Any:
+        font = b"<< /Type /Font /Subtype /Type1 /BaseFont /ABCDEF+" + name + b" /FontDescriptor 12 0 R >>"
+        content = shown(codes(OTHER, numbers, 2)) + ticks
+        blob = drawn_pdf(content, 2, packed(cmap(numbers, 2)), extra=(picture, font, descriptor))
+        return asked(blob.replace(b"/F2 6 0 R", b"/F2 6 0 R /F3 11 0 R", 1))
+
+    assert (page(b"ZapfDingbats").where, page(b"ZapfDingbats").refused) == ({}, [])
+    # Positive control: forty codes of a font of letters that names none of them are a gap.
+    assert page(b"Garamond").refused != []
+
+
 # -- what stays as it was ------------------------------------------------------------------------
 
 
@@ -470,7 +632,7 @@ def test_a_prepared_file_ends_the_walk_and_not_the_run(blob: bytes) -> None:
 
 def test_a_map_of_a_foreign_shape_cannot_grow_without_a_bound() -> None:
     spaces, known = reader().cmap(
-        b"1 begincodespacerange <00> <FFFFFFFFFF> endcodespacerange "
+        b"2 begincodespacerange <00> <FFFF> <0000000000> <FFFFFFFFFF> endcodespacerange "
         b"4 beginbfrange <00000000> <FFFFFFFF> <0041> <05> <01> <0041> <01> <03> [<0041> <0042>] <20> <22> <0061> "
         b"endbfrange 1 beginbfchar <30> <D800> endbfchar"
     )
