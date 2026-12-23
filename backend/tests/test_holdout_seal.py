@@ -657,6 +657,153 @@ def test_the_register_carries_exactly_the_one_probe_opening(holdout: ModuleType)
     assert records[0]["archive_sha256"] == holdout.pinned_digest()
 
 
+@functools.cache
+def gate_module() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("ci_eval_gate_run", REPO_ROOT / "ci" / "eval" / "gate_run.py")
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _prepared_gate_archive(key: bytes) -> tuple[bytes, list[str]]:
+    """A sealed mini holdout of three languages: real tar, real gold shape, prepared values."""
+    import io
+    import tarfile
+
+    module = holdout_module()
+    texts = {
+        "de-hol-pdf_text-bescheid-01": "Bescheid fuer Anna Beispiel, geboren 1990. Sachbearbeiter Omer Yilmaz.",
+        "en-hol-pdf_text-bescheid-01": "Decision for Anna Beispiel, issued today. Case worker Omer Yilmaz.",
+        "fr-hol-pdf_text-bescheid-01": "Decision pour Anna Beispiel, rendue ce jour. Agent Omer Yilmaz.",
+    }
+    values = ["Anna Beispiel", "Omer Yilmaz"]
+    origins = {"Anna Beispiel": "de", "Omer Yilmaz": "tr"}
+    rows = []
+    gold = []
+    for doc_id, text in texts.items():
+        rows.append(
+            {
+                "name": f"{doc_id}.pdf",
+                "doc_id": doc_id,
+                "part": "holdout",
+                "language": doc_id.split("-")[0],
+                "format": "pdf_text",
+                "doctype": "bescheid",
+                "gold_spans": len(values),
+            }
+        )
+        for value in values:
+            start = text.index(value)
+            gold.append(
+                json.dumps(
+                    {
+                        "type": "gold",
+                        "doc_id": doc_id,
+                        "start": start,
+                        "end": start + len(value),
+                        "text": value,
+                        "category": "PERSON",
+                        "origin": origins[value],
+                    },
+                    ensure_ascii=False,
+                )
+            )
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w") as archive:
+        entries = [
+            ("manifest.json", json.dumps({"plan": "test", "part": "holdout", "files": rows}).encode("utf-8")),
+            ("gold.jsonl", "".join(f"{line}\n" for line in gold).encode("utf-8")),
+            *[(f"documents/{row['name']}", texts[str(row["doc_id"])].encode("utf-8")) for row in rows],
+        ]
+        for name, data in entries:
+            info = tarfile.TarInfo(name=name)
+            info.size = len(data)
+            archive.addfile(info, io.BytesIO(data))
+    return (module.seal(buffer.getvalue(), key), values)
+
+
+def test_the_gate_run_opens_measures_and_registers_a_prepared_holdout(
+    holdout: ModuleType,
+    key: bytes,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The whole chain of gate_run.py on a prepared vault: pin first, open once, one register
+    line out, measurement with the positive control, and only aggregates in log and artifact."""
+    gate = gate_module()
+    sealed, values = _prepared_gate_archive(key)
+    archive = tmp_path / "prepared.sealed"
+    archive.write_bytes(sealed)
+    pinned = tmp_path / "holdout.sha256"
+    pinned.write_text(f"{holdout.digest(sealed)}\n", encoding="utf-8")
+    register = tmp_path / "openings.jsonl"
+    register.write_text("", encoding="utf-8")
+    vault_of_gate = gate.vault()
+    monkeypatch.setattr(vault_of_gate, "DIGEST_FILE", pinned)
+    monkeypatch.setattr(vault_of_gate, "OPENINGS_FILE", register)
+    monkeypatch.setenv(holdout.KEY_VAR, key.hex())
+    # The reader of the measurement: the prepared documents are plain text, so the reader
+    # of the builder (pdfminer for a real pdf) is replaced by the plain read and nothing else.
+    monkeypatch.setattr(gate.baseline().builder(), "extracted_text", lambda path, fmt: path.read_text("utf-8"))
+
+    code = gate.main(
+        [
+            "--archive",
+            str(archive),
+            "--json",
+            str(tmp_path / "gate-report.json"),
+            "--register-line",
+            str(tmp_path / "opening-line.jsonl"),
+            "--reason",
+            "prepared gate run of the test, no measurement of the real holdout",
+            "--commit",
+            "1" * 40,
+        ]
+    )
+
+    out = capsys.readouterr().out
+    assert code == 0, out
+    records = lines_of(register)
+    assert len(records) == 1
+    assert list(records[0]) == RECORD_KEYS
+    assert records[0]["archive_sha256"] == holdout.digest(sealed)
+    assert lines_of(tmp_path / "opening-line.jsonl") == records
+    artifact = json.loads((tmp_path / "gate-report.json").read_text(encoding="utf-8"))
+    runs = artifact["runs"]["holdout"]
+    assert runs["corpus"]["documents"] == 3
+    assert runs["control"]["ok"] is True
+    assert runs["baseline"]["corpus_level"]["leak_rate"]["k"] > 0
+    assert runs["ceiling"]["corpus_level"]["leak_rate"]["k"] == 0
+    # Nothing of the prepared values reaches the log or the artifact; the search is proven
+    # on itself right here.
+    joined = out + json.dumps(artifact, ensure_ascii=False)
+    assert plaintext_hits(joined, values) == 0
+    assert plaintext_hits(joined + values[0], values) == 1
+
+    # The counter check: one flipped bit, and the same pin refuses before any key is used.
+    changed = bytearray(sealed)
+    changed[30] ^= 0x01
+    archive.write_bytes(bytes(changed))
+    code = gate.main(
+        [
+            "--archive",
+            str(archive),
+            "--json",
+            str(tmp_path / "gate-report-2.json"),
+            "--register-line",
+            str(tmp_path / "opening-line-2.jsonl"),
+            "--reason",
+            "prepared gate run against a changed archive",
+        ]
+    )
+    assert code == 2
+    assert lines_of(register) == records
+    assert not (tmp_path / "gate-report-2.json").exists()
+
+
 def test_an_archive_that_is_not_the_pinned_one_is_refused_against_the_real_pin(
     holdout: ModuleType, key: bytes, register: Path
 ) -> None:

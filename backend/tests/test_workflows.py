@@ -1760,7 +1760,8 @@ def test_self_the_gate_key_rules_fire() -> None:
     assert gate_key_findings(leaked, key_name) == ["python.yml: names the holdout key variable"]
 
     second_job = {**sources, "gate.yml": sources["gate.yml"] + "\n  sneaky:\n    runs-on: ubuntu-24.04\n"}
-    assert gate_key_findings(second_job, key_name) == ["gate.yml: expected exactly the one job gate, found ['gate', 'sneaky']"]
+    expected = "gate.yml: expected exactly the one job gate, found ['gate', 'sneaky']"
+    assert gate_key_findings(second_job, key_name) == [expected]
 
     without = {**sources, "gate.yml": sources["gate.yml"].replace(f"secrets.{key_name}", "secrets.OTHER")}
     assert "the key has to stand on exactly one line" in " ".join(gate_key_findings(without, key_name))
