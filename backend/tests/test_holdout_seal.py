@@ -40,6 +40,7 @@ import re
 from collections.abc import Iterable
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import pytest
 
@@ -549,17 +550,17 @@ SPLIT_WORD = re.compile(r"\A[a-z0-9][a-z0-9_/.:-]{0,79}\Z")
 
 
 @functools.cache
-def split_file() -> dict[str, object]:
+def split_file() -> dict[str, Any]:
     return json.loads(SPLIT_FILE.read_text(encoding="utf-8"))
 
 
 @functools.cache
-def sampling_file() -> dict[str, object]:
+def sampling_file() -> dict[str, Any]:
     return json.loads(SAMPLING_FILE.read_text(encoding="utf-8"))
 
 
 @functools.cache
-def manifest_rows() -> tuple[dict[str, object], ...]:
+def manifest_rows() -> tuple[dict[str, Any], ...]:
     return tuple(json.loads(TESTSET_MANIFEST.read_text(encoding="utf-8"))["files"])
 
 
