@@ -19,7 +19,11 @@ channels, the slots and the building tool out of the entry it is handed.
 
 No PDF library of its own and no renderer. The raw stream pass is a byte walk
 with zlib and no structure analysis at all: it has to understand nothing, which
-is why it still finds a marker in a file no parser accepts. Everything
+is why it still finds a marker in a file no parser accepts. For a value those
+bytes do not show it then reads what the pages draw, glyph numbers turned back
+into characters over the ToUnicode map of the font (ci/zoo/glyphs.py, by bytes as
+well and without a cross reference table), and where a font does not say what
+its numbers mean and the value could stand there it refuses. Everything
 structural comes from pypdf, text additionally from pdfminer.six (plan 04-01),
 and nothing here ever touches the binding of libqpdf or the engine that will do
 the redaction: the binding is the same libqpdf that qpdf is, and a class read
@@ -56,6 +60,7 @@ channel and the place, so the log of a public job stays free of canary values
 
 import contextlib
 import functools
+import importlib.util
 import os
 import re
 import shutil
@@ -72,6 +77,7 @@ from dataclasses import dataclass, field
 from fnmatch import fnmatch
 from io import BytesIO
 from pathlib import Path, PurePosixPath
+from types import ModuleType
 from typing import Any, Final
 
 __all__ = [
@@ -521,7 +527,7 @@ def decrypted(blob: bytes) -> bytes | None:
 
 
 def pdf_raw_stream(spec: Mapping[str, Any], blob: bytes, markers: Mapping[str, str]) -> Finding:
-    """Unpack every stream with zlib, object streams included, then search the bytes."""
+    """Unpack every stream with zlib, object streams included; search the bytes, then the text they draw."""
     finding = Finding()
     data = blob
     if b"/Encrypt" in blob:
@@ -541,7 +547,44 @@ def pdf_raw_stream(spec: Mapping[str, Any], blob: bytes, markers: Mapping[str, s
             hit, split = raw_hit(piece, value)
             if hit:
                 _note(finding, slot, "pdf_raw_stream", place, split)
+    _search_drawn(finding, data, markers)
     return finding
+
+
+@functools.cache
+def glyphs() -> ModuleType:
+    """ci/zoo/glyphs.py beside this file: what a page draws, read out of its bytes."""
+    path = Path(__file__).resolve().parent / "glyphs.py"
+    spec = importlib.util.spec_from_file_location("ci_zoo_glyphs", path)
+    if spec is None or spec.loader is None:
+        msg = "ci/zoo/glyphs.py cannot be loaded"
+        raise ImportError(msg)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@functools.lru_cache(maxsize=8)
+def drawn_text(data: bytes) -> tuple[Any, ...]:
+    """The drawn text of a file with its glyph numbers turned back into characters."""
+    return glyphs().read(data, dict(unpacked_pieces(data)[1:]), stream_spans(data))
+
+
+def _search_drawn(finding: Finding, data: bytes, markers: Mapping[str, str]) -> None:
+    """Search what the pages draw for every value the bytes themselves did not show.
+
+    A value that fits a place whose codes nobody can read is a refusal: this channel can then
+    say neither that it is there nor that it is not.
+    """
+    for slot, value in markers.items():
+        if slot in finding.where:
+            continue
+        seen = glyphs().look(drawn_text(data), value)
+        if seen.number is not None:
+            _note(finding, slot, "pdf_raw_stream", f"drawn text of object {seen.number}", seen.torn)
+        for reason in seen.blind:
+            if (words := f"drawn text of {reason}") not in finding.refused:
+                finding.refused.append(words)
 
 
 # -- what pypdf reads out of the structure ---------------------------------------------------

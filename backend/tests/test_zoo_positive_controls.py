@@ -323,15 +323,31 @@ def test_the_positive_control_passes_on_an_original_that_carries_every_value() -
 # -- the counter control: the exact comparison lets a known case through ---------------------------
 
 
-def test_the_exact_comparison_lets_the_glyph_case_through_and_the_fuzzy_match_catches_it() -> None:
-    # The kerning jump of the spike: both extractors put a space into the value,
-    # and the raw search cannot find it either because the two halves stand in
-    # the content stream as two strings (spike 5.2, pitfall 9).
+def misread_pdf(value: str) -> bytes:
+    """One glyph of the value under the wrong character: the font draws one letter and names another.
+
+    The wrong assignment of the spike (5.2): the page shows the value, and every reader that
+    trusts the font reads one letter of it wrong. No reader can see that, so the file is read
+    to its end by all of them, and only a comparison that allows a wrong letter catches it.
+    """
+    make = builder()
+    # The euro sign is the code 128 of WinAnsi, and the font of this file names that code otherwise.
+    shown = make._ansi(f"Vermerk {value[:9]}\u20ac{value[10:]}")
+    wrong = b"/O" if value[9] != "O" else b"/Q"
+    font = (
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding"
+        b" << /Type /Encoding /BaseEncoding /WinAnsiEncoding /Differences [128 " + wrong + b"] >> >>"
+    )
+    content = make.HEAD + b"BT /F2 12 Tf 72 600 Td " + shown + b" Tj ET\n"
+    return make._page_pdf(content, fonts=b"/F1 4 0 R /F2 6 0 R", extra=(font,))
+
+
+def test_the_exact_comparison_lets_a_wrongly_named_glyph_through_and_the_fuzzy_match_catches_it() -> None:
     value = marker("pdf_rare_glyphs", "glyph_run")
     original = plain_pdf(f"Vermerk {value}")
 
-    loose = e2().scan(glyph_pdf(), [value], original=original)
-    strict = e2().scan(glyph_pdf(), [value], original=original, fuzzy=False)
+    loose = e2().scan(misread_pdf(value), [value], original=original)
+    strict = e2().scan(misread_pdf(value), [value], original=original, fuzzy=False)
 
     assert loose.valid is True
     assert loose.leaks is True
@@ -341,6 +357,25 @@ def test_the_exact_comparison_lets_the_glyph_case_through_and_the_fuzzy_match_ca
     assert strict.valid is True
     assert strict.leaks is False
     assert strict.word == "clean"
+
+
+def test_the_kerning_jump_no_longer_needs_the_fuzzy_match() -> None:
+    """Until 23.12.2026 this file was the counter control above, called clean by the exact comparison.
+
+    Both extractors put a space into the value and the two halves stand in the content as two
+    strings (spike 5.2, pitfall 9). The raw stream channel reads the drawn text since quick
+    261223-gzr and finds the value exactly, so the verdict of the exact comparison went from
+    clean to leaks, which is what the file is.
+    """
+    value = marker("pdf_rare_glyphs", "glyph_run")
+    original = plain_pdf(f"Vermerk {value}")
+
+    loose = e2().scan(glyph_pdf(), [value], original=original)
+    strict = e2().scan(glyph_pdf(), [value], original=original, fuzzy=False)
+
+    assert channels_of(loose) == ["pdf_raw_stream", "pdf_text_two"]
+    assert channels_of(strict) == ["pdf_raw_stream"]
+    assert (loose.word, strict.word) == ("leaks", "leaks")
 
 
 # -- no value in the clear -----------------------------------------------------------------

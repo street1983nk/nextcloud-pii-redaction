@@ -240,13 +240,7 @@ def test_drawn_text_of_an_old_state_and_of_a_stream_nobody_uses_is_read_as_well(
 
 def test_the_objects_of_an_object_stream_are_objects() -> None:
     """Page, resources and font packed into one object stream (7.5.7), as Word and Acrobat write them."""
-    from io import BytesIO
-
-    from pypdf import PdfWriter
-
-    out = BytesIO()
-    PdfWriter(clone_from=BytesIO(subset_pdf(LINE, 2))).write(out)
-    plain = out.getvalue()
+    plain = subset_pdf(LINE, 2)
     bodies = {3: b"", 6: b""}
     for number in bodies:
         head = f"\n{number} 0 obj\n".encode()
@@ -258,8 +252,12 @@ def test_the_objects_of_an_object_stream_are_objects() -> None:
     stream = packed(first + bodies[3] + b" " + bodies[6], entries=f"/Type /ObjStm /N 2 /First {len(first)} ".encode())
     blob = plain.replace(b"xref\n", b"90 0 obj\n" + stream + b"\nendobj\nxref\n", 1)
 
-    assert b"/Type /Page\n" not in blob
-    assert sorted(asked(plain.replace(b"xref\n", b"xref \n", 1)).where) == []
+    gone = asked(plain)
+
+    # Without the two objects the numbers are there and nobody says what they mean.
+    assert b"/Type /Page " not in blob
+    assert gone.where == {}
+    assert gone.refused != []
     assert sorted(asked(blob).where) == ["sentinel"]
 
 
