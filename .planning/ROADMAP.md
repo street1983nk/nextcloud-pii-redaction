@@ -234,7 +234,7 @@ Plans:
   3. Der Harness berichtet Leckrate (Zeichen), Anteil Dokumente mit Leck, Recall je Kategorie, Format und Dokumenttyp sowie Recall nach Namensherkunft; ein Holdout-Teil stammt von anderer Hand und wird nur zum Gate geöffnet.
   4. Ein kleines lizenzfreies CI-Korpus liegt im Repo, große Korpora nur lokal mit sha256-Manifest.
 
-**Plans**: 16/23 plans executed in 11 Wellen
+**Plans**: 18/23 plans executed in 11 Wellen
 
 Plans:
 - [x] 04-11-PLAN.md
@@ -250,12 +250,12 @@ Plans:
 - [x] 04-10-PLAN.md: Leckklassen aus LibreOffice und qpdf
 - [~] 04-11-PLAN.md: Leckklassen, die kein freies Werkzeug schreibt (SmartArt, Datenbindung) - TEILWEISE: 2 von 9 Klassen geliefert, 7 warten auf einen Neustart des Rechners
 - [x] 04-12-PLAN.md: Englischer und franzoesischer Teil des Testsatzes (D-04-04)
-- [ ] 04-13-PLAN.md: Erfolgskriterium 2: die beiden Positivkontrollen des Spikes (Checkpoint) (TEILWEISE: Messseite E2 fertig, Task 1 und 2 warten auf Acrobat)
+- [x] 04-13-PLAN.md: Erfolgskriterium 2: die beiden Positivkontrollen des Spikes (Checkpoint) (TEILWEISE: Messseite E2 fertig, Task 1 und 2 warten auf Acrobat)
 - [x] 04-14-PLAN.md: MRC-Klasse ersatzweise pruefbar machen (kein Scanner, AR-04-01)
 - [x] 04-15-PLAN.md: Leckklassen aus Acrobat, dem Werkzeug der Behoerden (Checkpoint) (Handrunde am 22.12.2026 gelaufen, Z19 und Z20 eingefroren, drei Befunde fuer Phase 5)
 - [x] 04-16-PLAN.md: Erfolgskriterium 4: kleines Korpus im Repo, grosse nur lokal
 - [x] 04-17-PLAN.md: Fremdmodell-Lauf bauen und trocken belegen
-- [ ] 04-18-PLAN.md: Erster Push der Phase und Containerbelege auf beiden Architekturen (Checkpoint)
+- [x] 04-18-PLAN.md: Erster Push der Phase und Containerbelege auf beiden Architekturen (Checkpoint)
 - [ ] 04-19-PLAN.md: O-04-01 entscheiden, Holdout ziehen und versiegeln (Checkpoint)
 - [ ] 04-20-PLAN.md: Fremdmodell-Lauf durchfuehren, einfrieren, auswerten (Checkpoint)
 - [ ] 04-21-PLAN.md: Phasenabschluss: Vollstaendigkeit, Erfolgskriterien, Schichtung (Checkpoint)
@@ -450,7 +450,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 →
 | 1. Zwei-App-Gerüst und Integrationsbeweis | 21/21 | Complete | 2026-11-15 |
 | 2. Sicherer Dateieingang und Kindprozess-Sandbox | 41/41 | In Progress|  |
 | 3. Positionsindex und Dokumentmodell | 17/18 | In Progress|  |
-| 4. Testsatz, Leck-Zoo und Eval-Harness | 16/23 | In Progress | - |
+| 4. Testsatz, Leck-Zoo und Eval-Harness | 18/23 | In Progress | - |
 | 5. Unabhängiger Leck-Prüfer | 0/TBD | Not started | - |
 | 6. Echte Schwärzung Text-PDF | 0/TBD | Not started | - |
 | 7. Echte Schwärzung DOCX/ODT und Ausgabe-PDF | 0/TBD | Not started | - |
