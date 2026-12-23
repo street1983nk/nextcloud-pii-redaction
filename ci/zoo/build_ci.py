@@ -332,6 +332,8 @@ class Built:
     path: Path
     blob: bytes = b""
     tools: ModuleType | None = None
+    # The markers of the entry, for a gate that has to count declared hits (never printed).
+    markers: Mapping[str, str] = field(default_factory=dict)
 
 
 def source_actual_text(markers: Mapping[str, str], logo: bytes) -> str:  # the logo is handed to every recipe
@@ -433,6 +435,25 @@ def source_overlay(markers: Mapping[str, str], logo: bytes) -> str:  # the logo 
         (
             paragraph(LEAD),
             paragraph(f"Unter dem Balken steht {markers['covered_text']} und bleibt lesbar.{bar}"),
+            paragraph(TAIL),
+        )
+    )
+    return document(body)
+
+
+def source_catalog_dests(markers: Mapping[str, str], logo: bytes) -> str:  # the logo is handed to every recipe
+    """Z21: one text bookmark whose name is the marker, exported as a named destination.
+
+    LibreOffice writes such a destination into the catalog /Dests dictionary (PDF 1.1) and
+    not into the /Names tree (measured 23.12.2026 with 26.2.4.2, note of Z04 and Z21), so
+    the file of this class carries the form the table claims; measure_catalog_dests()
+    counts the hits of the declared catalog reading and refuses a file without one.
+    """
+    value = markers["catalog_dest"]
+    body = "".join(
+        (
+            paragraph(LEAD),
+            paragraph(f'<text:bookmark text:name="{value}"/>Die Textmarke {value} gehoert zu diesem Vorgang.'),
             paragraph(TAIL),
         )
     )
@@ -646,10 +667,31 @@ def measure_plain(built: Built) -> dict[str, Any]:
     return {"pages": pdf_pages(built)}
 
 
+def measure_catalog_dests(built: Built) -> dict[str, Any]:
+    """Z21: the marker stands in the DECLARED catalog /Dests dictionary, counted like the prefix gate of Z03.
+
+    A hit of the joined target names_dests alone could as well be one of the name tree or
+    of the library's view, and would prove nothing about the form this class claims. The
+    numbers travel, never a name (T-04-04).
+    """
+    tools = built.tools or channels()
+    value = built.markers["catalog_dest"]
+    declared = tools.catalog_dests(built.blob)
+    hits = sum(1 for name in declared if tools.raw_hit(name.encode(errors="replace"), value)[0])
+    tree = tools.name_tree_dests(built.blob)
+    if hits < 1:
+        raise Refused(
+            f"{built.key}: no declared catalog destination carries the marker "
+            f"({len(declared)} catalog names, {len(tree)} tree names)"
+        )
+    return {"catalog_dests": len(declared), "declared_catalog_hits": hits, "name_tree_dests": len(tree)}
+
+
 # The recipes of this plan. preflight() holds this table against ci/zoo/classes.json, so a class
 # that the table gives to plan 04-10 can never be missing here without the run saying so.
 RECIPES: Final[dict[str, Recipe]] = {
     "pdf_actualtext": Recipe(EXPORT_PDF, source_actual_text, measure_actual_text),
+    "pdf_catalog_dests": Recipe(EXPORT_PDF_DESTINATIONS, source_catalog_dests, measure_catalog_dests),
     "pdf_shared_header_xobject": Recipe(EXPORT_PDF, source_shared_header, measure_shared_header),
     "pdf_rare_glyphs": Recipe(EXPORT_PDF, source_rare_glyphs, measure_rare_glyphs),
     "odt_conditional_text": Recipe(EXPORT_ODT, source_conditional_text, measure_package),
@@ -1091,7 +1133,7 @@ def build_one(key: str, table: Mapping[str, Any], outdir: Path, work: Path, run:
         "bytes": len(blob),
         **prove(entry, blob),
         "channels": per_channel(entry, blob),
-        "notes": recipe.measure(Built(key, target, blob, channels())),
+        "notes": recipe.measure(Built(key, target, blob, channels(), entry["markers"])),
     }
     counterpart = entry.get("counterpart")
     if counterpart:

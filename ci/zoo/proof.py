@@ -86,10 +86,12 @@ __all__ = [
     "ChannelResult",
     "Image",
     "ProbeResult",
+    "catalog_dests",
     "channel_label",
     "first_revision",
     "images",
     "libqpdf_echo_only",
+    "name_tree_dests",
     "normalise",
     "page_label_prefixes",
     "probe",
@@ -1020,6 +1022,62 @@ def outline_titles(outlines: Any) -> list[str]:
     return titles
 
 
+def _catalog(blob: bytes) -> Any:
+    """The catalog of the file as pypdf reads it; None where no reader gets that far."""
+    from pypdf import PdfReader
+
+    try:
+        reader = PdfReader(BytesIO(blob))
+        if reader.is_encrypted:
+            reader.decrypt("")
+        return reader.trailer["/Root"]
+    except Exception:  # a prepared file may break the parser in any way
+        return None
+
+
+def catalog_dests(blob: bytes) -> list[str]:
+    """The keys of the catalog /Dests dictionary (PDF 1.1, 12.3.2.3), the declared form.
+
+    This is what LibreOffice, Chromium and reportlab write (measured 23.12.2026, note of
+    Z04), and the form the class of the catalog destinations claims; the gate of its
+    builder counts the hits of this reading alone. Fail closed like structure_texts().
+    """
+    said = _get(_catalog(blob), "/Dests")
+    if not isinstance(said, dict):
+        return []
+    try:
+        return [str(name) for name in said]
+    except Exception:  # a prepared dictionary may be anything at all
+        return []
+
+
+def name_tree_dests(blob: bytes) -> list[str]:
+    """The name strings of the /Names /Dests tree (PDF 1.2, 7.9.6), the declared form.
+
+    reader.named_destinations is deliberately not asked here: pypdf reads the catalog
+    /Dests dictionary INSTEAD of the tree as soon as a file carries both (measured
+    23.12.2026), so a value in the tree of such a file would be silent. The tree is
+    walked like the outline: every node once, so a ring ends the walk.
+    """
+    found: list[str] = []
+    seen: set[int] = set()
+    waiting = [_get(_get(_catalog(blob), "/Names"), "/Dests")]
+    while waiting:
+        node = waiting.pop()
+        if not isinstance(node, dict) or id(node) in seen:
+            continue
+        seen.add(id(node))
+        names = _get(node, "/Names")
+        if isinstance(names, list):
+            for name in names[::2]:
+                with contextlib.suppress(Exception):
+                    found.append(name if isinstance(name, str) else bytes(name).decode("latin-1"))
+        kids = _get(node, "/Kids")
+        for kid in kids if isinstance(kids, list) else []:
+            waiting.append(kid.get_object() if hasattr(kid, "get_object") else kid)
+    return found
+
+
 def structure_texts(blob: bytes) -> dict[str, list[str]]:
     """What the five targets of the structure channel read, by target name."""
     from pypdf import PdfReader
@@ -1046,10 +1104,15 @@ def structure_texts(blob: bytes) -> dict[str, list[str]]:
     out["page_labels"] = page_label_prefixes(blob)
     with contextlib.suppress(Exception):
         out["page_labels"].extend(str(label) for label in reader.page_labels)
-    try:
-        out["names_dests"] = [str(name) for name in reader.named_destinations]
-    except Exception:  # the name tree of a prepared file may be anything
-        out["names_dests"] = []
+    # Three readings, the two declared forms first: the name tree (Acrobat, Z04) and the
+    # catalog /Dests dictionary (LibreOffice, the class of the catalog destinations), each
+    # read for itself, because pypdf's named_destinations reads the dictionary INSTEAD of
+    # the tree as soon as a file carries both (measured 23.12.2026): a value in the tree
+    # of such a file was silent until quick 261223-kxs. The library's view stays behind
+    # them for the same reason as with page_labels.
+    out["names_dests"] = name_tree_dests(blob) + catalog_dests(blob)
+    with contextlib.suppress(Exception):
+        out["names_dests"].extend(str(name) for name in reader.named_destinations)
     out["outlines"] = outline_titles(_get(root, "/Outlines"))
     return out
 
@@ -1074,7 +1137,10 @@ def pdf_structure(spec: Mapping[str, Any], blob: bytes, markers: Mapping[str, st
     The target page_labels carries two readings, the declared prefixes of the
     number tree first and the computed form of pypdf behind them, so a hit in
     this channel alone does not say which of the two the marker stood in. The
-    prefix gate of the builder asks page_label_prefixes() for that.
+    prefix gate of the builder asks page_label_prefixes() for that. The target
+    names_dests carries three the same way: the declared name tree, the declared
+    catalog /Dests dictionary, and the library's view; the gate of the catalog
+    class asks catalog_dests() alone (quick 261223-kxs).
     """
     finding = Finding()
     texts = structure_texts(blob)

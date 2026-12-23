@@ -962,6 +962,92 @@ def test_pdf_structure_reads_alt_text_heading_page_label_and_destination_name() 
     assert dest.where == {"dest_name": "pdf_structure:names_dests"}
 
 
+# Sentinels of the two shapes of a named destination, no markers of the table.
+CATALOG_DEST: Final = "ZOOCATDESTSENTINEL"
+TREE_DEST: Final = "ZOOTREEDESTSENTINEL"
+
+
+def both_dests_pdf() -> bytes:
+    """A file with BOTH shapes of named destinations and a different sentinel in each.
+
+    The catalog /Dests dictionary is PDF 1.1 and what LibreOffice, Chromium and reportlab
+    write; the /Names /Dests tree is PDF 1.2 and what Acrobat writes (measured 23.12.2026,
+    note of Z04). A prepared file may carry both.
+    """
+    make = builder()
+    return make._page_pdf(
+        make.HEAD + make._text(72, 600, "Abschnitt"),
+        catalog=b"/Dests 6 0 R /Names << /Dests 7 0 R >> ",
+        extra=(
+            b"<< /" + CATALOG_DEST.encode() + b" [3 0 R /XYZ 0 800 0] >>",
+            b"<< /Names [(" + TREE_DEST.encode() + b") [3 0 R /XYZ 0 800 0]] >>",
+        ),
+    )
+
+
+def test_names_dests_reads_the_catalog_and_the_tree_each_for_itself() -> None:
+    """A file with both shapes: the declared reading of each form, and the silence of pypdf pinned.
+
+    reader.named_destinations reads the catalog dictionary INSTEAD of the tree as soon as
+    a file carries both (measured 23.12.2026): a value in the tree of such a file was
+    silent. The two forms are read separately and declared since (quick 261223-kxs).
+    """
+    from pypdf import PdfReader
+
+    blob = both_dests_pdf()
+    channel = proof().CHANNELS["pdf_structure"]
+    spec = {"kind": "pdf_structure", "targets": ["names_dests"]}
+
+    computed = [str(one) for one in PdfReader(io.BytesIO(blob)).named_destinations]
+    catalog = proof().catalog_dests(blob)
+    tree = proof().name_tree_dests(blob)
+    joined = proof().structure_texts(blob)["names_dests"]
+    found = channel(spec, blob, {"catalog": CATALOG_DEST, "tree": TREE_DEST})
+
+    # The premise, measured and held: the library alone is silent about the tree.
+    assert computed == [f"/{CATALOG_DEST}"]
+    assert catalog == [f"/{CATALOG_DEST}"]
+    assert tree == [TREE_DEST]
+    # The order is the statement, as with page_labels: the two declared readings first, the
+    # library's view behind them. On this file the library repeats the catalog value, so a
+    # joined target that quietly dropped the declared catalog reading would look the same in
+    # the channel; this list is where that would show (seen in the mutation round).
+    assert joined == [TREE_DEST, f"/{CATALOG_DEST}", f"/{CATALOG_DEST}"]
+    assert found.where == {"catalog": "pdf_structure:names_dests", "tree": "pdf_structure:names_dests"}
+    assert found.refused == []
+
+
+def test_the_two_declared_dest_readings_fail_closed_and_never_read_the_other_form() -> None:
+    """Each reader is blind for the other form on purpose: the builder gate of the catalog class
+    counts catalog_dests() alone, and a reader that fell back to the library would count a tree
+    hit as a catalog one (the very either/or this split removes)."""
+    blob = neutral_pdf()
+    broken = b"%PDF-1.7\nnothing"
+    tree_only = struct_pdf()
+    wanted = [marker("pdf_named_dests", "dest_name")]
+
+    assert proof().catalog_dests(blob) == []
+    assert proof().name_tree_dests(blob) == []
+    assert proof().catalog_dests(broken) == []
+    assert proof().name_tree_dests(broken) == []
+    assert proof().catalog_dests(tree_only) == []
+    assert (proof().name_tree_dests(tree_only) == wanted) is True
+
+
+def test_a_ring_in_the_name_tree_ends_the_walk_and_not_the_run() -> None:
+    make = builder()
+    blob = make._page_pdf(
+        make.HEAD + make._text(72, 600, "Abschnitt"),
+        catalog=b"/Names << /Dests 6 0 R >> ",
+        extra=(
+            b"<< /Kids [7 0 R] >>",
+            b"<< /Kids [6 0 R] /Names [(" + TREE_DEST.encode() + b") [3 0 R /XYZ 0 800 0]] >>",
+        ),
+    )
+
+    assert proof().name_tree_dests(blob) == [TREE_DEST]
+
+
 def test_pdf_structure_finds_nothing_in_a_file_without_a_structure_tree() -> None:
     channel = proof().CHANNELS["pdf_structure"]
 
@@ -1568,6 +1654,8 @@ STAGE_A_AUDIT: Final = (
     ("odt_meta_thumbnail", 1, "embedded_image_ocr@300"),
     ("pdf_actualtext", 0, "pdf_text_two"),
     ("pdf_actualtext", 1, "pdf_raw_stream"),
+    ("pdf_catalog_dests", 0, "pdf_structure"),
+    ("pdf_catalog_dests", 1, "pdf_raw_stream"),
     ("pdf_mrc_substitute", 0, "embedded_image_ocr@300"),
     ("pdf_mrc_substitute", 1, "embedded_image_ocr@600"),
     ("pdf_mrc_substitute", 2, "pdf_raw_stream"),
@@ -1755,11 +1843,11 @@ def test_the_stage_a_half_of_the_audit_has_a_case_for_every_channel_in_this_run(
     ]
 
     assert list(STAGE_A_AUDIT) == wanted
-    assert len(wanted) == 27
+    assert len(wanted) == 29
 
 
 def test_the_audit_has_a_case_for_every_channel_of_the_table() -> None:
-    """Twenty channels had a file in the tree on 22.12.2026; the gate counts the table, 47 of them.
+    """Twenty channels had a file in the tree on 22.12.2026; the gate counts the table, 49 of them.
 
     Two halves and no rest: the channels of stage A are the constant, to the key, the number
     and the label, and everything else is read from the table. A channel the table gains
@@ -1779,8 +1867,8 @@ def test_the_audit_has_a_case_for_every_channel_of_the_table() -> None:
     assert list(STAGE_A_AUDIT) == [case for case in sorted(stages) if stages[case] == "A"]
     assert [case.values for case in local] == [case[:2] for case in sorted(stages) if stages[case] == "B"]
     assert len(local) + len(STAGE_A_AUDIT) == sum(len(item["proof"]) for item in table.values())
-    assert (len(local), len(STAGE_A_AUDIT)) == (20, 27)
-    assert len(set(names)) == len(names) == 47, "two channels of one class share a name"
+    assert (len(local), len(STAGE_A_AUDIT)) == (20, 29)
+    assert len(set(names)) == len(names) == 49, "two channels of one class share a name"
 
 
 # -- the named open findings -----------------------------------------------------------------------
@@ -2010,6 +2098,7 @@ STAGE_A_ENTRIES: Final = (
     "odt_conditional_text",
     "odt_meta_thumbnail",
     "pdf_actualtext",
+    "pdf_catalog_dests",
     "pdf_mrc_substitute",
     "pdf_overlay",
     "pdf_page_labels",
@@ -2036,6 +2125,7 @@ STAGE_A_COUNTERPARTS: Final = (
     ("pdf_acrobat_incremental", "neutral_pdf"),
     ("pdf_acrobat_sanitize", "neutral_pdf"),
     ("pdf_actualtext", "neutral_pdf"),
+    ("pdf_catalog_dests", "neutral_pdf"),
     ("pdf_incremental", "neutral_pdf"),
     ("pdf_mrc_substitute", "neutral_pdf"),
     ("pdf_named_dests", "neutral_pdf"),
@@ -2149,11 +2239,11 @@ def test_the_stage_a_halves_of_the_entry_tests_have_a_case_for_every_class_in_th
     assert list(STAGE_A_ENTRIES) == stage_a
     assert list(STAGE_A_COUNTERPARTS) == pairs
     assert elsewhere == []
-    assert (len(stage_a), len(pairs)) == (15, 26)
+    assert (len(stage_a), len(pairs)) == (16, 27)
 
 
 def test_the_entry_tests_have_a_case_for_every_class_of_the_table() -> None:
-    """55 cases in two halves and no rest: 41 in the container, 14 in the tree.
+    """57 cases in two halves and no rest: 43 in the container, 14 in the tree.
 
     Every class has its entry case in exactly one half and every class with a counterpart has
     its counter check. A class the table gains is in no list until its case is written, and
@@ -2176,4 +2266,4 @@ def test_the_entry_tests_have_a_case_for_every_class_of_the_table() -> None:
     forged = {"pdf_overlay": {}, "pdf_structtree": {}, "pdf_invented_class": {}}
     assert findings_of(forged, stage_a=True) == ["pdf_overlay"]
     assert findings_of(forged, stage_a=False) == ["pdf_invented_class", "pdf_structtree"]
-    assert (len(tree), len(stage_a), len(pairs)) == (14, 15, 26)
+    assert (len(tree), len(stage_a), len(pairs)) == (14, 16, 27)

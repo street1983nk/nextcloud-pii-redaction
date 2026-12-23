@@ -16,8 +16,8 @@ the ones the table gives, no marker stands in a file name, a file of stage B is
 there and its size and sha256 are the ones after the checkout. An empty set of
 fragments is valid then, because the producer plans run later than this one.
 
-With --strict it also demands completeness: all 29 entries of the table, that is
-the 26 class keys of the 22 leak classes plus the 3 counterparts. It counts
+With --strict it also demands completeness: all 30 entries of the table, that is
+the 27 class keys of the 23 leak classes plus the 3 counterparts. It counts
 entries, not classes: a class with two keys (Z17) or four (Z18) is covered only
 when every one of its keys has an entry, and a missing counterpart is the same
 fault as a missing class, because without it no counter check is possible

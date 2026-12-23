@@ -79,7 +79,7 @@ def table() -> dict[str, Any]:
     return builder().table_of(ZOO / "classes.json")
 
 
-# The fourteen keys this plan builds, as a constant and not as a read of the class table: a
+# The fifteen keys this plan builds, as a constant and not as a read of the class table: a
 # container test must not be parametrised from a repository file, because the collection of the
 # container run has to select exactly the same cases without ci/ in the image
 # (tests/test_collection_reads_no_files.py, plan 02-12). The constant is held against the table
@@ -91,6 +91,7 @@ STAGE_A_KEYS: Final = (
     "odt_conditional_text",
     "odt_meta_thumbnail",
     "pdf_actualtext",
+    "pdf_catalog_dests",
     "pdf_overlay",
     "pdf_page_labels",
     "pdf_rare_glyphs",
@@ -352,6 +353,41 @@ def test_no_canary_value_reaches_the_options_the_report_writes() -> None:
     # The shape has to survive the masking, otherwise the report loses what it is for.
     assert written.count(module.PREFIX_MASK) == 2
     assert "--set-page-labels" in written
+
+
+def test_the_gate_of_the_catalog_destinations_counts_the_declared_form_alone(tmp_path: Path) -> None:
+    """The measure of Z21: only a marker in the DECLARED catalog /Dests dictionary passes.
+
+    A file that carries the very marker in the /Names tree instead is refused: a hit of
+    the joined target names_dests could come from either form, and this class claims the
+    catalog one (the pattern of the prefix gate of Z03). The refusal carries numbers and
+    never a name (T-04-04).
+    """
+    from tests import test_zoo_class_proof as proofs
+
+    module = builder()
+    make = proofs.builder()
+    value = str(classes()["pdf_catalog_dests"]["markers"]["catalog_dest"])
+    page = make.HEAD + make._text(72, 600, "Abschnitt")
+    catalog_pdf = make._page_pdf(
+        page, catalog=b"/Dests 6 0 R ", extra=(b"<< /" + value.encode() + b" [3 0 R /XYZ 0 800 0] >>",)
+    )
+    tree_pdf = make._page_pdf(
+        page,
+        catalog=b"/Names << /Dests 6 0 R >> ",
+        extra=(b"<< /Names [(" + value.encode() + b") [3 0 R /XYZ 0 800 0]] >>",),
+    )
+    markers = {"catalog_dest": value}
+
+    sound = module.measure_catalog_dests(module.Built("pdf_catalog_dests", tmp_path, catalog_pdf, None, markers))
+    with pytest.raises(module.Refused) as tree_only:
+        module.measure_catalog_dests(module.Built("pdf_catalog_dests", tmp_path, tree_pdf, None, markers))
+    with pytest.raises(module.Refused):
+        module.measure_catalog_dests(module.Built("pdf_catalog_dests", tmp_path, make._page_pdf(page), None, markers))
+
+    assert sound == {"catalog_dests": 1, "declared_catalog_hits": 1, "name_tree_dests": 0}
+    assert "1 tree names" in str(tree_only.value)
+    assert value not in str(tree_only.value)
 
 
 def test_the_builder_imports_no_pdf_writer_of_its_own() -> None:
@@ -664,7 +700,7 @@ def test_l_04_every_class_of_this_plan_has_a_case_in_this_run() -> None:
     module = builder()
 
     assert plan_keys() == sorted(set(module.RECIPES) | set(module.VARIANTS) | set(module.LABELS))
-    assert len(plan_keys()) == 14
+    assert len(plan_keys()) == 15
 
 
 @pytest.mark.container

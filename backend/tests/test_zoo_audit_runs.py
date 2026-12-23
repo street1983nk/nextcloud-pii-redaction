@@ -114,14 +114,14 @@ def places() -> dict[str, str]:
 
 
 def test_every_case_of_the_audit_has_a_place_where_it_runs() -> None:
-    """47 cases, and none of them sleeps without a name: 27 in the container, 19 in the tree, 1 held back."""
+    """49 cases, and none of them sleeps without a name: 29 in the container, 19 in the tree, 1 held back."""
     found = places()
     held = sorted({table_cases()[name][0] for name, place in found.items() if place == "held back"})
 
     assert sorted(name for name, place in found.items() if place == "nowhere") == []
-    assert Counter(found.values()) == {"container": 27, "tree": 19, "held back": 1}
+    assert Counter(found.values()) == {"container": 29, "tree": 19, "held back": 1}
     assert held == list(HELD_BACK)
-    assert len(found) == 47
+    assert len(found) == 49
 
 
 def test_the_marker_hook_runs_the_container_half_in_the_container_and_only_there() -> None:
@@ -233,14 +233,14 @@ def forged_run(
 
 
 def test_a_container_run_with_an_empty_zoo_fails_every_stage_a_case_and_skips_none(tmp_path: Path) -> None:
-    """The selection and the hook together, on the real tree: 27 selected, 27 red, each for its missing file."""
+    """The selection and the hook together, on the real tree: 29 selected, 29 red, each for its missing file."""
     wanted = sorted(name for name, (_, _, stage) in table_cases().items() if stage == "A")
 
     code, outcomes, reasons = forged_run(BACKEND_ROOT, forged_zoo(tmp_path, with_files=False), tmp_path / "storage")
 
     assert code == 1
     assert sorted(outcomes) == wanted
-    assert Counter(outcomes.values()) == {"FAILED": 27}
+    assert Counter(outcomes.values()) == {"FAILED": 29}
     assert [name for name in wanted if "the zoo of this run carries no" not in reasons.get(name, "")] == []
 
 
@@ -257,7 +257,7 @@ def test_a_container_run_without_ci_in_the_image_fails_every_stage_a_case_and_sk
 
     assert code == 1
     assert sorted(outcomes) == wanted
-    assert Counter(outcomes.values()) == {"FAILED": 27}
+    assert Counter(outcomes.values()) == {"FAILED": 29}
     assert [name for name in wanted if "is not in this image" not in reasons.get(name, "")] == []
 
 
@@ -325,7 +325,7 @@ def test_a_stage_a_file_that_is_missing_in_the_run_is_a_failure_and_never_a_skip
         (run / "files" / name).write_bytes(b"there")
     there = {key: gate.file_of_this_run(key) for key in keys}
 
-    assert len(keys) == 15
+    assert len(keys) == 16
     assert no_run == "failed"
     assert unnamed == dict.fromkeys(keys, "failed")
     assert missing == dict.fromkeys(keys, "failed")
@@ -383,10 +383,10 @@ def test_a_run_without_the_class_table_or_the_channel_module_is_red_in_every_cas
     assert whole == "passed"
     assert no_module[sound] == "failed"
     assert no_table[sound] == "error FileNotFoundError"
-    assert Counter(no_module.values()) == {"failed": 27}
-    assert Counter(no_table.values()) == {"error FileNotFoundError": 27}
+    assert Counter(no_module.values()) == {"failed": 29}
+    assert Counter(no_table.values()) == {"error FileNotFoundError": 29}
     # The table is back for every test after this one.
-    assert len(zoo_markers.classes()) == 29
+    assert len(zoo_markers.classes()) == 30
     assert run_case(*sound) == "passed"
 
 
@@ -523,7 +523,7 @@ def entry_places() -> dict[tuple[str, str], str]:
 
 
 def test_every_case_of_the_two_listed_entry_tests_has_a_place_where_it_runs() -> None:
-    """55 cases, and none of them sleeps without a name: 41 in the container, 13 in the tree, 1 judged elsewhere.
+    """57 cases, and none of them sleeps without a name: 43 in the container, 13 in the tree, 1 judged elsewhere.
 
     Until 23.12.2026 it was 13 in the tree and 47 skipped, 41 of them for a file of stage A
     that stands in no tree and was asked for in no container run.
@@ -535,13 +535,13 @@ def test_every_case_of_the_two_listed_entry_tests_has_a_place_where_it_runs() ->
     handed_over = sorted(key for kind, key in elsewhere if key in gate.open_findings())
 
     assert sorted(case for case, place in found.items() if place == "nowhere") == []
-    assert Counter(found.values()) == {"container": 41, "tree": 13, "judged elsewhere": 1}
-    assert kinds == {ENTRY: 29, COUNTERPART: 26}
+    assert Counter(found.values()) == {"container": 43, "tree": 13, "judged elsewhere": 1}
+    assert kinds == {ENTRY: 30, COUNTERPART: 27}
     assert elsewhere == [(ENTRY, "docx_cropped_image")]
     assert [key for _, key in elsewhere if key not in handed_over] == list(HELD_BACK)
     # No case of the counterpart test has a place in the tree: every counterpart is a file of stage A.
     assert {place for (kind, _), place in found.items() if kind == COUNTERPART} == {"container"}
-    assert len(found) == 55
+    assert len(found) == 57
 
 
 def test_the_two_finding_cases_carry_no_parametrisation_that_could_run_empty() -> None:
@@ -574,7 +574,7 @@ def run_names() -> list[str]:
 def test_a_container_run_with_an_empty_zoo_fails_every_case_of_the_listed_halves_and_skips_none(
     tmp_path: Path,
 ) -> None:
-    """The selection and the hook together, on the real tree: 41 selected, 41 red, each for its missing file."""
+    """The selection and the hook together, on the real tree: 43 selected, 43 red, each for its missing file."""
     wanted = run_names()
 
     code, outcomes, reasons = forged_run(
@@ -587,7 +587,7 @@ def test_a_container_run_with_an_empty_zoo_fails_every_case_of_the_listed_halves
 
     assert code == 1
     assert sorted(outcomes) == wanted
-    assert Counter(outcomes.values()) == {"FAILED": 41}
+    assert Counter(outcomes.values()) == {"FAILED": 43}
     assert [name for name in wanted if "the zoo of this run carries no" not in reasons.get(name, "")] == []
 
 
@@ -605,7 +605,7 @@ def test_a_container_run_without_ci_in_the_image_fails_every_case_of_the_listed_
 
     assert code == 1
     assert sorted(outcomes) == wanted
-    assert Counter(outcomes.values()) == {"FAILED": 41}
+    assert Counter(outcomes.values()) == {"FAILED": 43}
     assert [name for name in wanted if "is not in this image" not in reasons.get(name, "")] == []
 
 
@@ -749,7 +749,7 @@ def test_the_three_container_halves_fail_without_the_run_the_table_the_module_or
     assert no_list == {ENTRY_CASE: "failed", COUNTERPART_CASE: "passed", FINDING_CASE: "failed"}
     assert no_table == dict.fromkeys(calls, "error FileNotFoundError")
     # The table is back for every test after this one.
-    assert len(zoo_markers.classes()) == 29
+    assert len(zoo_markers.classes()) == 30
     assert all_three() == dict.fromkeys(calls, "passed")
 
 

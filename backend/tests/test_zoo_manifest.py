@@ -3,8 +3,8 @@
 Three gates, each with a positive control, because a search that finds nothing
 proves nothing on its own:
 
-    the class table   ci/zoo/classes.json is closed (29 entries, 26 class keys
-                      for 22 leak classes plus 3 counterparts), every marker
+    the class table   ci/zoo/classes.json is closed (30 entries, 27 class keys
+                      for 23 leak classes plus 3 counterparts), every marker
                       begins with the canary and a Z, no marker is a substring
                       of another, and every class word that success criterion 1
                       of the roadmap names in so many words is covered exactly
@@ -64,12 +64,14 @@ FRAGMENTS = {
 # the measuring side, which is code and carries no entry.
 SIGNATURE_ROUND_KEYS = ("pdf_signature", "pdf_incremental")
 
-# The 29 keys of the closed table, in the order of plan 04-02, and nothing else.
+# The 30 keys of the closed table, in the order of plan 04-02 plus the catalog destinations
+# of quick 261223-kxs behind their sibling, and nothing else.
 EXPECTED_KEYS = (
     "pdf_structtree",
     "pdf_actualtext",
     "pdf_page_labels",
     "pdf_named_dests",
+    "pdf_catalog_dests",
     "pdf_signature",
     "pdf_shared_header_xobject",
     "docx_cropped_image",
@@ -96,9 +98,10 @@ EXPECTED_KEYS = (
     "neutral_docx",
     "neutral_odt",
 )
-# 22 leak classes on 26 class keys plus 3 counterparts (the count of plan 04-02).
-LEAK_CLASSES = 22
-CLASS_KEYS = 26
+# 23 leak classes on 27 class keys plus 3 counterparts (the count of plan 04-02
+# plus Z21 of quick 261223-kxs).
+LEAK_CLASSES = 23
+CLASS_KEYS = 27
 COUNTERPARTS = 3
 ENTRIES = CLASS_KEYS + COUNTERPARTS
 

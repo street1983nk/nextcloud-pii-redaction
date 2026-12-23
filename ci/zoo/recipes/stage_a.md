@@ -122,6 +122,26 @@ Extraktor mehr. Die Klasse belegt also: eine Spanne, deren Glyphen und deren Act
 auseinandergehen, und der Kanarienwert in genau dieser Spanne. Wer den Marker **im** ActualText
 braucht, braucht Word (Stufe B) oder einen eigenen Schreiber, und beides ist hier nicht erlaubt.
 
+### `pdf_catalog_dests` (Z21, LibreOffice)
+
+**Was gebaut wird.** Ein einseitiger Vermerk mit genau **einer Textmarke**, deren Name der
+Marker des Fundorts `catalog_dest` ist, exportiert mit
+`ExportBookmarksToPDFDestination=true` (derselbe Exportfilter wie bei den vier
+Strukturvarianten). LibreOffice legt ein so exportiertes Ziel im **Verzeichnis `/Dests` des
+Katalogs** ab (PDF 1.1), nicht im Namensbaum `/Names` `/Dests` (gemessen am 23.12.2026 mit
+26.2.4.2, `note_de` von Z04 und Z21).
+
+**Warum eine eigene Klasse neben Z04.** Z04 (Acrobat, Stufe B) traegt den Namensbaum, diese
+Klasse das Katalog-Verzeichnis. pypdf liest bei einer Datei mit **beiden** Formen nur das
+Verzeichnis, der Baumwert war stumm (Messung von quick 261223-kxs); seither liest das Ziel
+`names_dests` beide Formen getrennt und erklaert, und jede Form hat ihre Klasse.
+
+**Beleg.** Das Tor `measure_catalog_dests()` zaehlt die Treffer der **erklaerten**
+Katalog-Lesung (`catalog_dests()` in `ci/zoo/proof.py`) und verweigert eine Datei, deren
+Verzeichnis den Marker nicht traegt: ein Treffer des Sammelziels `names_dests` allein
+koennte ebenso aus dem Baum oder aus der Bibliothekssicht stammen. Mitgezaehlt und im
+Bericht: wie viele Namen Verzeichnis und Baum tragen (Zahlen, nie ein Name, T-04-04).
+
 ### `pdf_shared_header_xobject` (Z06, LibreOffice)
 
 **Was gebaut wird.** Ein dreiseitiges Dokument (zwei harte Seitenumbrueche) mit einer Kopfzeile

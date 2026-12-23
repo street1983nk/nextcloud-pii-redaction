@@ -1,8 +1,9 @@
 {
  "note": [
   "The closed class table of the leak zoo (plan 04-02). JSON knows no comment, so the rules stand here.",
-  "One entry per key: 26 keys carry the 22 leak classes of success criterion 1 (Z17 on two formats, Z18 on four",
-  "structure variants), 3 keys carry the counterparts that carry no class at all. 29 entries in total; the strict",
+  "One entry per key: 27 keys carry the 23 leak classes (the 22 of success criterion 1, Z17 on two formats, Z18 on",
+  "four structure variants, plus Z21 of quick 261223-kxs), 3 keys carry the counterparts that carry no class at",
+  "all. 30 entries in total; the strict",
   "mode of check_manifest.py counts entries, not classes, and a missing counterpart is the same fault as a missing",
   "class. Every marker is the canary plus Z plus six capitals: all markers have the same length and differ, so no",
   "marker can be a part of another, which a raw search needs. A marker never stands in a file name and never in",
@@ -173,7 +174,47 @@
     ]
    },
    "counterpart": "neutral_pdf",
-   "note_de": "Am 22.12.2026 gemessen: Word schreibt keinen Namensbaum, sondern Lesezeichen mit direktem Ziel. Am 23.12.2026 gemessen: LibreOffice 26.2.4.2, Chromium (Skia) und reportlab legen benannte Ziele im Verzeichnis /Dests des Katalogs ab (PDF 1.1), Adobe Acrobat schreibt beim Umwandeln einer Webseite jeden Anker in den Namensbaum /Names /Dests (PDF 1.2, ISO 32000-1, 12.3.2.3). Entscheid vom 23.12.2026: die Datei kommt aus Acrobat, Kanäle und Fundort des Eintrags sind unverändert."
+   "note_de": "Am 22.12.2026 gemessen: Word schreibt keinen Namensbaum, sondern Lesezeichen mit direktem Ziel. Am 23.12.2026 gemessen: LibreOffice 26.2.4.2, Chromium (Skia) und reportlab legen benannte Ziele im Verzeichnis /Dests des Katalogs ab (PDF 1.1), Adobe Acrobat schreibt beim Umwandeln einer Webseite jeden Anker in den Namensbaum /Names /Dests (PDF 1.2, ISO 32000-1, 12.3.2.3). Entscheid vom 23.12.2026: die Datei kommt aus Acrobat, Kanäle und Fundort des Eintrags sind unverändert; das Katalog-Verzeichnis ist seit quick 261223-kxs die eigene Klasse Z21."
+  },
+  {
+   "key": "pdf_catalog_dests",
+   "class": "Z21",
+   "title_de": "Katalog-Verzeichnis /Dests: Zielname traegt die Kanarie",
+   "format": "pdf",
+   "stage": "A",
+   "tool": "LibreOffice",
+   "proof": [
+    {
+     "kind": "pdf_structure",
+     "targets": [
+      "names_dests"
+     ],
+     "slots": [
+      "catalog_dest"
+     ]
+    },
+    {
+     "kind": "pdf_raw_stream",
+     "slots": [
+      "catalog_dest"
+     ]
+    }
+   ],
+   "markers": {
+    "catalog_dest": "PIIKANARIE7Q4XZ9ZCATDST"
+   },
+   "normalise": true,
+   "plan": "04-10",
+   "mutation": {
+    "kind": "pdf_structure_insert",
+    "tool": "qpdf",
+    "target": "names_dests",
+    "slots": [
+     "catalog_dest"
+    ]
+   },
+   "counterpart": "neutral_pdf",
+   "note_de": "Entscheid vom 23.12.2026 (quick 261223-kxs): benannte Ziele im Verzeichnis /Dests des Katalogs (PDF 1.1) sind eine eigene Klasse neben Z04, weil pypdf bei einer Datei mit beiden Formen NUR das Verzeichnis liest und ein Wert im Baum stumm blieb (gemessen); seither liest names_dests beide Formen getrennt und erklärt. LibreOffice schreibt exportierte Textmarken genau in dieses Verzeichnis (gemessen am 23.12.2026 mit 26.2.4.2), die Datei wird in jedem Lauf neu gebaut; das Tor des Bauers zählt die Treffer der erklärten Katalog-Lesung (catalog_dests) allein."
   },
   {
    "key": "pdf_signature",
