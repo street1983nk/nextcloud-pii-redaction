@@ -907,3 +907,54 @@ Die zwei Mutationen, die nur der Wächter "Ort" fängt (die Baumhälfte nimmt St
 - Alles im Abschnitt darüber: es gibt keinen Containerlauf zu diesem Stand.
 - Die fünf Fälle der qpdf-Klassen im Eintragstest.
 - Ob die Gegenproben der Stufe-B-Klassen am Gegenstück von LibreOffice 26.8 dasselbe sagen wie an dem von 26.2.4.2.
+
+### Tore des vierten Nachtrags
+
+Alle Tore lokal aus `backend/`, die Ausgabe je in eine Datei geschrieben und der echte Exit-Code aus der Datei gelesen. Stand `a5acc92`, der letzte Commit, der Code ändert. Auf dem Zweig liegt daneben Quick 261223-ocl (die Sprachprüfung der Bild-OCR); die Zahlen der Vollsuite gelten für beide zusammen.
+
+| Tor | Exit | Ergebnis |
+|---|---|---|
+| `uv run --frozen ruff check . ../ci ../scripts` | 0 | All checks passed |
+| `uv run --frozen ruff format --check . ../ci ../scripts` | 0 | 265 files already formatted |
+| `PYRIGHT_PYTHON_FORCE_VERSION=latest uv run --frozen pyright` | 0 | 0 errors, 0 warnings, 0 informations |
+| dasselbe mit `--pythonplatform Linux` | 0 | 0 errors, 0 warnings, 0 informations |
+| `uv run --frozen vulture` | 0 | kein Befund |
+| `uv run --frozen python ../ci/zoo/check_manifest.py ../ci/zoo --strict` | 1 | `ZOO-MANIFEST entries=23 findings=0 open=6 strict=ja`, unverändert |
+| `pytest -q -rs -m "not container" -p no:cacheprovider` | 0 | **4431 passed, 84 skipped, 293 deselected, 0 failed** |
+| `pytest -q -rs -p no:cacheprovider` | 0 | **4431 passed, 377 skipped, 0 failed** |
+
+Zwei frühere Vollläufe dieser Sitzung, keiner ausgelassen: Stand `56cbf51` ohne Auswahl Exit 0, 4431 passed, 377 skipped; Stand `f6027ca` mit Auswahl Exit 0, 4431 passed, 84 skipped, 293 deselected, und ohne Auswahl Exit 0, 4431 passed, 377 skipped. Keiner der zwei bekannten Flackerer (`test_soffice_risks.py`, `test_ci_convert_corpus.py`) war in einem dieser Läufe rot.
+
+**Die Abweichung vom Vergleichswert `1915678`** (ohne Auswahl 4374 passed, 369 skipped; mit Auswahl 4374 passed, 128 skipped, 241 deselected), der Anteil dieses Nachtrags:
+
+- **9 bestanden mehr:** die acht Tests des Wächters und der Zähltest im Baum.
+- **44 übersprungen weniger mit Auswahl:** 41 Fälle mit dem Grund "stage A is rebuilt in every run and this run has no PII_ZOO" (12 des Eintragstests, 26 des Gegenstück-Tests, 3 des Befundtests) und die drei Klassen der Stufe A mit benanntem Befund, die im Eintragstest mit einer Übergabe an den Befundtest übersprungen waren. Übrig sind drei, jeder mit Namen (Tabelle oben).
+- **45 abgewählt mehr:** die 44 Containerfälle und der Fall, der die Listen hält. Ohne Auswahl tragen sie lokal "container only", die Zahl der Skips steigt dort also um 1.
+- Der Rest der Abweichung gehört zu Quick 261223-ocl: 48 bestanden mehr, 7 Containerfälle. Zusammen 57 bestanden mehr; mit Auswahl 128 - 44 = 84 übersprungen und 241 + 45 + 7 = 293 abgewählt; ohne Auswahl 369 - 44 + 45 + 7 = 377 übersprungen.
+- Kein Fall ist verschwunden: 4743 Fälle vorher, 4808 nachher, die Differenz sind die 65 neuen (10 dieses Nachtrags, 55 des Quick-Tasks). Die drei Tests zählen vorher wie nachher 60 Fälle.
+
+### Was in den Baum kam
+
+**Commits des vierten Nachtrags** (alle `street1983nk`, kein Trailer, nichts gepusht, Basis `1915678`):
+
+1. `fe0aafe` `test(04-13)`: der Wächter zählt die drei Eintragstests mit, 44 ihrer 60 Fälle laufen nirgends (rot: 8 Fälle).
+2. `e76627b` `test(04-13)`: die drei Eintragstests laufen für die Dateien der Stufe A im Container und können dort nicht still ausfallen.
+3. `c9d34b1` `test(04-13)`: der Eintragsfall einer Befundklasse muss auf einer Datei ohne jeden Wert rot sein (rot: 1 Fall).
+4. `56cbf51` `test(04-13)`: der Eintragsfall einer Befundklasse urteilt je Kanal und nicht über die Summe.
+5. `f6027ca` `docs(04-13)`: dieser Nachtrag ohne den Abschnitt der Tore.
+
+Geändert sind zwei Dateien unter `backend/tests/`: `test_zoo_class_proof.py` und `test_zoo_audit_runs.py`. In `backend/src/`, in `ci/` und in `.github/` hat dieser Nachtrag keine Zeile geändert (der Quick-Task daneben ändert `ci/zoo/proof.py`, `ci/zoo/build_mrc.py` und `backend/src/.../workers/index_ocr.py`).
+
+### Self-Check des vierten Nachtrags
+
+**PASSED**, gemessen:
+
+- Die fünf Commits sind Vorfahren von HEAD, Autor und Committer je `street1983nk <k.cherif@outlook.de>`, keiner trägt einen Trailer, keiner löscht eine Datei.
+- Unverändert gegenüber `1915678`: `ci/zoo/classes.json`, `ci/zoo/open_findings.json`, `.github/workflows/sandbox.yml`, `backend/pyproject.toml`, `backend/uv.lock`. `.planning/ROADMAP.md` ist nicht angefasst; `.planning/STATE.md` trägt nur die Zeile des Quick-Tasks.
+- Nach jeder Mutation war der Baum sauber (`git diff --quiet`).
+- Kein Docker-Aufruf, kein WSL. Jeder Aufruf von `soffice` und `tesseract` lief mit Zeitgrenze; zwei eigene Prozesse eines hängenden Laufs habe ich selbst beendet, kein fremder Prozess ist beendet worden.
+- **Nichts ist gepusht.**
+
+### Bestätigungslauf nach dem Nachtrag
+
+Die Tore oben liefen am Stand `a5acc92`. Danach kamen nur noch Dateien unter `.planning/` dazu (der Abschnitt der Tore, die Zusammenfassung von Quick 261223-ocl, eine Zeile in `STATE.md`). Acht Testmodule lesen `.planning/`; sie sind für diesen Stand nachgefahren, ohne diesen letzten Abschnitt: `test_canary_hygiene.py`, `test_public_texts.py`, `test_zoo_manifest.py`, `test_eval_baseline.py`, `test_holdout_seal.py`, `test_ci_fetch_corpus.py`, `test_ci_soffice_cap.py`, `test_index_office_paths.py`: **251 passed, Exit 0**.
