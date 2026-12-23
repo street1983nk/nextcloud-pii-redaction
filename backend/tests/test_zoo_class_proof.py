@@ -617,6 +617,99 @@ def test_pdf_structure_finds_nothing_in_a_file_without_a_structure_tree() -> Non
     assert label.where == {}
 
 
+def outline_pdf(titles: list[bytes], *, ring: bool = False) -> bytes:
+    """Outline items one behind the other (ISO 32000-1, 12.3.3), every third one a child of the one before."""
+    make = builder()
+    first = 7
+    bodies = []
+    for index, title in enumerate(titles):
+        number = first + index
+        follow = first if ring else number + 1
+        link = (
+            b""
+            if index + 1 == len(titles) and not ring
+            else (b" /First %d 0 R" if index % 3 == 2 else b" /Next %d 0 R")
+        )
+        link = link % follow if link else link
+        bodies.append(b"<< /Title " + title + b" /Parent 6 0 R /Dest [3 0 R /XYZ 0 800 0]" + link + b" >>")
+    root = b"<< /Type /Outlines /First 7 0 R /Last %d 0 R /Count %d >>" % (first + len(titles) - 1, len(titles))
+    return make._page_pdf(
+        make.HEAD + make._text(72, 600, "Abschnitt"), catalog=b"/Outlines 6 0 R ", extra=(root, *bodies)
+    )
+
+
+def asked_for_titles(blob: bytes, value: str) -> Any:
+    channel = {"kind": "pdf_structure", "targets": ["outlines"], "slots": ["sentinel"]}
+    return proof().CHANNELS["pdf_structure"](channel, blob, {"sentinel": value})
+
+
+def test_pdf_structure_reads_the_title_of_every_bookmark_as_a_target_of_its_own() -> None:
+    """The outline is a structure of the document beside the structure tree, and /Title is its text (12.3.3)."""
+    make = builder()
+    value = "ZOOOUTLINESENTINEL"
+    plain = make._ansi(f"Vermerk {value}")
+    wide = b"<FEFF" + value.encode("utf-16-be").hex().encode() + b">"
+    other = make._ansi("Ergebnis")
+    files = {
+        "first": outline_pdf([plain]),
+        "wide": outline_pdf([other, wide]),
+        "child": outline_pdf([other, other, other, plain, other]),
+        "late": outline_pdf([other] * 400 + [plain]),
+        "ring": outline_pdf([other, plain], ring=True),
+    }
+
+    found = {name: asked_for_titles(blob, value) for name, blob in files.items()}
+    nothing = asked_for_titles(outline_pdf([other, other]), value)
+    # The other targets do not take the title for their own, and the default asks this one as well.
+    tree = proof().CHANNELS["pdf_structure"](
+        {"kind": "pdf_structure", "targets": ["struct_alt", "struct_text", "page_labels", "names_dests"]},
+        files["first"],
+        {"sentinel": value},
+    )
+    every = proof().CHANNELS["pdf_structure"]({"kind": "pdf_structure"}, files["first"], {"sentinel": value})
+
+    assert {name: one.where for name, one in found.items()} == {
+        name: {"sentinel": "pdf_structure:outlines"} for name in files
+    }
+    assert [one.refused for one in found.values()] == [[]] * len(files)
+    assert (nothing.where, nothing.refused) == ({}, [])
+    assert tree.where == {}
+    assert every.where == {"sentinel": "pdf_structure:outlines"}
+
+
+def test_a_title_outside_the_outline_is_no_bookmark() -> None:
+    """The document properties carry a /Title as well, and a page an item points at may carry anything."""
+    value = "ZOOOUTLINESENTINEL"
+    make = builder()
+    blob = outline_pdf([make._ansi("Ergebnis")])
+    title = b"/Title (" + value.encode() + b") "
+
+    in_info = asked_for_titles(blob.replace(b"trailer\n<< ", b"trailer\n<< /Info << " + title + b">> "), value)
+    on_page = asked_for_titles(blob.replace(b"/MediaBox", title + b"/MediaBox"), value)
+
+    assert in_info.where == {}
+    assert on_page.where == {}
+    # Positive control: the raw stream channel does see both, so the values are in the files.
+    raw = proof().CHANNELS["pdf_raw_stream"]
+    assert sorted(raw({}, blob.replace(b"/MediaBox", title + b"/MediaBox"), {"sentinel": value}).where) == ["sentinel"]
+
+
+def test_a_prepared_outline_ends_the_walk_and_not_the_run() -> None:
+    make = builder()
+    value = "ZOOOUTLINESENTINEL"
+    plain = make._ansi(value)
+    blob = outline_pdf([plain])
+    odd = {
+        "root is a number": blob.replace(b"<< /Type /Outlines /First 7 0 R /Last 7 0 R /Count 1 >>", b"17"),
+        "no first": blob.replace(b"/First 7 0 R", b"/First null "),
+        "first is a string": blob.replace(b"/First 7 0 R", b"/First (x)   "),
+        "title is a number": blob.replace(b"/Title " + plain, b"/Title 5"),
+    }
+
+    assert {name: asked_for_titles(one, value).where for name, one in odd.items()} == {name: {} for name in odd}
+    assert asked_for_titles(blob, value).where == {"sentinel": "pdf_structure:outlines"}
+
+
 def test_page_label_prefixes_reads_the_declared_prefix_and_never_the_computed_form() -> None:
     """The declared prefix stands in /PageLabels /P; pypdf computes a second, different form.
 
