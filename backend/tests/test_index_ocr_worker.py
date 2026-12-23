@@ -14,6 +14,8 @@ answer: the words of the synthetic OCR text are plain letters, no canary.
 """
 
 import json
+import os
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -27,7 +29,9 @@ from pii_redaction_backend.index.store import UnitKind, load
 from pii_redaction_backend.intake.limits import MAX_RENDER_PIXELS
 from pii_redaction_backend.workers import index as index_worker
 from pii_redaction_backend.workers import index_ocr as worker
+from tests.conftest import skip_reason
 from tests.index_markers import CANARY
+from tests.test_zoo_audit_runs import silent_ways
 
 ANSWER_KEYS = {"verdict", "hints", "words"}
 HINT_KEYS = {"type", "page", "rect", "count"}
@@ -100,6 +104,44 @@ def _glyphless(text: str, x: float, y: float, font: str = "GlyphLessFont") -> di
 
 def _raw(*spans: dict[str, Any]) -> dict[str, Any]:
     return {"blocks": [{"type": 0, "lines": [{"spans": list(spans)}]}]}
+
+
+# MuPDF's built in Tesseract reads on with what is left when one language of "deu+eng+fra"
+# does not load (quick 261223-ocl, the section at the end of this module). A test that replaces
+# the OCR result and wants it believed therefore needs an engine that loads all three.
+LANGUAGES = ("deu", "eng", "fra")
+
+
+def _engine(
+    monkeypatch: pytest.MonkeyPatch,
+    folder: Path,
+    *,
+    listed: tuple[str, ...] = LANGUAGES,
+    loadable: tuple[str, ...] = LANGUAGES,
+) -> list[dict[str, Any]]:
+    """MuPDF's engine on the call boundary, as measured: it reads while one language loads, and raises when none does.
+
+    A language loads when its file lies in the folder and is not empty. The reading itself is
+    the plain text page, so no Tesseract is needed here; what is held is the rule, on every
+    call the worker makes.
+    """
+    folder.mkdir(parents=True, exist_ok=True)
+    for language in listed:
+        (folder / f"{language}.traineddata").write_bytes(b"model" if language in loadable else b"")
+    calls: list[dict[str, Any]] = []
+
+    def get_textpage_ocr(self: Any, **kwargs: Any) -> Any:
+        calls.append(kwargs)
+        asked = str(kwargs.get("language", "eng")).split("+")
+        files = [Path(str(kwargs.get("tessdata"))) / f"{language}.traineddata" for language in asked]
+        if not [path for path in files if path.is_file() and path.stat().st_size > 0]:
+            msg = "code=3: Tesseract language initialisation failed"
+            raise RuntimeError(msg)
+        return self.get_textpage()
+
+    monkeypatch.setattr(pymupdf.Page, "get_textpage_ocr", get_textpage_ocr)
+    monkeypatch.setattr(worker, "TESSDATA", str(folder))
+    return calls
 
 
 # -- fail-closed without Tesseract -------------------------------------------------------------------
@@ -184,7 +226,7 @@ def test_a_page_over_the_pixel_cap_lowers_the_dpi_and_reports_low_resolution(
         seen.append(dpi)
         return page.get_textpage()
 
-    monkeypatch.setattr(worker, "TESSDATA", str(tmp_path))
+    _engine(monkeypatch, tmp_path)
     monkeypatch.setattr(worker, "ocr_textpage", plain)
     assert worker.main([str(pdf), "1", str(outdir)]) == 0
     answer = _answer(outdir)
@@ -209,7 +251,7 @@ def test_a_normal_page_keeps_300_dpi_and_has_no_low_resolution_hint(
         seen.append(dpi)
         return page.get_textpage()
 
-    monkeypatch.setattr(worker, "TESSDATA", str(tmp_path))
+    _engine(monkeypatch, tmp_path)
     monkeypatch.setattr(worker, "ocr_textpage", plain)
     assert worker.main([str(pdf), "1", str(outdir)]) == 0
     answer = _answer(outdir)
@@ -232,7 +274,7 @@ def test_glyphless_spans_become_an_ocr_unit_with_word_numbers_and_an_image_hint(
         _glyphless("Abc Def", 120.0, 120.0),
         _glyphless("Layer", 72.0, 60.0, font="Helvetica"),
     )
-    monkeypatch.setattr(worker, "TESSDATA", str(tmp_path))
+    _engine(monkeypatch, tmp_path)
     monkeypatch.setattr(worker, "read_ocr", lambda _page, _dpi: raw)
     assert worker.main([str(pdf), "1", str(outdir)]) == 0
     answer = _answer(outdir)
@@ -270,16 +312,21 @@ def test_a_failed_append_gives_failed_and_leaves_the_index_loadable(
 ) -> None:
     pdf, outdir = _indexed(tmp_path)
     before = len(load(outdir / INDEX_DIR).units)
-    monkeypatch.setattr(worker, "TESSDATA", str(tmp_path))
+    _engine(monkeypatch, tmp_path)
     monkeypatch.setattr(worker, "read_ocr", lambda _page, _dpi: _raw(_glyphless("Abc", 120.0, 120.0)))
 
+    asked: list[int] = []
+
     def refuse(_directory: Path, _unit: Any) -> None:
+        asked.append(1)
         msg = "index size over the cap"
         raise ValueError(msg)
 
     monkeypatch.setattr(store, "append_unit", refuse)
     assert worker.main([str(pdf), "1", str(outdir)]) == 0
     answer = _answer(outdir)
+    # The append is what failed here, and nothing in front of it (the engine loads every language).
+    assert asked == [1]
     assert answer["verdict"] == "failed"
     assert answer["words"] == 0
     assert "image_text_unread" in _types(answer)
@@ -350,41 +397,6 @@ def test_a_page_too_large_even_at_the_lowest_dpi_is_reported_unread(
 # other; only without ANY language it raised "Tesseract language initialisation failed".
 # An empty and a truncated language file behave like a missing one. The same loop as in the
 # tool: src/ccmain/tessedit.cpp of Tesseract 5.5.0, init_tesseract.
-
-LANGUAGES = ("deu", "eng", "fra")
-
-
-def _engine(
-    monkeypatch: pytest.MonkeyPatch,
-    folder: Path,
-    *,
-    listed: tuple[str, ...] = LANGUAGES,
-    loadable: tuple[str, ...] = LANGUAGES,
-) -> list[dict[str, Any]]:
-    """MuPDF's engine on the call boundary, as measured: it reads while one language loads, and raises when none does.
-
-    A language loads when its file lies in the folder and is not empty. The reading itself is
-    the plain text page, so no Tesseract is needed here; what is held is the rule, on every
-    call the worker makes.
-    """
-    folder.mkdir(parents=True, exist_ok=True)
-    for language in listed:
-        (folder / f"{language}.traineddata").write_bytes(b"model" if language in loadable else b"")
-    calls: list[dict[str, Any]] = []
-
-    def get_textpage_ocr(self: Any, **kwargs: Any) -> Any:
-        calls.append(kwargs)
-        asked = str(kwargs.get("language", "eng")).split("+")
-        files = [Path(str(kwargs.get("tessdata"))) / f"{language}.traineddata" for language in asked]
-        if not [path for path in files if path.is_file() and path.stat().st_size > 0]:
-            msg = "code=3: Tesseract language initialisation failed"
-            raise RuntimeError(msg)
-        return self.get_textpage()
-
-    monkeypatch.setattr(pymupdf.Page, "get_textpage_ocr", get_textpage_ocr)
-    monkeypatch.setattr(worker, "TESSDATA", str(folder))
-    return calls
-
 
 # (the files in the folder, the ones that load, the language that is gone)
 HALVES = [
@@ -478,3 +490,77 @@ def test_with_every_language_loaded_the_same_page_is_ok(tmp_path: Path, monkeypa
     assert len(reading) == 1
     assert reading[0]["tessdata"] == str(tmp_path / "tessdata")
     assert reading[0]["full"] is False
+
+
+# -- the real engine and the language data of the image ----------------------------------------------------
+
+TESSDATA_ENV = "TESSDATA_PREFIX"
+ENGINE_CASE = "test_the_engine_of_this_run_gives_failed_when_one_language_is_taken_away"
+
+
+def _scan(path: Path) -> Path:
+    """One page that is nothing but a picture of a line of text: without OCR there is no word on it."""
+    with pymupdf.open() as source:
+        written = source.new_page(width=420, height=120)
+        written.insert_text((24, 70), "Aktenzeichen Vermerk", fontsize=28)
+        pixmap = written.get_pixmap(dpi=200)
+    with pymupdf.open() as document:
+        page = document.new_page(width=420, height=120)
+        page.insert_image(page.rect, pixmap=pixmap)
+        document.save(path)
+    return path
+
+
+def _language_data() -> Path:
+    """The language data of the image; a run without it is a failure with its name, never a skip."""
+    folder = Path(os.environ.get(TESSDATA_ENV) or EXPECTED_TESSDATA)
+    missing = [language for language in LANGUAGES if not (folder / f"{language}.traineddata").is_file()]
+    if missing:
+        pytest.fail(f"{folder} carries no language data for {', '.join(missing)}")
+    return folder
+
+
+@pytest.mark.container
+@pytest.mark.parametrize("gone", LANGUAGES)
+def test_the_engine_of_this_run_gives_failed_when_one_language_is_taken_away(
+    gone: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, no_process: list[str]
+) -> None:
+    """No model here: MuPDF's own engine, a scanned page, and the language data of the image without one language.
+
+    The whole copy is read first and has to give words. Only that makes "failed" the work
+    of the missing language and not of a copy the engine cannot use at all.
+    """
+    source = _language_data()
+    answers: dict[str, dict[str, Any]] = {}
+    for name, without in (("whole", None), ("half", gone)):
+        data = tmp_path / f"{name}-data"
+        shutil.copytree(source, data, ignore=shutil.ignore_patterns(f"{without}.traineddata") if without else None)
+        work = tmp_path / name
+        outdir = work / "out"
+        outdir.mkdir(parents=True)
+        pdf = _scan(work / "scan.pdf")
+        assert index_worker.main([str(pdf), "pdf", "-", str(outdir)]) == 0
+        monkeypatch.setattr(worker, "TESSDATA", str(data))
+        assert worker.main([str(pdf), "1", str(outdir)]) == 0
+        answers[name] = _answer(outdir)
+    assert answers["whole"]["verdict"] == "ok"
+    assert answers["whole"]["words"] >= 2
+    assert "image_text_unread" not in _types(answers["whole"])
+    assert answers["half"]["verdict"] == "failed"
+    assert answers["half"]["words"] == 0
+    assert "image_text_unread" in _types(answers["half"])
+    assert no_process == []
+
+
+def test_the_case_at_the_real_engine_runs_in_the_container_and_cannot_skip() -> None:
+    """It carries the marker, is parametrised from a constant of this module, and nothing on its way skips."""
+    case = globals()[ENGINE_CASE]
+    marks = {mark.name: mark for mark in case.pytestmark}
+    assert "container" in marks
+    assert skip_reason(frozenset(marks), "linux", {"PII_IN_CONTAINER": "1"}) is None
+    assert skip_reason(frozenset(marks), "linux", {}) == "container only"
+    assert marks["parametrize"].args[1] == LANGUAGES
+    assert silent_ways(Path(__file__).read_text(encoding="utf-8"), ENGINE_CASE) == []
+    # The constant is the language string of the worker, language by language.
+    assert "+".join(LANGUAGES) == EXPECTED_LANGUAGE
+    assert worker.LANGUAGE == EXPECTED_LANGUAGE

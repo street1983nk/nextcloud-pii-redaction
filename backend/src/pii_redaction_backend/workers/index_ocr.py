@@ -15,7 +15,11 @@ The OCR is MuPDF's built-in Tesseract, get_textpage_ocr with full=False: only
 image and vector areas without legible text are read, the text layer is
 kept. tessdata is ALWAYS passed explicitly (Pitfall 6): without it PyMuPDF
 calls get_tessdata, which starts the shell "tesseract --list-langs". A
-missing language folder is a failure of this page, never a search.
+missing language folder is a failure of this page, never a search. So is a
+language the engine cannot load: Tesseract reads on with the languages that
+are left and reports nothing, so every language of LANGUAGE is asked alone
+before the page is read, and a page that would be read without one of them
+is "failed" with image_text_unread and never "ok" (quick 261223-ocl).
 
 Only characters of spans in the font GlyphLessFont are taken: these are the
 OCR characters, everything else is already in the index from 03-11. A
@@ -55,6 +59,10 @@ from pii_redaction_backend.index.model import INDEX_DIR, MAX_HINTS, OCR_HINT, Hi
 TESSDATA: Final = "/usr/share/tesseract-ocr/5/tessdata"
 LANGUAGE: Final = "deu+eng+fra"
 OCR_DPI: Final = 300
+# The blank page on which every language is asked alone before a page is read: its side in
+# points and the resolution it is rendered at, so the question costs one small bitmap.
+PROBE_SIDE: Final = 32
+PROBE_DPI: Final = 72
 GLYPHLESS: Final = "GlyphLessFont"
 OK: Final = "ok"
 FAILED: Final = "failed"
@@ -73,6 +81,35 @@ def ocr_textpage(page: Any, dpi: int) -> Any:
     from pii_redaction_backend.index.pdf import FLAGS
 
     return page.get_textpage_ocr(flags=FLAGS, language=LANGUAGE, dpi=dpi, full=False, tessdata=TESSDATA)
+
+
+def language_loads(language: str) -> bool:
+    """Whether MuPDF's Tesseract can load this one language from TESSDATA: asked alone, on a blank page.
+
+    The engine reads on with what is left when one language of LANGUAGE does not load:
+    get_textpage_ocr returns a text page like any other, and nothing in it says that a
+    language is gone (measured 2026-12-23 with PyMuPDF 2.1; the loop is init_tesseract in
+    src/ccmain/tessedit.cpp of Tesseract, which fails only when no language loaded at all).
+    A missing, an empty and a truncated language file all behave that way. The one call
+    that fails for a lost language is a call with that language alone, so each one is asked
+    alone here. full=True, so the whole blank page goes to the engine and the answer does
+    not hang on what a page carries (measured the same day: the init runs and fails for a
+    lost language with full=False as well, in under 15 ms per language either way).
+    """
+    import pymupdf
+
+    with pymupdf.open() as probe:
+        page = probe.new_page(width=PROBE_SIDE, height=PROBE_SIDE)
+        try:
+            page.get_textpage_ocr(flags=0, language=language, dpi=PROBE_DPI, full=True, tessdata=TESSDATA)
+        except Exception:  # MuPDF's own error for a failed init: this language is gone
+            return False
+    return True
+
+
+def unloadable_languages() -> list[str]:
+    """The languages of LANGUAGE the engine cannot load, each asked alone; empty when it can read with all."""
+    return [language for language in LANGUAGE.split("+") if not language_loads(language)]
 
 
 def read_ocr(page: Any, dpi: int) -> dict[str, Any]:
@@ -198,6 +235,12 @@ def _ocr(page: Any, number: int, uid: int, directory: Path) -> dict[str, Any]:
         if not Path(TESSDATA).is_dir():
             msg = "tessdata folder missing"
             raise FileNotFoundError(msg)
+        lost = unloadable_languages()
+        if lost:
+            # Read with the languages that are left, the page would look read and a name with
+            # an umlaut would stand in the index without it: no finding is not "no PII" then.
+            msg = f"language data not loadable: {'+'.join(lost)}"
+            raise LookupError(msg)
         unit, placed = _unit(uid, number, _ocr_lines(read_ocr(page, dpi)))
         words = len({word for word, _box in placed})
         if unit.text().strip():
