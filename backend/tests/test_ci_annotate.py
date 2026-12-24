@@ -23,8 +23,12 @@ import dataclasses
 import functools
 import hashlib
 import importlib.util
+import io
 import json
+import os
 import re
+import sys
+import tarfile
 import urllib.parse
 import urllib.request
 import zipfile
@@ -35,6 +39,7 @@ from typing import Any, Final
 import pytest
 
 from tests.conftest import BACKEND_ROOT, CI_ROOT
+from tests.test_canary_hygiene import plaintext_hits
 
 ANNOTATE: Final = CI_ROOT / "annotate"
 PROMPT: Final = ANNOTATE / "prompts" / "holdout.v1.txt"
@@ -1314,3 +1319,368 @@ def test_the_module_head_states_that_the_marks_are_never_training_data() -> None
     assert "gegenprobe" in text
     # Und es behauptet nicht, die Nutzungsbedingungen seien in diesem Plan gelesen worden.
     assert "nicht gelesen" in text
+
+
+# -- der Startweg von Plan 04-20: Tresor oeffnen, mit dem PDF-Leser fragen, Lauf versiegeln ------
+#
+# Der Laeufer ci/annotate/holdout_run.py ist das, was annotate.yml im einen Messschritt
+# faehrt. Geprueft wird er hier an einem praeparierten Tresor (eigene Festlegung, eigenes
+# Register, Wegwerfschluessel) mit dem eingesetzten Opener: kein echter Aufruf, kein echter
+# Schluessel, kein echter Holdout. Den Namen der Schluesselvariable liest dieser Teil aus dem
+# Tresor selbst, so wie das Pfadtor aus tests/test_holdout_seal.py es verlangt.
+
+RUNNER: Final = ANNOTATE / "holdout_run.py"
+#: Was der Laeufer in den Ausgabeordner legt, und nichts sonst.
+RUNNER_OUT: Final = ("SHA256SUMS", "opening-line.jsonl", "run.sealed", "run.sha256")
+#: Die Kunstwerte, die nie ausserhalb des Siegels stehen duerfen.
+PREPARED_VALUES: Final = ("Anna Beispiel", "Musterweg")
+RUNNER_REASON: Final = "praeparierter Lauf des Tests, kein echter Holdout"
+
+
+@functools.cache
+def runner() -> ModuleType:
+    """ci/annotate/holdout_run.py als Modul, im Test geladen und nie beim Einsammeln."""
+    spec = importlib.util.spec_from_file_location("ci_annotate_holdout_run", RUNNER)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def prepared_pdf(text: str) -> bytes:
+    """Ein kleinstes PDF mit unkomprimiertem Inhaltsstrom: eine Zeile je Tj, so wie ci/pdf_text.py liest."""
+    shown = " ".join(f"({line}) Tj" for line in text.splitlines())
+    stream = f"BT /F1 12 Tf {shown} ET\n".encode("cp1252")
+    return (
+        b"%PDF-1.4\n1 0 obj\n<< /Length "
+        + str(len(stream)).encode()
+        + b" >>\nstream\n"
+        + stream
+        + b"endstream\nendobj\n%%EOF\n"
+    )
+
+
+def prepared_docx(text: str) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        runs = "".join(f"<w:p><w:r><w:t>{line}</w:t></w:r></w:p>" for line in text.splitlines())
+        archive.writestr("word/document.xml", f'<?xml version="1.0"?><w:document xmlns:w="x">{runs}</w:document>')
+    return buffer.getvalue()
+
+
+def prepared_documents() -> dict[str, bytes]:
+    return {
+        "de-hol-docx-bescheid-01.docx": prepared_docx(SAMPLE_TEXT),
+        "de-hol-pdf_text-bescheid-01.pdf": prepared_pdf(SAMPLE_TEXT),
+    }
+
+
+def sealed_testset(vault: ModuleType, key: bytes, documents: dict[str, bytes], extra: dict[str, bytes]) -> bytes:
+    """Ein versiegeltes Archiv in der Gestalt von seal_holdout.py: manifest.json, gold.jsonl, documents/."""
+    gold = "".join(
+        json.dumps({"type": "gold", "doc_id": name.rsplit(".", 1)[0], "text": value, "category": "PERSON"}) + "\n"
+        for name in documents
+        for value in PREPARED_VALUES[:1]
+    )
+    entries = {
+        "manifest.json": json.dumps({"plan": "test", "files": sorted(documents)}).encode("utf-8"),
+        "gold.jsonl": gold.encode("utf-8"),
+        **{f"documents/{name}": data for name, data in documents.items()},
+        **extra,
+    }
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w") as archive:
+        for name, data in sorted(entries.items()):
+            info = tarfile.TarInfo(name=name)
+            info.size = len(data)
+            archive.addfile(info, io.BytesIO(data))
+    return vault.seal(buffer.getvalue(), key)
+
+
+class EnvWatchingOpener(FakeOpener):
+    """Wie FakeOpener, und merkt sich, ob der Holdout-Schluessel beim Aufruf noch in der Umgebung lag."""
+
+    def __init__(self, key_var: str, bodies: dict[str, bytes] | None = None) -> None:
+        super().__init__(bodies)
+        self.key_var = key_var
+        self.key_seen: list[bool] = []
+
+    def open(self, req: urllib.request.Request, timeout: float) -> Answer:
+        self.key_seen.append(self.key_var in os.environ)
+        return super().open(req, timeout)
+
+
+@dataclasses.dataclass
+class Prepared:
+    archive: Path
+    register: Path
+    workdir: Path
+    out: Path
+    key: bytes
+    model_keys: tuple[str, ...]
+
+
+def prepare(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: dict[str, bytes] | None = None,
+    extra: dict[str, bytes] | None = None,
+    rows_for: dict[str, bytes] | None = None,
+    model_keys: bool = True,
+) -> Prepared:
+    """Ein praeparierter Tresor samt Festlegung, Register, Manifest und Schluesseln."""
+    module = runner()
+    vault = module.vault()
+    key = os.urandom(32)
+    held = prepared_documents() if documents is None else documents
+    sealed = sealed_testset(vault, key, held, extra or {})
+    archive = tmp_path / "fetched.sealed"
+    archive.write_bytes(sealed)
+    pinned = tmp_path / "holdout.sha256"
+    pinned.write_text(f"{vault.digest(sealed)}\n", encoding="utf-8")
+    register = tmp_path / "openings.jsonl"
+    register.write_text("", encoding="utf-8")
+    monkeypatch.setattr(vault, "DIGEST_FILE", pinned)
+    monkeypatch.setattr(vault, "OPENINGS_FILE", register)
+    rows = [
+        row(
+            path=f"holdout-plain/{name}",
+            sha256=hashlib.sha256(data).hexdigest(),
+            bytes=len(data),
+            doc_id=name.rsplit(".", 1)[0],
+            format=name.rsplit(".", 1)[-1],
+        )
+        for name, data in (held if rows_for is None else rows_for).items()
+    ]
+    manifest = tmp_path / "local_manifest.json"
+    manifest.write_text(json.dumps({"files": rows}, indent=1) + "\n", encoding="utf-8", newline="\n")
+    monkeypatch.setattr(module.ask(), "LOCAL_MANIFEST", manifest)
+    monkeypatch.setenv(vault.KEY_VAR, key.hex())
+    made: list[str] = []
+    for model in module.ask().MODELS:
+        if model_keys:
+            value = f"not-a-real-key-{model.name}-{os.urandom(4).hex()}"
+            monkeypatch.setenv(model.key_var, value)
+            made.append(value)
+        else:
+            monkeypatch.delenv(model.key_var, raising=False)
+    return Prepared(archive, register, tmp_path / "work", tmp_path / "out", key, tuple(made))
+
+
+def start(prepared: Prepared, opener: Any) -> int:
+    return runner().main(
+        [
+            "--archive",
+            str(prepared.archive),
+            "--workdir",
+            str(prepared.workdir),
+            "--out",
+            str(prepared.out),
+            "--reason",
+            RUNNER_REASON,
+            "--commit",
+            "1" * 40,
+        ],
+        opener=opener,
+    )
+
+
+def register_lines(path: Path) -> list[str]:
+    return [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def unsealed(prepared: Prepared, register: Path) -> dict[str, bytes]:
+    """Der versiegelte Lauf, mit dem Tresor geoeffnet: der Weg, den Teil 2 lokal geht."""
+    vault = runner().vault()
+    blob = (prepared.out / "run.sealed").read_bytes()
+    assert (prepared.out / "run.sha256").read_text(encoding="utf-8").strip() == vault.digest(blob)
+    plain = vault.open_sealed(blob, prepared.key, vault.digest(blob), "Gegenprobe des Tests", openings_path=register)
+    with tarfile.open(fileobj=io.BytesIO(plain), mode="r:") as archive:
+        return {
+            member.name: held.read()
+            for member in archive.getmembers()
+            if (held := archive.extractfile(member)) is not None
+        }
+
+
+def test_the_runner_opens_once_asks_with_the_pdf_reader_and_seals_the_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    prepared = prepare(monkeypatch, tmp_path)
+    key_var = runner().vault().KEY_VAR
+    opener = EnvWatchingOpener(key_var)
+
+    code = start(prepared, opener)
+
+    said = capsys.readouterr()
+    assert code == 0, said.err
+    # Zwei Dokumente, zwei Modelle, je ein Stueck: vier Aufrufe, und keiner sah den Holdout-Schluessel.
+    assert opener.sent == 4
+    assert opener.key_seen == [False] * 4
+    # Das PDF ging mit dem PDF-Leser hinaus: seine Spannen sind gefunden, nicht abgewiesen.
+    total = next(line for line in said.out.splitlines() if line.startswith("ANNOTATE-TOTAL"))
+    assert "documents=2 calls=4 spans=16 contradictions=0" in total
+    # Genau eine Oeffnung, und ihre Abschrift geht hinaus.
+    lines = register_lines(prepared.register)
+    assert len(lines) == 1
+    assert register_lines(prepared.out / "opening-line.jsonl") == lines
+    assert json.loads(lines[0])["reason"] == RUNNER_REASON
+    assert sorted(path.name for path in prepared.out.iterdir()) == list(RUNNER_OUT)
+    # Der Klartext lebt nicht weiter: kein Testsatz, kein Gold im Arbeitsordner.
+    assert not (prepared.workdir / "testset").exists()
+    assert list(prepared.workdir.rglob("gold.jsonl")) == []
+
+    # Kein Schluessel in Log oder Ausgabe, kein Kunstwert ausserhalb des Siegels.
+    secrets = [prepared.key.hex(), *prepared.model_keys]
+    outside = said.out + said.err
+    for path in prepared.out.iterdir():
+        outside += path.read_bytes().decode("utf-8", errors="replace")
+    assert plaintext_hits(outside, secrets) == 0
+    assert plaintext_hits(outside, PREPARED_VALUES) == 0
+    # Positivkontrolle der Suche auf sich selbst.
+    assert plaintext_hits(outside + secrets[1], secrets) == 1
+
+    # Gegenprobe: das Siegel geht mit dem Tresor auf und traegt den ganzen Laufordner.
+    opened = unsealed(prepared, tmp_path / "local-openings.jsonl")
+    names = sorted(opened)
+    assert names[:2] == ["SHA256SUMS", "prompt.v1.txt"]
+    assert "request.json" in names
+    assert len([name for name in names if name.startswith("response.")]) == 4
+    assert opened["SHA256SUMS"] == (prepared.out / "SHA256SUMS").read_bytes()
+    folder = tmp_path / "unsealed"
+    folder.mkdir()
+    for name, data in opened.items():
+        (folder / name).write_bytes(data)
+    assert ask().verify_sums(folder) == []
+    assert plaintext_hits(b"".join(opened.values()), PREPARED_VALUES[:1]) > 0
+    for blob in opened.values():
+        assert plaintext_hits(blob, secrets) == 0
+
+
+def test_the_runner_weighs_the_archive_before_it_opens_anything(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    prepared = prepare(monkeypatch, tmp_path)
+    changed = bytearray(prepared.archive.read_bytes())
+    changed[30] ^= 0x01
+    prepared.archive.write_bytes(bytes(changed))
+    opener = FakeOpener()
+
+    assert start(prepared, opener) == 2
+    assert opener.sent == 0
+    assert register_lines(prepared.register) == []
+    assert not (prepared.out / "opening-line.jsonl").exists()
+    assert not (prepared.out / "run.sealed").exists()
+
+
+def test_without_both_model_keys_the_vault_stays_shut(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    prepared = prepare(monkeypatch, tmp_path, model_keys=False)
+    opener = FakeOpener()
+
+    assert start(prepared, opener) == 2
+    # Ohne die Schluessel der Modelle waere die Oeffnung umsonst: sie findet gar nicht erst statt.
+    assert opener.sent == 0
+    assert register_lines(prepared.register) == []
+
+
+@pytest.mark.parametrize("where", ["workdir", "out"])
+def test_a_folder_inside_the_tree_is_refused_before_the_vault_opens(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, where: str
+) -> None:
+    prepared = prepare(monkeypatch, tmp_path)
+    inside = runner().REPO_ROOT / "ci" / "out" / "annotate-test-never-written"
+    prepared = dataclasses.replace(prepared, **{where: inside})
+    opener = FakeOpener()
+
+    assert start(prepared, opener) == 2
+    assert opener.sent == 0
+    assert register_lines(prepared.register) == []
+    assert not inside.exists()
+
+
+def test_a_document_of_the_archive_without_a_holdout_row_stops_before_any_call(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    held = prepared_documents()
+    rows_for = dict(list(held.items())[:1])
+    prepared = prepare(monkeypatch, tmp_path, documents=held, rows_for=rows_for)
+    opener = FakeOpener()
+
+    assert start(prepared, opener) == 2
+    assert opener.sent == 0
+    # Geoeffnet hat der Lauf schon: die Spur geht trotzdem hinaus.
+    assert len(register_lines(prepared.register)) == 1
+    assert register_lines(prepared.out / "opening-line.jsonl") == register_lines(prepared.register)
+    assert not (prepared.out / "run.sealed").exists()
+    assert not (prepared.workdir / "testset").exists()
+
+
+def test_a_holdout_row_without_its_document_in_the_archive_stops_before_any_call(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    held = prepared_documents()
+    rows_for = {**held, "de-hol-odt-bescheid-01.odt": b"nicht im Archiv"}
+    prepared = prepare(monkeypatch, tmp_path, documents=held, rows_for=rows_for)
+    opener = FakeOpener()
+
+    assert start(prepared, opener) == 2
+    assert opener.sent == 0
+    assert not (prepared.out / "run.sealed").exists()
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["../escape.txt", "documents/../../escape.txt", "documents/sub/deep.pdf", "/abs.txt", "stray.txt"],
+)
+def test_an_archive_entry_outside_the_documents_folder_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str
+) -> None:
+    prepared = prepare(monkeypatch, tmp_path, extra={name: b"x"})
+    opener = FakeOpener()
+
+    assert start(prepared, opener) == 2
+    assert opener.sent == 0
+    assert not (tmp_path / "escape.txt").exists()
+    assert not (prepared.out / "run.sealed").exists()
+
+
+@pytest.mark.parametrize("kind", ["finish", "truncated"])
+def test_a_cut_answer_fails_the_run_and_still_hands_out_the_register_line(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, kind: str
+) -> None:
+    prepared = prepare(monkeypatch, tmp_path)
+    if kind == "finish":
+        bodies = {
+            host: raw.replace(b'"STOP"', b'"MAX_TOKENS"').replace(
+                b'"status": "completed",\n "model"', b'"status": "incomplete",\n "model"'
+            )
+            for host, raw in frozen_answers().items()
+        }
+    else:
+        bodies = {
+            host: raw.replace(b'\\"truncated\\": false', b'\\"truncated\\": true')
+            for host, raw in frozen_answers().items()
+        }
+    assert all(bodies[host] != raw for host, raw in frozen_answers().items())
+    opener = FakeOpener(bodies)
+
+    assert start(prepared, opener) == 2
+    assert opener.sent >= 1, "der Abbruch kam erst nach der Antwort, nicht vor dem Aufruf"
+    assert not (prepared.out / "run.sealed").exists()
+    assert len(register_lines(prepared.out / "opening-line.jsonl")) == 1
+    assert not (prepared.workdir / "testset").exists()
+
+
+def test_the_runner_imports_only_the_standard_library() -> None:
+    """Tresor, Lauf und PDF-Leser laedt der Laeufer ueber ihren Pfad; ein Import fehlt also nie im Bild."""
+    imported: list[str] = []
+    for node in ast.walk(ast.parse(RUNNER.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Import):
+            imported.extend(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            imported.append(node.module.split(".")[0])
+
+    assert sorted({name for name in imported if name not in sys.stdlib_module_names}) == []
+    assert "ask_models.py" in RUNNER.read_text(encoding="utf-8")
+    assert "pdf_text.py" in RUNNER.read_text(encoding="utf-8")

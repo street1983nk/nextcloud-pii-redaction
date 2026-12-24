@@ -40,6 +40,7 @@ REQUIRED = (
     "security.yml",
     "sandbox.yml",
     "gate.yml",
+    "annotate.yml",
 )
 
 
@@ -1689,20 +1690,30 @@ def test_self_the_oom_gate_rules_fire() -> None:
     assert oom_gate_problems(swallowed) == ["the OOM records step swallows the verdict"]
 
 
-# -- the gate of the sealed holdout (plan 04-19) -----------------------------------------------
+# -- the gate of the sealed holdout (plan 04-19) and the foreign model run (plan 04-20) ----------
 #
 # The name of the key variable is NEVER written here: the path gate of
 # tests/test_holdout_seal.py bars every module but the vault from naming it, and this
 # module obeys that gate instead of tunnelling under it. The name is read out of the
 # vault itself, so there is exactly one place that spells it.
+#
+# Until plan 04-20 exactly one workflow could name the key: gate.yml. The foreign
+# model run opens the same vault (owner, 24.12.2026: "Und freigegeben", start way
+# annotate.yml), so the rule is written on deliberately and in plain sight instead of
+# being loosened: exactly these two files, in each exactly the one named job, on
+# exactly one line taken from the secrets of the environment with the required
+# approval. A third place stays red, and a self test below proves it with a copy of
+# the new workflow under another name.
 
 GATE = WORKFLOWS / "gate.yml"
+ANNOTATE = WORKFLOWS / "annotate.yml"
 GATE_ENVIRONMENT = "release-gate"
+#: The workflows that may name the holdout key, and the one job in each that receives it.
+KEY_HOLDERS = {"gate.yml": "gate", "annotate.yml": "annotate"}
 
 
-@functools.cache
-def vault_module() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("ci_eval_holdout", REPO_ROOT / "ci" / "eval" / "holdout.py")
+def _module_at(name: str, path: Path) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(name, path)
     assert spec is not None
     assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -1710,29 +1721,54 @@ def vault_module() -> ModuleType:
     return module
 
 
-def gate_key_findings(sources: dict[str, str], key_name: str) -> list[str]:
-    """Every workflow beside the gate that names the holdout key variable, and every
-    shape of gate.yml under which another job could receive it."""
+@functools.cache
+def vault_module() -> ModuleType:
+    return _module_at("ci_eval_holdout", REPO_ROOT / "ci" / "eval" / "holdout.py")
+
+
+@functools.cache
+def ask_module() -> ModuleType:
+    """ci/annotate/ask_models.py, the one place that spells the names of the two model keys."""
+    return _module_at("ci_annotate_ask_models", REPO_ROOT / "ci" / "annotate" / "ask_models.py")
+
+
+def model_key_names() -> tuple[str, ...]:
+    return tuple(str(model.key_var) for model in ask_module().MODELS)
+
+
+def holder_findings(name: str, source: str, job: str, key_name: str) -> list[str]:
+    """Every shape of one key holder under which another job or step could receive the key."""
     found: list[str] = []
-    gate = sources.get("gate.yml", "")
-    if not gate:
-        return ["gate.yml is missing"]
-    for name, source in sorted(sources.items()):
-        if name != "gate.yml" and key_name in source:
-            found.append(f"{name}: names the holdout key variable")
-    jobs = gate.split("\njobs:\n", 1)
+    jobs = source.split("\njobs:\n", 1)
     if len(jobs) != 2:
-        return [*found, "gate.yml: carries no jobs block"]
+        return [f"{name}: carries no jobs block"]
     if key_name in jobs[0]:
-        found.append("gate.yml: the key stands above the jobs block")
+        found.append(f"{name}: the key stands above the jobs block")
     names = re.findall(r"^ {2}([\w-]+):$", jobs[1], re.MULTILINE)
-    if names != ["gate"]:
-        found.append(f"gate.yml: expected exactly the one job gate, found {names}")
-    lines = [line for line in gate.splitlines() if key_name in line]
+    if names != [job]:
+        found.append(f"{name}: expected exactly the one job {job}, found {names}")
+    lines = [line for line in source.splitlines() if key_name in line]
     if len(lines) != 1 or f"secrets.{key_name}" not in lines[0]:
-        found.append("gate.yml: the key has to stand on exactly one line, taken from the secrets of the environment")
+        found.append(f"{name}: the key has to stand on exactly one line, taken from the secrets of the environment")
     if f"environment: {GATE_ENVIRONMENT}" not in jobs[1]:
-        found.append(f"gate.yml: the gate job does not run in the environment {GATE_ENVIRONMENT}")
+        found.append(f"{name}: the {job} job does not run in the environment {GATE_ENVIRONMENT}")
+    return found
+
+
+def gate_key_findings(sources: dict[str, str], key_name: str, holders: dict[str, str] | None = None) -> list[str]:
+    """Every workflow beside the key holders that names the holdout key variable, and every
+    shape of a holder under which another job could receive it."""
+    allowed = KEY_HOLDERS if holders is None else holders
+    found: list[str] = []
+    for name, source in sorted(sources.items()):
+        if name not in allowed and key_name in source:
+            found.append(f"{name}: names the holdout key variable")
+    for name, job in sorted(allowed.items()):
+        source = sources.get(name, "")
+        if not source:
+            found.append(f"{name} is missing")
+            continue
+        found.extend(holder_findings(name, source, job, key_name))
     return found
 
 
@@ -1745,7 +1781,7 @@ def test_the_gate_runs_by_hand_only_with_read_permissions() -> None:
     assert re.search(r"^permissions:\n  contents: read\n", source, re.MULTILINE), "permissions must be contents: read"
 
 
-def test_only_the_gate_job_of_the_gate_workflow_names_the_holdout_key() -> None:
+def test_only_the_one_job_of_each_key_holder_names_the_holdout_key() -> None:
     sources = {path.name: path.read_text(encoding="utf-8") for path in workflow_files()}
 
     assert gate_key_findings(sources, vault_module().KEY_VAR) == []
@@ -1769,3 +1805,243 @@ def test_self_the_gate_key_rules_fire() -> None:
     gone = dict(sources)
     del gone["gate.yml"]
     assert gate_key_findings(gone, key_name) == ["gate.yml is missing"]
+
+
+def test_self_a_third_place_stays_red_even_in_the_shape_of_a_holder() -> None:
+    """The rule was written on for annotate.yml and for nothing else: a perfect copy of it
+    under another name, or a third workflow beside the two, is still a leak."""
+    key_name = vault_module().KEY_VAR
+    sources = {path.name: path.read_text(encoding="utf-8") for path in workflow_files()}
+
+    copied = {**sources, "annotate-again.yml": sources["annotate.yml"]}
+    assert gate_key_findings(copied, key_name) == ["annotate-again.yml: names the holdout key variable"]
+
+    line = f"\n        env:\n          K: ${{{{ secrets.{key_name} }}}}\n"
+    third = {**sources, "release.yml": sources["release.yml"] + line}
+    assert gate_key_findings(third, key_name) == ["release.yml: names the holdout key variable"]
+
+    # And the old rule, with gate.yml as the only holder, turns the new workflow red: the
+    # writing on is a visible change of the rule, not a blind spot of it.
+    old_rule = gate_key_findings(sources, key_name, {"gate.yml": "gate"})
+    assert old_rule == ["annotate.yml: names the holdout key variable"]
+
+
+def test_self_each_holder_is_judged_on_its_own_shape() -> None:
+    key_name = vault_module().KEY_VAR
+    sources = {path.name: path.read_text(encoding="utf-8") for path in workflow_files()}
+    annotate = sources["annotate.yml"]
+
+    fetch_env = "          ARCHIVE_URL: ${{ inputs.archive_url }}\n"
+    second_line = annotate.replace(fetch_env, f"{fetch_env}          EARLY: ${{{{ secrets.{key_name} }}}}\n")
+    assert second_line != annotate
+    assert gate_key_findings({**sources, "annotate.yml": second_line}, key_name) == [
+        "annotate.yml: the key has to stand on exactly one line, taken from the secrets of the environment"
+    ]
+
+    other_environment = annotate.replace(f"environment: {GATE_ENVIRONMENT}\n", "environment: open\n")
+    assert gate_key_findings({**sources, "annotate.yml": other_environment}, key_name) == [
+        f"annotate.yml: the annotate job does not run in the environment {GATE_ENVIRONMENT}"
+    ]
+
+    sneaky = {**sources, "annotate.yml": annotate + "\n  sneaky:\n    runs-on: ubuntu-24.04\n"}
+    assert gate_key_findings(sneaky, key_name) == [
+        "annotate.yml: expected exactly the one job annotate, found ['annotate', 'sneaky']"
+    ]
+
+    gone = dict(sources)
+    del gone["annotate.yml"]
+    assert gate_key_findings(gone, key_name) == ["annotate.yml is missing"]
+
+
+# -- annotate.yml: the start way of the foreign model run (plan 04-20, owner 24.12.2026) -------
+
+ANNOTATE_WEIGH_STEP = "Fetch the sealed archive and weigh it against the pinned digest"
+ANNOTATE_MEASURE_STEP = "Open the holdout and ask both models"
+ANNOTATE_UPLOAD_STEP = "Upload the sealed run, its sums and the register line"
+ANNOTATE_RUNNER = "../ci/annotate/holdout_run.py"
+ANNOTATE_WEIGH = "sha256sum -c -"
+ANNOTATE_PIN = "ci/eval/holdout.sha256"
+ANNOTATE_OUTSIDE = "${RUNNER_TEMP}/annotate"
+ANNOTATE_ARTIFACT = "${{ runner.temp }}/annotate/out"
+_SECRET = re.compile(r"secrets\.([A-Za-z0-9_]+)")
+
+
+def step_named(source: str, name: str) -> tuple[int, str] | None:
+    """The position and the text of the one step with this name, comment lines left out."""
+    for index, step in enumerate(_steps(_without_comments(source))):
+        if step.startswith(f"{name}\n"):
+            return (index, step)
+    return None
+
+
+def _trigger_findings(source: str) -> list[str]:
+    found: list[str] = []
+    block = on_block(source)
+    if re.findall(r"^ {2}(\w+):", block, re.MULTILINE) != ["workflow_dispatch"]:
+        found.append("annotate.yml: starts by other means than by hand")
+    for name in ("archive_url", "reason"):
+        if not re.search(rf"^ {{6}}{name}:\n(?: {{8}}.*\n)*? {{8}}required: true\n", block, re.MULTILINE):
+            found.append(f"annotate.yml: the input {name} is missing or not required")
+    if not re.search(r"^permissions:\n  contents: read\n(?=\S|\n)", source, re.MULTILINE):
+        found.append("annotate.yml: the permissions are not contents: read alone")
+    if re.search(r"^ {4}permissions:", source, re.MULTILINE):
+        found.append("annotate.yml: a job widens the permissions")
+    if "persist-credentials: false" not in source:
+        found.append("annotate.yml: the checkout keeps its token")
+    if not re.search(r"^concurrency:\n  group: release-gate\n  cancel-in-progress: false\n", source, re.MULTILINE):
+        found.append("annotate.yml: a second run could open the vault or spend at the same time")
+    return found
+
+
+def _step_findings(source: str, key_names: tuple[str, ...]) -> list[str]:
+    found: list[str] = []
+    bare = _without_comments(source)
+    weigh = step_named(source, ANNOTATE_WEIGH_STEP)
+    measure = step_named(source, ANNOTATE_MEASURE_STEP)
+    upload = step_named(source, ANNOTATE_UPLOAD_STEP)
+    if weigh is None:
+        found.append("annotate.yml: the archive is never weighed")
+    elif ANNOTATE_WEIGH not in weigh[1] or ANNOTATE_PIN not in weigh[1] or ANNOTATE_OUTSIDE not in weigh[1]:
+        found.append("annotate.yml: the archive is not weighed with sha256sum against the pin, outside the checkout")
+    if measure is None:
+        found.append("annotate.yml: there is no measurement step")
+    else:
+        if weigh is not None and weigh[0] > measure[0]:
+            found.append("annotate.yml: the archive is weighed after it was opened")
+        if ANNOTATE_RUNNER not in measure[1]:
+            found.append("annotate.yml: the measurement does not go through the runner with the pdf reader")
+        if f'--workdir "{ANNOTATE_OUTSIDE}' not in measure[1] or f'--out "{ANNOTATE_OUTSIDE}' not in measure[1]:
+            found.append("annotate.yml: the run folder lies inside the checkout")
+        named = sorted(set(_SECRET.findall(measure[1])))
+        if named != sorted(key_names):
+            found.append(f"annotate.yml: the measurement step takes the secrets {named}")
+    if "ask_models.py" in bare:
+        found.append("annotate.yml: ask_models.py is started directly, and its own reader refuses every pdf")
+    outside = [
+        step for step in _steps(bare) if _SECRET.search(step) and not step.startswith(f"{ANNOTATE_MEASURE_STEP}\n")
+    ]
+    if outside or _SECRET.search(bare.split("\n    steps:\n", 1)[0]):
+        found.append("annotate.yml: a secret stands outside the measurement step")
+    if upload is None:
+        found.append("annotate.yml: nothing of the run leaves the runner")
+    elif "if: always()" not in upload[1] or ANNOTATE_ARTIFACT not in upload[1]:
+        found.append("annotate.yml: the register line could stay behind on a red run")
+    return found
+
+
+def annotate_findings(source: str, key_names: tuple[str, ...]) -> list[str]:
+    """Everything that would let the foreign model run start, open or spend otherwise than planned."""
+    return _trigger_findings(source) + _step_findings(source, key_names)
+
+
+def annotate_source() -> str:
+    assert ANNOTATE.is_file(), "annotate.yml is missing"
+    return ANNOTATE.read_text(encoding="utf-8")
+
+
+def annotate_keys() -> tuple[str, ...]:
+    return (str(vault_module().KEY_VAR), *model_key_names())
+
+
+def test_the_annotate_run_starts_by_hand_weighs_first_and_keeps_the_secrets_in_one_step() -> None:
+    assert annotate_findings(annotate_source(), annotate_keys()) == []
+
+
+def test_only_annotate_yml_names_the_two_model_keys() -> None:
+    names = model_key_names()
+    assert len(names) == 2
+
+    named = {
+        (path.name, key)
+        for path in workflow_files()
+        for key in names
+        if key in path.read_text(encoding="utf-8") and path.name != "annotate.yml"
+    }
+
+    assert named == set()
+    # Positive control: each name stands in annotate.yml, on exactly one line, out of the secrets.
+    source = annotate_source()
+    for key in names:
+        lines = [line for line in source.splitlines() if key in line]
+        assert len(lines) == 1, key
+        assert f"secrets.{key}" in lines[0], key
+
+
+def test_self_the_annotate_trigger_rules_fire() -> None:
+    source = annotate_source()
+    keys = annotate_keys()
+    assert annotate_findings(source, keys) == []
+
+    on_push = source.replace(
+        "on:\n  workflow_dispatch:\n", "on:\n  push:\n    branches: [main]\n  workflow_dispatch:\n"
+    )
+    assert on_push != source
+    assert annotate_findings(on_push, keys) == ["annotate.yml: starts by other means than by hand"]
+
+    head, _, rest = source.partition("      reason:\n")
+    optional = head.replace("        required: true\n", "        required: false\n") + "      reason:\n" + rest
+    assert optional != source
+    assert annotate_findings(optional, keys) == ["annotate.yml: the input archive_url is missing or not required"]
+
+    wider = source.replace("permissions:\n  contents: read\n", "permissions:\n  contents: write\n")
+    assert annotate_findings(wider, keys) == ["annotate.yml: the permissions are not contents: read alone"]
+    environment = "    environment: release-gate\n"
+    widened_job = source.replace(environment, f"{environment}    permissions:\n      contents: write\n")
+    assert annotate_findings(widened_job, keys) == ["annotate.yml: a job widens the permissions"]
+
+    token = source.replace("persist-credentials: false", "persist-credentials: true")
+    assert annotate_findings(token, keys) == ["annotate.yml: the checkout keeps its token"]
+
+    parallel = source.replace("  cancel-in-progress: false\n", "  cancel-in-progress: true\n")
+    assert annotate_findings(parallel, keys) == [
+        "annotate.yml: a second run could open the vault or spend at the same time"
+    ]
+
+
+def test_self_the_annotate_order_and_secret_rules_fire() -> None:
+    source = annotate_source()
+    keys = annotate_keys()
+
+    unweighed = source.replace(ANNOTATE_WEIGH, "true -")
+    assert annotate_findings(unweighed, keys) == [
+        "annotate.yml: the archive is not weighed with sha256sum against the pin, outside the checkout"
+    ]
+
+    weigh_at = source.index(f"      - name: {ANNOTATE_WEIGH_STEP}\n")
+    measure_at = source.index(f"      - name: {ANNOTATE_MEASURE_STEP}\n")
+    upload_at = source.index(f"      - name: {ANNOTATE_UPLOAD_STEP}\n")
+    weigh_text = source[weigh_at:measure_at]
+    measure_text = source[measure_at:upload_at]
+    swapped = source[:weigh_at] + measure_text + weigh_text + source[upload_at:]
+    assert annotate_findings(swapped, keys) == ["annotate.yml: the archive is weighed after it was opened"]
+
+    no_weigh = source[:weigh_at] + measure_text + source[upload_at:]
+    assert annotate_findings(no_weigh, keys) == ["annotate.yml: the archive is never weighed"]
+
+    direct = source.replace(ANNOTATE_RUNNER, "../ci/annotate/ask_models.py")
+    assert annotate_findings(direct, keys) == [
+        "annotate.yml: the measurement does not go through the runner with the pdf reader",
+        "annotate.yml: ask_models.py is started directly, and its own reader refuses every pdf",
+    ]
+
+    inside = source.replace(f'--workdir "{ANNOTATE_OUTSIDE}', '--workdir "../ci/eval/out/annotate')
+    assert annotate_findings(inside, keys) == ["annotate.yml: the run folder lies inside the checkout"]
+
+    one_key_less = source.replace(f"secrets.{keys[2]}", "secrets.UNRELATED")
+    assert annotate_findings(one_key_less, keys) == [
+        f"annotate.yml: the measurement step takes the secrets {sorted([*keys[:2], 'UNRELATED'])}"
+    ]
+
+    fetch_env = "          ARCHIVE_URL: ${{ inputs.archive_url }}\n"
+    early = source.replace(fetch_env, f"{fetch_env}          TOKEN: ${{{{ secrets.GITHUB_TOKEN }}}}\n")
+    assert early != source
+    assert annotate_findings(early, keys) == ["annotate.yml: a secret stands outside the measurement step"]
+
+    timeout = "    timeout-minutes:"
+    job_env = source.replace(timeout, f"    env:\n      T: ${{{{ secrets.GITHUB_TOKEN }}}}\n{timeout}")
+    assert job_env != source
+    assert annotate_findings(job_env, keys) == ["annotate.yml: a secret stands outside the measurement step"]
+
+    red_run = source.replace("        if: always()\n", "")
+    assert red_run != source
+    assert annotate_findings(red_run, keys) == ["annotate.yml: the register line could stay behind on a red run"]
