@@ -22,6 +22,7 @@ import ast
 import dataclasses
 import functools
 import hashlib
+import http.client
 import importlib.util
 import io
 import json
@@ -1779,7 +1780,24 @@ FAILURE_FIELDS: Final = [
     "usd_spent",
     "usd_cap",
 ]
-HOW_ERRORS: Final = {"http": "HTTPError", "timeout": "TimeoutError", "finish": "RunFailed", "truncated": "RunFailed"}
+HOW_ERRORS: Final = {
+    "http": "HTTPError",
+    "timeout": "TimeoutError",
+    "incomplete": "IncompleteRead",
+    "finish": "RunFailed",
+    "truncated": "RunFailed",
+}
+#: Was der Router in der ersten echten Probe (24.12.2026, 09:42 UTC) lieferte, bevor die Verbindung
+#: abbrach: 143 Bytes, dann IncompleteRead. Hier eine Kunstfolge derselben Laenge.
+PARTIAL: Final = b'{"error":{"message":"upstream closed the stream","type":"kunstbeleg"}}' + b"x" * 300
+
+
+class BrokenAnswer(Answer):
+    """Eine Antwort, deren Lesen abbricht, wie in der ersten echten Probe."""
+
+    def read(self, size: int | None = -1) -> bytes:
+        del size
+        raise http.client.IncompleteRead(self.data)
 
 
 class FailAtOpener(FakeOpener):
@@ -1805,6 +1823,8 @@ class FailAtOpener(FakeOpener):
             raise urllib.error.HTTPError(req.get_full_url(), 429, "too many requests", Message(), None)
         if self.how == "timeout":
             raise TimeoutError("the read timed out")
+        if self.how == "incomplete":
+            return BrokenAnswer(PARTIAL[:143], req.get_full_url())
         return Answer(cut_bodies(self.how, self.only)[host], req.get_full_url())
 
 
@@ -1817,7 +1837,7 @@ def expected_responses(only: str, at: int, how: str, doc_ids: tuple[str, str]) -
     return (failing, sorted(names))
 
 
-@pytest.mark.parametrize("how", ["http", "timeout", "finish", "truncated"])
+@pytest.mark.parametrize("how", ["http", "timeout", "incomplete", "finish", "truncated"])
 @pytest.mark.parametrize("only", ["gemini", "openai"])
 @pytest.mark.parametrize("at", [1, 2])
 def test_a_failed_call_keeps_every_earlier_answer_and_a_failure_file(
@@ -1862,7 +1882,7 @@ def test_a_failed_call_keeps_every_earlier_answer_and_a_failure_file(
     assert sorted(requested) == names
 
 
-@pytest.mark.parametrize("how", ["http", "timeout", "finish", "truncated"])
+@pytest.mark.parametrize("how", ["http", "timeout", "incomplete", "finish", "truncated"])
 @pytest.mark.parametrize("only", ["gemini", "openai"])
 def test_the_runner_seals_a_failed_run_and_hands_out_its_failure_file(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], only: str, how: str
@@ -2600,8 +2620,10 @@ def prepare_probe(
     return Probe(testset, tmp_path / "probe-out", register, tuple(keys))
 
 
-def start_probe(prepared: Probe, opener: Any, max_usd: str = "1.2") -> int:
+def start_probe(prepared: Probe, opener: Any, max_usd: str = "1.2", arms: str | None = None) -> int:
     argv = ["--testset", str(prepared.testset), "--out", str(prepared.out), "--max-usd", max_usd]
+    if arms is not None:
+        argv += ["--arms", arms]
     return probe().main(argv, opener=opener)
 
 
@@ -2923,3 +2945,126 @@ def test_an_undecodable_key_file_is_refused_without_showing_a_byte(tmp_path: Pat
     assert "UTF" in str(caught.value)
     assert "secret-part" not in str(caught.value)
     assert "\\x" not in str(caught.value)
+
+
+# -- Befund der ersten echten Probe (24.12.2026): IncompleteRead beim ersten Mistral-Aufruf -------
+
+
+def test_a_broken_transfer_fails_the_run_without_a_traceback(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    opener = FailAtOpener("gemini", 1, "incomplete")
+
+    code, _ = run(monkeypatch, tmp_path, opener=opener)
+
+    said = capsys.readouterr()
+    assert code == 2
+    assert "Traceback" not in said.out + said.err
+    failure = failure_of(tmp_path)
+    assert failure["error"] == "IncompleteRead"
+    assert failure["http_status"] is None
+    # Der Rest der abgebrochenen Antwort steht nirgends im Laufordner und nirgends im Log.
+    folder = only_run(tmp_path / "runs")
+    written = b"".join(path.read_bytes() for path in folder.iterdir())
+    assert PARTIAL[:40] not in written
+    assert plaintext_hits(said.out + said.err, ["upstream closed the stream"]) == 0
+
+
+@pytest.mark.parametrize("only", ["gemini", "openai"])
+def test_the_runner_seals_the_part_folder_after_a_broken_transfer_at_call_n(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], only: str
+) -> None:
+    prepared = prepare(monkeypatch, tmp_path)
+    opener = FailAtOpener(only, 2, "incomplete")
+
+    assert start(prepared, opener) == 2
+    said = capsys.readouterr()
+    assert "Traceback" not in said.out + said.err
+    # Im Holdout-Lauf nie eine Diagnosedatei: nur Siegel, Summen, Registerzeile, Fehlerdatei.
+    assert sorted(path.name for path in prepared.out.iterdir()) == sorted([*RUNNER_OUT, "failure.json"])
+    failure = json.loads((prepared.out / "failure.json").read_text(encoding="utf-8"))
+    assert failure["error"] == "IncompleteRead"
+    doc_ids = ("de-hol-docx-bescheid-01", "de-hol-pdf_text-bescheid-01")
+    failing, names = expected_responses(only, 2, "incomplete", doc_ids)
+    assert failure["call"] == failing
+    opened = unsealed(prepared, tmp_path / "local-openings.jsonl")
+    assert sorted(name for name in opened if name.startswith("response.")) == names
+    assert all(PARTIAL[:40] not in data for data in opened.values())
+
+
+class ProbeBrokenOpener(FakeOpener):
+    """Bricht jeden bezahlten Aufruf an einen Host mit IncompleteRead ab; die anderen Hosts antworten."""
+
+    def __init__(self, host: str) -> None:
+        super().__init__()
+        self.host = host
+
+    def open(self, req: urllib.request.Request, timeout: float) -> Answer:
+        host = urllib.parse.urlsplit(req.get_full_url()).hostname or ""
+        if req.get_method() != "GET" and host == self.host:
+            self.asked.append(req)
+            return BrokenAnswer(PARTIAL, req.get_full_url())
+        return super().open(req, timeout)
+
+
+def test_a_broken_arm_leaves_a_short_diagnosis_and_the_other_arms_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    prepared = prepare_probe(monkeypatch, tmp_path)
+    opener = ProbeBrokenOpener(ask().MISTRAL.host)
+
+    assert start_probe(prepared, opener) == 2
+    said = capsys.readouterr()
+    assert "Traceback" not in said.out + said.err
+    summary = json.loads((prepared.out / "probe.json").read_text(encoding="utf-8"))
+    assert summary["arms"]["mistral"]["failed"] == "IncompleteRead"
+    assert [summary["arms"][arm]["failed"] for arm in ARMS if arm != "mistral"] == [None, None, None]
+    assert opener.sent == 1 + 9
+    diagnoses = sorted((prepared.out / "diagnosis").iterdir())
+    assert [path.name for path in diagnoses] == ["mistral.call01.partial.bin"]
+    assert diagnoses[0].read_bytes() == PARTIAL[:200]
+    # Auf stdout steht nur, dass es sie gibt, und wie lang sie ist; nie ihr Inhalt.
+    assert "upstream closed the stream" not in said.out + said.err
+
+
+def test_the_probe_runs_only_the_named_arms_and_reads_only_their_keys(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    prepared = prepare_probe(monkeypatch, tmp_path)
+    (tmp_path / "keys" / "chat.key").unlink()
+    (tmp_path / "keys" / "gemini.key").unlink()
+    opener = FakeOpener()
+
+    assert start_probe(prepared, opener, arms="gpt") == 0
+    assert opener.sent == 3
+    assert len(opener.checked) == 1
+    summary = json.loads((prepared.out / "probe.json").read_text(encoding="utf-8"))
+    assert list(summary["arms"]) == ["gpt"]
+
+
+def test_the_cap_holds_over_every_arm_of_one_start(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Ein Deckel ueber alle Arme eines Starts: der zweite Gemini-Arm findet den Rest verbraucht."""
+    prepared = prepare_probe(monkeypatch, tmp_path)
+    gemini = model_of("gemini")
+    costly = answer_with(gemini, usage=(0, 2_000, 0))
+    opener = SequenceOpener({gemini.host: [costly] * 6})
+    # Je Antwort 2.000 * 12 / 1e6 * 1,05 = 0,0252 $; die Obergrenze eines Gemini-Aufrufs liegt bei 0,424 $.
+    # gemini-low: 0,424, 0,449 und 0,474 passen unter 0,48; gemini-high: 0,0756 + 0,424 nicht mehr.
+    assert start_probe(prepared, opener, max_usd="0.48", arms="gemini-low,gemini-high") == 2
+    summary = json.loads((prepared.out / "probe.json").read_text(encoding="utf-8"))
+    assert list(summary["arms"]) == ["gemini-low", "gemini-high"]
+    assert summary["arms"]["gemini-low"]["failed"] is None
+    assert summary["arms"]["gemini-high"]["failed"] == "CostCap"
+    assert summary["total_usd"] == pytest.approx(3 * 2_000 / 1e6 * 12 * 1.05, abs=1e-6)
+
+
+@pytest.mark.parametrize("arms", ["gpt,gpt", "claude", "", "gpt,,mistral"])
+def test_an_unknown_or_repeated_arm_is_refused_before_any_check(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, arms: str
+) -> None:
+    prepared = prepare_probe(monkeypatch, tmp_path)
+    opener = FakeOpener()
+
+    assert start_probe(prepared, opener, arms=arms) == 2
+    assert opener.checked == []
+    assert opener.sent == 0
