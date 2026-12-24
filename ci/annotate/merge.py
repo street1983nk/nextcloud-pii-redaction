@@ -21,6 +21,7 @@ Plan 04-05 es fuer jede Dokumentquelle gemacht hat.
 
     beide Modelle, gleiche Kategorie, nicht im Gold  -> Gold-Kandidat fuer den Owner
     beide Modelle, gleiche Kategorie, schon im Gold  -> bestaetigt, kein Kandidat
+    beide Modelle, gleiche Kategorie, Gold-Wert      -> bestaetigt, kein Kandidat
     nur ein Modell                                  -> Zeile in der Konfliktliste
     beide Modelle, verschiedene Kategorien          -> Zeile in der Konfliktliste
     nur das Gold, kein Modell                       -> bleibt Gold
@@ -28,6 +29,10 @@ Plan 04-05 es fuer jede Dokumentquelle gemacht hat.
 Bestaetigt heisst UEBERLAPPUNG derselben Kategorie, nicht Gleichheit der Grenzen:
 ein Modell, das "Frau Anna Beispiel" nennt, wo das Gold "Anna Beispiel" fuehrt,
 bestaetigt dieselbe Stelle und erfindet keine zweite.
+"Gold-Wert" heisst: dieselbe Zeichenkette in derselben Kategorie und demselben
+Dokument steht als Eintrag im Gold, nur an anderer Stelle, etwa die Kopfzeile auf
+der zweiten Seite (Plan 04-20). Sie beruehrt keine Gold-Stelle, gold_only zaehlt
+also weiter Eintraege und nicht Wiederholungen.
 
 **Das Guetemass und warum eine hohe Zahl schlecht sein kann.** Die
 Uebereinstimmungsrate je Kategorie ist das Guetemass des Goldstandards selbst:
@@ -40,8 +45,8 @@ mit genau dieser Zahl, und eine Rate darueber traegt einen Warnhinweis.
 
 **Das Gold muss in den Koordinaten des Lesertexts stehen** (Owner 24.12.2026). Die
 Offsets des Konstruktionsgolds gehoeren zum Text des Erzeugers, nicht zum gelesenen
-Text; gold_in_text() verortet jeden Wert mit dem toleranten Abgleich aus
-ci/eval/match.py neu, bevor merge() ihn mit den Nennungen vergleicht.
+Text; gold_in_text() verortet jeden Eintrag mit dem Abgleich aus ci/eval/match.py
+an hoechstens einer Stelle neu, bevor merge() ihn mit den Nennungen vergleicht.
 
 **Zwei Ausgaben, und nur eine davon darf in ein Lauf-Log.** log_lines() und
 log_report() tragen Zahlen, Zellenzaehlungen und Kategorienamen, sonst nichts: kein
@@ -190,6 +195,79 @@ def warnings_of(agreement: Mapping[str, Agreement]) -> tuple[str, ...]:
     return tuple(made)
 
 
+def _standalone(text: str, start: int, end: int) -> bool:
+    """Ein Vorkommen steht fuer sich: kein Buchstabe und keine Ziffer klebt davor oder danach."""
+    before = text[start - 1] if start > 0 else " "
+    after = text[end] if end < len(text) else " "
+    return not before.isalnum() and not after.isalnum()
+
+
+def _touches(first: tuple[int, int], second: tuple[int, int]) -> bool:
+    return first[0] < second[1] and second[0] < first[1]
+
+
+def _place_document(
+    text: str, entries: Sequence[Mapping[str, Any]], find: Callable[[str, str], Sequence[Any]]
+) -> dict[int, tuple[int, int]]:
+    """Je Gold-Eintrag eines Dokuments hoechstens EINE Stelle im Lesertext (Index -> Stelle).
+
+    Kandidaten sind die allein stehenden Vorkommen seines Werts. Vergeben wird Schritt fuer
+    Schritt, und eine vergebene Stelle ist fuer jeden anderen Eintrag gesperrt, auch fuer
+    jedes Vorkommen, das in ihr steckt ("Beispiel" in "Anna Beispiel", die 3 in 20395):
+
+    1. Hat ein Eintrag nur noch eine freie Stelle, bekommt er sie.
+    2. Sonst ist der Eintrag dran, der im Erzeugertext am naechsten an einem schon
+       verorteten Eintrag steht. Seine erwartete Stelle ist die des Nachbarn plus derselbe
+       Abstand wie im Erzeugertext; er bekommt die freie Stelle, die ihr am naechsten liegt.
+       Ist noch nichts verortet, gilt der Textanfang beider Texte als Nachbar.
+    3. Liegen zwei freie Stellen gleich nah, oder ist keine mehr frei, bleibt der Eintrag
+       unverortet: lieber eine offene Zaehlung als eine geratene Stelle.
+    """
+    order = sorted(range(len(entries)), key=lambda index: (int(entries[index]["start"]), int(entries[index]["end"])))
+    candidates = {
+        index: [
+            (int(match.start), int(match.end))
+            for match in find(text, str(entries[index]["text"]))
+            if _standalone(text, int(match.start), int(match.end))
+        ]
+        for index in order
+    }
+    placed: dict[int, tuple[int, int]] = {}
+    waiting = [index for index in order if candidates[index]]
+    while waiting:
+        free = {
+            index: [spot for spot in candidates[index] if not any(_touches(spot, taken) for taken in placed.values())]
+            for index in waiting
+        }
+        waiting = [index for index in waiting if free[index]]
+        forced = [index for index in waiting if len(free[index]) == 1]
+        if forced:
+            placed[forced[0]] = free[forced[0]][0]
+            waiting.remove(forced[0])
+            continue
+        if not waiting:
+            break
+        _, index, expected = min(_expected(entries, placed, index) for index in waiting)
+        waiting.remove(index)
+        spots = sorted(free[index], key=lambda spot: abs(spot[0] - expected))
+        if abs(spots[0][0] - expected) < abs(spots[1][0] - expected):
+            placed[index] = spots[0]
+    return placed
+
+
+def _expected(
+    entries: Sequence[Mapping[str, Any]], placed: Mapping[int, tuple[int, int]], index: int
+) -> tuple[int, int, int]:
+    """(Abstand zum naechsten verorteten Nachbarn im Erzeugertext, Index, erwartete Stelle)."""
+    start = int(entries[index]["start"])
+    distance, expected = start, start
+    for other, spot in placed.items():
+        gap = abs(start - int(entries[other]["start"]))
+        if gap < distance:
+            distance, expected = gap, spot[0] + start - int(entries[other]["start"])
+    return (distance, index, expected)
+
+
 def gold_in_text(
     texts: Mapping[str, str],
     gold: Sequence[Mapping[str, Any]],
@@ -201,24 +279,45 @@ def gold_in_text(
     Lesers (Befund vom 24.12.2026: docx 0 von 18, PDF 1 von 18 Offsets stimmen). merge()
     vergleicht Stellen, also muss das Gold vorher in den Lesertext. find ist der tolerante
     Abgleich der Messreihe, ci/eval/match.py find_spans, hereingereicht, damit dieses Modul
-    bei der Standardbibliothek bleibt. Jedes Vorkommen eines Werts zaehlt als Gold-Stelle;
-    ein Wert, den der Lesertext gar nicht traegt, wird gezaehlt (Dokument, Kategorie) und
-    nie an eine erfundene Stelle gelegt.
+    bei der Standardbibliothek bleibt (der Owner hat max_deviations=0 entschieden).
+
+    **Ein Eintrag, eine Stelle** (Plan 04-20, Owner 24.12.2026). Bis dahin zaehlte jedes
+    Vorkommen eines Werts als Gold-Stelle, und Lauf 2 machte aus 2.160 Eintraegen 2.695
+    Stellen: eine Hausnummer "3" traf jede 3 im Text, ein Familienname jede Stelle in seinem
+    vollen Namen. Jetzt bekommt jeder Eintrag hoechstens eine Stelle (_place_document). Die
+    Offsets des Erzeugers sind dabei nicht als Stelle gebraucht, sondern als Abstand: wie weit
+    ein Eintrag von seinen Nachbarn steht, bleibt im Lesertext fast gleich, auch wenn der
+    Leser ganze Bloecke verschiebt. Das gilt fuer jede Kategorie gleich und braucht kein Feld,
+    das gold.jsonl nicht schon traegt. Gemessen an den 280 Dokumenten des Entwicklungsteils
+    (5.040 Eintraege, max_deviations=0): 4.840 Stellen, je Eintrag eine, und 200 unverortet,
+    davon 199 Werte, die der Lesertext gar nicht traegt; vorher 6.322 Stellen, davon 1.004
+    Hausnummern fuer 280 Eintraege. 279 Hausnummern stehen jetzt jede direkt neben ihrer
+    Strasse (Gegenprobe ueber die Vorlage, nicht ueber diesen Abgleich), die 280. ist
+    unverortet statt in einer IBAN: die OCR las "40" als "AO".
+
+    Ein Wert, den der Lesertext nicht traegt, oder ein Eintrag, dessen Stellen alle schon
+    vergeben sind, wird gezaehlt (Dokument, Kategorie) und nie an eine erfundene Stelle
+    gelegt. Weitere Vorkommen eines Gold-Werts, etwa eine Kopfzeile auf jeder Seite, sind
+    damit keine Gold-STELLEN mehr; merge() erkennt sie trotzdem als bekannten Wert.
     """
-    placed: dict[tuple[str, int, int, str], dict[str, Any]] = {}
-    unlocatable: list[tuple[str, str]] = []
+    by_doc: dict[str, list[Mapping[str, Any]]] = {}
     for entry in gold:
-        doc_id, category, value = str(entry["doc_id"]), str(entry["category"]), str(entry["text"])
-        matches = find(texts.get(doc_id, ""), value) if doc_id in texts else ()
-        if not matches:
-            unlocatable.append((doc_id, category))
-            continue
-        for match in matches:
-            key = (doc_id, int(match.start), int(match.end), category)
-            placed.setdefault(
-                key, {"doc_id": doc_id, "start": key[1], "end": key[2], "text": value, "category": category}
+        by_doc.setdefault(str(entry["doc_id"]), []).append(entry)
+    placed: list[dict[str, Any]] = []
+    unlocatable: list[tuple[str, str]] = []
+    for doc_id, entries in by_doc.items():
+        spots = _place_document(texts[doc_id], entries, find) if doc_id in texts else {}
+        for index, entry in enumerate(entries):
+            category = str(entry["category"])
+            if index not in spots:
+                unlocatable.append((doc_id, category))
+                continue
+            start, end = spots[index]
+            placed.append(
+                {"doc_id": doc_id, "start": start, "end": end, "text": str(entry["text"]), "category": category}
             )
-    return ([placed[key] for key in sorted(placed)], sorted(unlocatable))
+    placed.sort(key=lambda entry: (entry["doc_id"], entry["start"], entry["end"], entry["category"]))
+    return (placed, sorted(unlocatable))
 
 
 def merge(
@@ -228,6 +327,7 @@ def merge(
     """Beide Modelle gegen das Konstruktionsgold halten; das Gold bleibt die Hauptquelle."""
     models = sorted(by_model)
     gold_places = [(_place(entry), str(entry["category"])) for entry in gold]
+    gold_values = {(str(entry["doc_id"]), str(entry["category"]), str(entry.get("text", ""))) for entry in gold}
     candidates: list[Candidate] = []
     confirmed: list[Candidate] = []
     conflicts: list[Conflict] = []
@@ -258,7 +358,10 @@ def merge(
         known = [spot for spot, category in gold_places if category == shared and _overlaps(spot, place)]
         touched.update(known)
         found = Candidate(**row, category=shared, models=tuple(naming))
-        (confirmed if known else candidates).append(found)
+        # Eine weitere Stelle eines Gold-Werts (Kopfzeile je Seite) ist bekannt, kein Kandidat;
+        # die Gold-Stelle selbst beruehrt sie nicht, gold_only zaehlt weiter nach Eintraegen.
+        same_value = (place[0], shared, row["text"]) in gold_values
+        (confirmed if known or same_value else candidates).append(found)
 
     missed = tuple((spot[0], spot[1], spot[2], category) for spot, category in gold_places if spot not in touched)
     agreement = agreement_of(by_model)
