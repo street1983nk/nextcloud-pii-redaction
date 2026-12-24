@@ -311,13 +311,26 @@ class Span:
 
 @dataclass(frozen=True, slots=True)
 class Contradiction:
-    """Eine Nennung, die sich lokal nicht aufloesen laesst; sie zaehlt nie als Treffer."""
+    """Eine Nennung, die sich lokal nicht eindeutig aufloesen laesst.
+
+    not_found und category zaehlen nie als Treffer. ambiguous ist seit Plan 04-20 (Owner
+    24.12.2026) nur noch Kennzahl: places sagt, an wie vielen Stellen die Nennung trotzdem
+    als Spanne zaehlt, und lost ist wahr nur dort, wo nichts davon uebrig blieb. cause
+    traegt bei not_found die Ursache (not_found_cause), sonst bleibt es leer.
+    """
 
     doc_id: str
     model: str
     category: str
     reason: str
     left_context: str
+    places: int = 0
+    cause: str = ""
+
+    @property
+    def lost(self) -> bool:
+        """True, wenn die Nennung an keiner Stelle als Spanne zaehlt."""
+        return self.places == 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -708,6 +721,57 @@ def locate(text: str, value: str, context: str) -> list[int]:
     return found
 
 
+def at_chunk_starts(text: str, places: Sequence[int], context: str) -> list[int]:
+    """Die Stellen, an denen ein KURZER Kontext echt ist: direkt am Anfang eines Stuecks.
+
+    Der Prompt verlangt 20 Zeichen und "am Textanfang entsprechend weniger"; ein Modell sieht
+    nur sein Stueck, also ist ein kuerzerer Kontext nur dort woertlich, wo das Stueck beginnt.
+    Ein voller Kontext laesst die Stellen, wie sie sind.
+    """
+    tail = context[-CONTEXT_CHARS:]
+    if len(tail) >= CONTEXT_CHARS:
+        return list(places)
+    starts = {start for start, _ in chunks(text)}
+    return [place for place in places if place - len(tail) in starts]
+
+
+#: Die Ursachen eines not_found, nur als Kennzahl; die Suche selbst bleibt exakt.
+CAUSE_ABSENT: Final = "absent"
+CAUSE_SPACING: Final = "spacing"
+CAUSE_CONTEXT_EDGE: Final = "context_edge"
+CAUSE_CONTEXT: Final = "context"
+#: Der nahe Teil des Kontexts, direkt vor dem Wert. Gemessen an den Probeantworten vom
+#: 24.12.2026 (drei Entwicklungsdokumente, vier Arme, 7 not_found): viermal stimmten die
+#: letzten 17 bis 19 Zeichen und nur der ferne Rand nicht, dreimal stimmte der Kontext gar
+#: nicht (1, 1 und 7 gleiche Zeichen am Ende). Die Haelfte trennt beide Gruppen. Kein
+#: einziges not_found der Probe lag am Leerraum des Werts.
+NEAR_CHARS: Final = CONTEXT_CHARS // 2
+#: Was zwischen Modellwert und Lesertext nur Satz ist: Leerraum aller Art, Bindestrich, weiches Trennzeichen.
+_SPACING: Final = re.compile(r"[\s\-\u00ad]+")
+
+
+def not_found_cause(text: str, value: str, context: str) -> str:
+    """Warum eine Nennung nicht gefunden wurde, als Wort fuer die Zaehlung; nie eine Stelle.
+
+    absent: der Wert steht nicht im Text, auch nicht mit anderem Leerraum. spacing: er steht
+    da, sobald Leerraum, Zeilenumbruch und Bindestrich keine Rolle spielen. context_edge: er
+    steht woertlich da, und die NEAR_CHARS Zeichen vor ihm stimmen, nur der ferne Rand des
+    Kontexts nicht. context: er steht da, aber der Kontext passt an keiner Stelle.
+    """
+    if not value:
+        return CAUSE_ABSENT
+    if value in text:
+        near = context[-CONTEXT_CHARS:][-NEAR_CHARS:]
+        found = text.find(value)
+        while found >= 0:
+            if text[:found].endswith(near):
+                return CAUSE_CONTEXT_EDGE
+            found = text.find(value, found + 1)
+        return CAUSE_CONTEXT
+    squeezed = _SPACING.sub("", value)
+    return CAUSE_SPACING if squeezed and squeezed in _SPACING.sub("", text) else CAUSE_ABSENT
+
+
 def spans_of(
     doc_id: str, model: str, text: str, findings: Sequence[Mapping[str, Any]]
 ) -> tuple[list[Span], list[Contradiction]]:
@@ -717,6 +781,15 @@ def spans_of(
     die nicht dasteht, zaehlt als Widerspruch und nie als Treffer. Dieselbe Spanne
     aus zwei Stuecken faellt ueber ihre Stelle im GANZEN Text zusammen und wird
     einmal gezaehlt, nicht zweimal.
+
+    **Wiederholte Werte** (Plan 04-20, Owner 24.12.2026). Steht derselbe Wert mit demselben
+    Kontext an mehreren Stellen, etwa eine Kopfzeile auf jeder Seite, dann zaehlt die
+    Nennung an JEDER dieser Stellen: der Kontext kann sie nicht trennen, und fuer die
+    Schwaerzung ist jedes Vorkommen PII. Vorher fiel sie ganz weg (Lauf 2: PERSON ambiguous
+    488 bei Gemini, 474 bei GPT). Der Widerspruch ambiguous bleibt als Kennzahl stehen und
+    traegt die Zahl der Stellen. Zwei Grenzen gegen erfundene Stellen: ein kurzer Kontext
+    waehlt zuerst die Stellen am Stueckanfang (at_chunk_starts), und ein LEERER Kontext
+    verteilt nie, denn er passt vor jedem Vorkommen, auch vor jeder 3 im Text.
     """
     allowed = set(categories())
     spans: dict[tuple[int, int, str], Span] = {}
@@ -730,14 +803,17 @@ def spans_of(
             continue
         places = locate(text, value, context) if value else []
         if not places:
-            wrong.append(Contradiction(doc_id, model, category, "not_found", context))
+            cause = not_found_cause(text, value, context)
+            wrong.append(Contradiction(doc_id, model, category, "not_found", context, cause=cause))
             continue
         if len(places) > 1:
-            wrong.append(Contradiction(doc_id, model, category, "ambiguous", context))
-            continue
-        start = places[0]
-        key = (start, start + len(value), category)
-        spans.setdefault(key, Span(doc_id, model, start, start + len(value), value, category))
+            places = at_chunk_starts(text, places, context) or places
+        if len(places) > 1:
+            places = places if context[-CONTEXT_CHARS:] else []
+            wrong.append(Contradiction(doc_id, model, category, "ambiguous", context, places=len(places)))
+        for start in places:
+            key = (start, start + len(value), category)
+            spans.setdefault(key, Span(doc_id, model, start, start + len(value), value, category))
     return ([spans[key] for key in sorted(spans)], wrong)
 
 

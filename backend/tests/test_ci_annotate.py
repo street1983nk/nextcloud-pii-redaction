@@ -1033,9 +1033,9 @@ def test_a_unique_place_stays_exactly_as_before() -> None:
         ("Sehr geehrte Frau Anna\nBeispiel, Ihr Antrag", "Anna Beispiel", "Sehr geehrte Frau ", "spacing"),
         ("Sehr geehrte Frau Anna  Beispiel, Ihr Antrag", "Anna Beispiel", "Sehr geehrte Frau ", "spacing"),
         ("an Herrn Peter Mueller-\nLuedenscheidt in", "Peter Mueller-Luedenscheidt", "an Herrn ", "spacing"),
-        # Der Wert steht da, der Kontext stimmt nur am fernen Rand nicht (Probe: 5 von 7).
+        # Der Wert steht da, der Kontext stimmt nur am fernen Rand nicht (Probe: 4 von 7).
         ("Steuer-Identifikationsnummer 47389726109", "47389726109", "ontifikationsnummer ", "context_edge"),
-        # Der Wert steht da, der Kontext ist ein anderer (Probe: 2 von 7).
+        # Der Wert steht da, der Kontext ist ein anderer (Probe: 3 von 7).
         ("Amtsleiter Volker Arnold", "Volker Arnold", "6 - Sachbearbeitung ", "context"),
     ],
 )
