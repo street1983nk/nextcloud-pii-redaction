@@ -648,14 +648,20 @@ def test_the_split_carries_no_text_no_gold_value_and_no_file_content() -> None:
     assert "holdout" in raw
 
 
-def test_the_register_carries_exactly_the_one_probe_opening(holdout: ModuleType) -> None:
-    """The first opening is the probe of the seal, and until the gate runs it stays the only one."""
+def test_the_register_starts_with_the_probe_opening_and_every_later_one_names_its_run(holdout: ModuleType) -> None:
+    """The first opening is the probe of the seal; every later opening names its run and comes in order."""
     records = lines_of(OPENINGS)
 
-    assert len(records) == 1
-    assert list(records[0]) == RECORD_KEYS
+    assert records
+    assert all(list(record) == RECORD_KEYS for record in records)
     assert "04-19" in records[0]["reason"]
     assert records[0]["archive_sha256"] == holdout.pinned_digest()
+    for record in records[1:]:
+        assert record["run_url"].startswith("https://github.com/street1983nk/nextcloud-pii-redaction/actions/runs/")
+        assert re.fullmatch(r"[0-9a-f]{40}", record["commit"])
+        assert re.fullmatch(r"[0-9a-f]{64}", record["archive_sha256"])
+    stamps = [record["opened_at"] for record in records]
+    assert stamps == sorted(stamps)
 
 
 @functools.cache
