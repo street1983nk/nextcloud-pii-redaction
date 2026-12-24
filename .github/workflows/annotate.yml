@@ -1,0 +1,114 @@
+name: Foreign model run over the sealed holdout
+
+# Plan 04-20, Startweg nach Owner-Freigabe vom 24.12.2026 ("Und freigegeben": 5,82 $
+# je Durchlauf, drei Durchlaeufe 17,45 $, Rahmen O-04-01 21,60 $, 120 Dokumente, alle
+# public true und personal_data none). Nach dem Muster von gate.yml: der eine Job in
+# der Umgebung release-gate ist neben dem Gate der einzige Ort, der den Schluessel des
+# Holdout-Tresors sieht, jede Freigabe ist eine Pflichtfreigabe des Owners, und jede
+# Oeffnung steht im Lauf-Protokoll und im Oeffnungsregister.
+#
+# Ablauf: Archiv holen und mit sha256sum gegen ci/eval/holdout.sha256 wiegen, BEVOR
+# irgendetwas oeffnet; dann ein einziger Messschritt mit den drei Geheimnissen (der
+# Schluessel des Tresors zum Entsiegeln, die beiden Modellschluessel fuer die Aufrufe).
+# Er faehrt ci/annotate/holdout_run.py, nicht ask_models.py direkt, weil dessen eigener
+# Leser jedes PDF abweist und die Kostenanzeige mit dem PDF-Leser gerechnet ist.
+# Arbeits- und Ausgabeordner liegen unter RUNNER_TEMP, ausserhalb des Checkouts.
+#
+# Was hinausgeht: der Laufordner (Rohantworten, request.json, Prompt, SHA256SUMS) nur
+# versiegelt mit demselben Tresor, dazu sein sha256, eine Abschrift von SHA256SUMS und
+# die Registerzeile. Das Repository ist oeffentlich, und offene Rohantworten wuerden
+# den Holdout zeigen. Der Job hat nur contents: read und kann nichts zurueckschreiben;
+# Registerzeile und ci/annotate/runs.sha256 kommen danach als sichtbarer Commit.
+#
+# Bricht ein Modell ab oder schneidet es still ab (finish_reason, truncated), endet der
+# Messschritt mit Exit 2: der Lauf ist fehlgeschlagen, nie ein kurzes Ergebnis. Kein
+# Schluessel steht in Protokoll, Artefakt oder Commit (tests/test_workflows.py und
+# tests/test_ci_annotate.py pruefen beides).
+on:
+  workflow_dispatch:
+    inputs:
+      archive_url:
+        description: 'Where the sealed holdout archive lies; its sha256 is pinned in ci/eval/holdout.sha256, so the source cannot matter'
+        required: true
+        type: string
+      reason:
+        description: 'Why the holdout is opened for the foreign model run; the reason goes into the opening register'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# Dieselbe Gruppe wie gate.yml: nie zwei Oeffnungen zugleich und nie ein doppelt
+# bezahlter Lauf; ein zweiter Start wartet.
+concurrency:
+  group: release-gate
+  cancel-in-progress: false
+
+jobs:
+  annotate:
+    name: Check the pin, open, ask both models, seal the run
+    runs-on: ubuntu-24.04
+    environment: release-gate
+    # 240 Aufrufe nacheinander, je hoechstens 300 s (ask_models.TIMEOUT_S); die Grenze
+    # liegt unter dem Hoechstwert von 360 Minuten fuer gehostete Runner.
+    timeout-minutes: 330
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The run only reads the tree; no token stays in .git/config.
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          # The uv release that wrote uv.lock, so --frozen resolves the same here and locally.
+          version: '0.11.7'
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Install the locked environment
+        working-directory: backend
+        run: uv sync --frozen
+
+      # Archivhash pruefen, BEVOR irgendetwas geoeffnet wird: die Festlegung aus dem
+      # Baum gegen die geholten Bytes, mit sha256sum und nicht nur im Python-Lauf.
+      - name: Fetch the sealed archive and weigh it against the pinned digest
+        env:
+          ARCHIVE_URL: ${{ inputs.archive_url }}
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/annotate"
+          curl -fsSL --retry 3 --max-time 300 -o "${RUNNER_TEMP}/annotate/fetched.sealed" "${ARCHIVE_URL}"
+          pinned="$(tr -d ' \r\n' < ci/eval/holdout.sha256)"
+          echo "${pinned}  ${RUNNER_TEMP}/annotate/fetched.sealed" | sha256sum -c -
+
+      # Der einzige Schritt mit Geheimnissen: oeffnen, Tor je Datei, Kostenzeilen vor dem
+      # ersten Aufruf, beide Modelle fragen, Lauf versiegeln, Registerzeile als Abschrift.
+      - name: Open the holdout and ask both models
+        working-directory: backend
+        env:
+          PII_HOLDOUT_KEY: ${{ secrets.PII_HOLDOUT_KEY }}
+          PII_ANNOTATE_GEMINI_KEY: ${{ secrets.PII_ANNOTATE_GEMINI_KEY }}
+          PII_ANNOTATE_OPENAI_KEY: ${{ secrets.PII_ANNOTATE_OPENAI_KEY }}
+          GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ANNOTATE_REASON: ${{ inputs.reason }}
+        run: |
+          set -euo pipefail
+          uv run python -I ../ci/annotate/holdout_run.py \
+            --archive "${RUNNER_TEMP}/annotate/fetched.sealed" \
+            --workdir "${RUNNER_TEMP}/annotate/work" \
+            --out "${RUNNER_TEMP}/annotate/out" \
+            --reason "${ANNOTATE_REASON}"
+
+      # Auch ein roter Lauf hat geoeffnet: die Registerzeile muss hinaus, damit die Spur
+      # nicht am Ausgang haengen bleibt. Das Siegel entsteht nur bei Gruen, darum warn.
+      - name: Upload the sealed run, its sums and the register line
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: annotate-run
+          path: ${{ runner.temp }}/annotate/out
+          if-no-files-found: warn
+          retention-days: 90

@@ -1589,7 +1589,10 @@ def test_a_folder_inside_the_tree_is_refused_before_the_vault_opens(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, where: str
 ) -> None:
     prepared = prepare(monkeypatch, tmp_path)
-    inside = runner().REPO_ROOT / "ci" / "out" / "annotate-test-never-written"
+    # Ein frischer Name je Lauf: ein Rest eines frueheren Laufs darf diese Pruefung weder
+    # rot noch blind machen.
+    inside = runner().REPO_ROOT / "ci" / "out" / f"annotate-test-never-written-{os.urandom(4).hex()}"
+    assert not inside.exists()
     prepared = dataclasses.replace(prepared, **{where: inside})
     opener = FakeOpener()
 
@@ -1645,28 +1648,39 @@ def test_an_archive_entry_outside_the_documents_folder_is_refused(
     assert not (prepared.out / "run.sealed").exists()
 
 
-@pytest.mark.parametrize("kind", ["finish", "truncated"])
-def test_a_cut_answer_fails_the_run_and_still_hands_out_the_register_line(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, kind: str
-) -> None:
-    prepared = prepare(monkeypatch, tmp_path)
-    if kind == "finish":
-        bodies = {
-            host: raw.replace(b'"STOP"', b'"MAX_TOKENS"').replace(
+def cut_bodies(kind: str, only: str) -> dict[str, bytes]:
+    """Die eingefrorenen Antworten, bei genau einem Modell abgeschnitten; das andere bleibt heil."""
+    made: dict[str, bytes] = {}
+    for model in runner().ask().MODELS:
+        raw = frozen_answers()[model.host]
+        if model.kind == only and kind == "finish":
+            raw = raw.replace(b'"STOP"', b'"MAX_TOKENS"').replace(
                 b'"status": "completed",\n "model"', b'"status": "incomplete",\n "model"'
             )
-            for host, raw in frozen_answers().items()
-        }
-    else:
-        bodies = {
-            host: raw.replace(b'\\"truncated\\": false', b'\\"truncated\\": true')
-            for host, raw in frozen_answers().items()
-        }
-    assert all(bodies[host] != raw for host, raw in frozen_answers().items())
+        elif model.kind == only:
+            raw = raw.replace(b'\\"truncated\\": false', b'\\"truncated\\": true')
+        made[model.host] = raw
+    return made
+
+
+@pytest.mark.parametrize("only", ["gemini", "openai"])
+@pytest.mark.parametrize("kind", ["finish", "truncated"])
+def test_a_cut_answer_of_either_model_fails_the_run_and_still_hands_out_the_register_line(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: str, only: str
+) -> None:
+    """Jedes Modell fuer sich: ein Sammelaufruf ueber beide verdeckte ein stummes."""
+    prepared = prepare(monkeypatch, tmp_path)
+    bodies = cut_bodies(kind, only)
+    changed = [host for host, raw in frozen_answers().items() if bodies[host] != raw]
+    assert len(changed) == 1
     opener = FakeOpener(bodies)
 
     assert start(prepared, opener) == 2
-    assert opener.sent >= 1, "der Abbruch kam erst nach der Antwort, nicht vor dem Aufruf"
+    said = capsys.readouterr()
+    # Gemini wird je Dokument zuerst gefragt: wird OpenAI abgeschnitten, ging Gemini schon heil durch.
+    assert opener.sent == (1 if only == "gemini" else 2), "der Abbruch kam erst nach der Antwort"
+    assert "ANNOTATE-RUN-FAILED exit=2" in said.out
+    assert "ANNOTATE-TOTAL" not in said.out
     assert not (prepared.out / "run.sealed").exists()
     assert len(register_lines(prepared.out / "opening-line.jsonl")) == 1
     assert not (prepared.workdir / "testset").exists()
