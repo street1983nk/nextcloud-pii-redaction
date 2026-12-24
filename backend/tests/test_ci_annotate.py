@@ -906,6 +906,7 @@ def test_a_string_that_is_not_in_the_document_counts_as_a_contradiction_not_a_hi
 
 
 def test_a_context_that_does_not_resolve_the_ambiguity_is_a_contradiction_too() -> None:
+    """Ein leerer Kontext steht nur am Anfang eines Stuecks; mitten im Text loest er nichts."""
     module = ask()
     findings = [{"text": "Anna Beispiel", "category": "PERSON", "left_context": ""}]
 
@@ -913,6 +914,9 @@ def test_a_context_that_does_not_resolve_the_ambiguity_is_a_contradiction_too() 
 
     assert spans == []
     assert [entry.reason for entry in wrong] == ["ambiguous"]
+    # Hier ist die Nennung wirklich verloren, und der Widerspruch sagt das.
+    assert wrong[0].places == 0
+    assert wrong[0].lost is True
 
 
 def test_a_category_outside_the_fixed_list_is_a_contradiction() -> None:
@@ -923,6 +927,130 @@ def test_a_category_outside_the_fixed_list_is_a_contradiction() -> None:
 
     assert spans == []
     assert [entry.reason for entry in wrong] == ["category"]
+
+
+#: Eine Kopfzeile, die der Leser auf jeder Seite wiederfindet: derselbe Wert mit denselben
+#: 20 Zeichen davor an drei Stellen (Befund Lauf 2: PERSON ambiguous 488 bei Gemini und 474
+#: bei GPT; an den drei Probedokumenten vom 24.12.2026 genau dieses Muster, Kopf- und
+#: Unterschriftszeile mehrfach im Lesertext).
+HEADER_LINE: Final = "Stadt Musterstadt - Sachbearbeitung Amtsleiter Volker Arnold - Betrifft Beispiel\n"
+REPEATED_TEXT: Final = (
+    HEADER_LINE + "Sehr geehrte Frau Beispiel, Ihr Antrag.\n" + HEADER_LINE + "Seite zwei.\n" + HEADER_LINE
+)
+
+
+def test_a_value_repeated_with_the_same_context_counts_at_every_place_and_stays_a_figure() -> None:
+    """Fehler 1 (Plan 04-20): eine wiederholte Nennung fiel als ambiguous ganz weg. Jede Stelle,
+    an der Wert und Kontext passen, ist PII; jede zaehlt, und die Zaehlung bleibt als Kennzahl."""
+    module = ask()
+    value = "Volker Arnold"
+    context = HEADER_LINE[: HEADER_LINE.index(value)][-CONTEXT_CHARS:]
+    # Das Modell nennt jedes Vorkommen einzeln, wie der Prompt es verlangt, jedes Mal gleich.
+    findings = [{"text": value, "category": "PERSON", "left_context": context}] * 3
+
+    spans, wrong = module.spans_of("doc", "model", REPEATED_TEXT, findings)
+
+    places = [found.start() for found in re.finditer(value, REPEATED_TEXT)]
+    assert len(places) == 3
+    assert [(span.start, span.end) for span in spans] == [(place, place + len(value)) for place in places]
+    assert all(REPEATED_TEXT[span.start : span.end] == value for span in spans)
+    # Die Kennzahl bleibt, je Nennung ein ambiguous mit der Zahl seiner Stellen, aber kein Verlust.
+    assert [entry.reason for entry in wrong] == ["ambiguous"] * 3
+    assert [entry.places for entry in wrong] == [3, 3, 3]
+    assert not any(entry.lost for entry in wrong)
+
+
+def test_repeated_names_of_both_models_meet_at_every_place_in_the_merge() -> None:
+    """Die Gegenrechnung: was vorher bei beiden Modellen wegfiel, wird jetzt an jeder Stelle einig."""
+    value = "Volker Arnold"
+    context = HEADER_LINE[: HEADER_LINE.index(value)][-CONTEXT_CHARS:]
+    findings = [{"text": value, "category": "PERSON", "left_context": context}] * 3
+    by_model = {}
+    for model in ask().MODELS:
+        spans, _ = ask().spans_of("doc", model.name, REPEATED_TEXT, findings)
+        by_model[model.name] = [{**dataclasses.asdict(span), "left_context": context} for span in spans]
+
+    held = fuse().merge(by_model, gold=[])
+
+    assert len(held.candidates) == 3
+    assert held.conflicts == ()
+
+
+def test_a_short_context_at_the_start_of_the_text_picks_the_place_at_the_start() -> None:
+    """Kuerzer als 20 Zeichen ist ein Kontext nur am Anfang eines Stuecks echt (Prompt)."""
+    module = ask()
+    text = "Herr Kahn kam. Dann sprach Herr Kahn."
+    findings = [{"text": "Kahn", "category": "PERSON", "left_context": "Herr "}]
+
+    spans, wrong = module.spans_of("doc", "model", text, findings)
+
+    assert [(span.start, span.end) for span in spans] == [(5, 9)]
+    assert wrong == []
+
+
+def test_a_short_context_in_the_middle_still_counts_at_every_matching_place() -> None:
+    """Gemessen an der Probe: Modelle geben mitten im Text auch 9 bis 19 Zeichen Kontext."""
+    module = ask()
+    text = "Ein Satz. Amtsleiter Volker Arnold sprach. Noch ein Satz. Amtsleiter Volker Arnold schrieb."
+    findings = [{"text": "Volker Arnold", "category": "PERSON", "left_context": "Amtsleiter "}]
+
+    spans, wrong = module.spans_of("doc", "model", text, findings)
+
+    assert [text[span.start : span.end] for span in spans] == ["Volker Arnold", "Volker Arnold"]
+    assert [(entry.reason, entry.places) for entry in wrong] == [("ambiguous", 2)]
+
+
+def test_a_short_value_with_an_empty_context_is_never_spread_over_the_text() -> None:
+    """Negativkontrolle: eine "3" ohne Kontext ist keine Hausnummer an jeder 3 des Texts."""
+    module = ask()
+    text = "Az. 3/2026, Haus 3, Seite 3 von 3"
+    findings = [{"text": "3", "category": "HOUSE_NUMBER", "left_context": ""}]
+
+    spans, wrong = module.spans_of("doc", "model", text, findings)
+
+    assert spans == []
+    assert [(entry.reason, entry.places, entry.lost) for entry in wrong] == [("ambiguous", 0, True)]
+
+
+def test_a_unique_place_stays_exactly_as_before() -> None:
+    """Positivkontrolle: der eindeutige Fall aendert sich nicht und traegt keinen Widerspruch."""
+    module = ask()
+    findings = [{"text": "Anna Beispiel", "category": "PERSON", "left_context": "Sehr geehrte Frau "}]
+
+    spans, wrong = module.spans_of("doc", "model", SAMPLE_TEXT, findings)
+
+    start = SAMPLE_TEXT.index("Anna Beispiel")
+    assert [(span.start, span.end, span.category) for span in spans] == [(start, start + 13, "PERSON")]
+    assert wrong == []
+
+
+@pytest.mark.parametrize(
+    ("text", "value", "context", "cause"),
+    [
+        # Der Wert steht nirgends: weder woertlich noch mit anderem Leerraum.
+        ("Sehr geehrte Frau Anna Beispiel,", "Bernd Erfunden", "Sehr geehrte Frau ", "absent"),
+        # Zeilenumbruch, doppelter Leerraum, Trennstrich am Zeilenende: nur der Leerraum weicht ab.
+        ("Sehr geehrte Frau Anna\nBeispiel, Ihr Antrag", "Anna Beispiel", "Sehr geehrte Frau ", "spacing"),
+        ("Sehr geehrte Frau Anna  Beispiel, Ihr Antrag", "Anna Beispiel", "Sehr geehrte Frau ", "spacing"),
+        ("an Herrn Peter Mueller-\nLuedenscheidt in", "Peter Mueller-Luedenscheidt", "an Herrn ", "spacing"),
+        # Der Wert steht da, der Kontext stimmt nur am fernen Rand nicht (Probe: 5 von 7).
+        ("Steuer-Identifikationsnummer 47389726109", "47389726109", "ontifikationsnummer ", "context_edge"),
+        # Der Wert steht da, der Kontext ist ein anderer (Probe: 2 von 7).
+        ("Amtsleiter Volker Arnold", "Volker Arnold", "6 - Sachbearbeitung ", "context"),
+    ],
+)
+def test_a_value_that_is_not_found_stays_not_found_and_names_its_cause(
+    text: str, value: str, context: str, cause: str
+) -> None:
+    """Die lokale Suche bleibt exakt: nie eine erfundene Stelle. Die Ursache ist nur Kennzahl."""
+    module = ask()
+    findings = [{"text": value, "category": "PERSON", "left_context": context}]
+
+    spans, wrong = module.spans_of("doc", "model", text, findings)
+
+    assert spans == []
+    assert [(entry.reason, entry.cause, entry.lost) for entry in wrong] == [("not_found", cause, True)]
+    assert module.not_found_cause(text, value, context) == cause
 
 
 # -- die Artefakte ---------------------------------------------------------------------------
@@ -2528,6 +2656,135 @@ def test_a_gold_value_the_reader_text_does_not_carry_is_counted_and_never_invent
 
     assert [entry["category"] for entry in placed] == ["STREET"]
     assert unlocatable == [("d", "PERSON")]
+
+
+#: Ein Erzeugertext und sein Lesertext: der Leser stellt die Kopfzeile ans Ende und setzt
+#: anderen Leerraum (so liest office_text ein docx: Kopfzeilen stehen in eigenen XML-Teilen).
+#: Die "3" steht viermal da, nur eine davon ist die Hausnummer; "Beispiel" steht einmal
+#: allein und einmal in "Anna Beispiel".
+GENERATOR_TEXT: Final = "Betrifft Beispiel\nFrau Anna Beispiel\nMusterweg 3\n20095 Hamburg\nAz. 3/2026, Seite 3\n"
+READER_TEXT: Final = "Frau  Anna Beispiel   Musterweg 3   20095 Hamburg   Az. 3/2026, Seite 3   Betrifft Beispiel"
+
+
+def generator_gold(text: str, values: list[tuple[str, str, int]]) -> list[dict[str, Any]]:
+    """Goldzeilen wie in gold.jsonl: Wert, Kategorie und Stelle im ERZEUGERtext (n-tes Vorkommen)."""
+    made = []
+    for value, category, nth in values:
+        start = -1
+        for _ in range(nth + 1):
+            start = text.index(value, start + 1)
+        made.append(
+            {
+                "type": "gold",
+                "doc_id": "d",
+                "start": start,
+                "end": start + len(value),
+                "text": value,
+                "category": category,
+            }
+        )
+    return made
+
+
+def exact_find() -> Any:
+    """Der Gold-Abgleich, wie der Owner ihn entschieden hat: find_spans mit max_deviations=0."""
+    return functools.partial(runner().matcher().find_spans, max_deviations=0)
+
+
+def test_a_short_gold_value_is_placed_only_where_its_neighbours_say_it_belongs() -> None:
+    """Fehler 2 (Plan 04-20): Lauf 2 machte aus 2.160 Gold-Eintraegen 2.695 Stellen, eine "3"
+    traf jede 3. Jeder Eintrag bekommt genau eine Stelle: die, auf die seine Nachbarn im
+    Erzeugertext zeigen. Die Hausnummer steht hinter ihrer Strasse, nicht im Aktenzeichen."""
+    module = fuse()
+    gold = generator_gold(
+        GENERATOR_TEXT,
+        [
+            ("Beispiel", "PERSON", 0),
+            ("Anna Beispiel", "PERSON", 0),
+            ("Musterweg", "STREET", 0),
+            ("3", "HOUSE_NUMBER", 0),
+            ("20095", "PLZ", 0),
+            ("Hamburg", "CITY", 0),
+        ],
+    )
+    # Die "3" des Golds steht im Erzeugertext tatsaechlich hinter der Strasse.
+    assert GENERATOR_TEXT[gold[3]["start"] - len("Musterweg ") : gold[3]["end"]] == "Musterweg 3"
+
+    placed, unlocatable = module.gold_in_text({"d": READER_TEXT}, gold, exact_find())
+
+    assert unlocatable == []
+    assert len(placed) == len(gold)
+    house = [(entry["start"], entry["end"]) for entry in placed if entry["category"] == "HOUSE_NUMBER"]
+    at = READER_TEXT.index("Musterweg 3") + len("Musterweg ")
+    assert house == [(at, at + 1)]
+    # "Beispiel" liegt an der allein stehenden Stelle, nie in "Anna Beispiel".
+    alone = READER_TEXT.index("Betrifft Beispiel") + len("Betrifft ")
+    persons = sorted((entry["start"], entry["text"]) for entry in placed if entry["category"] == "PERSON")
+    assert persons == [(READER_TEXT.index("Anna Beispiel"), "Anna Beispiel"), (alone, "Beispiel")]
+    # Jede Stelle traegt woertlich ihren Wert.
+    assert all(READER_TEXT[entry["start"] : entry["end"]] == entry["text"] for entry in placed)
+
+
+def test_a_gold_value_that_only_stands_glued_inside_another_number_is_unlocatable() -> None:
+    """Negativkontrolle (gemessen an en-dev-pdf_scan-ratsvorlage-01: die OCR las "40" als "AO",
+    die einzigen zwei "40" standen mitten in einer zerlesenen IBAN): nie eine erfundene Stelle."""
+    module = fuse()
+    generator = "40 Pattern Road\nIBAN IE38NYHF48125531584071\n"
+    reader = "AO Pattern Road \n\nIBAN TE383NYHF48125531584071 and TE39NYHF4812553158 4071"
+    gold = generator_gold(generator, [("40", "HOUSE_NUMBER", 0), ("Pattern Road", "STREET", 0)])
+
+    placed, unlocatable = module.gold_in_text({"d": reader}, gold, exact_find())
+
+    assert [entry["category"] for entry in placed] == ["STREET"]
+    assert unlocatable == [("d", "HOUSE_NUMBER")]
+
+
+def test_two_gold_entries_never_share_one_place() -> None:
+    """Zwei Eintraege desselben Werts, aber der Lesertext traegt ihn nur einmal: einer bleibt offen."""
+    module = fuse()
+    generator = "Betrifft Beispiel\nSehr geehrte Frau Beispiel,\n"
+    gold = generator_gold(generator, [("Beispiel", "PERSON", 0), ("Beispiel", "PERSON", 1)])
+
+    placed, unlocatable = module.gold_in_text({"d": "Sehr geehrte Frau Beispiel,"}, gold, exact_find())
+
+    assert len(placed) == 1
+    assert unlocatable == [("d", "PERSON")]
+
+
+def test_a_gold_name_broken_over_two_lines_is_still_placed_exactly() -> None:
+    """Positivkontrolle: find_spans macht aus jedem Leerraum ein Leerzeichen, das kostet keine Abweichung."""
+    module = fuse()
+    gold = generator_gold("Frau Anna Beispiel,", [("Anna Beispiel", "PERSON", 0)])
+    reader = "Sehr geehrte Frau Anna\nBeispiel, Ihr Antrag."
+
+    placed, unlocatable = module.gold_in_text({"d": reader}, gold, exact_find())
+
+    start = reader.index("Anna")
+    assert [(entry["start"], entry["end"]) for entry in placed] == [(start, start + len("Anna\nBeispiel"))]
+    assert unlocatable == []
+
+
+def test_a_repeated_rendering_of_a_gold_value_is_confirmed_and_no_new_candidate() -> None:
+    """Die Kopfzeile steht im Lesertext zweimal, im Gold einmal. Das Gold bekommt eine Stelle
+    (gold_only zaehlt Eintraege, nicht Wiederholungen); nennen beide Modelle beide Kopien,
+    sind beide bestaetigt, weil das Gold diesen Wert in dieser Kategorie kennt."""
+    module = fuse()
+    gold = generator_gold("Betrifft Beispiel\nText\n", [("Beispiel", "PERSON", 0)])
+    reader = "Betrifft Beispiel\nText\nBetrifft Beispiel\n"
+    placed, unlocatable = module.gold_in_text({"d": reader}, gold, exact_find())
+    assert len(placed) == 1
+    assert unlocatable == []
+    copies = [found.start() for found in re.finditer("Beispiel", reader)]
+    named = [mark(start, start + 8, text="Beispiel", context="Betrifft ", doc_id="d") for start in copies]
+
+    held = module.merge(two_models(named, [dict(entry) for entry in named]), placed)
+
+    assert held.candidates == ()
+    assert len(held.confirmed) == 2
+    assert held.gold_only == ()
+    # Negativkontrolle: ein anderer Wert derselben Kategorie bleibt ein Kandidat fuer den Owner.
+    other = [mark(18, 22, text="Text", context="Betrifft Beispiel\n", doc_id="d")]
+    assert len(module.merge(two_models(other, [dict(other[0])]), placed).candidates) == 1
 
 
 # -- die lokale Probe (Owner 24.12.2026): vier Arme, drei Entwicklungsdokumente ---------------
