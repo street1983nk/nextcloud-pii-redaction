@@ -2514,7 +2514,9 @@ def test_a_gold_value_the_reader_text_does_not_carry_is_counted_and_never_invent
 
 PROBE: Final = ANNOTATE / "probe_local.py"
 SPLIT: Final = CI_ROOT / "eval" / "holdout_split.json"
-ARMS: Final = ("gemini-high", "gemini-low", "gpt", "mistral")
+#: Billig zuerst, der teuerste Arm zuletzt: reisst die Bremse, fehlt nur er (Lauf 1: rund 13.000
+#: Ausgabe-Token je Aufruf bei hoher Denkstufe), und die drei anderen sind vollstaendig gemessen.
+ARMS: Final = ("mistral", "gpt", "gemini-low", "gemini-high")
 
 
 @functools.cache
@@ -2681,8 +2683,8 @@ def test_the_gemini_arms_differ_only_in_their_thinking_level(monkeypatch: pytest
     assert start_probe(prepared, opener) == 0
     gemini = [json.loads(req.data) for req in opener.asked if "generativelanguage" in req.get_full_url()]  # type: ignore[arg-type]
     assert len(gemini) == 6
-    assert ["thinkingConfig" in body["generationConfig"] for body in gemini] == [False] * 3 + [True] * 3
-    assert {body["generationConfig"]["thinkingConfig"]["thinkingLevel"] for body in gemini[3:]} == {"LOW"}
+    assert ["thinkingConfig" in body["generationConfig"] for body in gemini] == [True] * 3 + [False] * 3
+    assert {body["generationConfig"]["thinkingConfig"]["thinkingLevel"] for body in gemini[:3]} == {"LOW"}
     mistral = [json.loads(req.data) for req in opener.asked if "router.huggingface.co" in req.get_full_url()]  # type: ignore[arg-type]
     assert len(mistral) == 3
     assert {body["model"] for body in mistral} == {"mistralai/Mistral-Large-4-1T-A52B:mistral"}
@@ -2794,8 +2796,8 @@ def test_the_probe_brake_stops_every_arm_once_the_cap_is_near(monkeypatch: pytes
     assert start_probe(prepared, opener, max_usd="0.01") == 2
     assert opener.sent == 0
     summary = json.loads((prepared.out / "probe.json").read_text(encoding="utf-8"))
-    assert summary["arms"]["gemini-high"]["failed"] == "CostCap"
-    assert list(summary["arms"]) == ["gemini-high"]
+    assert summary["arms"]["mistral"]["failed"] == "CostCap"
+    assert list(summary["arms"]) == ["mistral"]
 
 
 def test_a_failed_arm_does_not_hide_the_others(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -2806,8 +2808,8 @@ def test_a_failed_arm_does_not_hide_the_others(monkeypatch: pytest.MonkeyPatch, 
 
     assert start_probe(prepared, opener) == 2
     summary = json.loads((prepared.out / "probe.json").read_text(encoding="utf-8"))
-    assert summary["arms"]["gemini-high"]["failed"] == "RunFailed"
-    assert [summary["arms"][arm]["failed"] for arm in ARMS[1:]] == [None, None, None]
+    assert summary["arms"]["gemini-low"]["failed"] == "RunFailed"
+    assert [summary["arms"][arm]["failed"] for arm in ARMS if arm != "gemini-low"] == [None, None, None]
 
 
 def test_the_probe_keeps_the_truncated_rule(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

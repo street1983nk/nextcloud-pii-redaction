@@ -6,10 +6,10 @@ Der Owner startet sie selbst in seiner Shell, mit seinen Schluesseln. Sie vergle
 vier Arme an denselben drei oeffentlichen Dokumenten des Entwicklungsteils, die nie im
 Holdout lagen:
 
-    gemini-high   gemini-3.1-pro-preview mit der Vorgabe des Anbieters (high), wie Lauf 1
-    gemini-low    dasselbe Modell auf der niedrigsten zulaessigen Stufe (LOW)
-    gpt           gpt-6.1-sol, unveraendert
     mistral       Mistral Large 4 ueber den Hugging-Face-Router, Anbieter gepinnt (:mistral)
+    gpt           gpt-6.1-sol, unveraendert
+    gemini-low    gemini-3.1-pro-preview auf der niedrigsten zulaessigen Stufe (LOW)
+    gemini-high   dasselbe Modell mit der Vorgabe des Anbieters (high), wie Lauf 1
 
 Was sie zusichert, in dieser Reihenfolge, und jeder Schritt bricht vor dem naechsten ab:
 
@@ -108,11 +108,13 @@ def say(line: str) -> None:
 
 def arms() -> tuple[tuple[str, Any], ...]:
     gemini, openai = ask().MODELS
+    # Billig zuerst, der teuerste Arm zuletzt: reisst die Bremse, fehlt nur er, und die drei
+    # anderen sind vollstaendig gemessen (Lauf 1: rund 13.000 Ausgabe-Token je Aufruf bei high).
     return (
-        ("gemini-high", dataclasses.replace(gemini, thinking_level=None)),
-        ("gemini-low", gemini),
-        ("gpt", openai),
         ("mistral", ask().MISTRAL),
+        ("gpt", openai),
+        ("gemini-low", gemini),
+        ("gemini-high", dataclasses.replace(gemini, thinking_level=None)),
     )
 
 
