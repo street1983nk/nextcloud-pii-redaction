@@ -1912,6 +1912,10 @@ def _step_findings(source: str, key_names: tuple[str, ...]) -> list[str]:
             found.append("annotate.yml: the measurement does not go through the runner with the pdf reader")
         if f'--workdir "{ANNOTATE_OUTSIDE}' not in measure[1] or f'--out "{ANNOTATE_OUTSIDE}' not in measure[1]:
             found.append("annotate.yml: the run folder lies inside the checkout")
+        # Fix A: ein gescheiterter Lauf geht versiegelt hinaus, bleibt aber rot.
+        swallowed = "continue-on-error" in measure[1] or "|| true" in measure[1]
+        if swallowed or "set -euo pipefail" not in measure[1]:
+            found.append("annotate.yml: a failed run could pass as green")
         named = sorted(set(_SECRET.findall(measure[1])))
         if named != sorted(key_names):
             found.append(f"annotate.yml: the measurement step takes the secrets {named}")
@@ -2045,3 +2049,23 @@ def test_self_the_annotate_order_and_secret_rules_fire() -> None:
     red_run = source.replace("        if: always()\n", "")
     assert red_run != source
     assert annotate_findings(red_run, keys) == ["annotate.yml: the register line could stay behind on a red run"]
+
+
+def test_self_a_failed_run_cannot_pass_as_green() -> None:
+    source = annotate_source()
+    keys = annotate_keys()
+    call = '            --reason "${ANNOTATE_REASON}"\n'
+    assert call in source
+
+    swallowed = source.replace(call, '            --reason "${ANNOTATE_REASON}" || true\n')
+    tolerated = source.replace(
+        f"      - name: {ANNOTATE_MEASURE_STEP}\n",
+        f"      - name: {ANNOTATE_MEASURE_STEP}\n        continue-on-error: true\n",
+    )
+    lenient = source.replace(
+        "          set -euo pipefail\n          uv run python -I ../ci/annotate",
+        "          uv run python -I ../ci/annotate",
+    )
+    for changed in (swallowed, tolerated, lenient):
+        assert changed != source
+        assert annotate_findings(changed, keys) == ["annotate.yml: a failed run could pass as green"]

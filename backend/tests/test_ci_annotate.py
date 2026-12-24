@@ -29,9 +29,11 @@ import os
 import re
 import sys
 import tarfile
+import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+from email.message import Message
 from pathlib import Path
 from types import ModuleType
 from typing import Any, Final
@@ -277,17 +279,48 @@ class Answer:
         return None
 
 
-class FakeOpener:
-    """Antwortet jedem Aufruf mit der eingefrorenen Antwort seines Modells; merkt sich alles."""
+def model_record(model: Any) -> bytes:
+    """Die Antwort des Modellabrufs, in der Form des jeweiligen Anbieters (04-API-FORM.md)."""
+    if model.kind == "gemini":
+        held = {"name": f"models/{model.name}", "displayName": "Kunstbeleg", "supportedGenerationMethods": []}
+    else:
+        held = {"id": model.name, "object": "model", "owned_by": "kunstbeleg"}
+    return json.dumps(held).encode("utf-8")
 
-    def __init__(self, bodies: dict[str, bytes] | None = None) -> None:
+
+def model_records() -> dict[str, bytes]:
+    return {model.host: model_record(model) for model in ask().MODELS}
+
+
+class FakeOpener:
+    """Antwortet jedem Aufruf mit der eingefrorenen Antwort seines Modells; merkt sich alles.
+
+    Ein GET ist der Gueltigkeitsabruf vor dem Oeffnen (Plan 04-20, Fix B): er zaehlt in
+    checked, nie in sent, denn sent sind die bezahlten Aufrufe mit Dokumenttext. refuse
+    nennt je Host einen HTTP-Status, mit dem der Abruf abgewiesen wird.
+    """
+
+    def __init__(
+        self,
+        bodies: dict[str, bytes] | None = None,
+        records: dict[str, bytes] | None = None,
+        refuse: dict[str, int] | None = None,
+    ) -> None:
         self.bodies = bodies or frozen_answers()
+        self.records = records or model_records()
+        self.refuse = refuse or {}
         self.asked: list[urllib.request.Request] = []
+        self.checked: list[urllib.request.Request] = []
 
     def open(self, req: urllib.request.Request, timeout: float) -> Answer:
         assert timeout > 0
-        self.asked.append(req)
         host = urllib.parse.urlsplit(req.get_full_url()).hostname or ""
+        if req.get_method() == "GET":
+            self.checked.append(req)
+            if host in self.refuse:
+                raise urllib.error.HTTPError(req.get_full_url(), self.refuse[host], "refused", Message(), None)
+            return Answer(self.records[host], req.get_full_url())
+        self.asked.append(req)
         return Answer(self.bodies[host], req.get_full_url())
 
     @property
@@ -800,7 +833,15 @@ def test_truncated_true_fails_the_run_and_its_findings_are_not_used(
 
     assert code == 2
     assert used.sent >= 1, "der Abbruch kam erst nach der Antwort, nicht vor dem Aufruf"
-    assert not (tmp_path / "runs").exists() or list((tmp_path / "runs").iterdir()) == []
+    # Seit Plan 04-20 (Fix A) bleibt der Teilordner stehen: die bezahlte Antwort ist darin,
+    # eine Fehlerdatei sagt, woran der Lauf scheiterte, und seine Spannen zaehlen nirgends.
+    folder = only_run(tmp_path / "runs")
+    failure = json.loads((folder / ask().FAILURE).read_text(encoding="utf-8"))
+    assert failure["failed"] is True
+    assert failure["error"] == "RunFailed"
+    assert failure["call"] == 1
+    assert ask().verify_sums(folder) == []
+    assert len([path for path in folder.iterdir() if path.name.startswith("response.")]) == 1
 
 
 def test_a_body_that_is_cut_off_mid_json_fails_instead_of_counting_short(
@@ -1681,9 +1722,241 @@ def test_a_cut_answer_of_either_model_fails_the_run_and_still_hands_out_the_regi
     assert opener.sent == (1 if only == "gemini" else 2), "der Abbruch kam erst nach der Antwort"
     assert "ANNOTATE-RUN-FAILED exit=2" in said.out
     assert "ANNOTATE-TOTAL" not in said.out
-    assert not (prepared.out / "run.sealed").exists()
+    # Seit Fix A geht auch der gescheiterte Lauf versiegelt hinaus, samt Fehlerdatei.
+    assert sorted(path.name for path in prepared.out.iterdir()) == sorted([*RUNNER_OUT, "failure.json"])
     assert len(register_lines(prepared.out / "opening-line.jsonl")) == 1
     assert not (prepared.workdir / "testset").exists()
+
+
+# -- Fix A (Owner 24.12.2026): jede Antwort sofort im Laufordner, ein Abbruch laesst eine Spur --
+
+#: Die Reihenfolge der bezahlten Aufrufe ueber die zwei Dokumente: je Dokument Gemini, dann OpenAI.
+CALL_ORDER: Final = (("gemini", 1), ("openai", 1), ("gemini", 2), ("openai", 2))
+FAILURE_FIELDS: Final = ["failed", "model", "call", "doc_id", "chunk", "error", "http_status"]
+HOW_ERRORS: Final = {"http": "HTTPError", "timeout": "TimeoutError", "finish": "RunFailed", "truncated": "RunFailed"}
+
+
+class FailAtOpener(FakeOpener):
+    """Laesst genau den at-ten bezahlten Aufruf eines Modells scheitern, auf eine von vier Arten."""
+
+    def __init__(self, only: str, at: int, how: str) -> None:
+        super().__init__()
+        self.only = only
+        self.at = at
+        self.how = how
+        self.of_model = 0
+
+    def open(self, req: urllib.request.Request, timeout: float) -> Answer:
+        host = urllib.parse.urlsplit(req.get_full_url()).hostname or ""
+        kind = next(model.kind for model in ask().MODELS if model.host == host)
+        if req.get_method() == "GET" or kind != self.only:
+            return super().open(req, timeout)
+        self.of_model += 1
+        if self.of_model != self.at:
+            return super().open(req, timeout)
+        self.asked.append(req)
+        if self.how == "http":
+            raise urllib.error.HTTPError(req.get_full_url(), 429, "too many requests", Message(), None)
+        if self.how == "timeout":
+            raise TimeoutError("the read timed out")
+        return Answer(cut_bodies(self.how, self.only)[host], req.get_full_url())
+
+
+def expected_responses(only: str, at: int, how: str, doc_ids: tuple[str, str]) -> tuple[int, list[str]]:
+    """Die globale Nummer des scheiternden Aufrufs und jede Antwortdatei, die danach im Ordner liegt."""
+    by_kind = {model.kind: model for model in ask().MODELS}
+    failing = CALL_ORDER.index((only, at)) + 1
+    kept = CALL_ORDER[:failing] if how in ("finish", "truncated") else CALL_ORDER[: failing - 1]
+    names = [ask().response_name(by_kind[kind], doc_ids[number - 1], 1) for kind, number in kept]
+    return (failing, sorted(names))
+
+
+@pytest.mark.parametrize("how", ["http", "timeout", "finish", "truncated"])
+@pytest.mark.parametrize("only", ["gemini", "openai"])
+@pytest.mark.parametrize("at", [1, 2])
+def test_a_failed_call_keeps_every_earlier_answer_and_a_failure_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, at: int, only: str, how: str
+) -> None:
+    """Abbruch beim at-ten Aufruf eines Modells, je Modell und je Art einzeln."""
+    doc_ids = ("de-hol-txt-bescheid-01", "de-hol-txt-bescheid-02")
+    texts = {f"{doc_id}.txt": SAMPLE_TEXT for doc_id in doc_ids}
+    opener = FailAtOpener(only, at, how)
+
+    code, _ = run(monkeypatch, tmp_path, texts=texts, opener=opener)
+
+    assert code == 2
+    failing, names = expected_responses(only, at, how, doc_ids)
+    assert opener.sent == failing
+    folder = only_run(tmp_path / "runs")
+    assert sorted(path.name for path in folder.iterdir() if path.name.startswith("response.")) == names
+    assert ask().verify_sums(folder) == []
+    failure = json.loads((folder / "failure.json").read_text(encoding="utf-8"))
+    assert list(failure) == FAILURE_FIELDS
+    model = next(entry for entry in ask().MODELS if entry.kind == only)
+    assert failure["model"] == model.name
+    assert failure["call"] == failing
+    assert failure["doc_id"] == doc_ids[at - 1]
+    assert failure["error"] == HOW_ERRORS[how]
+    assert failure["http_status"] == (429 if how == "http" else None)
+    # Die Fehlerdatei traegt weder einen Schluessel noch einen Kunstwert; die Suche ist kontrolliert.
+    text = (folder / "failure.json").read_text(encoding="utf-8")
+    secrets = [f"not-a-real-key-{entry.name}" for entry in ask().MODELS]
+    assert plaintext_hits(text, [*secrets, *PREPARED_VALUES]) == 0
+    assert plaintext_hits(text + secrets[0] + PREPARED_VALUES[0], [*secrets, *PREPARED_VALUES]) == 2
+    # Und der Teilordner ist bis zum Aufruf davor vollstaendig: die Wiedergabe liefert dieselben
+    # Spannen wie die heilen Antworten, die gescheiterte zaehlt als Fehlschlag und nie als Treffer.
+    replayed = ask().replay(folder, tmp_path / "testset", plain_reader)
+    assert len(replayed.spans) == 4 * (failing - 1)
+    assert len(replayed.failed) == (1 if how in ("finish", "truncated") else 0)
+    requested = [
+        asked["response_file"]
+        for document in json.loads((folder / "request.json").read_text("utf-8"))["documents"]
+        for asked in document["requests"]
+    ]
+    assert sorted(requested) == names
+
+
+@pytest.mark.parametrize("how", ["http", "timeout", "finish", "truncated"])
+@pytest.mark.parametrize("only", ["gemini", "openai"])
+def test_the_runner_seals_a_failed_run_and_hands_out_its_failure_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], only: str, how: str
+) -> None:
+    prepared = prepare(monkeypatch, tmp_path)
+    opener = FailAtOpener(only, 2, how)
+
+    assert start(prepared, opener) == 2
+    said = capsys.readouterr()
+    doc_ids = ("de-hol-docx-bescheid-01", "de-hol-pdf_text-bescheid-01")
+    failing, names = expected_responses(only, 2, how, doc_ids)
+    assert opener.sent == failing
+    assert "ANNOTATE-RUN-FAILED exit=2" in said.out
+    assert sorted(path.name for path in prepared.out.iterdir()) == sorted([*RUNNER_OUT, "failure.json"])
+    opened = unsealed(prepared, tmp_path / "local-openings.jsonl")
+    assert sorted(name for name in opened if name.startswith("response.")) == names
+    assert opened["failure.json"] == (prepared.out / "failure.json").read_bytes()
+    assert opened["SHA256SUMS"] == (prepared.out / "SHA256SUMS").read_bytes()
+    folder = tmp_path / "unsealed"
+    folder.mkdir()
+    for name, data in opened.items():
+        (folder / name).write_bytes(data)
+    assert ask().verify_sums(folder) == []
+    # Ausserhalb des Siegels kein Schluessel und kein Kunstwert, auch nicht in der Fehlerdatei.
+    secrets = [prepared.key.hex(), *prepared.model_keys]
+    outside = said.out + said.err
+    for path in prepared.out.iterdir():
+        if path.name != "run.sealed":
+            outside += path.read_text(encoding="utf-8")
+    assert plaintext_hits(outside, [*secrets, *PREPARED_VALUES]) == 0
+    assert plaintext_hits(outside + secrets[1], secrets) == 1
+
+
+# -- Fix B (Owner 24.12.2026): beide Schluessel gueltig, BEVOR der Tresor aufgeht -------------
+
+
+def test_the_key_check_asks_each_provider_once_by_get_with_the_key_only_in_the_header() -> None:
+    module = ask()
+    keys = {model.name: f"not-a-real-key-{model.name}" for model in module.MODELS}
+    opener = FakeOpener()
+
+    module.check_keys(keys, opener)
+
+    assert opener.sent == 0
+    assert len(opener.checked) == len(module.MODELS)
+    by_kind = {model.kind: model for model in module.MODELS}
+    assert by_kind["gemini"].check_url == (
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-pro-preview"
+    )
+    assert by_kind["openai"].check_url == "https://api.openai.com/v1/models/gpt-6.1-sol"
+    for model, req in zip(module.MODELS, opener.checked, strict=True):
+        assert req.get_method() == "GET"
+        assert req.data is None
+        assert req.get_full_url() == model.check_url
+        assert module.host_allowed(req.get_full_url())
+        url = req.get_full_url()
+        assert keys[model.name] not in url
+        assert "key=" not in url
+        headers = {name.lower(): value for name, value in req.header_items()}
+        assert headers[model.key_header.lower()] == f"{model.key_prefix}{keys[model.name]}"
+    # Gemini: der Schluessel steht im Kopf x-goog-api-key, nie als Abfrageparameter.
+    assert by_kind["gemini"].key_header == "x-goog-api-key"
+
+
+@pytest.mark.parametrize("status", [400, 401, 403])
+@pytest.mark.parametrize("only", ["gemini", "openai"])
+def test_a_refused_key_is_named_by_its_variable_and_never_shown(only: str, status: int) -> None:
+    module = ask()
+    keys = {model.name: f"not-a-real-key-{model.name}" for model in module.MODELS}
+    model = next(entry for entry in module.MODELS if entry.kind == only)
+
+    with pytest.raises(module.Refused) as caught:
+        module.check_keys(keys, FakeOpener(refuse={model.host: status}))
+
+    message = str(caught.value)
+    assert model.key_var in message
+    assert str(status) in message
+    assert plaintext_hits(message, list(keys.values())) == 0
+
+
+@pytest.mark.parametrize("only", ["gemini", "openai"])
+def test_a_model_the_key_cannot_reach_is_a_refusal(only: str) -> None:
+    module = ask()
+    keys = {model.name: f"not-a-real-key-{model.name}" for model in module.MODELS}
+    model = next(entry for entry in module.MODELS if entry.kind == only)
+
+    with pytest.raises(module.Refused, match="fehlt"):
+        module.check_keys(keys, FakeOpener(refuse={model.host: 404}))
+
+    # Und eine Antwort, die ein anderes Modell nennt, ist ebenso eine Abweisung wie ein 404.
+    other = {**model_records(), model.host: model_record(dataclasses.replace(model, name="anderes-modell"))}
+    with pytest.raises(module.Refused, match="fehlt"):
+        module.check_keys(keys, FakeOpener(records=other))
+    # Positivkontrolle: unveraendert geht derselbe Abruf durch.
+    module.check_keys(keys, FakeOpener())
+
+
+class RegisterWatchingOpener(FakeOpener):
+    """Merkt sich bei jedem Gueltigkeitsabruf, wie viele Zeilen das Register da trug."""
+
+    def __init__(self, register: Path, **changes: Any) -> None:
+        super().__init__(**changes)
+        self.register = register
+        self.lines_at_check: list[int] = []
+
+    def open(self, req: urllib.request.Request, timeout: float) -> Answer:
+        if req.get_method() == "GET":
+            self.lines_at_check.append(len(register_lines(self.register)))
+        return super().open(req, timeout)
+
+
+def test_the_runner_checks_both_keys_before_the_vault_opens(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    prepared = prepare(monkeypatch, tmp_path)
+    opener = RegisterWatchingOpener(prepared.register)
+
+    assert start(prepared, opener) == 0
+    assert opener.lines_at_check == [0, 0]
+    assert opener.sent == 4
+    assert len(register_lines(prepared.register)) == 1
+
+
+@pytest.mark.parametrize("status", [401, 404])
+@pytest.mark.parametrize("only", ["gemini", "openai"])
+def test_a_refused_key_keeps_the_vault_shut_and_leaves_no_register_line(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], only: str, status: int
+) -> None:
+    prepared = prepare(monkeypatch, tmp_path)
+    host = next(model.host for model in ask().MODELS if model.kind == only)
+    opener = FakeOpener(refuse={host: status})
+
+    assert start(prepared, opener) == 2
+    said = capsys.readouterr()
+    assert opener.sent == 0
+    assert register_lines(prepared.register) == []
+    assert not prepared.out.exists()
+    assert "ANNOTATE-ARCHIVE" not in said.out
+    secrets = [prepared.key.hex(), *prepared.model_keys]
+    assert plaintext_hits(said.out + said.err, secrets) == 0
+    assert plaintext_hits(said.out + said.err + secrets[2], secrets) == 1
+    assert str(status) in said.err
 
 
 def test_the_runner_imports_only_the_standard_library() -> None:
