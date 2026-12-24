@@ -283,13 +283,22 @@ def model_record(model: Any) -> bytes:
     """Die Antwort des Modellabrufs, in der Form des jeweiligen Anbieters (04-API-FORM.md)."""
     if model.kind == "gemini":
         held = {"name": f"models/{model.name}", "displayName": "Kunstbeleg", "supportedGenerationMethods": []}
+    elif model.kind == "chat":
+        # whoami-v2 der Hugging-Face-API: ein Konto mit Namen.
+        held = {"type": "user", "name": "kunstkonto"}
     else:
         held = {"id": model.name, "object": "model", "owned_by": "kunstbeleg"}
     return json.dumps(held).encode("utf-8")
 
 
+def known_models() -> tuple[Any, ...]:
+    """Die zwei Modelle des Holdout-Laufs und Mistral, das nur die Probe fragt."""
+    return (*ask().MODELS, ask().MISTRAL)
+
+
 def model_records() -> dict[str, bytes]:
-    return {model.host: model_record(model) for model in ask().MODELS}
+    """Die Antwort jedes Gueltigkeitsabrufs, je Host dieses Abrufs."""
+    return {urllib.parse.urlsplit(model.check_url).hostname or "": model_record(model) for model in known_models()}
 
 
 class FakeOpener:
@@ -335,7 +344,7 @@ def sent_bodies(opener: FakeOpener) -> list[bytes]:
 
 def frozen_answers() -> dict[str, bytes]:
     """Die beiden eingefrorenen Beispielantworten, je Host des Modells."""
-    return {model.host: (FIXTURES / f"response.{model.name}.json").read_bytes() for model in ask().MODELS}
+    return {model.host: (FIXTURES / f"response.{model.name}.json").read_bytes() for model in known_models()}
 
 
 def row(**changes: Any) -> dict[str, Any]:
@@ -1393,16 +1402,35 @@ def runner() -> ModuleType:
 
 
 def prepared_pdf(text: str) -> bytes:
-    """Ein kleinstes PDF mit unkomprimiertem Inhaltsstrom: eine Zeile je Tj, so wie ci/pdf_text.py liest."""
-    shown = " ".join(f"({line}) Tj" for line in text.splitlines())
-    stream = f"BT /F1 12 Tf {shown} ET\n".encode("cp1252")
-    return (
-        b"%PDF-1.4\n1 0 obj\n<< /Length "
-        + str(len(stream)).encode()
-        + b" >>\nstream\n"
-        + stream
-        + b"endstream\nendobj\n%%EOF\n"
-    )
+    """Ein kleines, gueltiges PDF mit Helvetica und einer Zeile je Textzeile, wie pdfminer es liest.
+
+    Seit Plan 04-20 Weg C liest der Laeufer PDF mit dem Erzeuger-Leser (pdfminer), der Seiten,
+    Schrift und Querverweise braucht; ein blosser Inhaltsstrom wie frueher genuegt ihm nicht.
+    """
+    lines = text.splitlines()
+    shown = " ".join(f"({line}) Tj 0 -16 Td" for line in lines)
+    stream = f"BT /F1 11 Tf 72 760 Td {shown} ET".encode("cp1252")
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        (
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
+            b"/Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>"
+        ),
+        b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += f"{number} 0 obj\n".encode() + body + b"\nendobj\n"
+    xref = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
+    for offset in offsets:
+        out += f"{offset:010d} 00000 n \n".encode()
+    out += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    return bytes(out)
 
 
 def prepared_docx(text: str) -> bytes:
@@ -1720,7 +1748,7 @@ def test_a_cut_answer_of_either_model_fails_the_run_and_still_hands_out_the_regi
     """Jedes Modell fuer sich: ein Sammelaufruf ueber beide verdeckte ein stummes."""
     prepared = prepare(monkeypatch, tmp_path)
     bodies = cut_bodies(kind, only)
-    changed = [host for host, raw in frozen_answers().items() if bodies[host] != raw]
+    changed = [host for host, raw in bodies.items() if raw != frozen_answers()[host]]
     assert len(changed) == 1
     opener = FakeOpener(bodies)
 
@@ -1988,7 +2016,10 @@ def test_the_runner_imports_only_the_standard_library() -> None:
 
     assert sorted({name for name in imported if name not in sys.stdlib_module_names}) == []
     assert "ask_models.py" in RUNNER.read_text(encoding="utf-8")
-    assert "pdf_text.py" in RUNNER.read_text(encoding="utf-8")
+    # Weg C (Owner 24.12.2026): ci/pdf_text.py las die PDFs des Testsatzes als Glyphensalat
+    # (de-dev-pdf_text-bescheid-01: 0 von 18 Gold-Werten). Der Laeufer nimmt den Erzeuger-Leser.
+    assert "pdf_text.py" not in RUNNER.read_text(encoding="utf-8")
+    assert "build_testset.py" in RUNNER.read_text(encoding="utf-8")
 
 
 # -- Weg C (Owner 24.12.2026): Denkstufe, Kostenbremse, eine Wiederholung bei truncated ohne Funde --
@@ -2331,10 +2362,159 @@ def test_the_runner_seals_a_run_the_brake_stopped(monkeypatch: pytest.MonkeyPatc
     assert (prepared.out / "run.sealed").is_file()
 
 
-# -- der lokale Probeweg (Owner 24.12.2026): drei Entwicklungsdokumente, Schluessel aus Dateien ----
+# -- das Lesbarkeitstor vor jeder bezahlten Anfrage (Owner 24.12.2026) -------------------------
+#
+# Lauf 1 schickte 60 PDF des Holdouts als Glyphensalat hinaus, weil ci/pdf_text.py die
+# ToUnicode-Tabellen nicht aufloest. Das Tor misst je Dokument den Anteil Buchstaben, den
+# Anteil Steuerzeichen und den Anteil Gold-Werte, die der tolerante Abgleich aus
+# ci/eval/match.py im Lesertext findet, und haelt den Lauf vor dem ersten Aufruf an.
+
+READABLE_TEXT: Final = SAMPLE_TEXT * 3
+
+
+def readable_values() -> list[str]:
+    return ["Anna Beispiel", "Musterweg", "20095"]
+
+
+def test_a_readable_text_passes_the_gate() -> None:
+    module = runner()
+    measured = module.readability(READABLE_TEXT, readable_values())
+
+    assert module.unreadable(measured) == []
+    assert measured.gold == 1.0
+    assert measured.control == 0.0
+    assert measured.letters > module.LETTERS_MIN
+
+
+def test_glyph_salad_fails_the_gate_on_every_measure() -> None:
+    """Die Gestalt, die ci/pdf_text.py aus einem LibreOffice-PDF las: Steuerzeichen statt Buchstaben."""
+    module = runner()
+    salad = "".join(chr(1 + (index % 30)) for index in range(1300)) + "Bx" * 40
+
+    measured = module.readability(salad, readable_values())
+
+    assert sorted(module.unreadable(measured)) == ["control", "letters"]
+    # Der Gold-Anteil allein waere hier blind: ein Steuerzeichen ist fuer match.py ein Joker und
+    # passt auf jedes Zeichen. Genau so gemessen an ci/pdf_text.py ueber die 70 pdf_text-Dokumente
+    # des Entwicklungsteils (Gold-Anteil 0,944 bis 1,0 bei 0,63 bis 0,78 Steuerzeichen). Darum
+    # traegt das Tor den Steuerzeichen-Anteil, und darum braucht es alle drei Masse.
+    assert measured.gold == 1.0
+
+
+@pytest.mark.parametrize("which", ["letters", "control", "gold"])
+def test_each_measure_of_the_gate_fails_on_its_own(which: str) -> None:
+    module = runner()
+    text, values = READABLE_TEXT, readable_values()
+    if which == "letters":
+        text = READABLE_TEXT + " 1234567890 ." * 400 + "".join(values)
+    elif which == "control":
+        text = READABLE_TEXT + "\x01" * int(len(READABLE_TEXT) * module.CONTROL_MAX * 3 + 5)
+    else:
+        values = [*values, "Fehlender Wert", "Nirgends Strasse", "Kein Ort Hier", "Ganz Anders"]
+
+    assert module.unreadable(module.readability(text, values)) == [which]
+
+
+def test_a_document_without_gold_cannot_prove_it_is_readable() -> None:
+    module = runner()
+
+    assert module.unreadable(module.readability(READABLE_TEXT, [])) == ["gold"]
+
+
+def test_the_gate_tolerates_one_garbled_glyph_like_the_measurement() -> None:
+    """Derselbe tolerante Abgleich wie die Messreihe: ein falsch gelesenes Zeichen ist kein Fehlwert."""
+    module = runner()
+    garbled = READABLE_TEXT.replace("Musterweg", "Musterwcg")
+
+    assert module.readability(garbled, readable_values()).gold == 1.0
+
+
+def test_the_runner_stops_before_any_call_when_a_document_is_unreadable(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Im Holdout-Lauf nach dem Oeffnen (das Gold liegt im Tresor) und vor dem ersten Aufruf."""
+    salad = prepared_documents()
+    salad["de-hol-docx-bescheid-01.docx"] = prepared_docx("\x02\x03\x04 " * 400)
+    prepared = prepare(monkeypatch, tmp_path, documents=salad)
+    opener = FakeOpener()
+
+    assert start(prepared, opener) == 2
+    said = capsys.readouterr()
+    assert opener.sent == 0
+    assert len(register_lines(prepared.register)) == 1
+    lines = [line for line in said.out.splitlines() if line.startswith("ANNOTATE-READABLE ")]
+    assert len(lines) == 2
+    assert "doc=de-hol-docx-bescheid-01 " in lines[0]
+    assert lines[0].endswith("result=fail")
+    assert lines[1].endswith("result=ok")
+    # Nur Kennung und Zahlen: kein Gold-Wert im Log.
+    assert plaintext_hits(said.out + said.err, PREPARED_VALUES) == 0
+
+
+def test_the_runner_reads_pdf_with_the_builder_reader() -> None:
+    module = runner()
+    pdf = prepared_pdf(SAMPLE_TEXT)
+    target = Path(__file__).resolve().parent / "out" / f"reader-{os.urandom(4).hex()}.pdf"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        target.write_bytes(pdf)
+        text = module.read_document(target)
+    finally:
+        target.unlink(missing_ok=True)
+
+    assert "Sehr geehrte Frau Anna Beispiel" in text
+    assert module.builder().extracted_text.__module__ == module.builder().__name__
+
+
+# -- merge.py: Gold in die Koordinaten des Lesertexts, mit dem Abgleich aus match.py -----------
+
+
+def test_gold_is_relocated_into_the_reader_text_before_the_overlap_is_compared() -> None:
+    module = fuse()
+    find = runner().matcher().find_spans
+    text = "Vorgang 7/2026\nSehr geehrte Frau Anna Beispiel, Ihr Antrag.\n"
+    # Das Gold traegt die Stelle im Erzeugertext, nicht im Lesertext.
+    gold = [{"doc_id": "d", "start": 0, "end": 13, "text": "Anna Beispiel", "category": "PERSON"}]
+
+    placed, unlocatable = module.gold_in_text({"d": text}, gold, find)
+
+    start = text.index("Anna Beispiel")
+    assert [(entry["start"], entry["end"], entry["category"]) for entry in placed] == [(start, start + 13, "PERSON")]
+    assert unlocatable == []
+    named = [
+        {
+            "doc_id": "d",
+            "start": start,
+            "end": start + 13,
+            "text": "Anna Beispiel",
+            "category": "PERSON",
+            "left_context": "",
+        }
+    ]
+    # Positivkontrolle: mit den alten Offsets haette dieselbe Nennung als verfehlt gegolten.
+    assert len(module.merge({"m": named}, gold).gold_only) == 1
+    assert module.merge({"m": named}, placed).gold_only == ()
+
+
+def test_a_gold_value_the_reader_text_does_not_carry_is_counted_and_never_invented() -> None:
+    module = fuse()
+    find = runner().matcher().find_spans
+    gold = [
+        {"doc_id": "d", "start": 0, "end": 5, "text": "Zzyzx Qwerty", "category": "PERSON"},
+        {"doc_id": "d", "start": 9, "end": 14, "text": "Musterwcg", "category": "STREET"},
+    ]
+
+    placed, unlocatable = module.gold_in_text({"d": "Sehr geehrte Frau, Musterweg 3."}, gold, find)
+
+    assert [entry["category"] for entry in placed] == ["STREET"]
+    assert unlocatable == [("d", "PERSON")]
+
+
+# -- die lokale Probe (Owner 24.12.2026): vier Arme, drei Entwicklungsdokumente ---------------
 
 PROBE: Final = ANNOTATE / "probe_local.py"
 SPLIT: Final = CI_ROOT / "eval" / "holdout_split.json"
+ARMS: Final = ("gemini-high", "gemini-low", "gpt", "mistral")
 
 
 @functools.cache
@@ -2367,24 +2547,37 @@ class Probe:
 
 
 def prepare_probe(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, part: str = "development", key_files: bool = True
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, part: str = "development", gold_values: tuple[str, ...] = ()
 ) -> Probe:
     module = probe()
     testset = tmp_path / "testset"
     (testset / "documents").mkdir(parents=True)
     rows = []
+    gold_lines = []
     for name, data in probe_documents().items():
         (testset / "documents" / name).write_bytes(data)
+        doc_id = name.rsplit(".", 1)[0]
         rows.append(
             row(
                 path=f"documents/{name}",
                 sha256=hashlib.sha256(data).hexdigest(),
                 bytes=len(data),
-                doc_id=name.rsplit(".", 1)[0],
+                doc_id=doc_id,
                 part=part,
-                format=name.rsplit(".", 1)[0].split("-")[2],
+                format=doc_id.split("-")[2],
             )
         )
+        for value, category in (
+            ("Anna Beispiel", "PERSON"),
+            ("Musterweg", "STREET"),
+            *[(v, "CITY") for v in gold_values],
+        ):
+            gold_lines.append(
+                json.dumps(
+                    {"type": "gold", "doc_id": doc_id, "start": 0, "end": 1, "text": value, "category": category}
+                )
+            )
+    (testset / "gold.jsonl").write_text("".join(f"{line}\n" for line in gold_lines), encoding="utf-8", newline="\n")
     manifest = tmp_path / "local_manifest.json"
     manifest.write_text(json.dumps({"files": rows}, indent=1) + "\n", encoding="utf-8", newline="\n")
     monkeypatch.setattr(module.ask(), "LOCAL_MANIFEST", manifest)
@@ -2395,23 +2588,30 @@ def prepare_probe(
     monkeypatch.delenv(vault.KEY_FILE_VAR, raising=False)
     keys: list[str] = []
     (tmp_path / "keys").mkdir()
-    for model in module.ask().MODELS:
+    for model in known_models():
         monkeypatch.delenv(model.key_var, raising=False)
-        value = f"not-a-real-key-{model.name}-{os.urandom(4).hex()}"
+        value = f"not-a-real-key-{model.kind}-{os.urandom(4).hex()}"
         keys.append(value)
         target = tmp_path / "keys" / f"{model.kind}.key"
-        if key_files:
-            target.write_text(f"{value}\n", encoding="utf-8")
+        target.write_text(f"{value}\n", encoding="utf-8")
         monkeypatch.setenv(f"{model.key_var}_FILE", str(target))
     return Probe(testset, tmp_path / "probe-out", register, tuple(keys))
 
 
-def start_probe(prepared: Probe, opener: Any, max_usd: str = "1") -> int:
+def start_probe(prepared: Probe, opener: Any, max_usd: str = "1.2") -> int:
     argv = ["--testset", str(prepared.testset), "--out", str(prepared.out), "--max-usd", max_usd]
     return probe().main(argv, opener=opener)
 
 
-def test_the_probe_asks_three_development_documents_and_projects_the_holdout_cost(
+PER_CALL: Final = {
+    "gemini-high": (212 / 1e6 * 2 + 118 / 1e6 * 12) * 1.05,
+    "gemini-low": (212 / 1e6 * 2 + 118 / 1e6 * 12) * 1.05,
+    "gpt": (212 / 1e6 * 2 + 118 / 1e6 * 10) * 1.05,
+    "mistral": (212 / 1e6 * 0.7 + 118 / 1e6 * 2.1) * 1.05,
+}
+
+
+def test_the_probe_asks_four_arms_and_projects_each_onto_the_holdout(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     prepared = prepare_probe(monkeypatch, tmp_path)
@@ -2421,16 +2621,18 @@ def test_the_probe_asks_three_development_documents_and_projects_the_holdout_cos
 
     said = capsys.readouterr()
     assert code == 0, said.err
-    assert len(opener.checked) == 2
-    assert opener.sent == 6
-    # Kein Tresor, keine Registerzeile.
+    # Je Anbieter ein Gueltigkeitsabruf, vor jedem bezahlten Aufruf.
+    assert len(opener.checked) == 3
+    assert opener.sent == 12
     assert not prepared.register.exists()
     summary = json.loads((prepared.out / "probe.json").read_text(encoding="utf-8"))
-    assert len(summary["calls"]) == 6
+    assert list(summary["arms"]) == list(ARMS)
+    assert len(summary["calls"]) == 12
     assert {tuple(sorted(call)) for call in summary["calls"]} == {
         tuple(
             sorted(
                 [
+                    "arm",
                     "model",
                     "doc_id",
                     "chunk",
@@ -2446,27 +2648,46 @@ def test_the_probe_asks_three_development_documents_and_projects_the_holdout_cos
             )
         )
     }
-    per_call = {
-        "gemini-3.1-pro-preview": (212 / 1e6 * 2 + 118 / 1e6 * 12) * 1.05,
-        "gpt-6.1-sol": (212 / 1e6 * 2 + 118 / 1e6 * 10) * 1.05,
-    }
-    assert summary["total_usd"] == pytest.approx(3 * sum(per_call.values()), abs=1e-6)
-    for name, usd in per_call.items():
-        assert summary["projection"][name]["per_document_usd"] == pytest.approx(usd, abs=1e-6)
-        assert summary["projection"][name]["usd"] == pytest.approx(120 * usd, abs=1e-4)
-    assert summary["projection"]["total"]["usd"] == pytest.approx(120 * sum(per_call.values()), abs=1e-4)
-    assert summary["projection"]["total"]["documents"] == 120
+    for arm, usd in PER_CALL.items():
+        held = summary["arms"][arm]
+        assert held["failed"] is None
+        assert held["usd"] == pytest.approx(3 * usd, abs=1e-6)
+        assert held["projection"]["per_document_usd"] == pytest.approx(usd, abs=1e-6)
+        assert held["projection"]["usd"] == pytest.approx(120 * usd, abs=1e-4)
+        assert held["projection"]["projected_documents"] == 120
+        # Treffer gegen das Kunstgold, ueber match.py verortet: beide Gold-Werte je Dokument genannt.
+        assert held["quality"]["PERSON"]["hit"] == held["quality"]["PERSON"]["gold"] > 0
+        assert held["quality"]["STREET"]["missed"] == 0
+        assert held["quality"]["PLZ"]["extra"] == 3
+    assert summary["total_usd"] == pytest.approx(3 * sum(PER_CALL.values()), abs=1e-6)
     lines = said.out.splitlines()
-    assert len([line for line in lines if CALL_LINE.match(line)]) == 6
-    assert [line for line in lines if line.startswith("PROBE-PROJECTION ")] != []
-    assert [line for line in lines if line.startswith("PROBE-TOTAL ")] != []
-    # Kein Schluesselwert in Log und Ausgabe; die Suche ist an sich selbst kontrolliert.
+    assert len([line for line in lines if CALL_LINE.match(line)]) == 12
+    assert len([line for line in lines if line.startswith("PROBE-PROJECTION ")]) == 5
+    assert [line for line in lines if line.startswith("PROBE-QUALITY ")] != []
+    # Nur Zahlen und Kategorienamen: kein Fundtext, kein Gold-Wert, kein Schluessel.
+    assert plaintext_hits(said.out + said.err, ["Anna Beispiel", "Musterweg", "kunstkonto"]) == 0
     outside = said.out + said.err
     for path in prepared.out.rglob("*"):
         if path.is_file():
             outside += path.read_bytes().decode("utf-8", errors="replace")
     assert plaintext_hits(outside, prepared.keys) == 0
     assert plaintext_hits(outside + prepared.keys[1], prepared.keys) == 1
+
+
+def test_the_gemini_arms_differ_only_in_their_thinking_level(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    prepared = prepare_probe(monkeypatch, tmp_path)
+    opener = FakeOpener()
+
+    assert start_probe(prepared, opener) == 0
+    gemini = [json.loads(req.data) for req in opener.asked if "generativelanguage" in req.get_full_url()]  # type: ignore[arg-type]
+    assert len(gemini) == 6
+    assert ["thinkingConfig" in body["generationConfig"] for body in gemini] == [False] * 3 + [True] * 3
+    assert {body["generationConfig"]["thinkingConfig"]["thinkingLevel"] for body in gemini[3:]} == {"LOW"}
+    mistral = [json.loads(req.data) for req in opener.asked if "router.huggingface.co" in req.get_full_url()]  # type: ignore[arg-type]
+    assert len(mistral) == 3
+    assert {body["model"] for body in mistral} == {"mistralai/Mistral-Large-4-1T-A52B:mistral"}
+    assert {body["response_format"]["type"] for body in mistral} == {"json_schema"}
+    assert {body["max_tokens"] for body in mistral} == {ask().MAX_OUTPUT_TOKENS}
 
 
 def test_the_probe_reads_each_key_from_its_file_and_sends_it_in_the_header_only(
@@ -2477,17 +2698,17 @@ def test_the_probe_reads_each_key_from_its_file_and_sends_it_in_the_header_only(
 
     assert start_probe(prepared, opener) == 0
     for req in [*opener.checked, *opener.asked]:
-        url = req.get_full_url()
-        assert plaintext_hits(url, prepared.keys) == 0
+        assert plaintext_hits(req.get_full_url(), prepared.keys) == 0
         headers = " ".join(str(value) for _, value in req.header_items())
         assert plaintext_hits(headers, prepared.keys) == 1
+    whoami = [req for req in opener.checked if "huggingface.co/api/whoami-v2" in req.get_full_url()]
+    assert len(whoami) == 1
 
 
 def test_the_probe_refuses_a_key_file_inside_the_tree(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     prepared = prepare_probe(monkeypatch, tmp_path)
     inside = probe().REPO_ROOT / "ci" / "out" / f"probe-never-written-{os.urandom(4).hex()}.key"
-    gemini = model_of("gemini")
-    monkeypatch.setenv(f"{gemini.key_var}_FILE", str(inside))
+    monkeypatch.setenv(f"{ask().MISTRAL.key_var}_FILE", str(inside))
     opener = FakeOpener()
 
     assert start_probe(prepared, opener) == 2
@@ -2496,17 +2717,19 @@ def test_the_probe_refuses_a_key_file_inside_the_tree(monkeypatch: pytest.Monkey
     assert not inside.exists()
 
 
+@pytest.mark.parametrize("kind", ["gemini", "openai", "chat"])
 @pytest.mark.parametrize("problem", ["missing", "empty", "unset"])
 def test_the_probe_names_a_missing_key_file_by_its_variable_and_never_shows_a_key(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], problem: str
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], problem: str, kind: str
 ) -> None:
     prepared = prepare_probe(monkeypatch, tmp_path)
-    openai = model_of("openai")
-    variable = f"{openai.key_var}_FILE"
+    model = next(entry for entry in known_models() if entry.kind == kind)
+    variable = f"{model.key_var}_FILE"
+    target = tmp_path / "keys" / f"{kind}.key"
     if problem == "missing":
-        (tmp_path / "keys" / "openai.key").unlink()
+        target.unlink()
     elif problem == "empty":
-        (tmp_path / "keys" / "openai.key").write_text("\n", encoding="utf-8")
+        target.write_text("\n", encoding="utf-8")
     else:
         monkeypatch.delenv(variable)
     opener = FakeOpener()
@@ -2552,14 +2775,27 @@ def test_the_probe_cap_is_at_most_one_dollar_twenty(monkeypatch: pytest.MonkeyPa
     assert opener.sent == 0
 
 
-def test_the_probe_brake_stops_like_the_run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_the_probe_brake_stops_every_arm_once_the_cap_is_near(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     prepared = prepare_probe(monkeypatch, tmp_path)
     opener = FakeOpener()
 
     assert start_probe(prepared, opener, max_usd="0.01") == 2
     assert opener.sent == 0
-    failure = json.loads(next(prepared.out.rglob("failure.json")).read_text(encoding="utf-8"))
-    assert failure["error"] == "CostCap"
+    summary = json.loads((prepared.out / "probe.json").read_text(encoding="utf-8"))
+    assert summary["arms"]["gemini-high"]["failed"] == "CostCap"
+    assert list(summary["arms"]) == ["gemini-high"]
+
+
+def test_a_failed_arm_does_not_hide_the_others(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    prepared = prepare_probe(monkeypatch, tmp_path)
+    gemini = model_of("gemini")
+    cut = answer_with(gemini, truncated=True)
+    opener = SequenceOpener({gemini.host: [cut]})
+
+    assert start_probe(prepared, opener) == 2
+    summary = json.loads((prepared.out / "probe.json").read_text(encoding="utf-8"))
+    assert summary["arms"]["gemini-high"]["failed"] == "RunFailed"
+    assert [summary["arms"][arm]["failed"] for arm in ARMS[1:]] == [None, None, None]
 
 
 def test_the_probe_keeps_the_truncated_rule(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -2568,14 +2804,18 @@ def test_the_probe_keeps_the_truncated_rule(monkeypatch: pytest.MonkeyPatch, tmp
     opener = SequenceOpener({gemini.host: [answer_with(gemini, findings=[], truncated=True)]})
 
     assert start_probe(prepared, opener) == 0
-    assert opener.sent == 7
+    assert opener.sent == 13
     summary = json.loads((prepared.out / "probe.json").read_text(encoding="utf-8"))
     assert [call["retry"] for call in summary["calls"]].count(True) == 1
 
 
-def test_the_probe_stops_when_a_key_is_refused(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+@pytest.mark.parametrize("host_of_kind", ["gemini", "openai", "chat"])
+def test_the_probe_stops_when_a_key_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, host_of_kind: str
+) -> None:
     prepared = prepare_probe(monkeypatch, tmp_path)
-    opener = FakeOpener(refuse={model_of("openai").host: 401})
+    model = next(entry for entry in known_models() if entry.kind == host_of_kind)
+    opener = FakeOpener(refuse={urllib.parse.urlsplit(model.check_url).hostname or "": 401})
 
     assert start_probe(prepared, opener) == 2
     assert opener.sent == 0
@@ -2587,6 +2827,18 @@ def test_the_probe_never_sends_a_document_of_the_holdout(monkeypatch: pytest.Mon
 
     assert start_probe(prepared, opener) == 2
     assert opener.sent == 0
+
+
+def test_the_probe_stops_before_any_paid_call_when_a_document_is_unreadable(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    prepared = prepare_probe(monkeypatch, tmp_path, gold_values=("Fehlort Eins", "Fehlort Zwei", "Fehlort Drei"))
+    opener = FakeOpener()
+
+    assert start_probe(prepared, opener) == 2
+    assert opener.sent == 0
+    # Die Gueltigkeitsabrufe kosten nichts und laufen zuerst; bezahlt wird nichts.
+    assert len(opener.checked) == 3
 
 
 def test_the_three_fixed_probe_documents_are_public_development_files_of_three_formats() -> None:
@@ -2618,5 +2870,5 @@ def test_the_probe_imports_only_the_standard_library_and_names_no_key_variable()
         elif isinstance(node, ast.ImportFrom) and node.module:
             imported.append(node.module.split(".")[0])
     assert sorted({name for name in imported if name not in sys.stdlib_module_names}) == []
-    for model in ask().MODELS:
+    for model in known_models():
         assert model.key_var not in source
