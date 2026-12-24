@@ -512,7 +512,7 @@ def test_a_document_without_a_manifest_row_is_never_sent(monkeypatch: pytest.Mon
     with_keys(monkeypatch)
     opener = FakeOpener()
 
-    code = ask().main([str(folder), str(tmp_path / "runs")], opener=opener, reader=plain_reader)
+    code = ask().main([str(folder), str(tmp_path / "runs"), "--max-usd=5"], opener=opener, reader=plain_reader)
 
     assert code == 2
     assert opener.sent == 0
@@ -539,7 +539,7 @@ def test_one_of_ten_that_may_not_leave_stops_the_whole_run_before_any_call(
     with_keys(monkeypatch)
     opener = FakeOpener()
 
-    code = ask().main([str(folder), str(tmp_path / "runs")], opener=opener, reader=plain_reader)
+    code = ask().main([str(folder), str(tmp_path / "runs"), "--max-usd=5"], opener=opener, reader=plain_reader)
 
     assert code == 2
     assert opener.sent == 0
@@ -562,7 +562,7 @@ def test_without_a_key_the_run_stops_and_names_plan_04_19(
         monkeypatch.delenv(model.key_var, raising=False)
     opener = FakeOpener()
 
-    code = ask().main([str(folder), str(tmp_path / "runs")], opener=opener, reader=plain_reader)
+    code = ask().main([str(folder), str(tmp_path / "runs"), "--max-usd=5"], opener=opener, reader=plain_reader)
 
     assert code == 2
     assert opener.sent == 0
@@ -582,7 +582,7 @@ def test_the_key_is_taken_from_the_environment_and_never_written_anywhere(
         monkeypatch.setenv(model.key_var, secret)
     opener = FakeOpener()
 
-    code = ask().main([str(folder), str(runs)], opener=opener, reader=plain_reader)
+    code = ask().main([str(folder), str(runs), "--max-usd=5"], opener=opener, reader=plain_reader)
 
     assert code == 0
     said = capsys.readouterr()
@@ -1151,7 +1151,7 @@ def test_the_run_reads_only_the_holdout_part(monkeypatch: pytest.MonkeyPatch, tm
     with_keys(monkeypatch)
     opener = FakeOpener()
 
-    code = ask().main([str(folder), str(tmp_path / "runs")], opener=opener, reader=plain_reader)
+    code = ask().main([str(folder), str(tmp_path / "runs"), "--max-usd=5"], opener=opener, reader=plain_reader)
 
     assert code == 0
     # Nur das Holdout-Dokument ging hinaus, an beide Modelle.
@@ -2104,10 +2104,12 @@ def test_the_cost_of_an_answer_comes_from_its_usage_with_the_thoughts_counted_as
 
 def test_the_bound_of_a_call_is_its_payload_as_input_and_the_whole_output_limit() -> None:
     module = ask()
-    assert module.MAX_USD_CEILING == 18.0
+    assert module.MAX_USD_CEILING == 17.5
+    assert module.COST_MARGIN == 1.05
     for model in module.MODELS:
         payload = module.body_bytes(model, module.prompt_for("de"), SAMPLE_TEXT)
-        expected = len(payload) / 1e6 * model.price_in + module.MAX_OUTPUT_TOKENS / 1e6 * model.price_out
+        raw = len(payload) / 1e6 * model.price_in + module.MAX_OUTPUT_TOKENS / 1e6 * model.price_out
+        expected = raw * 1.05
         assert module.bound_of(model, payload) == pytest.approx(expected)
 
 
@@ -2146,7 +2148,8 @@ def test_the_brake_stops_mid_run_before_the_call_that_could_pass_the_cap(
     first = 1 if only == "gemini" else 2
     assert opener.sent == first
     assert failure["call"] == first + 1
-    assert failure["usd_spent"] == pytest.approx(spent + (0.0 if only == "gemini" else 212 / 1e6 * 2 + 118 / 1e6 * 12))
+    before = 0.0 if only == "gemini" else 212 / 1e6 * 2 + 118 / 1e6 * 12
+    assert failure["usd_spent"] == pytest.approx((spent + before) * 1.05, abs=1e-6)
     folder = only_run(tmp_path / "runs")
     assert len([path for path in folder.iterdir() if path.name.startswith("response.")]) == first
     assert ask().verify_sums(folder) == []
@@ -2164,7 +2167,7 @@ def test_an_answer_that_overruns_the_cap_stops_the_run_at_once(monkeypatch: pyte
     failure = failure_of(tmp_path)
     assert failure["error"] == "CostCap"
     assert failure["call"] == 1
-    assert failure["usd_spent"] == pytest.approx(60_000 / 1e6 * 12)
+    assert failure["usd_spent"] == pytest.approx(60_000 / 1e6 * 12 * 1.05, abs=1e-6)
 
 
 def test_an_answer_without_usage_is_charged_at_its_bound(
@@ -2182,7 +2185,7 @@ def test_an_answer_without_usage_is_charged_at_its_bound(
     assert usd == pytest.approx(ask().bound_of(gemini, payload), abs=1e-6)
 
 
-@pytest.mark.parametrize("cap", ["0", "-1", "abc", "18.01", "nan", "inf", ""])
+@pytest.mark.parametrize("cap", ["0", "-1", "abc", "17.51", "18.01", "nan", "inf", ""])
 def test_a_cap_that_is_no_positive_number_up_to_eighteen_dollars_is_refused(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, cap: str
 ) -> None:
@@ -2202,7 +2205,7 @@ def test_a_run_without_a_cap_is_refused(monkeypatch: pytest.MonkeyPatch, tmp_pat
     assert ask().main([str(folder), str(tmp_path / "runs")], opener=opener, reader=plain_reader) == 2
     assert opener.sent == 0
     # Positivkontrolle: derselbe Lauf mit Deckel geht durch.
-    assert ask().main([str(folder), str(tmp_path / "runs"), "--max-usd=18"], opener=opener, reader=plain_reader) == 0
+    assert ask().main([str(folder), str(tmp_path / "runs"), "--max-usd=17.5"], opener=opener, reader=plain_reader) == 0
 
 
 def test_every_answer_line_carries_numbers_and_a_running_sum(
@@ -2219,7 +2222,7 @@ def test_every_answer_line_carries_numbers_and_a_running_sum(
     totals = [float(re.search(r"total_usd=(\S+)", line).group(1)) for line in lines]  # type: ignore[union-attr]
     one_round = 212 / 1e6 * 2 + 118 / 1e6 * 12 + 212 / 1e6 * 2 + 118 / 1e6 * 10
     assert totals == sorted(totals)
-    assert totals[-1] == pytest.approx(2 * one_round, abs=1e-6)
+    assert totals[-1] == pytest.approx(2 * one_round * 1.05, abs=1e-6)
     assert "thoughts=0" in lines[0]
 
 
@@ -2443,7 +2446,10 @@ def test_the_probe_asks_three_development_documents_and_projects_the_holdout_cos
             )
         )
     }
-    per_call = {"gemini-3.1-pro-preview": 212 / 1e6 * 2 + 118 / 1e6 * 12, "gpt-6.1-sol": 212 / 1e6 * 2 + 118 / 1e6 * 10}
+    per_call = {
+        "gemini-3.1-pro-preview": (212 / 1e6 * 2 + 118 / 1e6 * 12) * 1.05,
+        "gpt-6.1-sol": (212 / 1e6 * 2 + 118 / 1e6 * 10) * 1.05,
+    }
     assert summary["total_usd"] == pytest.approx(3 * sum(per_call.values()), abs=1e-6)
     for name, usd in per_call.items():
         assert summary["projection"][name]["per_document_usd"] == pytest.approx(usd, abs=1e-6)
@@ -2536,8 +2542,8 @@ def test_the_probe_refuses_an_output_folder_inside_the_tree(monkeypatch: pytest.
     assert not inside.exists()
 
 
-@pytest.mark.parametrize("cap", ["1.01", "0", "abc", "nan"])
-def test_the_probe_cap_is_at_most_one_dollar(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, cap: str) -> None:
+@pytest.mark.parametrize("cap", ["1.21", "0", "abc", "nan"])
+def test_the_probe_cap_is_at_most_one_dollar_twenty(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, cap: str) -> None:
     prepared = prepare_probe(monkeypatch, tmp_path)
     opener = FakeOpener()
 

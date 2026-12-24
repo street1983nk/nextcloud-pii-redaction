@@ -1,6 +1,6 @@
 """Der Fremdmodell-Lauf ueber die oeffentlichen Holdout-Dokumente (Plan 04-17).
 
-usage: python -I ci/annotate/ask_models.py <testsetdir> <runsdir> [--check]
+usage: python -I ci/annotate/ask_models.py <testsetdir> <runsdir> --max-usd=<x> | --check
 
 Dies ist die EINZIGE Stelle der ganzen Phase, an der Dokumenttext diesen Rechner
 verlaesst. Entsprechend eng ist sie gebaut:
@@ -90,7 +90,7 @@ import urllib.parse
 import urllib.request
 import zipfile
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
 
@@ -152,6 +152,29 @@ CHARS_PER_TOKEN: Final = 4
 OUTPUT_TOKENS_PER_DOCUMENT: Final = 2_000
 PER_MILLION: Final = 1_000_000
 
+#: Die Denkstufe von gemini-3.1-pro-preview (Weg C, Owner 24.12.2026). Gelesen am 24.12.2026:
+#: Leitfaden https://ai.google.dev/gemini-api/docs/thinking#thinking-levels, Tabellenzeile
+#: "gemini-3.1-pro-preview | On (high) | low, medium, high"; Referenz
+#: https://ai.google.dev/api/generate-content, GenerationConfig.thinkingConfig.thinkingLevel,
+#: "Possible values: ... MINIMAL ... LOW ... MEDIUM ... HIGH ... XHIGH". MINIMAL kennt dieses
+#: Modell nicht, LOW ist die niedrigste zulaessige Stufe. GPT bleibt bei seiner Vorgabe.
+THINKING_LEVEL: Final = "LOW"
+#: Hoechstens so viele Ausgabe-Token je Aufruf, Denk-Token eingeschlossen (OpenAI:
+#: max_output_tokens "including visible output tokens and reasoning tokens"; Gemini:
+#: maxOutputTokens, laut Leitfaden "including thought tokens"). Auf dieser Grenze steht die
+#: vorsichtige Obergrenze der Kostenbremse. Lauf 1 brauchte bei Gemini im Mittel rund
+#: 13.000, bei GPT rund 3.200 Ausgabe-Token je Aufruf; 32.768 laesst beiden Luft.
+MAX_OUTPUT_TOKENS: Final = 32_768
+#: Kein Deckel eines Holdout-Laufs darf hoeher liegen (Owner 24.12.2026: hoechstens 30 $ fuer
+#: die ganze Fremdmodell-Messung: 11,22 $ Lauf 1, hoechstens 1,20 $ Probe, hoechstens 17,50 $).
+MAX_USD_CEILING: Final = 17.5
+#: Aufschlag auf jede gerechnete Summe: die OpenAI-Abrechnung lag nach Lauf 1 rund 3 Prozent
+#: ueber der Rechnung aus usage (Hauptsitzung 24.12.2026); 5 Prozent halten die Bremse sicher.
+COST_MARGIN: Final = 1.05
+#: Die Endung des Namens einer Antwort, die eine Wiederholung ist.
+RETRY_MARK: Final = "retry"
+_FINISH_WORD: Final = re.compile(r"\A[A-Za-z_]{1,32}\Z")
+
 #: Die Sprache des Dokuments, wie der Prompt sie nennt.
 LANGUAGE_NAMES: Final = {"de": "Deutsch", "en": "Englisch", "fr": "Französisch"}
 LANGUAGE_MARK: Final = "{language}"
@@ -165,6 +188,14 @@ class Refused(Exception):
 
 class RunFailed(Refused):
     """Eine Antwort, die abgeschnitten ist: der Lauf gilt als fehlgeschlagen."""
+
+
+class TruncatedEmpty(RunFailed):
+    """truncated true und keine einzige Nennung: diese Anfrage darf genau einmal wiederholt werden."""
+
+
+class CostCap(RunFailed):
+    """Der naechste Aufruf koennte den Deckel reissen, oder eine Antwort hat ihn schon gerissen."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -185,6 +216,8 @@ class Model:
     success: str
     #: Der Gueltigkeitsabruf vor dem Oeffnen (Plan 04-20, Fix B): GET auf genau dieses Modell.
     check_url: str
+    #: Die Denkstufe, wenn der Koerper eine setzt; None heisst die Vorgabe des Anbieters.
+    thinking_level: str | None = None
 
 
 #: Die beiden Modelle, festgeschrieben (Owner 07.11.2026). Die Preise stehen in der
@@ -205,6 +238,7 @@ MODELS: Final = (
         price_out=12.0,
         success="STOP",
         check_url="https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-pro-preview",
+        thinking_level=THINKING_LEVEL,
     ),
     Model(
         name="gpt-6.1-sol",
@@ -414,20 +448,28 @@ def body(model: Model, prompt: str, chunk: str) -> dict[str, Any]:
       den REST-Beispielen des Anbieters.
     - "store": false bei beiden. Ohne das Feld speichern beide Schnittstellen die
       Anfrage (04-TERMS.md Abschnitt 2), und das ist nicht, was D-04-05 zusagt.
+    - Weg C (Owner 24.12.2026): Gemini denkt auf der Stufe seines Modells
+      (THINKING_LEVEL), beide haben MAX_OUTPUT_TOKENS als Ausgabegrenze, die die
+      Kostenbremse traegt. GPT bekommt keinen reasoning-Parameter und denkt wie bisher.
     """
     if len(chunk) > CHUNK_CHARS:
         raise Refused(f"ein Stueck von {len(chunk)} Zeichen ueber der Grenze von {CHUNK_CHARS} Zeichen")
     asked = f"{prompt}\n{chunk}"
     if model.kind == "gemini":
+        config: dict[str, Any] = {
+            "maxOutputTokens": MAX_OUTPUT_TOKENS,
+            "responseFormat": {"text": {"mimeType": "APPLICATION_JSON", "schema": schema()}},
+        }
+        if model.thinking_level is not None:
+            config["thinkingConfig"] = {"thinkingLevel": model.thinking_level}
         return {
             "contents": [{"parts": [{"text": asked}], "role": "user"}],
-            "generationConfig": {
-                "responseFormat": {"text": {"mimeType": "APPLICATION_JSON", "schema": schema()}},
-            },
+            "generationConfig": config,
             "store": False,
         }
     return {
         "input": [{"content": [{"text": asked, "type": "input_text"}], "role": "user"}],
+        "max_output_tokens": MAX_OUTPUT_TOKENS,
         "model": model.name,
         "store": False,
         "text": {
@@ -481,10 +523,94 @@ def answer_of(model: Model, raw: Mapping[str, Any]) -> dict[str, Any]:
     if not isinstance(held, dict):
         raise RunFailed(f"{model.name} antwortete nicht mit einem Objekt")
     if bool(held.get("truncated")):
+        if not held.get("findings"):
+            raise TruncatedEmpty(f"{model.name} meldet truncated true ohne eine einzige Nennung")
         raise RunFailed(f"{model.name} meldet truncated true: der Lauf gilt als fehlgeschlagen")
     if "findings" not in held:
         raise RunFailed(f"{model.name} antwortete ohne findings")
     return held
+
+
+# -- die Kosten einer Antwort und die Bremse -------------------------------------------------
+
+
+def _count(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
+def usage_of(model: Model, raw: Mapping[str, Any]) -> tuple[int, int, int] | None:
+    """(Eingabe, Ausgabe samt Denk-Token, Denk-Token) aus der usage einer Antwort, oder None.
+
+    Gemini (Referenz generate-content, UsageMetadata): promptTokenCount, candidatesTokenCount
+    und thoughtsTokenCount ("Number of tokens of thoughts for thinking models"); bezahlt wird
+    beides als Ausgabe. OpenAI (OpenAPI 2.3.0, ResponseUsage): input_tokens, output_tokens und
+    output_tokens_details.reasoning_tokens, die in output_tokens schon enthalten sind.
+    """
+    if model.kind == "gemini":
+        held = raw.get("usageMetadata")
+        if not isinstance(held, Mapping):
+            return None
+        given, visible = _count(held.get("promptTokenCount")), _count(held.get("candidatesTokenCount", 0))
+        thoughts = _count(held.get("thoughtsTokenCount", 0))
+        if given is None or visible is None or thoughts is None:
+            return None
+        return (given, visible + thoughts, thoughts)
+    held = raw.get("usage")
+    if not isinstance(held, Mapping):
+        return None
+    details = held.get("output_tokens_details")
+    given, out = _count(held.get("input_tokens")), _count(held.get("output_tokens"))
+    thoughts = _count(details.get("reasoning_tokens", 0)) if isinstance(details, Mapping) else 0
+    if given is None or out is None or thoughts is None:
+        return None
+    return (given, out, thoughts)
+
+
+def cost_of(model: Model, usage: tuple[int, int, int]) -> float:
+    """Dollar einer Antwort aus ihrer usage, mit den Preisen aus MODELS, ohne Aufschlag."""
+    given, out, _ = usage
+    return given / PER_MILLION * model.price_in + out / PER_MILLION * model.price_out
+
+
+def bound_of(model: Model, payload: bytes) -> float:
+    """Die vorsichtige Obergrenze eines Aufrufs samt Aufschlag: jedes Byte des Koerpers als ein
+    Eingabe-Token (ein Token ist nie kuerzer als ein Byte) und die ganze Ausgabegrenze."""
+    raw = len(payload) / PER_MILLION * model.price_in + MAX_OUTPUT_TOKENS / PER_MILLION * model.price_out
+    return raw * COST_MARGIN
+
+
+def cap_of(text: str, ceiling: float = MAX_USD_CEILING) -> float:
+    """Der Deckel eines Laufs: eine Zahl groesser 0 und hoechstens ceiling, sonst Refused."""
+    try:
+        value = float(text)
+    except ValueError:
+        raise Refused(f"der Deckel muss eine Zahl in Dollar sein, nicht {text!r}") from None
+    if not math.isfinite(value) or value <= 0 or value > ceiling:
+        raise Refused(f"der Deckel muss groesser als 0 und hoechstens {ceiling:.2f} Dollar sein")
+    return value
+
+
+def finish_of(model: Model, raw: Mapping[str, Any]) -> str:
+    """finishReason oder status einer Antwort fuer das Log, nur wenn er ein kurzes Wort ist."""
+    if model.kind == "gemini":
+        candidates = raw.get("candidates")
+        first = candidates[0] if isinstance(candidates, list) and candidates else {}
+        found = first.get("finishReason", "") if isinstance(first, Mapping) else ""
+    else:
+        found = raw.get("status", "")
+    return found if isinstance(found, str) and _FINISH_WORD.match(found) else "?"
+
+
+@dataclass(slots=True)
+class Progress:
+    """Wo der Lauf steht: Aufrufe, Ausgaben samt Aufschlag, Deckel und der laufende Aufruf."""
+
+    cap: float
+    usd: float = 0.0
+    calls: int = 0
+    call_number: int = 0
+    current: tuple[Model, str, int] | None = None
+    log: list[dict[str, Any]] = field(default_factory=list)
 
 
 # -- die lokale Suche ----------------------------------------------------------------------
@@ -607,13 +733,14 @@ def verify_sums(folder: Path) -> list[str]:
     return sorted(set(held) ^ set(found) | {name for name in held if held[name] != found.get(name)})
 
 
-def response_name(model: Model, doc_id: str, number: int) -> str:
-    """response.<modell>.<dok>.<nr>.json.
+def response_name(model: Model, doc_id: str, number: int, retry: bool = False) -> str:
+    """response.<modell>.<dok>.<nr>.json, eine Wiederholung mit .retry vor .json.
 
     Muster 9 nennt eine Antwort je Dokument. Mit Stueckelung sind es mehrere, also
     traegt der Name die Nummer des Stuecks; so bleibt eine Rohantwort eine Datei.
     """
-    return f"response.{model.name}.{doc_id}.{number:02d}.json"
+    tail = f".{RETRY_MARK}" if retry else ""
+    return f"response.{model.name}.{doc_id}.{number:02d}{tail}.json"
 
 
 def write_text(path: Path, text: str) -> None:
@@ -742,22 +869,25 @@ def check_keys(keys: Mapping[str, str], opener: Any) -> None:
         print(f"ANNOTATE-KEY-CHECK model={model.name} result=ok", flush=True)
 
 
-def failure_record(current: tuple[Model, str, int] | None, call: int, error: BaseException) -> dict[str, Any]:
-    """Was die Fehlerdatei traegt: wer, wann, welcher Typ, welcher Status. Kein Text, keine Meldung.
+def failure_record(progress: Progress, error: BaseException) -> dict[str, Any]:
+    """Was die Fehlerdatei traegt: wer, wann, welcher Typ, welcher Status, wieviel. Kein Text.
 
-    current ist der Aufruf, der lief (Modell, Dokument, Stueck); None, wenn der Lauf vor dem
-    ersten Aufruf scheiterte. Die Meldung der Ausnahme steht nie darin: sie koennte aus der
-    Antwort des Anbieters stammen.
+    progress.current ist der Aufruf, der lief oder verweigert wurde (Modell, Dokument, Stueck);
+    None, wenn der Lauf vor dem ersten Aufruf scheiterte. Die Meldung der Ausnahme steht nie
+    darin: sie koennte aus der Antwort des Anbieters stammen. Betrag und Deckel sind Zahlen.
     """
     status = int(error.code) if isinstance(error, urllib.error.HTTPError) else None
+    current = progress.current
     return {
         "failed": True,
         "model": current[0].name if current else None,
-        "call": call,
+        "call": progress.call_number,
         "doc_id": current[1] if current else None,
         "chunk": current[2] if current else None,
         "error": type(error).__name__,
         "http_status": status,
+        "usd_spent": round(progress.usd, 6),
+        "usd_cap": progress.cap,
     }
 
 
@@ -784,8 +914,11 @@ def run_once(
     reader: Callable[[Path], str],
     env: Mapping[str, str],
     check_only: bool = False,
+    max_usd: float | None = None,
 ) -> Result:
     """Ein ganzer Lauf: Tor, Kostenanzeige, Aufrufe, Artefakte."""
+    if not check_only and max_usd is None:
+        raise Refused("ohne Deckel (--max-usd) geht kein Aufruf hinaus")
     held = json.loads(LOCAL_MANIFEST.read_text(encoding="utf-8"))
     rows = selected(held, outdir)
     if not rows:
@@ -817,77 +950,182 @@ def run_once(
         print(line, flush=True)
 
     started = time.monotonic()
+    cap = cap_of(str(max_usd))
+    _folder, spans, wrong, progress = run_rows(rows, texts, pieces, keys, opener, runs, cap)
+    print(
+        f"ANNOTATE-TOTAL documents={len(rows)} calls={progress.calls} spans={len(spans)} "
+        f"contradictions={len(wrong)} usd={progress.usd:.6f} ms={int((time.monotonic() - started) * 1000)}",
+        flush=True,
+    )
+    return Result(len(rows), progress.calls, tuple(spans), tuple(wrong), ())
+
+
+def answered(
+    model: Model,
+    key: str,
+    payload: bytes,
+    opener: Any,
+    folder: Path,
+    place: tuple[str, int],
+    progress: Progress,
+    asked: list[dict[str, Any]],
+    retry_of: str | None = None,
+) -> dict[str, Any]:
+    """Ein bezahlter Aufruf mit Bremse davor, Ablage sofort danach, Kosten und Logzeile.
+
+    Vor dem Aufruf: reisst bisher plus Obergrenze den Deckel, geht er nicht hinaus (CostCap).
+    Nach der Antwort: sie liegt im Ordner und in request.json, bevor sie gelesen wird; ihre
+    Kosten kommen aus usage, fehlt die, zaehlt die Obergrenze. Reisst eine Antwort den Deckel
+    trotz Obergrenze, endet der Lauf sofort.
+    """
+    doc_id, number = place
+    progress.current = (model, doc_id, number)
+    progress.call_number = progress.calls + 1
+    bound = bound_of(model, payload)
+    if progress.usd + bound > progress.cap:
+        raise CostCap(f"bisher {progress.usd:.4f} $ und hoechstens {bound:.4f} $ fuer den naechsten Aufruf")
+    progress.calls += 1
+    started = time.monotonic()
+    raw = ask_once(model, key, payload, opener)
+    ms = int((time.monotonic() - started) * 1000)
+    name = response_name(model, doc_id, number, retry=retry_of is not None)
+    (folder / name).write_bytes(raw)
+    entry: dict[str, Any] = {
+        "model": model.name,
+        "chunk": number,
+        "body_sha256": hashlib.sha256(payload).hexdigest(),
+        "response_file": name,
+    }
+    if retry_of is not None:
+        entry["retry_of"] = retry_of
+    asked.append(entry)
+    try:
+        held: Any = json.loads(raw.decode("utf-8"))
+    except ValueError:
+        held = None
+    usage = usage_of(model, held) if isinstance(held, Mapping) else None
+    usd = cost_of(model, usage) * COST_MARGIN if usage is not None else bound
+    progress.usd += usd
+    given, out, thoughts = usage if usage is not None else (0, 0, 0)
+    finish = finish_of(model, held) if isinstance(held, Mapping) else "?"
+    progress.log.append(
+        {
+            "model": model.name,
+            "doc_id": doc_id,
+            "chunk": number,
+            "finish": finish,
+            "input_tokens": given,
+            "output_tokens": out,
+            "thoughts_tokens": thoughts,
+            "usd": round(usd, 6),
+            "total_usd": round(progress.usd, 6),
+            "ms": ms,
+            "retry": retry_of is not None,
+        }
+    )
+    print(
+        f"ANNOTATE-CALL model={model.name} doc={doc_id} chunk={number} request_bytes={len(payload)} "
+        f"response_bytes={len(raw)} finish={finish} in={given} out={out} thoughts={thoughts} "
+        f"usd={usd:.6f} total_usd={progress.usd:.6f} ms={ms}",
+        flush=True,
+    )
+    if progress.usd > progress.cap:
+        raise CostCap(f"die Antwort hat den Deckel gerissen: {progress.usd:.4f} $")
+    if held is None:
+        raise RunFailed(f"{model.name} antwortete nicht mit JSON")
+    return answer_of(model, held)
+
+
+def ask_rows(
+    rows: Sequence[Mapping[str, Any]],
+    texts: Mapping[str, str],
+    pieces: Mapping[str, list[tuple[int, str]]],
+    keys: Mapping[str, str],
+    opener: Any,
+    folder: Path,
+    progress: Progress,
+    record: list[dict[str, Any]],
+    models: Sequence[Model] = MODELS,
+) -> tuple[list[Span], list[Contradiction]]:
+    """Jedes Dokument an jedes Modell, Stueck fuer Stueck; record waechst mit, auch beim Abbruch.
+
+    truncated true ohne eine einzige Nennung (Lauf 1, Aufruf 113) wird genau einmal wiederholt;
+    beide Antworten bleiben im Ordner, die erste traegt superseded_by. Kommt die Wiederholung
+    wieder abgeschnitten zurueck, scheitert der Lauf. truncated mit Nennungen scheitert sofort.
+    """
     spans: list[Span] = []
     wrong: list[Contradiction] = []
-    record: list[dict[str, Any]] = []
-    calls = 0
-    # Der Ordner steht vor dem ersten Aufruf, und jede Antwort liegt darin, sobald sie da ist
-    # (Plan 04-20, Fix A): bricht der Lauf bei Aufruf N ab, sind die bezahlten Antworten 1 bis
-    # N-1 vollstaendig, die gescheiterte N-te liegt dabei, wenn sie ankam, und eine Fehlerdatei
-    # sagt, woran. Ein Fehlschlag bleibt ein Fehlschlag: die Ausnahme geht weiter.
+    for row in sorted(rows, key=lambda entry: str(entry["path"])):
+        doc_id = str(row["doc_id"])
+        prompt = prompt_for(str(row["language"]))
+        asked: list[dict[str, Any]] = []
+        record.append(
+            {
+                "doc_id": doc_id,
+                "path": str(row["path"]),
+                "sha256": str(row["sha256"]),
+                "language": str(row["language"]),
+                "chunks": len(pieces[doc_id]),
+                "requests": asked,
+            }
+        )
+        for model in models:
+            for number, (_, piece) in enumerate(pieces[doc_id], start=1):
+                payload = body_bytes(model, prompt, piece)
+                place = (doc_id, number)
+                try:
+                    held = answered(model, keys[model.name], payload, opener, folder, place, progress, asked)
+                except TruncatedEmpty:
+                    first = asked[-1]["response_file"]
+                    asked[-1]["superseded_by"] = response_name(model, doc_id, number, retry=True)
+                    print(f"ANNOTATE-RETRY model={model.name} doc={doc_id} chunk={number}", flush=True)
+                    held = answered(
+                        model, keys[model.name], payload, opener, folder, place, progress, asked, retry_of=first
+                    )
+                made, open_ends = spans_of(doc_id, model.name, texts[doc_id], held["findings"])
+                spans += made
+                wrong += open_ends
+    return (spans, wrong)
+
+
+def run_rows(
+    rows: Sequence[Mapping[str, Any]],
+    texts: Mapping[str, str],
+    pieces: Mapping[str, list[tuple[int, str]]],
+    keys: Mapping[str, str],
+    opener: Any,
+    runs: Path,
+    cap: float,
+    models: Sequence[Model] = MODELS,
+) -> tuple[Path, list[Span], list[Contradiction], Progress]:
+    """Ein Laufordner ueber rows: angelegt vor dem ersten Aufruf, geschlossen auch beim Abbruch.
+
+    Plan 04-20, Fix A: bricht der Lauf bei Aufruf N ab, sind die bezahlten Antworten 1 bis
+    N-1 vollstaendig, die gescheiterte N-te liegt dabei, wenn sie ankam, und failure.json
+    sagt, woran. Ein Fehlschlag bleibt ein Fehlschlag: die Ausnahme geht weiter.
+    """
     folder = start_run(runs)
-    current: tuple[Model, str, int] | None = None
+    progress = Progress(cap=cap)
+    record: list[dict[str, Any]] = []
     try:
-        for row in sorted(rows, key=lambda entry: str(entry["path"])):
-            doc_id = str(row["doc_id"])
-            prompt = prompt_for(str(row["language"]))
-            asked: list[dict[str, Any]] = []
-            record.append(
-                {
-                    "doc_id": doc_id,
-                    "path": str(row["path"]),
-                    "sha256": str(row["sha256"]),
-                    "language": str(row["language"]),
-                    "chunks": len(pieces[doc_id]),
-                    "requests": asked,
-                }
-            )
-            for model in MODELS:
-                for number, (_, piece) in enumerate(pieces[doc_id], start=1):
-                    payload = body_bytes(model, prompt, piece)
-                    calls += 1
-                    current = (model, doc_id, number)
-                    raw = ask_once(model, keys[model.name], payload, opener)
-                    name = response_name(model, doc_id, number)
-                    (folder / name).write_bytes(raw)
-                    print(
-                        f"ANNOTATE-CALL model={model.name} doc={doc_id} chunk={number} "
-                        f"request_bytes={len(payload)} response_bytes={len(raw)}",
-                        flush=True,
-                    )
-                    asked.append(
-                        {
-                            "model": model.name,
-                            "chunk": number,
-                            "body_sha256": hashlib.sha256(payload).hexdigest(),
-                            "response_file": name,
-                        }
-                    )
-                    payload_held = answer_of(model, json.loads(raw.decode("utf-8")))
-                    made, open_ends = spans_of(doc_id, model.name, texts[doc_id], payload_held["findings"])
-                    spans += made
-                    wrong += open_ends
+        spans, wrong = ask_rows(rows, texts, pieces, keys, opener, folder, progress, record, models)
     except Exception as error:
         # Breit gefangen, damit jeder Abbruch den Ordner schliesst; weitergereicht wird er unveraendert.
-        failure = failure_record(current, calls, error)
-        finish_run(folder, record, failure)
+        failure = failure_record(progress, error)
+        finish_run(folder, record, cap, failure, models)
         print(
-            f"ANNOTATE-FAILED model={failure['model']} call={calls} error={failure['error']} "
-            f"http_status={failure['http_status']}",
+            f"ANNOTATE-FAILED model={failure['model']} call={failure['call']} error={failure['error']} "
+            f"http_status={failure['http_status']} usd={progress.usd:.6f}",
             flush=True,
         )
         raise
-
-    finish_run(folder, record)
-    print(
-        f"ANNOTATE-TOTAL documents={len(rows)} calls={calls} spans={len(spans)} "
-        f"contradictions={len(wrong)} ms={int((time.monotonic() - started) * 1000)}",
-        flush=True,
-    )
-    return Result(len(rows), calls, tuple(spans), tuple(wrong), ())
+    finish_run(folder, record, cap, None, models)
+    return (folder, spans, wrong, progress)
 
 
-def request_record(documents: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+def request_record(
+    documents: Sequence[Mapping[str, Any]], max_usd: float, models: Sequence[Model] = MODELS
+) -> dict[str, Any]:
     """request.json: Modelle, Parameter, der sha256 des Prompts und einer je Dokument.
 
     Kein Zeitstempel: zwei Laeufe ueber denselben Satz schreiben dieselben Bytes, und
@@ -911,9 +1149,15 @@ def request_record(documents: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
                 "store": False,
                 "key_header": model.key_header,
                 "success": model.success,
+                "thinking_level": model.thinking_level,
+                "max_output_tokens": MAX_OUTPUT_TOKENS,
+                "price_in": model.price_in,
+                "price_out": model.price_out,
             }
-            for model in MODELS
+            for model in models
         ],
+        "max_usd": max_usd,
+        "cost_margin": COST_MARGIN,
         "documents": list(documents),
     }
 
@@ -926,9 +1170,17 @@ def start_run(runs: Path) -> Path:
     return folder
 
 
-def finish_run(folder: Path, documents: Sequence[Mapping[str, Any]], failure: Mapping[str, Any] | None = None) -> Path:
+def finish_run(
+    folder: Path,
+    documents: Sequence[Mapping[str, Any]],
+    max_usd: float,
+    failure: Mapping[str, Any] | None = None,
+    models: Sequence[Model] = MODELS,
+) -> Path:
     """Den Laufordner schliessen: request.json, bei einem Fehlschlag die Fehlerdatei, dann SHA256SUMS darueber."""
-    write_text(folder / REQUEST, json.dumps(request_record(documents), ensure_ascii=False, indent=1) + "\n")
+    write_text(
+        folder / REQUEST, json.dumps(request_record(documents, max_usd, models), ensure_ascii=False, indent=1) + "\n"
+    )
     if failure is not None:
         write_text(folder / FAILURE, json.dumps(dict(failure), ensure_ascii=False, indent=1) + "\n")
     write_text(folder / SUMS, sums_text(folder))
@@ -957,6 +1209,9 @@ def replay(folder: Path, outdir: Path, reader: Callable[[Path], str] | None = No
             raise Refused(f"{document['path']} ist nicht mehr die Datei, deren sha256 der Lauf nennt")
         text = read(path)
         for asked in document["requests"]:
+            if asked.get("superseded_by"):
+                # Die erste Antwort einer Wiederholung zaehlt nie: sie war leer und abgeschnitten.
+                continue
             model = by_name[str(asked["model"])]
             raw = json.loads((folder / str(asked["response_file"])).read_text(encoding="utf-8"))
             try:
@@ -978,7 +1233,8 @@ def main(
 ) -> int:
     flags = [piece for piece in argv if piece.startswith("--")]
     rest = [piece for piece in argv if not piece.startswith("--")]
-    if len(rest) != 2 or [flag for flag in flags if flag != "--check"]:
+    caps = [flag.split("=", 1)[1] for flag in flags if flag.startswith("--max-usd=")]
+    if len(rest) != 2 or [flag for flag in flags if flag != "--check" and not flag.startswith("--max-usd=")]:
         sys.stderr.write(f"usage: python -I {Path(__file__).name} <testsetdir> <runsdir> [--check]\n")
         return 2
     try:
@@ -989,6 +1245,7 @@ def main(
             reader if reader is not None else document_text,
             env if env is not None else os.environ,
             check_only="--check" in flags,
+            max_usd=cap_of(caps[0]) if len(caps) == 1 else None,
         )
     except Refused as refusal:
         sys.stderr.write(f"abgewiesen ({refusal})\n")

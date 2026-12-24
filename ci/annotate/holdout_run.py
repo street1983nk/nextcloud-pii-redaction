@@ -228,6 +228,7 @@ def arguments(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument("--out", type=Path, required=True, help="Ausgabeordner ausserhalb des Baums, das Artefakt")
     parser.add_argument("--reason", required=True, help="warum der Holdout geoeffnet wird; geht ins Register")
     parser.add_argument("--commit", default="", help="der gemessene Stand; leer heisst GITHUB_SHA")
+    parser.add_argument("--max-usd", required=True, help="der Kostendeckel des Laufs in Dollar, hoechstens 17,50")
     return parser.parse_args(list(argv))
 
 
@@ -237,6 +238,8 @@ def preflight(options: argparse.Namespace, opener: Any) -> dict[str, str]:
     Dazu gehoert seit Fix B der Gueltigkeitsabruf je Anbieter: ein abgewiesener Schluessel
     oder ein fehlendes Modell haelt den Tresor zu, und es entsteht keine Registerzeile.
     """
+    # Weg C: der Deckel zuerst; ein falscher Deckel haelt den Tresor zu wie ein falscher Schluessel.
+    ask().cap_of(options.max_usd)
     for name, folder in (("--workdir", options.workdir), ("--out", options.out)):
         if inside_tree(folder):
             raise RunRefused(f"{name} liegt in diesem Baum; Klartext und Antworten gehoeren nie hinein")
@@ -295,7 +298,8 @@ def run(options: argparse.Namespace, opener: Any) -> int:
     try:
         testset.mkdir(parents=True)
         say(f"ANNOTATE-PLACED documents={place(plain, testset)}")
-        code = int(ask().main([str(testset), str(runs)], opener=used, reader=read_document, env=env))
+        argv = [str(testset), str(runs), f"--max-usd={options.max_usd}"]
+        code = int(ask().main(argv, opener=used, reader=read_document, env=env))
     finally:
         shutil.rmtree(testset, ignore_errors=True)
     if code != 0:

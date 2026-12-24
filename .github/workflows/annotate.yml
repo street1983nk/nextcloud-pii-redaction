@@ -38,6 +38,10 @@ on:
         description: 'Why the holdout is opened for the foreign model run; the reason goes into the opening register'
         required: true
         type: string
+      max_usd:
+        description: 'Cost cap of this run in dollars, at most 17.50; the run stops before any call that could pass it'
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -97,12 +101,14 @@ jobs:
           PII_ANNOTATE_OPENAI_KEY: ${{ secrets.PII_ANNOTATE_OPENAI_KEY }}
           GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           ANNOTATE_REASON: ${{ inputs.reason }}
+          MAX_USD: ${{ inputs.max_usd }}
         run: |
           set -euo pipefail
           uv run python -I ../ci/annotate/holdout_run.py \
             --archive "${RUNNER_TEMP}/annotate/fetched.sealed" \
             --workdir "${RUNNER_TEMP}/annotate/work" \
             --out "${RUNNER_TEMP}/annotate/out" \
+            --max-usd "${MAX_USD}" \
             --reason "${ANNOTATE_REASON}"
 
       # Auch ein roter Lauf hat geoeffnet: die Registerzeile muss hinaus, damit die Spur
