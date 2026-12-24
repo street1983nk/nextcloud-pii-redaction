@@ -405,6 +405,7 @@ def run(
     tmp_path: Path,
     texts: dict[str, str] | None = None,
     opener: Any = None,
+    max_usd: str = "5",
     **changes: Any,
 ) -> tuple[int, Any]:
     """Ein ganzer Lauf gegen einen eingesetzten Opener; gibt Exit-Code und Opener zurueck."""
@@ -414,7 +415,7 @@ def run(
     with_manifest(monkeypatch, folder, held)
     with_keys(monkeypatch)
     used = FakeOpener() if opener is None else opener
-    code = ask().main([str(folder), str(runs)], opener=used, reader=plain_reader)
+    code = ask().main([str(folder), str(runs), f"--max-usd={max_usd}"], opener=used, reader=plain_reader)
     return (code, used)
 
 
@@ -660,7 +661,9 @@ def test_both_models_get_a_body_of_their_own_shape_and_the_schema_in_it() -> Non
 
     # Gemini: der heutige Weg der Anbieterdoku, nicht das abgekuendigte responseSchema.
     assert gemini["generationConfig"] == {
-        "responseFormat": {"text": {"mimeType": "APPLICATION_JSON", "schema": module.schema()}}
+        "maxOutputTokens": module.MAX_OUTPUT_TOKENS,
+        "responseFormat": {"text": {"mimeType": "APPLICATION_JSON", "schema": module.schema()}},
+        "thinkingConfig": {"thinkingLevel": "LOW"},
     }
     # OpenAI: das Modell steht im Koerper, das Schema im strikten Format.
     assert openai["model"] == "gpt-6.1-sol"
@@ -1512,7 +1515,7 @@ def prepare(
     return Prepared(archive, register, tmp_path / "work", tmp_path / "out", key, tuple(made))
 
 
-def start(prepared: Prepared, opener: Any) -> int:
+def start(prepared: Prepared, opener: Any, max_usd: str = "5") -> int:
     return runner().main(
         [
             "--archive",
@@ -1525,6 +1528,8 @@ def start(prepared: Prepared, opener: Any) -> int:
             RUNNER_REASON,
             "--commit",
             "1" * 40,
+            "--max-usd",
+            max_usd,
         ],
         opener=opener,
     )
@@ -1735,7 +1740,17 @@ def test_a_cut_answer_of_either_model_fails_the_run_and_still_hands_out_the_regi
 
 #: Die Reihenfolge der bezahlten Aufrufe ueber die zwei Dokumente: je Dokument Gemini, dann OpenAI.
 CALL_ORDER: Final = (("gemini", 1), ("openai", 1), ("gemini", 2), ("openai", 2))
-FAILURE_FIELDS: Final = ["failed", "model", "call", "doc_id", "chunk", "error", "http_status"]
+FAILURE_FIELDS: Final = [
+    "failed",
+    "model",
+    "call",
+    "doc_id",
+    "chunk",
+    "error",
+    "http_status",
+    "usd_spent",
+    "usd_cap",
+]
 HOW_ERRORS: Final = {"http": "HTTPError", "timeout": "TimeoutError", "finish": "RunFailed", "truncated": "RunFailed"}
 
 
@@ -1974,3 +1989,628 @@ def test_the_runner_imports_only_the_standard_library() -> None:
     assert sorted({name for name in imported if name not in sys.stdlib_module_names}) == []
     assert "ask_models.py" in RUNNER.read_text(encoding="utf-8")
     assert "pdf_text.py" in RUNNER.read_text(encoding="utf-8")
+
+
+# -- Weg C (Owner 24.12.2026): Denkstufe, Kostenbremse, eine Wiederholung bei truncated ohne Funde --
+#
+# Gesamtkosten der Fremdmodell-Messung hoechstens 30 $, davon 11,22 $ in Lauf 1 schon ausgegeben.
+# Lauf 1 brach bei Aufruf 113 ab: Gemini meldete truncated true mit leeren Funden, und je Aufruf
+# kamen rund 13.000 Ausgabe-Token statt der geschaetzten 2.000 zusammen.
+
+
+def answer_with(
+    model: Any, *, findings: list[Any] | None = None, truncated: bool = False, usage: Any = "keep"
+) -> bytes:
+    """Eine eingefrorene Antwort, abgewandelt: andere Funde, truncated, andere oder keine usage.
+
+    usage ist (Eingabe, sichtbare Ausgabe, Denk-Token), None fuer eine Antwort ganz ohne usage.
+    """
+    raw = json.loads(frozen_answers()[model.host])
+    held = raw["candidates"][0]["content"]["parts"] if model.kind == "gemini" else raw["output"][0]["content"]
+    part = held[0]
+    inner = json.loads(part["text"])
+    if findings is not None:
+        inner["findings"] = findings
+    inner["truncated"] = truncated
+    part["text"] = json.dumps(inner, ensure_ascii=False)
+    if usage is None:
+        raw.pop("usageMetadata", None)
+        raw.pop("usage", None)
+    elif usage != "keep":
+        given, visible, thoughts = usage
+        if model.kind == "gemini":
+            raw["usageMetadata"] = {
+                "promptTokenCount": given,
+                "candidatesTokenCount": visible,
+                "thoughtsTokenCount": thoughts,
+            }
+        else:
+            raw["usage"] = {
+                "input_tokens": given,
+                "output_tokens": visible + thoughts,
+                "output_tokens_details": {"reasoning_tokens": thoughts},
+            }
+    return json.dumps(raw, ensure_ascii=False).encode("utf-8")
+
+
+class SequenceOpener(FakeOpener):
+    """Antwortet je Host der Reihe nach aus einer Liste; ist sie aufgebraucht, mit der eingefrorenen Antwort."""
+
+    def __init__(self, sequences: dict[str, list[bytes]]) -> None:
+        super().__init__()
+        self.sequences = {host: list(answers) for host, answers in sequences.items()}
+
+    def open(self, req: urllib.request.Request, timeout: float) -> Answer:
+        host = urllib.parse.urlsplit(req.get_full_url()).hostname or ""
+        if req.get_method() != "GET" and self.sequences.get(host):
+            self.asked.append(req)
+            return Answer(self.sequences[host].pop(0), req.get_full_url())
+        return super().open(req, timeout)
+
+
+def model_of(kind: str) -> Any:
+    return next(model for model in ask().MODELS if model.kind == kind)
+
+
+def failure_of(tmp_path: Path) -> dict[str, Any]:
+    return json.loads((only_run(tmp_path / "runs") / "failure.json").read_text(encoding="utf-8"))
+
+
+#: Die Form einer Antwortzeile im Log: nur Kennungen und Zahlen.
+CALL_LINE: Final = re.compile(
+    r"^ANNOTATE-CALL model=\S+ doc=\S+ chunk=\d+ request_bytes=\d+ response_bytes=\d+ "
+    r"finish=[A-Za-z_?]+ in=\d+ out=\d+ thoughts=\d+ usd=\d+\.\d{6} total_usd=\d+\.\d{6} ms=\d+$"
+)
+
+
+def test_gemini_thinks_on_the_lowest_level_the_model_allows_and_gpt_keeps_its_reasoning() -> None:
+    """Denkstufe laut Anbieterdoku (gelesen am 24.12.2026): gemini-3.1-pro-preview kennt low, medium, high."""
+    module = ask()
+    by_kind = {model.kind: module.body(model, module.prompt_for("de"), SAMPLE_TEXT) for model in module.MODELS}
+
+    assert module.THINKING_LEVEL == "LOW"
+    assert by_kind["gemini"]["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "LOW"}
+    assert by_kind["gemini"]["generationConfig"]["maxOutputTokens"] == module.MAX_OUTPUT_TOKENS
+    openai = by_kind["openai"]
+    # GPT bleibt bei seiner Denkweise; es bekommt nur die Ausgabegrenze, die die Kostenbremse traegt.
+    assert "reasoning" not in openai
+    assert openai["max_output_tokens"] == module.MAX_OUTPUT_TOKENS
+    held = module.request_record([], 5.0)
+    assert held["max_usd"] == 5.0
+    record = {entry["name"]: entry for entry in held["models"]}
+    assert record["gemini-3.1-pro-preview"]["thinking_level"] == "LOW"
+    assert record["gpt-6.1-sol"]["thinking_level"] is None
+    for entry in held["models"]:
+        assert entry["max_output_tokens"] == module.MAX_OUTPUT_TOKENS
+        assert entry["price_in"] == 2.0
+    assert record["gemini-3.1-pro-preview"]["price_out"] == 12.0
+    assert record["gpt-6.1-sol"]["price_out"] == 10.0
+
+
+def test_the_cost_of_an_answer_comes_from_its_usage_with_the_thoughts_counted_as_output() -> None:
+    module = ask()
+    gemini, openai = model_of("gemini"), model_of("openai")
+
+    usage = module.usage_of(gemini, json.loads(answer_with(gemini, usage=(1000, 500, 2000))))
+    assert usage == (1000, 2500, 2000)
+    assert module.cost_of(gemini, usage) == pytest.approx(1000 / 1e6 * 2 + 2500 / 1e6 * 12)
+    usage = module.usage_of(openai, json.loads(answer_with(openai, usage=(1000, 500, 2500))))
+    assert usage == (1000, 3000, 2500)
+    assert module.cost_of(openai, usage) == pytest.approx(1000 / 1e6 * 2 + 3000 / 1e6 * 10)
+    # Eine Antwort ohne usage hat keine Zahl; die Bremse rechnet sie dann mit der Obergrenze.
+    assert module.usage_of(gemini, json.loads(answer_with(gemini, usage=None))) is None
+    assert module.usage_of(openai, {"usage": {"input_tokens": "viel"}}) is None
+
+
+def test_the_bound_of_a_call_is_its_payload_as_input_and_the_whole_output_limit() -> None:
+    module = ask()
+    assert module.MAX_USD_CEILING == 18.0
+    for model in module.MODELS:
+        payload = module.body_bytes(model, module.prompt_for("de"), SAMPLE_TEXT)
+        expected = len(payload) / 1e6 * model.price_in + module.MAX_OUTPUT_TOKENS / 1e6 * model.price_out
+        assert module.bound_of(model, payload) == pytest.approx(expected)
+
+
+def test_the_brake_stops_before_the_first_call_when_one_call_could_pass_the_cap(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    code, used = run(monkeypatch, tmp_path, max_usd="0.01")
+
+    assert code == 2
+    assert used.sent == 0
+    failure = failure_of(tmp_path)
+    assert failure["error"] == "CostCap"
+    assert failure["call"] == 1
+    assert failure["usd_spent"] == 0.0
+    assert failure["usd_cap"] == 0.01
+    assert ask().verify_sums(only_run(tmp_path / "runs")) == []
+
+
+@pytest.mark.parametrize("only", ["gemini", "openai"])
+def test_the_brake_stops_mid_run_before_the_call_that_could_pass_the_cap(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, only: str
+) -> None:
+    """Nach einer teuren Antwort reicht der Rest des Deckels nicht mehr fuer die Obergrenze des naechsten Aufrufs."""
+    model = model_of(only)
+    expensive = answer_with(model, usage=(0, 20_000, 0))
+    opener = SequenceOpener({model.host: [expensive]})
+    spent = 20_000 / 1e6 * model.price_out
+    texts = {f"de-hol-txt-bescheid-0{number}.txt": SAMPLE_TEXT for number in (1, 2)}
+
+    code, _ = run(monkeypatch, tmp_path, texts=texts, opener=opener, max_usd="0.5")
+
+    assert code == 2
+    failure = failure_of(tmp_path)
+    assert failure["error"] == "CostCap"
+    # Der erste Aufruf des teuren Modells ist Aufruf 1 (Gemini) oder 2 (OpenAI); der naechste wird verweigert.
+    first = 1 if only == "gemini" else 2
+    assert opener.sent == first
+    assert failure["call"] == first + 1
+    assert failure["usd_spent"] == pytest.approx(spent + (0.0 if only == "gemini" else 212 / 1e6 * 2 + 118 / 1e6 * 12))
+    folder = only_run(tmp_path / "runs")
+    assert len([path for path in folder.iterdir() if path.name.startswith("response.")]) == first
+    assert ask().verify_sums(folder) == []
+
+
+def test_an_answer_that_overruns_the_cap_stops_the_run_at_once(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Die Obergrenze ist eine Annahme ueber die Ausgabegrenze; haelt der Anbieter sie nicht ein, haelt die Bremse."""
+    gemini = model_of("gemini")
+    opener = SequenceOpener({gemini.host: [answer_with(gemini, usage=(0, 60_000, 0))]})
+
+    code, _ = run(monkeypatch, tmp_path, opener=opener, max_usd="0.5")
+
+    assert code == 2
+    assert opener.sent == 1
+    failure = failure_of(tmp_path)
+    assert failure["error"] == "CostCap"
+    assert failure["call"] == 1
+    assert failure["usd_spent"] == pytest.approx(60_000 / 1e6 * 12)
+
+
+def test_an_answer_without_usage_is_charged_at_its_bound(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    gemini = model_of("gemini")
+    opener = SequenceOpener({gemini.host: [answer_with(gemini, usage=None)]})
+
+    code, _ = run(monkeypatch, tmp_path, opener=opener)
+
+    assert code == 0
+    payload = sent_bodies(opener)[0]
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith("ANNOTATE-CALL ")]
+    usd = float(re.search(r" usd=(\S+)", lines[0]).group(1))  # type: ignore[union-attr]
+    assert usd == pytest.approx(ask().bound_of(gemini, payload), abs=1e-6)
+
+
+@pytest.mark.parametrize("cap", ["0", "-1", "abc", "18.01", "nan", "inf", ""])
+def test_a_cap_that_is_no_positive_number_up_to_eighteen_dollars_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, cap: str
+) -> None:
+    code, used = run(monkeypatch, tmp_path, max_usd=cap)
+
+    assert code == 2
+    assert used.sent == 0
+    assert not (tmp_path / "runs").exists()
+
+
+def test_a_run_without_a_cap_is_refused(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    folder = tmp_path / "testset"
+    with_manifest(monkeypatch, folder, make_testset(folder, {"de-hol-txt-bescheid-01.txt": SAMPLE_TEXT}))
+    with_keys(monkeypatch)
+    opener = FakeOpener()
+
+    assert ask().main([str(folder), str(tmp_path / "runs")], opener=opener, reader=plain_reader) == 2
+    assert opener.sent == 0
+    # Positivkontrolle: derselbe Lauf mit Deckel geht durch.
+    assert ask().main([str(folder), str(tmp_path / "runs"), "--max-usd=18"], opener=opener, reader=plain_reader) == 0
+
+
+def test_every_answer_line_carries_numbers_and_a_running_sum(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    texts = {f"de-hol-txt-bescheid-0{number}.txt": SAMPLE_TEXT for number in (1, 2)}
+
+    code, _ = run(monkeypatch, tmp_path, texts=texts)
+
+    assert code == 0
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith("ANNOTATE-CALL ")]
+    assert len(lines) == 4
+    assert [line for line in lines if not CALL_LINE.match(line)] == []
+    totals = [float(re.search(r"total_usd=(\S+)", line).group(1)) for line in lines]  # type: ignore[union-attr]
+    one_round = 212 / 1e6 * 2 + 118 / 1e6 * 12 + 212 / 1e6 * 2 + 118 / 1e6 * 10
+    assert totals == sorted(totals)
+    assert totals[-1] == pytest.approx(2 * one_round, abs=1e-6)
+    assert "thoughts=0" in lines[0]
+
+
+@pytest.mark.parametrize("only", ["gemini", "openai"])
+def test_truncated_without_findings_is_asked_once_more_and_both_answers_stay(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], only: str
+) -> None:
+    model = model_of(only)
+    opener = SequenceOpener({model.host: [answer_with(model, findings=[], truncated=True)]})
+
+    code, _ = run(monkeypatch, tmp_path, opener=opener)
+
+    said = capsys.readouterr().out
+    assert code == 0, said
+    assert opener.sent == 3
+    folder = only_run(tmp_path / "runs")
+    first = ask().response_name(model, "de-hol-txt-bescheid-01", 1)
+    retry = ask().response_name(model, "de-hol-txt-bescheid-01", 1, retry=True)
+    assert retry != first
+    assert (folder / first).is_file()
+    assert (folder / retry).is_file()
+    requests = json.loads((folder / "request.json").read_text("utf-8"))["documents"][0]["requests"]
+    by_file = {entry["response_file"]: entry for entry in requests}
+    assert by_file[first]["superseded_by"] == retry
+    assert by_file[retry]["retry_of"] == first
+    assert f"ANNOTATE-RETRY model={model.name} doc=de-hol-txt-bescheid-01 chunk=1" in said
+    # Die Wiederholung kostet mit: drei Antworten in der Summe, nicht zwei.
+    assert len([line for line in said.splitlines() if line.startswith("ANNOTATE-CALL ")]) == 3
+    # Die Wiedergabe nimmt die Wiederholung und nie die ersetzte Antwort.
+    replayed = ask().replay(folder, tmp_path / "testset", plain_reader)
+    assert replayed.failed == ()
+    assert len(replayed.spans) == 8
+    assert ask().verify_sums(folder) == []
+
+
+@pytest.mark.parametrize("only", ["gemini", "openai"])
+def test_truncated_without_findings_twice_fails_the_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, only: str
+) -> None:
+    model = model_of(only)
+    empty = answer_with(model, findings=[], truncated=True)
+    opener = SequenceOpener({model.host: [empty, empty]})
+
+    code, _ = run(monkeypatch, tmp_path, opener=opener)
+
+    assert code == 2
+    assert opener.sent == (2 if only == "gemini" else 3)
+    failure = failure_of(tmp_path)
+    assert failure["error"] == "TruncatedEmpty"
+    assert failure["model"] == model.name
+    folder = only_run(tmp_path / "runs")
+    assert (folder / ask().response_name(model, "de-hol-txt-bescheid-01", 1)).is_file()
+    assert (folder / ask().response_name(model, "de-hol-txt-bescheid-01", 1, retry=True)).is_file()
+
+
+@pytest.mark.parametrize("only", ["gemini", "openai"])
+def test_truncated_with_findings_fails_at_once_and_is_never_asked_again(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, only: str
+) -> None:
+    model = model_of(only)
+    opener = SequenceOpener({model.host: [answer_with(model, truncated=True)]})
+
+    code, _ = run(monkeypatch, tmp_path, opener=opener)
+
+    assert code == 2
+    assert opener.sent == (1 if only == "gemini" else 2)
+    assert failure_of(tmp_path)["error"] == "RunFailed"
+    folder = only_run(tmp_path / "runs")
+    assert [path.name for path in folder.iterdir() if ".retry." in path.name] == []
+
+
+def test_the_retry_is_held_by_the_brake_as_well(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    gemini = model_of("gemini")
+    costly_empty = answer_with(gemini, findings=[], truncated=True, usage=(0, 20_000, 0))
+    opener = SequenceOpener({gemini.host: [costly_empty]})
+
+    code, _ = run(monkeypatch, tmp_path, opener=opener, max_usd="0.5")
+
+    assert code == 2
+    assert opener.sent == 1
+    failure = failure_of(tmp_path)
+    assert failure["error"] == "CostCap"
+    assert failure["call"] == 2
+
+
+def test_the_runner_refuses_a_cap_above_the_ceiling_before_the_vault_opens(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    prepared = prepare(monkeypatch, tmp_path)
+    opener = FakeOpener()
+
+    assert start(prepared, opener, max_usd="18.5") == 2
+    assert opener.sent == 0
+    assert opener.checked == []
+    assert register_lines(prepared.register) == []
+
+
+def test_the_runner_seals_a_run_the_brake_stopped(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    prepared = prepare(monkeypatch, tmp_path)
+    opener = FakeOpener()
+
+    assert start(prepared, opener, max_usd="0.01") == 2
+    assert opener.sent == 0
+    failure = json.loads((prepared.out / "failure.json").read_text(encoding="utf-8"))
+    assert failure["error"] == "CostCap"
+    assert (prepared.out / "run.sealed").is_file()
+
+
+# -- der lokale Probeweg (Owner 24.12.2026): drei Entwicklungsdokumente, Schluessel aus Dateien ----
+
+PROBE: Final = ANNOTATE / "probe_local.py"
+SPLIT: Final = CI_ROOT / "eval" / "holdout_split.json"
+
+
+@functools.cache
+def probe() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("ci_annotate_probe_local", PROBE)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def probe_documents() -> dict[str, bytes]:
+    """Die drei festen Dokumente der Probe, hier mit Kunsttext: gleiche Namen, eigener Inhalt."""
+    made: dict[str, bytes] = {}
+    for doc_id in probe().PROBE_DOCUMENTS:
+        if "-docx-" in doc_id:
+            made[f"{doc_id}.docx"] = prepared_docx(SAMPLE_TEXT)
+        else:
+            made[f"{doc_id}.pdf"] = prepared_pdf(SAMPLE_TEXT)
+    return made
+
+
+@dataclasses.dataclass
+class Probe:
+    testset: Path
+    out: Path
+    register: Path
+    keys: tuple[str, ...]
+
+
+def prepare_probe(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, part: str = "development", key_files: bool = True
+) -> Probe:
+    module = probe()
+    testset = tmp_path / "testset"
+    (testset / "documents").mkdir(parents=True)
+    rows = []
+    for name, data in probe_documents().items():
+        (testset / "documents" / name).write_bytes(data)
+        rows.append(
+            row(
+                path=f"documents/{name}",
+                sha256=hashlib.sha256(data).hexdigest(),
+                bytes=len(data),
+                doc_id=name.rsplit(".", 1)[0],
+                part=part,
+                format=name.rsplit(".", 1)[0].split("-")[2],
+            )
+        )
+    manifest = tmp_path / "local_manifest.json"
+    manifest.write_text(json.dumps({"files": rows}, indent=1) + "\n", encoding="utf-8", newline="\n")
+    monkeypatch.setattr(module.ask(), "LOCAL_MANIFEST", manifest)
+    vault = module.vault()
+    register = tmp_path / "openings.jsonl"
+    monkeypatch.setattr(vault, "OPENINGS_FILE", register)
+    monkeypatch.delenv(vault.KEY_VAR, raising=False)
+    monkeypatch.delenv(vault.KEY_FILE_VAR, raising=False)
+    keys: list[str] = []
+    (tmp_path / "keys").mkdir()
+    for model in module.ask().MODELS:
+        monkeypatch.delenv(model.key_var, raising=False)
+        value = f"not-a-real-key-{model.name}-{os.urandom(4).hex()}"
+        keys.append(value)
+        target = tmp_path / "keys" / f"{model.kind}.key"
+        if key_files:
+            target.write_text(f"{value}\n", encoding="utf-8")
+        monkeypatch.setenv(f"{model.key_var}_FILE", str(target))
+    return Probe(testset, tmp_path / "probe-out", register, tuple(keys))
+
+
+def start_probe(prepared: Probe, opener: Any, max_usd: str = "1") -> int:
+    argv = ["--testset", str(prepared.testset), "--out", str(prepared.out), "--max-usd", max_usd]
+    return probe().main(argv, opener=opener)
+
+
+def test_the_probe_asks_three_development_documents_and_projects_the_holdout_cost(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    prepared = prepare_probe(monkeypatch, tmp_path)
+    opener = FakeOpener()
+
+    code = start_probe(prepared, opener)
+
+    said = capsys.readouterr()
+    assert code == 0, said.err
+    assert len(opener.checked) == 2
+    assert opener.sent == 6
+    # Kein Tresor, keine Registerzeile.
+    assert not prepared.register.exists()
+    summary = json.loads((prepared.out / "probe.json").read_text(encoding="utf-8"))
+    assert len(summary["calls"]) == 6
+    assert {tuple(sorted(call)) for call in summary["calls"]} == {
+        tuple(
+            sorted(
+                [
+                    "model",
+                    "doc_id",
+                    "chunk",
+                    "finish",
+                    "input_tokens",
+                    "output_tokens",
+                    "thoughts_tokens",
+                    "usd",
+                    "total_usd",
+                    "ms",
+                    "retry",
+                ]
+            )
+        )
+    }
+    per_call = {"gemini-3.1-pro-preview": 212 / 1e6 * 2 + 118 / 1e6 * 12, "gpt-6.1-sol": 212 / 1e6 * 2 + 118 / 1e6 * 10}
+    assert summary["total_usd"] == pytest.approx(3 * sum(per_call.values()), abs=1e-6)
+    for name, usd in per_call.items():
+        assert summary["projection"][name]["per_document_usd"] == pytest.approx(usd, abs=1e-6)
+        assert summary["projection"][name]["usd"] == pytest.approx(120 * usd, abs=1e-4)
+    assert summary["projection"]["total"]["usd"] == pytest.approx(120 * sum(per_call.values()), abs=1e-4)
+    assert summary["projection"]["total"]["documents"] == 120
+    lines = said.out.splitlines()
+    assert len([line for line in lines if CALL_LINE.match(line)]) == 6
+    assert [line for line in lines if line.startswith("PROBE-PROJECTION ")] != []
+    assert [line for line in lines if line.startswith("PROBE-TOTAL ")] != []
+    # Kein Schluesselwert in Log und Ausgabe; die Suche ist an sich selbst kontrolliert.
+    outside = said.out + said.err
+    for path in prepared.out.rglob("*"):
+        if path.is_file():
+            outside += path.read_bytes().decode("utf-8", errors="replace")
+    assert plaintext_hits(outside, prepared.keys) == 0
+    assert plaintext_hits(outside + prepared.keys[1], prepared.keys) == 1
+
+
+def test_the_probe_reads_each_key_from_its_file_and_sends_it_in_the_header_only(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    prepared = prepare_probe(monkeypatch, tmp_path)
+    opener = FakeOpener()
+
+    assert start_probe(prepared, opener) == 0
+    for req in [*opener.checked, *opener.asked]:
+        url = req.get_full_url()
+        assert plaintext_hits(url, prepared.keys) == 0
+        headers = " ".join(str(value) for _, value in req.header_items())
+        assert plaintext_hits(headers, prepared.keys) == 1
+
+
+def test_the_probe_refuses_a_key_file_inside_the_tree(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    prepared = prepare_probe(monkeypatch, tmp_path)
+    inside = probe().REPO_ROOT / "ci" / "out" / f"probe-never-written-{os.urandom(4).hex()}.key"
+    gemini = model_of("gemini")
+    monkeypatch.setenv(f"{gemini.key_var}_FILE", str(inside))
+    opener = FakeOpener()
+
+    assert start_probe(prepared, opener) == 2
+    assert opener.checked == []
+    assert opener.sent == 0
+    assert not inside.exists()
+
+
+@pytest.mark.parametrize("problem", ["missing", "empty", "unset"])
+def test_the_probe_names_a_missing_key_file_by_its_variable_and_never_shows_a_key(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], problem: str
+) -> None:
+    prepared = prepare_probe(monkeypatch, tmp_path)
+    openai = model_of("openai")
+    variable = f"{openai.key_var}_FILE"
+    if problem == "missing":
+        (tmp_path / "keys" / "openai.key").unlink()
+    elif problem == "empty":
+        (tmp_path / "keys" / "openai.key").write_text("\n", encoding="utf-8")
+    else:
+        monkeypatch.delenv(variable)
+    opener = FakeOpener()
+
+    assert start_probe(prepared, opener) == 2
+    said = capsys.readouterr()
+    assert variable in said.err
+    assert opener.checked == []
+    assert plaintext_hits(said.out + said.err, prepared.keys) == 0
+
+
+@pytest.mark.parametrize("which", ["KEY_VAR", "KEY_FILE_VAR"])
+def test_the_probe_refuses_to_run_beside_any_way_of_the_holdout_key(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, which: str
+) -> None:
+    prepared = prepare_probe(monkeypatch, tmp_path)
+    monkeypatch.setenv(getattr(probe().vault(), which), "set-by-the-test")
+    opener = FakeOpener()
+
+    assert start_probe(prepared, opener) == 2
+    assert opener.checked == []
+    assert opener.sent == 0
+    assert not prepared.register.exists()
+
+
+def test_the_probe_refuses_an_output_folder_inside_the_tree(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    prepared = prepare_probe(monkeypatch, tmp_path)
+    inside = probe().REPO_ROOT / "ci" / "out" / f"probe-out-never-written-{os.urandom(4).hex()}"
+    opener = FakeOpener()
+
+    assert start_probe(dataclasses.replace(prepared, out=inside), opener) == 2
+    assert opener.checked == []
+    assert not inside.exists()
+
+
+@pytest.mark.parametrize("cap", ["1.01", "0", "abc", "nan"])
+def test_the_probe_cap_is_at_most_one_dollar(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, cap: str) -> None:
+    prepared = prepare_probe(monkeypatch, tmp_path)
+    opener = FakeOpener()
+
+    assert start_probe(prepared, opener, max_usd=cap) == 2
+    assert opener.checked == []
+    assert opener.sent == 0
+
+
+def test_the_probe_brake_stops_like_the_run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    prepared = prepare_probe(monkeypatch, tmp_path)
+    opener = FakeOpener()
+
+    assert start_probe(prepared, opener, max_usd="0.01") == 2
+    assert opener.sent == 0
+    failure = json.loads(next(prepared.out.rglob("failure.json")).read_text(encoding="utf-8"))
+    assert failure["error"] == "CostCap"
+
+
+def test_the_probe_keeps_the_truncated_rule(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    prepared = prepare_probe(monkeypatch, tmp_path)
+    gemini = model_of("gemini")
+    opener = SequenceOpener({gemini.host: [answer_with(gemini, findings=[], truncated=True)]})
+
+    assert start_probe(prepared, opener) == 0
+    assert opener.sent == 7
+    summary = json.loads((prepared.out / "probe.json").read_text(encoding="utf-8"))
+    assert [call["retry"] for call in summary["calls"]].count(True) == 1
+
+
+def test_the_probe_stops_when_a_key_is_refused(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    prepared = prepare_probe(monkeypatch, tmp_path)
+    opener = FakeOpener(refuse={model_of("openai").host: 401})
+
+    assert start_probe(prepared, opener) == 2
+    assert opener.sent == 0
+
+
+def test_the_probe_never_sends_a_document_of_the_holdout(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    prepared = prepare_probe(monkeypatch, tmp_path, part="holdout")
+    opener = FakeOpener()
+
+    assert start_probe(prepared, opener) == 2
+    assert opener.sent == 0
+
+
+def test_the_three_fixed_probe_documents_are_public_development_files_of_three_formats() -> None:
+    """Gegen das echte Manifest und die echte Holdout-Liste, nicht gegen die Kopie der Probe."""
+    rows = {str(entry["doc_id"]): entry for entry in json.loads(LOCAL_MANIFEST.read_text("utf-8"))["files"]}
+    split = json.loads(SPLIT.read_text(encoding="utf-8"))
+    holdout_ids = {doc_id for cell in split["cells"].values() for doc_id in cell["doc_ids"]}
+    assert len(holdout_ids) == 120
+    chosen = probe().PROBE_DOCUMENTS
+
+    assert len(chosen) == 3
+    assert sorted(rows[doc_id]["format"] for doc_id in chosen) == ["docx", "pdf_scan", "pdf_text"]
+    for doc_id in chosen:
+        held = rows[doc_id]
+        assert held["part"] == "development"
+        assert held["public"] is True
+        assert held["personal_data"] == "none"
+        assert ask().public_by_the_rule(held)
+        assert doc_id not in holdout_ids
+        assert str(held["path"]).startswith("documents/")
+
+
+def test_the_probe_imports_only_the_standard_library_and_names_no_key_variable() -> None:
+    source = PROBE.read_text(encoding="utf-8")
+    imported: list[str] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            imported.extend(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            imported.append(node.module.split(".")[0])
+    assert sorted({name for name in imported if name not in sys.stdlib_module_names}) == []
+    for model in ask().MODELS:
+        assert model.key_var not in source

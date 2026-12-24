@@ -1863,6 +1863,8 @@ ANNOTATE_WEIGH = "sha256sum -c -"
 ANNOTATE_PIN = "ci/eval/holdout.sha256"
 ANNOTATE_OUTSIDE = "${RUNNER_TEMP}/annotate"
 ANNOTATE_ARTIFACT = "${{ runner.temp }}/annotate/out"
+ANNOTATE_CAP_ENV = "MAX_USD: ${{ inputs.max_usd }}"
+ANNOTATE_CAP_ARG = '--max-usd "${MAX_USD}"'
 _SECRET = re.compile(r"secrets\.([A-Za-z0-9_]+)")
 
 
@@ -1879,7 +1881,7 @@ def _trigger_findings(source: str) -> list[str]:
     block = on_block(source)
     if re.findall(r"^ {2}(\w+):", block, re.MULTILINE) != ["workflow_dispatch"]:
         found.append("annotate.yml: starts by other means than by hand")
-    for name in ("archive_url", "reason"):
+    for name in ("archive_url", "reason", "max_usd"):
         if not re.search(rf"^ {{6}}{name}:\n(?: {{8}}.*\n)*? {{8}}required: true\n", block, re.MULTILINE):
             found.append(f"annotate.yml: the input {name} is missing or not required")
     if not re.search(r"^permissions:\n  contents: read\n(?=\S|\n)", source, re.MULTILINE):
@@ -1916,6 +1918,9 @@ def _step_findings(source: str, key_names: tuple[str, ...]) -> list[str]:
         swallowed = "continue-on-error" in measure[1] or "|| true" in measure[1]
         if swallowed or "set -euo pipefail" not in measure[1]:
             found.append("annotate.yml: a failed run could pass as green")
+        # Weg C (Owner 24.12.2026): der Deckel ist Pflicht und kommt aus der Eingabe des Starts.
+        if ANNOTATE_CAP_ENV not in measure[1] or ANNOTATE_CAP_ARG not in measure[1]:
+            found.append("annotate.yml: the run is started without the cost cap of the dispatch")
         named = sorted(set(_SECRET.findall(measure[1])))
         if named != sorted(key_names):
             found.append(f"annotate.yml: the measurement step takes the secrets {named}")
@@ -2069,3 +2074,22 @@ def test_self_a_failed_run_cannot_pass_as_green() -> None:
     for changed in (swallowed, tolerated, lenient):
         assert changed != source
         assert annotate_findings(changed, keys) == ["annotate.yml: a failed run could pass as green"]
+
+
+def test_self_the_cost_cap_rules_fire() -> None:
+    source = annotate_source()
+    keys = annotate_keys()
+
+    head, _, rest = source.partition("      max_usd:\n")
+    assert rest
+    no_input = head + rest.split("\n", 3)[-1]
+    assert "max_usd:" not in on_block(no_input)
+    assert "annotate.yml: the input max_usd is missing or not required" in annotate_findings(no_input, keys)
+
+    no_arg = source.replace(f"            {ANNOTATE_CAP_ARG} \\\n", "")
+    assert no_arg != source
+    assert annotate_findings(no_arg, keys) == ["annotate.yml: the run is started without the cost cap of the dispatch"]
+
+    no_env = source.replace(f"          {ANNOTATE_CAP_ENV}\n", "")
+    assert no_env != source
+    assert annotate_findings(no_env, keys) == ["annotate.yml: the run is started without the cost cap of the dispatch"]
