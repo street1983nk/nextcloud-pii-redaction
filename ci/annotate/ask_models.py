@@ -43,6 +43,17 @@ zurueckgezogen werden (AR-04-05). Der Lauf schreibt deshalb request.json,
 prompt.v1.txt, je Antwort eine Datei und SHA256SUMS; replay() liest diesen
 Ordner und liefert dieselben Spannen, ganz ohne Netz.
 
+**Eine bezahlte Antwort geht nie verloren** (Plan 04-20, Fix A, Owner 24.12.2026).
+Der Ordner steht vor dem ersten Aufruf, und jede Antwort liegt darin, sobald sie
+da ist. Bricht der Lauf ab, schliesst er den Teilordner mit request.json,
+failure.json (Modell, Aufruf, Fehlertyp, HTTP-Status, nie ein Text) und
+SHA256SUMS, und der Abbruch bleibt ein Fehlschlag mit Exit 2.
+
+**Erst die Schluessel pruefen, dann bezahlen** (Fix B): check_keys() fragt je
+Anbieter per GET das konfigurierte Modell ab, den Schluessel im Kopf. Ein
+abgewiesener Schluessel oder ein fehlendes Modell ist eine Abweisung, bevor der
+Laeufer von Plan 04-20 den Tresor oeffnet.
+
 **Der Ordner liegt nie im Repository.** Modellantworten als Datensatz aufzuheben
 ist das Anti-Pattern von Muster 9; ein Laufordner innerhalb dieses Baums wird
 abgewiesen, bevor ein Aufruf hinausgeht. Plan 04-20 haelt nur seinen Hash fest.
@@ -58,6 +69,8 @@ Zeilen im Lauf-Log (nie ein Dokumenttext, nie ein Spannenwert):
     ANNOTATE-GATE path=<pfad> result=ok
     ANNOTATE-CALL model=<name> doc=<id> chunk=<n> request_bytes=<n> response_bytes=<n>
     ANNOTATE-TOTAL documents=<n> calls=<n> spans=<n> contradictions=<n> ms=<n>
+    ANNOTATE-FAILED model=<name> call=<n> error=<typ> http_status=<n|None>
+    ANNOTATE-KEY-CHECK model=<name> result=ok
 
 Exit 2 fuer falsche Argumente, ein fehlendes Verzeichnis, ein geschlossenes Tor,
 ein fremdes Netzziel, einen fehlenden Schluessel oder einen abgeschnittenen Lauf.
@@ -72,6 +85,7 @@ import os
 import re
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
@@ -93,7 +107,12 @@ DOCUMENTS: Final = "documents"
 PART: Final = "holdout"
 SUMS: Final = "SHA256SUMS"
 REQUEST: Final = "request.json"
+#: Die Fehlerdatei eines gescheiterten Laufs (Plan 04-20, Fix A): Modell, Aufruf, Fehlertyp,
+#: HTTP-Status. Nie ein Schluessel, nie ein Antworttext, nie eine Fehlermeldung des Anbieters.
+FAILURE: Final = "failure.json"
 TIMEOUT_S: Final = 300
+#: Die Zeitgrenze des Gueltigkeitsabrufs vor dem Oeffnen; er traegt keinen Dokumenttext.
+CHECK_TIMEOUT_S: Final = 30
 CHUNK_BYTES: Final = 1 << 20
 
 #: Die Felder, die das Tor je Zeile liest. Ein fehlendes ist ein Abbruch.
@@ -164,6 +183,8 @@ class Model:
     price_out: float
     #: Der Wert, der eine vollstaendige Antwort bedeutet.
     success: str
+    #: Der Gueltigkeitsabruf vor dem Oeffnen (Plan 04-20, Fix B): GET auf genau dieses Modell.
+    check_url: str
 
 
 #: Die beiden Modelle, festgeschrieben (Owner 07.11.2026). Die Preise stehen in der
@@ -183,6 +204,7 @@ MODELS: Final = (
         price_in=2.0,
         price_out=12.0,
         success="STOP",
+        check_url="https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-pro-preview",
     ),
     Model(
         name="gpt-6.1-sol",
@@ -195,6 +217,7 @@ MODELS: Final = (
         price_in=2.0,
         price_out=10.0,
         success="completed",
+        check_url="https://api.openai.com/v1/models/gpt-6.1-sol",
     ),
 )
 ALLOWED_HOSTS: Final = frozenset(model.host for model in MODELS)
@@ -673,6 +696,71 @@ def ask_once(model: Model, key: str, payload: bytes, opener: Any) -> bytes:
         return answer.read()
 
 
+def check_access(model: Model, key: str, opener: Any) -> None:
+    """Der Gueltigkeitsabruf eines Anbieters: GET auf genau das konfigurierte Modell (Plan 04-20, Fix B).
+
+    Ein Abruf der Modellbeschreibung traegt keinen Dokumenttext und erzeugt keine Ausgabe;
+    dass er nichts kostet, ist eine Annahme aus den Preisseiten beider Anbieter, die nur
+    Token abrechnen (04-API-FORM.md), nicht gemessen. Abgerufen wird das eine Modell und
+    nicht die ganze Liste: die Liste bei Gemini ist seitenweise, ein Modell auf einer
+    spaeteren Seite saehe sonst aus wie ein fehlendes. Der Schluessel steht im Kopf, wie
+    beim bezahlten Aufruf; bei Gemini also in x-goog-api-key und nie als Abfrageparameter.
+    """
+    if not host_allowed(model.check_url):
+        raise Refused(f"der Abruf von {model.name} ist nicht auf der Allowlist ({host_of(model.check_url)})")
+    request = urllib.request.Request(  # noqa: S310 - host_allowed prueft Schema, Port und Host davor
+        model.check_url,
+        headers={model.key_header: f"{model.key_prefix}{key}"},
+        method="GET",
+    )
+    try:
+        with opener.open(request, timeout=CHECK_TIMEOUT_S) as answer:
+            if not host_allowed(answer.geturl()):
+                raise Refused(f"der Abruf von {model.name} kam von {host_of(answer.geturl())}")
+            held = json.loads(answer.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        # Weder der Koerper der Fehlerantwort noch ihre Meldung gehen weiter: nur der Status.
+        status = int(error.code)
+        error.close()
+        if status == 404:
+            raise Refused(f"{model.name} fehlt fuer diesen Schluessel (HTTP 404); {model.key_var} pruefen") from None
+        raise Refused(f"der Schluessel in {model.key_var} wird abgewiesen (HTTP {status})") from None
+    except (urllib.error.URLError, OSError) as error:
+        raise Refused(f"{model.host} ist nicht erreichbar ({type(error).__name__})") from None
+    except ValueError:
+        raise Refused(f"der Abruf von {model.name} antwortete nicht mit JSON") from None
+    expected = f"models/{model.name}" if model.kind == "gemini" else model.name
+    named = (held.get("name") if model.kind == "gemini" else held.get("id")) if isinstance(held, dict) else None
+    if named != expected:
+        raise Refused(f"{model.name} fehlt in der Antwort des Anbieters; {model.key_var} pruefen")
+
+
+def check_keys(keys: Mapping[str, str], opener: Any) -> None:
+    """Beide Schluessel gueltig und beide Modelle erreichbar, oder Refused; nacheinander, je Anbieter einzeln."""
+    for model in MODELS:
+        check_access(model, keys[model.name], opener)
+        print(f"ANNOTATE-KEY-CHECK model={model.name} result=ok", flush=True)
+
+
+def failure_record(current: tuple[Model, str, int] | None, call: int, error: BaseException) -> dict[str, Any]:
+    """Was die Fehlerdatei traegt: wer, wann, welcher Typ, welcher Status. Kein Text, keine Meldung.
+
+    current ist der Aufruf, der lief (Modell, Dokument, Stueck); None, wenn der Lauf vor dem
+    ersten Aufruf scheiterte. Die Meldung der Ausnahme steht nie darin: sie koennte aus der
+    Antwort des Anbieters stammen.
+    """
+    status = int(error.code) if isinstance(error, urllib.error.HTTPError) else None
+    return {
+        "failed": True,
+        "model": current[0].name if current else None,
+        "call": call,
+        "doc_id": current[1] if current else None,
+        "chunk": current[2] if current else None,
+        "error": type(error).__name__,
+        "http_status": status,
+    }
+
+
 def selected(held: Mapping[str, Any], outdir: Path) -> list[dict[str, Any]]:
     """Die Holdout-Zeilen des Manifests; eine Datei ohne Zeile bricht den Lauf ab."""
     folder = outdir / DOCUMENTS
@@ -731,48 +819,66 @@ def run_once(
     started = time.monotonic()
     spans: list[Span] = []
     wrong: list[Contradiction] = []
-    answers: dict[str, bytes] = {}
     record: list[dict[str, Any]] = []
     calls = 0
-    for row in sorted(rows, key=lambda entry: str(entry["path"])):
-        doc_id = str(row["doc_id"])
-        prompt = prompt_for(str(row["language"]))
-        asked: list[dict[str, Any]] = []
-        for model in MODELS:
-            for number, (_, piece) in enumerate(pieces[doc_id], start=1):
-                payload = body_bytes(model, prompt, piece)
-                raw = ask_once(model, keys[model.name], payload, opener)
-                calls += 1
-                print(
-                    f"ANNOTATE-CALL model={model.name} doc={doc_id} chunk={number} "
-                    f"request_bytes={len(payload)} response_bytes={len(raw)}",
-                    flush=True,
-                )
-                answers[response_name(model, doc_id, number)] = raw
-                asked.append(
-                    {
-                        "model": model.name,
-                        "chunk": number,
-                        "body_sha256": hashlib.sha256(payload).hexdigest(),
-                        "response_file": response_name(model, doc_id, number),
-                    }
-                )
-                payload_held = answer_of(model, json.loads(raw.decode("utf-8")))
-                made, open_ends = spans_of(doc_id, model.name, texts[doc_id], payload_held["findings"])
-                spans += made
-                wrong += open_ends
-        record.append(
-            {
-                "doc_id": doc_id,
-                "path": str(row["path"]),
-                "sha256": str(row["sha256"]),
-                "language": str(row["language"]),
-                "chunks": len(pieces[doc_id]),
-                "requests": asked,
-            }
+    # Der Ordner steht vor dem ersten Aufruf, und jede Antwort liegt darin, sobald sie da ist
+    # (Plan 04-20, Fix A): bricht der Lauf bei Aufruf N ab, sind die bezahlten Antworten 1 bis
+    # N-1 vollstaendig, die gescheiterte N-te liegt dabei, wenn sie ankam, und eine Fehlerdatei
+    # sagt, woran. Ein Fehlschlag bleibt ein Fehlschlag: die Ausnahme geht weiter.
+    folder = start_run(runs)
+    current: tuple[Model, str, int] | None = None
+    try:
+        for row in sorted(rows, key=lambda entry: str(entry["path"])):
+            doc_id = str(row["doc_id"])
+            prompt = prompt_for(str(row["language"]))
+            asked: list[dict[str, Any]] = []
+            record.append(
+                {
+                    "doc_id": doc_id,
+                    "path": str(row["path"]),
+                    "sha256": str(row["sha256"]),
+                    "language": str(row["language"]),
+                    "chunks": len(pieces[doc_id]),
+                    "requests": asked,
+                }
+            )
+            for model in MODELS:
+                for number, (_, piece) in enumerate(pieces[doc_id], start=1):
+                    payload = body_bytes(model, prompt, piece)
+                    calls += 1
+                    current = (model, doc_id, number)
+                    raw = ask_once(model, keys[model.name], payload, opener)
+                    name = response_name(model, doc_id, number)
+                    (folder / name).write_bytes(raw)
+                    print(
+                        f"ANNOTATE-CALL model={model.name} doc={doc_id} chunk={number} "
+                        f"request_bytes={len(payload)} response_bytes={len(raw)}",
+                        flush=True,
+                    )
+                    asked.append(
+                        {
+                            "model": model.name,
+                            "chunk": number,
+                            "body_sha256": hashlib.sha256(payload).hexdigest(),
+                            "response_file": name,
+                        }
+                    )
+                    payload_held = answer_of(model, json.loads(raw.decode("utf-8")))
+                    made, open_ends = spans_of(doc_id, model.name, texts[doc_id], payload_held["findings"])
+                    spans += made
+                    wrong += open_ends
+    except Exception as error:
+        # Breit gefangen, damit jeder Abbruch den Ordner schliesst; weitergereicht wird er unveraendert.
+        failure = failure_record(current, calls, error)
+        finish_run(folder, record, failure)
+        print(
+            f"ANNOTATE-FAILED model={failure['model']} call={calls} error={failure['error']} "
+            f"http_status={failure['http_status']}",
+            flush=True,
         )
+        raise
 
-    write_run(runs, record, answers)
+    finish_run(folder, record)
     print(
         f"ANNOTATE-TOTAL documents={len(rows)} calls={calls} spans={len(spans)} "
         f"contradictions={len(wrong)} ms={int((time.monotonic() - started) * 1000)}",
@@ -812,14 +918,19 @@ def request_record(documents: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     }
 
 
-def write_run(runs: Path, documents: Sequence[Mapping[str, Any]], answers: Mapping[str, bytes]) -> Path:
-    """Den Laufordner vollstaendig schreiben: erst alles, dann SHA256SUMS darueber."""
+def start_run(runs: Path) -> Path:
+    """Den Laufordner anlegen, mit dem Prompt darin; die Antworten kommen einzeln dazu."""
     folder = runs / time.strftime("%Y-%m-%d", time.gmtime())
     folder.mkdir(parents=True, exist_ok=True)
-    write_text(folder / REQUEST, json.dumps(request_record(documents), ensure_ascii=False, indent=1) + "\n")
     write_text(folder / PROMPT_NAME, prompt_template())
-    for name, raw in answers.items():
-        (folder / name).write_bytes(raw)
+    return folder
+
+
+def finish_run(folder: Path, documents: Sequence[Mapping[str, Any]], failure: Mapping[str, Any] | None = None) -> Path:
+    """Den Laufordner schliessen: request.json, bei einem Fehlschlag die Fehlerdatei, dann SHA256SUMS darueber."""
+    write_text(folder / REQUEST, json.dumps(request_record(documents), ensure_ascii=False, indent=1) + "\n")
+    if failure is not None:
+        write_text(folder / FAILURE, json.dumps(dict(failure), ensure_ascii=False, indent=1) + "\n")
     write_text(folder / SUMS, sums_text(folder))
     return folder
 
@@ -882,7 +993,7 @@ def main(
     except Refused as refusal:
         sys.stderr.write(f"abgewiesen ({refusal})\n")
         return 2
-    except (OSError, ValueError, KeyError) as error:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         sys.stderr.write(f"der Lauf brach ab ({type(error).__name__})\n")
         return 2
     return 0

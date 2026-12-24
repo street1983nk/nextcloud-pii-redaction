@@ -1448,7 +1448,10 @@ class EnvWatchingOpener(FakeOpener):
         self.key_seen: list[bool] = []
 
     def open(self, req: urllib.request.Request, timeout: float) -> Answer:
-        self.key_seen.append(self.key_var in os.environ)
+        # Nur die bezahlten Aufrufe: der Gueltigkeitsabruf (Fix B) laeuft vor dem Oeffnen,
+        # da liegt der Schluessel des Tresors noch ungelesen in der Umgebung.
+        if req.get_method() != "GET":
+            self.key_seen.append(self.key_var in os.environ)
         return super().open(req, timeout)
 
 

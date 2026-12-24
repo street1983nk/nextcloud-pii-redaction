@@ -13,9 +13,12 @@ Owner-Freigabe gerechnet (04-20-TASK1-VORLAGE.md, 5,82 $ je Durchlauf).
 Die Reihenfolge ist der Vertrag, und jeder Schritt bricht ab, bevor der naechste
 beginnt:
 
-    1. Arbeits- und Ausgabeordner liegen ausserhalb dieses Baums, und beide
-       Schluessel der Modelle sind gesetzt. Sonst wird der Tresor gar nicht erst
-       geoeffnet: eine Oeffnung ohne moeglichen Lauf waere eine Spur ohne Zweck.
+    1. Arbeits- und Ausgabeordner liegen ausserhalb dieses Baums, beide
+       Schluessel der Modelle sind gesetzt, und der Gueltigkeitsabruf je Anbieter
+       (GET auf das konfigurierte Modell, Fix B vom 24.12.2026) nimmt beide an.
+       Sonst wird der Tresor gar nicht erst geoeffnet: eine Oeffnung ohne
+       moeglichen Lauf waere eine Spur ohne Zweck, und es entsteht keine
+       Registerzeile.
     2. Das Archiv wird gegen die Festlegung in ci/eval/holdout.sha256 gewogen
        (annotate.yml wiegt es vorher schon mit sha256sum), dann oeffnet der
        Tresor es und haengt genau eine Zeile an das Oeffnungsregister. Deren
@@ -28,14 +31,17 @@ beginnt:
        ohne Dokument oder ein Eintrag ausserhalb von documents/ beendet den Lauf
        vor dem ersten Aufruf. Das Tor je Datei (public, personal_data, sha256)
        faehrt danach ask_models.py selbst, unveraendert.
-    5. ask_models.main() mit dem Leser. Bricht ein Modell ab oder schneidet es
-       still ab (finish_reason, truncated, kaputtes JSON), endet der Lauf mit
-       Exit 2 und ohne Lauf-Artefakt; das ist ein Fehlschlag, nie ein kurzes
-       Ergebnis.
-    6. Der Laufordner wird gegen sein eigenes SHA256SUMS geprueft, zu einem
-       festen tar gepackt und mit demselben Tresor versiegelt. Hinaus gehen nur
-       run.sealed, sein sha256 (run.sha256), eine Abschrift von SHA256SUMS
-       (Hashes und Dateinamen, kein Inhalt) und die Registerzeile.
+    5. ask_models.main() mit dem Leser. Jede Antwort liegt im Laufordner, sobald
+       sie da ist. Bricht ein Modell ab oder schneidet es still ab (HTTP-Fehler,
+       Zeitgrenze, finish_reason, truncated, kaputtes JSON), schliesst
+       ask_models.py den Teilordner mit failure.json und SHA256SUMS, und der Lauf
+       endet mit Exit 2: ein Fehlschlag, nie ein kurzes Ergebnis (Fix A).
+    6. Der Laufordner, ganz oder als Teilordner, wird gegen sein eigenes
+       SHA256SUMS geprueft, zu einem festen tar gepackt und mit demselben Tresor
+       versiegelt. Hinaus gehen nur run.sealed, sein sha256 (run.sha256), eine
+       Abschrift von SHA256SUMS (Hashes und Dateinamen, kein Inhalt), bei einem
+       Fehlschlag failure.json (Modell, Aufruf, Fehlertyp, HTTP-Status) und die
+       Registerzeile.
 
 **Warum der Lauf versiegelt hinausgeht.** Das Repository ist oeffentlich, und
 ein Artefakt eines oeffentlichen Repositories kann jeder angemeldete Mensch
@@ -225,15 +231,19 @@ def arguments(argv: Sequence[str]) -> argparse.Namespace:
     return parser.parse_args(list(argv))
 
 
-def preflight(options: argparse.Namespace) -> dict[str, str]:
-    """Alles, was ohne Oeffnung geprueft werden kann; gibt die Umgebung fuer ask_models.py zurueck."""
+def preflight(options: argparse.Namespace, opener: Any) -> dict[str, str]:
+    """Alles, was ohne Oeffnung geprueft werden kann; gibt die Umgebung fuer ask_models.py zurueck.
+
+    Dazu gehoert seit Fix B der Gueltigkeitsabruf je Anbieter: ein abgewiesener Schluessel
+    oder ein fehlendes Modell haelt den Tresor zu, und es entsteht keine Registerzeile.
+    """
     for name, folder in (("--workdir", options.workdir), ("--out", options.out)):
         if inside_tree(folder):
             raise RunRefused(f"{name} liegt in diesem Baum; Klartext und Antworten gehoeren nie hinein")
-    env = {model.key_var: os.environ.get(model.key_var, "") for model in ask().MODELS}
-    ask().keys_of(env)
     if options.workdir.joinpath(TESTSET).exists() or options.workdir.joinpath(RUNS).exists():
         raise RunRefused("der Arbeitsordner traegt schon einen Lauf; jeder Lauf beginnt leer")
+    env = {model.key_var: os.environ.get(model.key_var, "") for model in ask().MODELS}
+    ask().check_keys(ask().keys_of(env), opener)
     return env
 
 
@@ -260,29 +270,43 @@ def open_once(options: argparse.Namespace) -> tuple[bytes, bytes]:
     return (plain, key)
 
 
+def write_sealed(folder: Path, key: bytes, out: Path) -> None:
+    """Den Laufordner versiegelt in den Ausgabeordner, mit sha256, SHA256SUMS und der Fehlerdatei."""
+    sealed, sums = seal_run(folder, key)
+    out.joinpath(SEALED_RUN).write_bytes(sealed)
+    out.joinpath(RUN_DIGEST).write_text(f"{vault().digest(sealed)}\n", encoding="utf-8", newline="\n")
+    out.joinpath(ask().SUMS).write_bytes(sums)
+    failure = folder.joinpath(ask().FAILURE)
+    if failure.is_file():
+        # Modell, Aufruf, Fehlertyp, HTTP-Status: nichts davon ist Material, also liegt es auch offen da.
+        out.joinpath(ask().FAILURE).write_bytes(failure.read_bytes())
+    say(
+        f"ANNOTATE-SEALED files={len(sums.splitlines())} bytes={len(sealed)} complete={not failure.is_file()} "
+        f"sha256={vault().digest(sealed)} sums_sha256={hashlib.sha256(sums).hexdigest()}"
+    )
+
+
 def run(options: argparse.Namespace, opener: Any) -> int:
-    env = preflight(options)
+    used = opener if opener is not None else ask().default_opener()
+    env = preflight(options, used)
     plain, key = open_once(options)
     testset = options.workdir.joinpath(TESTSET)
     runs = options.workdir.joinpath(RUNS)
     try:
         testset.mkdir(parents=True)
         say(f"ANNOTATE-PLACED documents={place(plain, testset)}")
-        code = int(ask().main([str(testset), str(runs)], opener=opener, reader=read_document, env=env))
+        code = int(ask().main([str(testset), str(runs)], opener=used, reader=read_document, env=env))
     finally:
         shutil.rmtree(testset, ignore_errors=True)
     if code != 0:
         say(f"ANNOTATE-RUN-FAILED exit={code}")
+        # Fix A: was bezahlt ist, geht versiegelt hinaus, auch wenn der Lauf scheiterte. Bricht
+        # er vor dem ersten Aufruf ab (Tor, Leser), gibt es keinen Ordner und nichts zu siegeln.
+        if runs.is_dir() and any(runs.iterdir()):
+            write_sealed(the_run(runs), key, options.out)
         return code
-    sealed, sums = seal_run(the_run(runs), key)
-    options.out.joinpath(SEALED_RUN).write_bytes(sealed)
-    options.out.joinpath(RUN_DIGEST).write_text(f"{vault().digest(sealed)}\n", encoding="utf-8", newline="\n")
-    options.out.joinpath(ask().SUMS).write_bytes(sums)
+    write_sealed(the_run(runs), key, options.out)
     shutil.rmtree(runs, ignore_errors=True)
-    say(
-        f"ANNOTATE-SEALED files={len(sums.splitlines())} bytes={len(sealed)} "
-        f"sha256={vault().digest(sealed)} sums_sha256={hashlib.sha256(sums).hexdigest()}"
-    )
     return 0
 
 

@@ -20,8 +20,11 @@ name: Foreign model run over the sealed holdout
 # den Holdout zeigen. Der Job hat nur contents: read und kann nichts zurueckschreiben;
 # Registerzeile und ci/annotate/runs.sha256 kommen danach als sichtbarer Commit.
 #
-# Bricht ein Modell ab oder schneidet es still ab (finish_reason, truncated), endet der
-# Messschritt mit Exit 2: der Lauf ist fehlgeschlagen, nie ein kurzes Ergebnis. Kein
+# Vor dem Oeffnen prueft der Laeufer beide Schluessel mit einem Abruf des konfigurierten
+# Modells je Anbieter; ein abgewiesener Schluessel haelt den Tresor zu (Fix B). Bricht
+# ein Modell ab oder schneidet es still ab (HTTP-Fehler, Zeitgrenze, finish_reason,
+# truncated), geht der Teilordner mit failure.json trotzdem versiegelt hinaus, und der
+# Messschritt endet mit Exit 2: der Lauf ist fehlgeschlagen, nie ein kurzes Ergebnis (Fix A). Kein
 # Schluessel steht in Protokoll, Artefakt oder Commit (tests/test_workflows.py und
 # tests/test_ci_annotate.py pruefen beides).
 on:
@@ -103,7 +106,8 @@ jobs:
             --reason "${ANNOTATE_REASON}"
 
       # Auch ein roter Lauf hat geoeffnet: die Registerzeile muss hinaus, damit die Spur
-      # nicht am Ausgang haengen bleibt. Das Siegel entsteht nur bei Gruen, darum warn.
+      # nicht am Ausgang haengen bleibt, und ein Teilordner geht versiegelt mit. Vor dem
+      # ersten Aufruf gibt es noch kein Siegel, darum warn.
       - name: Upload the sealed run, its sums and the register line
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
