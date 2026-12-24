@@ -38,6 +38,11 @@ auffaellig ist das nur an den Gold-Spannen, die keiner von beiden genannt hat.
 DIFFICULT_CATEGORIES fuehrt die Kategorien, die der Spike als schwierig GEMESSEN hat,
 mit genau dieser Zahl, und eine Rate darueber traegt einen Warnhinweis.
 
+**Das Gold muss in den Koordinaten des Lesertexts stehen** (Owner 24.12.2026). Die
+Offsets des Konstruktionsgolds gehoeren zum Text des Erzeugers, nicht zum gelesenen
+Text; gold_in_text() verortet jeden Wert mit dem toleranten Abgleich aus
+ci/eval/match.py neu, bevor merge() ihn mit den Nennungen vergleicht.
+
 **Zwei Ausgaben, und nur eine davon darf in ein Lauf-Log.** log_lines() und
 log_report() tragen Zahlen, Zellenzaehlungen und Kategorienamen, sonst nichts: kein
 Spannentext, kein linker Kontext, keine Dokumentkennung (T-04-21, dieselbe Regel wie
@@ -48,7 +53,7 @@ Standardbibliothek, kein Produktimport, keine Dokumentbibliothek, keine Datei, k
 Netz: reine Rechnung ueber das, was ask_models.py liefert.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -183,6 +188,37 @@ def warnings_of(agreement: Mapping[str, Agreement]) -> tuple[str, ...]:
             "beiden Modelle genannt hat."
         )
     return tuple(made)
+
+
+def gold_in_text(
+    texts: Mapping[str, str],
+    gold: Sequence[Mapping[str, Any]],
+    find: Callable[[str, str], Sequence[Any]],
+) -> tuple[list[dict[str, Any]], list[tuple[str, str]]]:
+    """Das Gold in die Koordinaten des Lesertexts, bevor merge() Ueberlappungen vergleicht.
+
+    Die Offsets im Gold stehen im Text des Erzeugers, die Nennungen der Modelle im Text des
+    Lesers (Befund vom 24.12.2026: docx 0 von 18, PDF 1 von 18 Offsets stimmen). merge()
+    vergleicht Stellen, also muss das Gold vorher in den Lesertext. find ist der tolerante
+    Abgleich der Messreihe, ci/eval/match.py find_spans, hereingereicht, damit dieses Modul
+    bei der Standardbibliothek bleibt. Jedes Vorkommen eines Werts zaehlt als Gold-Stelle;
+    ein Wert, den der Lesertext gar nicht traegt, wird gezaehlt (Dokument, Kategorie) und
+    nie an eine erfundene Stelle gelegt.
+    """
+    placed: dict[tuple[str, int, int, str], dict[str, Any]] = {}
+    unlocatable: list[tuple[str, str]] = []
+    for entry in gold:
+        doc_id, category, value = str(entry["doc_id"]), str(entry["category"]), str(entry["text"])
+        matches = find(texts.get(doc_id, ""), value) if doc_id in texts else ()
+        if not matches:
+            unlocatable.append((doc_id, category))
+            continue
+        for match in matches:
+            key = (doc_id, int(match.start), int(match.end), category)
+            placed.setdefault(
+                key, {"doc_id": doc_id, "start": key[1], "end": key[2], "text": value, "category": category}
+            )
+    return ([placed[key] for key in sorted(placed)], sorted(unlocatable))
 
 
 def merge(

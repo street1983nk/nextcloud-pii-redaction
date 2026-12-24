@@ -2705,16 +2705,28 @@ def test_the_probe_reads_each_key_from_its_file_and_sends_it_in_the_header_only(
     assert len(whoami) == 1
 
 
-def test_the_probe_refuses_a_key_file_inside_the_tree(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+@pytest.mark.parametrize("existing", [False, True])
+def test_the_probe_refuses_a_key_file_inside_the_tree(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], existing: bool
+) -> None:
+    """Auch eine Datei, die es im Baum gibt, wird nie als Schluessel gelesen (Mutationsprobe P2)."""
     prepared = prepare_probe(monkeypatch, tmp_path)
-    inside = probe().REPO_ROOT / "ci" / "out" / f"probe-never-written-{os.urandom(4).hex()}.key"
-    monkeypatch.setenv(f"{ask().MISTRAL.key_var}_FILE", str(inside))
+    if existing:
+        inside = probe().REPO_ROOT / "ci" / "eval" / "holdout.sha256"
+        assert inside.is_file()
+    else:
+        inside = probe().REPO_ROOT / "ci" / "out" / f"probe-never-written-{os.urandom(4).hex()}.key"
+    variable = f"{ask().MISTRAL.key_var}_FILE"
+    monkeypatch.setenv(variable, str(inside))
     opener = FakeOpener()
 
     assert start_probe(prepared, opener) == 2
+    said = capsys.readouterr()
+    assert variable in said.err
+    assert "Baum" in said.err
     assert opener.checked == []
     assert opener.sent == 0
-    assert not inside.exists()
+    assert existing or not inside.exists()
 
 
 @pytest.mark.parametrize("kind", ["gemini", "openai", "chat"])
@@ -2872,3 +2884,40 @@ def test_the_probe_imports_only_the_standard_library_and_names_no_key_variable()
     assert sorted({name for name in imported if name not in sys.stdlib_module_names}) == []
     for model in known_models():
         assert model.key_var not in source
+
+
+def test_the_probe_relocates_gold_exactly_so_a_short_value_is_not_found_everywhere() -> None:
+    """Gemessen am 24.12.2026 an den drei Probedokumenten: mit der Toleranz der Leckmessung
+    (eine Abweichung bis zwoelf Zeichen) lagen 3 Hausnummern an 58 Stellen und 21 Personen an
+    122. Die Probe verortet das Gold deshalb mit find_spans ohne Abweichung (Joker bleiben)."""
+    texts = {"d": "Haus 3, Weg 7, Tor 9, Nr. 4"}
+    gold = [{"type": "gold", "doc_id": "d", "start": 0, "end": 1, "text": "3", "category": "HOUSE_NUMBER"}]
+
+    held = probe().quality([], texts, gold)
+
+    assert probe().RELOCATE_DEVIATIONS == 0
+    assert held["HOUSE_NUMBER"] == {"gold": 1, "hit": 0, "missed": 1, "extra": 0, "unlocatable": 0}
+
+
+@pytest.mark.parametrize("encoding", ["utf-8-sig", "utf-16"])
+def test_a_key_file_written_by_notepad_or_powershell_is_read_without_its_byte_order_mark(
+    tmp_path: Path, encoding: str
+) -> None:
+    """Windows PowerShell 5.1 schreibt mit Set-Content UTF-16, der Editor oft UTF-8 mit BOM."""
+    target = tmp_path / "written.key"
+    target.write_text("not-a-real-key-bom\r\n", encoding=encoding)
+
+    assert probe().key_from_file("SOME_KEY_FILE", {"SOME_KEY_FILE": str(target)}) == "not-a-real-key-bom"
+
+
+def test_an_undecodable_key_file_is_refused_without_showing_a_byte(tmp_path: Path) -> None:
+    target = tmp_path / "undecodable.key"
+    target.write_bytes(b"\xc3\x28secret-part")
+
+    with pytest.raises(probe().ProbeRefused) as caught:
+        probe().key_from_file("SOME_KEY_FILE", {"SOME_KEY_FILE": str(target)})
+
+    assert "SOME_KEY_FILE" in str(caught.value)
+    assert "UTF" in str(caught.value)
+    assert "secret-part" not in str(caught.value)
+    assert "\\x" not in str(caught.value)

@@ -218,6 +218,8 @@ class Model:
     check_url: str
     #: Die Denkstufe, wenn der Koerper eine setzt; None heisst die Vorgabe des Anbieters.
     thinking_level: str | None = None
+    #: Der Modellname im Koerper, wenn er nicht in einen Dateinamen passt (Hugging Face).
+    api_name: str = ""
 
 
 #: Die beiden Modelle, festgeschrieben (Owner 07.11.2026). Die Preise stehen in der
@@ -255,6 +257,29 @@ MODELS: Final = (
     ),
 )
 ALLOWED_HOSTS: Final = frozenset(model.host for model in MODELS)
+
+#: Mistral Large 4 ueber den Hugging-Face-Router, nur fuer die lokale Probe und nicht in
+#: MODELS: ob es ein Modell des Holdout-Laufs wird, entscheidet der Owner nach der Probe, und
+#: die Nutzungsbedingungen prueft die Hauptsitzung vorher. Gelesen am 24.12.2026: routing.md
+#: "...:novita | Only Novita, or an error if it doesn't serve the model" und "A pinned provider
+#: (`:novita`) is never replaced"; providers.md "### Mistral `:mistral`". Preis aus der
+#: Router-Liste /v1/models vom 24.12.2026 (Anbieter mistral: input 0.7, output 2.1 je 1M),
+#: hier als Konstante und nie aus dem Netz gelesen. Der Gueltigkeitsabruf ist whoami-v2 der
+#: Hugging-Face-API; er kennt kein Modell, prueft also nur den Schluessel.
+MISTRAL: Final = Model(
+    name="mistral-large-4-1t-a52b",
+    kind="chat",
+    host="router.huggingface.co",
+    url="https://router.huggingface.co/v1/chat/completions",
+    key_var="PII_ANNOTATE_HF_KEY",
+    key_header="Authorization",
+    key_prefix="Bearer ",
+    price_in=0.7,
+    price_out=2.1,
+    success="stop",
+    check_url="https://huggingface.co/api/whoami-v2",
+    api_name="mistralai/Mistral-Large-4-1T-A52B:mistral",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -383,8 +408,13 @@ def host_of(url: str) -> str:
         return "?"
 
 
-def host_allowed(url: str) -> bool:
-    """https, Port 443, kein Benutzerteil, und genau einer der beiden API-Hosts."""
+def hosts_of(model: Model) -> frozenset[str]:
+    """Die Hosts, die ein Modell erreichen darf: sein Aufruf und sein Gueltigkeitsabruf."""
+    return frozenset({model.host, host_of(model.check_url)})
+
+
+def host_allowed(url: str, hosts: frozenset[str] = ALLOWED_HOSTS) -> bool:
+    """https, Port 443, kein Benutzerteil, und genau einer der erlaubten Hosts (sonst die zwei API-Hosts)."""
     parts = urllib.parse.urlsplit(url)
     if parts.scheme != "https" or parts.username is not None or parts.password is not None:
         return False
@@ -394,20 +424,24 @@ def host_allowed(url: str) -> bool:
         return False
     if port not in {None, 443}:
         return False
-    return (parts.hostname or "").lower() in ALLOWED_HOSTS
+    return (parts.hostname or "").lower() in hosts
 
 
 class AllowlistRedirects(urllib.request.HTTPRedirectHandler):
     """Folgt einer Weiterleitung nur zu einem Ziel, das host_allowed annimmt."""
 
+    def __init__(self, hosts: frozenset[str] = ALLOWED_HOSTS) -> None:
+        super().__init__()
+        self.hosts = hosts
+
     def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> Any:
-        if not host_allowed(newurl):
+        if not host_allowed(newurl, self.hosts):
             raise Refused(f"Weiterleitung auf den Host {host_of(newurl)}")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def default_opener() -> Any:
-    return urllib.request.build_opener(AllowlistRedirects())
+def default_opener(hosts: frozenset[str] = ALLOWED_HOSTS) -> Any:
+    return urllib.request.build_opener(AllowlistRedirects(hosts))
 
 
 # -- Stueckelung -----------------------------------------------------------------------
@@ -467,6 +501,18 @@ def body(model: Model, prompt: str, chunk: str) -> dict[str, Any]:
             "generationConfig": config,
             "store": False,
         }
+    if model.kind == "chat":
+        # chat-completion.md: response_format "Possible values: json_schema"; die Router-Liste
+        # nennt fuer Mistral Large 4 supports_structured_output true und max_tokens.
+        return {
+            "max_tokens": MAX_OUTPUT_TOKENS,
+            "messages": [{"content": asked, "role": "user"}],
+            "model": model.api_name or model.name,
+            "response_format": {
+                "json_schema": {"name": "pii_holdout_annotation_v1", "schema": schema(), "strict": True},
+                "type": "json_schema",
+            },
+        }
     return {
         "input": [{"content": [{"text": asked, "type": "input_text"}], "role": "user"}],
         "max_output_tokens": MAX_OUTPUT_TOKENS,
@@ -507,6 +553,15 @@ def answer_of(model: Model, raw: Mapping[str, Any]) -> dict[str, Any]:
             raise RunFailed(f"{model.name} antwortete ohne candidates")
         finish = str(candidates[0].get("finishReason", ""))
         pieces = [str(part.get("text", "")) for part in candidates[0].get("content", {}).get("parts") or []]
+    elif model.kind == "chat":
+        choices = list(raw.get("choices") or [])
+        if not choices:
+            raise RunFailed(f"{model.name} antwortete ohne choices")
+        finish = str(choices[0].get("finish_reason", ""))
+        content = (choices[0].get("message") or {}).get("content")
+        if not isinstance(content, str):
+            raise RunFailed(f"{model.name} antwortete ohne Textinhalt")
+        pieces = [content]
     else:
         finish = str(raw.get("status", ""))
         if raw.get("incomplete_details"):
@@ -558,8 +613,14 @@ def usage_of(model: Model, raw: Mapping[str, Any]) -> tuple[int, int, int] | Non
     held = raw.get("usage")
     if not isinstance(held, Mapping):
         return None
-    details = held.get("output_tokens_details")
-    given, out = _count(held.get("input_tokens")), _count(held.get("output_tokens"))
+    if model.kind == "chat":
+        # OpenAI-kompatibel: prompt_tokens, completion_tokens samt Denk-Token, wenn gemeldet
+        # completion_tokens_details.reasoning_tokens (darin schon enthalten).
+        details = held.get("completion_tokens_details")
+        given, out = _count(held.get("prompt_tokens")), _count(held.get("completion_tokens"))
+    else:
+        details = held.get("output_tokens_details")
+        given, out = _count(held.get("input_tokens")), _count(held.get("output_tokens"))
     thoughts = _count(details.get("reasoning_tokens", 0)) if isinstance(details, Mapping) else 0
     if given is None or out is None or thoughts is None:
         return None
@@ -596,6 +657,10 @@ def finish_of(model: Model, raw: Mapping[str, Any]) -> str:
         candidates = raw.get("candidates")
         first = candidates[0] if isinstance(candidates, list) and candidates else {}
         found = first.get("finishReason", "") if isinstance(first, Mapping) else ""
+    elif model.kind == "chat":
+        choices = raw.get("choices")
+        first = choices[0] if isinstance(choices, list) and choices else {}
+        found = first.get("finish_reason", "") if isinstance(first, Mapping) else ""
     else:
         found = raw.get("status", "")
     return found if isinstance(found, str) and _FINISH_WORD.match(found) else "?"
@@ -809,7 +874,7 @@ def inside_repository(folder: Path) -> bool:
 
 def ask_once(model: Model, key: str, payload: bytes, opener: Any) -> bytes:
     """Ein Aufruf. Der Schluessel steht im Kopf und nirgends sonst."""
-    if not host_allowed(model.url):
+    if not host_allowed(model.url, hosts_of(model)):
         raise Refused(f"das Ziel von {model.name} ist nicht auf der Allowlist ({host_of(model.url)})")
     request = urllib.request.Request(  # noqa: S310 - host_allowed prueft Schema, Port und Host davor
         model.url,
@@ -818,7 +883,7 @@ def ask_once(model: Model, key: str, payload: bytes, opener: Any) -> bytes:
         method="POST",
     )
     with opener.open(request, timeout=TIMEOUT_S) as answer:
-        if not host_allowed(answer.geturl()):
+        if not host_allowed(answer.geturl(), hosts_of(model)):
             raise Refused(f"die Antwort kam von {host_of(answer.geturl())}")
         return answer.read()
 
@@ -833,7 +898,7 @@ def check_access(model: Model, key: str, opener: Any) -> None:
     spaeteren Seite saehe sonst aus wie ein fehlendes. Der Schluessel steht im Kopf, wie
     beim bezahlten Aufruf; bei Gemini also in x-goog-api-key und nie als Abfrageparameter.
     """
-    if not host_allowed(model.check_url):
+    if not host_allowed(model.check_url, hosts_of(model)):
         raise Refused(f"der Abruf von {model.name} ist nicht auf der Allowlist ({host_of(model.check_url)})")
     request = urllib.request.Request(  # noqa: S310 - host_allowed prueft Schema, Port und Host davor
         model.check_url,
@@ -842,7 +907,7 @@ def check_access(model: Model, key: str, opener: Any) -> None:
     )
     try:
         with opener.open(request, timeout=CHECK_TIMEOUT_S) as answer:
-            if not host_allowed(answer.geturl()):
+            if not host_allowed(answer.geturl(), hosts_of(model)):
                 raise Refused(f"der Abruf von {model.name} kam von {host_of(answer.geturl())}")
             held = json.loads(answer.read().decode("utf-8"))
     except urllib.error.HTTPError as error:
@@ -856,6 +921,11 @@ def check_access(model: Model, key: str, opener: Any) -> None:
         raise Refused(f"{model.host} ist nicht erreichbar ({type(error).__name__})") from None
     except ValueError:
         raise Refused(f"der Abruf von {model.name} antwortete nicht mit JSON") from None
+    if model.kind == "chat":
+        # whoami-v2 nennt den Konto-Namen; er wird geprueft, nie ausgegeben.
+        if not isinstance(held, dict) or not isinstance(held.get("name"), str) or not held["name"]:
+            raise Refused(f"der Schluessel in {model.key_var} ergibt kein Konto")
+        return
     expected = f"models/{model.name}" if model.kind == "gemini" else model.name
     named = (held.get("name") if model.kind == "gemini" else held.get("id")) if isinstance(held, dict) else None
     if named != expected:
@@ -1097,6 +1167,7 @@ def run_rows(
     runs: Path,
     cap: float,
     models: Sequence[Model] = MODELS,
+    progress: Progress | None = None,
 ) -> tuple[Path, list[Span], list[Contradiction], Progress]:
     """Ein Laufordner ueber rows: angelegt vor dem ersten Aufruf, geschlossen auch beim Abbruch.
 
@@ -1105,7 +1176,7 @@ def run_rows(
     sagt, woran. Ein Fehlschlag bleibt ein Fehlschlag: die Ausnahme geht weiter.
     """
     folder = start_run(runs)
-    progress = Progress(cap=cap)
+    progress = Progress(cap=cap) if progress is None else progress
     record: list[dict[str, Any]] = []
     try:
         spans, wrong = ask_rows(rows, texts, pieces, keys, opener, folder, progress, record, models)

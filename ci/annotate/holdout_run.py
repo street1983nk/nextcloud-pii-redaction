@@ -6,9 +6,14 @@ usage: python -I ci/annotate/holdout_run.py --archive PATH --workdir PATH --out 
 annotate.yml faehrt dieses Modul im einen Messschritt der Umgebung release-gate.
 Es tut nichts, was ask_models.py nicht ohnehin taete, sondern reicht ihm die zwei
 Dinge herein, die das Skript fuer sich allein nicht hat: den geoeffneten Holdout
-und einen Leser fuer PDF (ci/pdf_text.py, text_of). Als Skript gestartet weist
-ask_models.py jedes PDF ab, und genau mit diesem Leser ist die Kostenanzeige der
-Owner-Freigabe gerechnet (04-20-TASK1-VORLAGE.md, 5,82 $ je Durchlauf).
+und einen Leser fuer PDF. Als Skript gestartet weist ask_models.py jedes PDF ab.
+
+**Der Leser ist der des Erzeugers** (build_testset.extracted_text, pdfminer fuer PDF),
+Owner-Entscheid vom 24.12.2026. Der fruehere Leser der Phase 1 loeste die
+ToUnicode-Tabellen der LibreOffice- und Tesseract-PDF nicht auf und las Glyphensalat:
+in Lauf 1 gingen so alle 60 PDF des Holdouts unlesbar hinaus. Mit dem Leser des
+Erzeugers lief auch die Positivkontrolle des Golds, und das Lesbarkeitstor unten haelt
+jeden Lauf an, dessen Text nicht lesbar ist.
 
 Die Reihenfolge ist der Vertrag, und jeder Schritt bricht ab, bevor der naechste
 beginnt:
@@ -31,6 +36,11 @@ beginnt:
        ohne Dokument oder ein Eintrag ausserhalb von documents/ beendet den Lauf
        vor dem ersten Aufruf. Das Tor je Datei (public, personal_data, sha256)
        faehrt danach ask_models.py selbst, unveraendert.
+    4b. Das Lesbarkeitstor ueber ALLE Dokumente, vor dem ersten Aufruf: Anteil
+       Buchstaben, Anteil Steuerzeichen und Anteil Gold-Werte, die der tolerante
+       Abgleich aus ci/eval/match.py im Lesertext findet. Das Gold liest es nur im
+       Speicher aus dem geoeffneten Archiv. Faellt ein Dokument durch, endet der Lauf
+       mit Exit 2, und das Log traegt nur Kennung und Zahlen.
     5. ask_models.main() mit dem Leser. Jede Antwort liegt im Laufordner, sobald
        sie da ist. Bricht ein Modell ab oder schneidet es still ab (HTTP-Fehler,
        Zeitgrenze, finish_reason, truncated, kaputtes JSON), schliesst
@@ -69,7 +79,8 @@ import os
 import shutil
 import sys
 import tarfile
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from types import ModuleType
 from typing import Any, Final
@@ -113,8 +124,15 @@ def ask() -> ModuleType:
 
 
 @functools.cache
-def pdf() -> ModuleType:
-    return _module("ci_pdf_text", REPO_ROOT.joinpath("ci", "pdf_text.py"))
+def builder() -> ModuleType:
+    """Der Erzeuger des Testsatzes, nur fuer seinen Leser (extracted_text)."""
+    return _module("ci_corpus_build_testset", REPO_ROOT.joinpath("ci", "corpus", "build_testset.py"))
+
+
+@functools.cache
+def matcher() -> ModuleType:
+    """Der tolerante Abgleich der Messreihe (Plan 04-03), fuer das Lesbarkeitstor und den Gold-Abgleich."""
+    return _module("ci_eval_match", REPO_ROOT.joinpath("ci", "eval", "match.py"))
 
 
 @functools.cache
@@ -128,10 +146,88 @@ def say(line: str) -> None:
 
 
 def read_document(path: Path) -> str:
-    """Der Leser des Laufs: PDF mit ci/pdf_text.py, docx und odt mit dem Leser von ask_models.py."""
-    if path.suffix == ".pdf":
-        return str(pdf().text_of(path.read_bytes()))
-    return str(ask().document_text(path))
+    """Der Leser des Laufs: der des Erzeugers, fuer PDF also pdfminer, fuer docx und odt zipfile."""
+    if path.suffix not in (".pdf", ".docx", ".odt"):
+        raise RunRefused(f"fuer {path.suffix} gibt es keinen Leser")
+    return str(builder().extracted_text(path, "pdf_text" if path.suffix == ".pdf" else path.suffix[1:]))
+
+
+# -- das Lesbarkeitstor (Owner 24.12.2026) -------------------------------------------------------
+#
+# Hergeleitet aus der Messung ueber alle 280 Dokumente des Entwicklungsteils am 24.12.2026,
+# mit dem Leser des Erzeugers gegen den frueheren PDF-Leser der Phase 1 (nur Zaehlungen):
+#
+#                  Buchstaben           Steuerzeichen        Gold gefunden
+#   Erzeuger docx  0,421 bis 0,499      0                    alle 70 voll
+#   Erzeuger odt   0,742 bis 0,762      0                    alle 70 voll
+#   Erzeuger pdf   0,667 bis 0,757      0,0005 bis 0,0017    alle 140 voll
+#   alt pdf_text   0,038 bis 0,061      0,628 bis 0,781      0,944 bis 1,0 (Joker!)
+#   alt pdf_scan   0,323 bis 0,363      0,460 bis 0,470      0,167 bis 0,444
+#
+# Die Steuerzeichen trennen am schaerfsten: die Schwelle 0,01 liegt beim Sechsfachen des
+# hoechsten lesbaren Werts und beim 46. Teil des niedrigsten unlesbaren. Die Buchstaben-
+# schwelle 0,39 liegt mittig zwischen 0,363 (unlesbar) und 0,421 (lesbar, docx). Gold: alle
+# Werte, wie die Positivkontrolle von match.py es verlangt; alle 280 lesbaren Dokumente
+# erfuellen das. Allein waere das Gold blind, denn ein Steuerzeichen ist fuer match.py ein
+# Joker: genau so fand es im Salat des alten Lesers bei pdf_text 94 bis 100 Prozent.
+LETTERS_MIN: Final = 0.39
+CONTROL_MAX: Final = 0.01
+GOLD_MIN: Final = 1.0
+_LINE_ENDS: Final = frozenset("\n\t\r")
+
+
+@dataclass(frozen=True, slots=True)
+class Readable:
+    """Was das Tor an einem Lesertext misst: drei Anteile, kein Wert."""
+
+    letters: float
+    control: float
+    gold: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class _Value:
+    text: str
+
+
+def readability(text: str, values: Sequence[str]) -> Readable:
+    """Anteil Buchstaben, Anteil Steuerzeichen ohne Zeilenende und Tab, Anteil gefundener Gold-Werte."""
+    size = max(len(text), 1)
+    letters = sum(char.isalpha() for char in text) / size
+    control = sum(1 for char in text if ord(char) < 32 and char not in _LINE_ENDS) / size
+    if not values:
+        return Readable(letters, control, None)
+    found = matcher().positive_control(text, [_Value(value) for value in values])
+    return Readable(letters, control, found.found / found.wanted)
+
+
+def unreadable(measured: Readable) -> list[str]:
+    """Die Masse, an denen ein Text scheitert; leer heisst lesbar. Ohne Gold ist nichts belegt."""
+    reasons: list[str] = []
+    if measured.control > CONTROL_MAX:
+        reasons.append("control")
+    if measured.gold is None or measured.gold < GOLD_MIN:
+        reasons.append("gold")
+    if measured.letters < LETTERS_MIN:
+        reasons.append("letters")
+    return sorted(reasons)
+
+
+def readable_gate(texts: Mapping[str, str], gold: Mapping[str, Sequence[str]]) -> None:
+    """Jedes Dokument messen und melden, dann abbrechen, wenn eines durchfiel: vor dem ersten Aufruf."""
+    failed: list[str] = []
+    for doc_id in sorted(texts):
+        measured = readability(texts[doc_id], gold.get(doc_id, ()))
+        reasons = unreadable(measured)
+        share = "none" if measured.gold is None else f"{measured.gold:.3f}"
+        say(
+            f"ANNOTATE-READABLE doc={doc_id} letters={measured.letters:.3f} control={measured.control:.4f} "
+            f"gold={share} result={'fail' if reasons else 'ok'}"
+        )
+        if reasons:
+            failed.append(doc_id)
+    if failed:
+        raise RunRefused(f"{len(failed)} Dokument(e) nicht lesbar, zuerst {failed[0]}; kein Aufruf ging hinaus")
 
 
 def inside_tree(folder: Path) -> bool:
@@ -142,10 +238,10 @@ def inside_tree(folder: Path) -> bool:
 # -- die Dokumente: nur sie, nur an ihren Ort --------------------------------------------------
 
 
-def holdout_paths() -> dict[str, str]:
-    """Dateiname -> Pfad der Holdout-Zeile im Manifest, so wie ask_models.py ihn nachschlaegt."""
+def holdout_paths() -> dict[str, tuple[str, str]]:
+    """Dateiname -> (Pfad, Kennung) der Holdout-Zeile im Manifest, so wie ask_models.py nachschlaegt."""
     held = ask().rows_by_path(_manifest())
-    found: dict[str, str] = {}
+    found: dict[str, tuple[str, str]] = {}
     for path, row in held.items():
         if str(row.get("part")) != PART:
             continue
@@ -154,7 +250,7 @@ def holdout_paths() -> dict[str, str]:
             raise RunRefused("eine Holdout-Zeile nennt einen Pfad, der kein einfacher Ort im Testsatz ist")
         if relative.name in found:
             raise RunRefused("zwei Holdout-Zeilen nennen denselben Dateinamen")
-        found[relative.name] = path
+        found[relative.name] = (path, str(row.get("doc_id", "")))
     if not found:
         raise RunRefused(f"das Manifest nennt keine Zeile mit part {PART}")
     return found
@@ -164,20 +260,47 @@ def _manifest() -> Any:
     return json.loads(Path(ask().LOCAL_MANIFEST).read_text(encoding="utf-8"))
 
 
-def place(plain: bytes, testset: Path) -> int:
+@dataclass(frozen=True, slots=True)
+class Placed:
+    """Was aus dem Archiv kam: je Kennung die Datei auf der Platte und die Gold-Werte im Speicher."""
+
+    paths: dict[str, Path]
+    gold: dict[str, list[str]]
+
+
+def _gold_values(raw: bytes) -> dict[str, list[str]]:
+    """Die Werte von gold.jsonl je Dokument, nur fuer das Tor; geschrieben wird davon nichts."""
+    found: dict[str, list[str]] = {}
+    for line in raw.decode("utf-8").splitlines():
+        if not line.strip():
+            continue
+        mark = json.loads(line)
+        if mark.get("type") == "gold":
+            found.setdefault(str(mark["doc_id"]), []).append(str(mark["text"]))
+    return found
+
+
+def place(plain: bytes, testset: Path) -> Placed:
     """Die Dokumente des Archivs an die Pfade ihrer Holdout-Zeilen; gold.jsonl bleibt im Speicher."""
     wanted = holdout_paths()
     placed: set[str] = set()
+    paths: dict[str, Path] = {}
+    gold: dict[str, list[str]] = {}
     with tarfile.open(fileobj=io.BytesIO(plain), mode="r:") as archive:
         for member in archive.getmembers():
-            if member.name in (ARCHIVE_MANIFEST, ARCHIVE_GOLD) and member.isfile():
+            if member.name == ARCHIVE_GOLD and member.isfile():
+                read = archive.extractfile(member)
+                gold = _gold_values(read.read()) if read is not None else {}
+                continue
+            if member.name == ARCHIVE_MANIFEST and member.isfile():
                 continue
             parts = PurePosixPath(member.name).parts
             if not member.isfile() or len(parts) != 2 or parts[0] != DOCUMENTS or parts[1] in (".", ".."):
                 raise RunRefused("das Archiv traegt einen Eintrag ausserhalb von documents/")
-            target = wanted.get(parts[1])
-            if target is None:
+            known = wanted.get(parts[1])
+            if known is None:
                 raise RunRefused("ein Dokument des Archivs hat keine Holdout-Zeile im Manifest")
+            target, doc_id = known
             held = archive.extractfile(member)
             if held is None:
                 raise RunRefused("ein Archiveintrag laesst sich nicht lesen")
@@ -185,13 +308,14 @@ def place(plain: bytes, testset: Path) -> int:
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_bytes(held.read())
             placed.add(parts[1])
+            paths[doc_id] = out
     missing = sorted(set(wanted) - placed)
     if missing:
         raise RunRefused(f"{len(missing)} Holdout-Zeile(n) ohne Dokument im Archiv")
     # ask_models.py verlangt den Ordner documents/ und prueft ihn auf Streuner; hier liegt
     # darin nur, was eine Manifestzeile traegt, oder gar nichts.
     testset.joinpath(DOCUMENTS).mkdir(exist_ok=True)
-    return len(placed)
+    return Placed(paths, gold)
 
 
 # -- der versiegelte Lauf ------------------------------------------------------------------------
@@ -297,7 +421,9 @@ def run(options: argparse.Namespace, opener: Any) -> int:
     runs = options.workdir.joinpath(RUNS)
     try:
         testset.mkdir(parents=True)
-        say(f"ANNOTATE-PLACED documents={place(plain, testset)}")
+        placed = place(plain, testset)
+        say(f"ANNOTATE-PLACED documents={len(placed.paths)}")
+        readable_gate({doc_id: read_document(path) for doc_id, path in placed.paths.items()}, placed.gold)
         argv = [str(testset), str(runs), f"--max-usd={options.max_usd}"]
         code = int(ask().main(argv, opener=used, reader=read_document, env=env))
     finally:
