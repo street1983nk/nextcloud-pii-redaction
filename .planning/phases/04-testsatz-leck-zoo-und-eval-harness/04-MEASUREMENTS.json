@@ -1301,5 +1301,58 @@
    "roter_test": "arm64, tests/test_container_groupwatch.py:1256, l_02_01_exit_race: live=0, 'no count saw a living leader' (Zeitfenster: kein Zaehlfenster traf den lebenden Leader)",
    "fix": "f291405 test(quick-261223-erx): die Positivkontrollen der exit-race-Messung warten am gehaltenen Leader statt auf das Tempo des Runners (Barriere); danach Endstand 4ed74c4 gruen"
   }
+ },
+ "zweites_push_tor": {
+  "beschreibung": "Das zweite Push-Tor der Phase (Plan 04-23): Gate-Workflow, Holdout-Festlegung und Grundlauf auf a13607f, dazu der Trockenlauf des Gate-Wegs ohne Schluessel. Der Push war beim Start des Ausfuehrers bereits vollzogen (Hauptsitzung, 23.12.2026, stehende Owner-Freigabe); dieser Abschnitt belegt ihn lesend, wie 04-18 das erste Tor.",
+  "sha": "a13607f69774e35af95bbf8f141b429eecb68529",
+  "branch": "main",
+  "commits_seit_erstem_tor": "8 (git rev-list 4ed74c4..a13607f), alle street1983nk <k.cherif@outlook.de>, keine Session- und keine closes-Zeilen",
+  "workflows_auf_diesem_sha_gruen": {
+   "liste": [
+    "Python gates (51421385648)",
+    "Sandbox and network proof (51421385835)",
+    "Deploy through HaRP (51421385805)",
+    "Multi-arch image (51421385863)",
+    "Security scans (51421385746)",
+    "OpenSSF Scorecard (51421385754)"
+   ],
+   "run_url_muster": "https://github.com/street1983nk/nextcloud-pii-redaction/actions/runs/<run>",
+   "quelle": "gh run list --commit a13607f... am 23./24.12.2026; Dependabot Updates startet nicht je Commit und fehlt deshalb gegenueber der 7er-Liste des ersten Tors"
+  },
+  "lokale_pruefung_auf_a13607f": {
+   "vollsuite": "4564 passed, 378 skipped, Exit 0 (348 s, ohne Containermarker; tests/conftest.py skippt sie ausserhalb des Images)",
+   "gates": "ruff check Exit 0, ruff format --check Exit 0, pyright latest basic 0 Fehler Exit 0, vulture Exit 0",
+   "check_manifest_strict": "entries=29 findings=0 open=1 Exit 1 (bekannte Z07-Klasse docx_cropped_image, unveraendert gegenueber dem Abschnitt check_manifest_strict_lokal)",
+   "schluesselregel": "grep ueber alle 10 Workflows: einziger Treffer fuer PII_HOLDOUT_KEY ist gate.yml Zeile 81 (Messschritt, aus den Umgebungs-Secrets)"
+  },
+  "grundlauf_kennzahlen": {
+   "quelle": "Artefakt eval-baseline-report am Lauf 51421385648 (Python gates); Feld commit im Artefakt = a13607f; Kopfwerte GLEICH zur festgeschriebenen 04-BASELINE.json (verglichen am 23.12.2026)",
+   "ci_corpus": {
+    "positivkontrolle": "ok, found=198 wanted=198",
+    "basislinie_e1_leckrate": "1.0 (k=2128 n=2128 Zeichen), Wilson low=0.9982",
+    "basislinie_e1_dokumentanteil": "1.0 (k=11 n=11), Wilson low=0.7412",
+    "basislinie_e2_dokumentanteil": "1.0 (11 von 11 Dokumenten lecken, refusals=0, ocr_engine=true)",
+    "obergrenze_recall_exact": "1.0 (k=198 n=198), Wilson low=0.9810; Leckrate der Obergrenze 0.0"
+   },
+   "entwicklungsteil": {
+    "basislinie_e1_leckrate": "1.0 (k=53364 n=53364 Zeichen)",
+    "basislinie_e1_dokumentanteil": "1.0 (k=266 n=266)",
+    "obergrenze_recall_exact": "1.0 (k=4788 n=4788)"
+   },
+   "gold_gegenprobe": "159 Gold-Werte direkt aus ci/corpus/ci_corpus.json files[*].gold[*].text gegen beide Artefaktformen: Textfassung 0 Treffer, JSON-Fassung 1 Scheintreffer (Ziffernfolge 19528 innerhalb der Wilson-Grenze 0.34237195288961925); kein Gold-Text im Artefakt. Positivkontrolle der Pruefung: gegen das Manifest selbst schlaegt sie mit 159/159 an"
+  },
+  "trockenlauf_gate": {
+   "run": "51487698960",
+   "run_url": "https://github.com/street1983nk/nextcloud-pii-redaction/actions/runs/51487698960",
+   "dispatch": "workflow_dispatch am 2026-12-24T02:01:49Z mit reason 'Trockenlauf 04-23 ohne Schluessel'; Owner-Pflichtfreigabe der Umgebung release-gate erteilt; PII_HOLDOUT_KEY lag bewusst NICHT in der Umgebung",
+   "archiv_vorab_selbst_gemessen": "anonymer curl der Release-URL holdout-seal-1/holdout.sealed: Exit 0, 14745628 Bytes, sha256 ea207833a430b8ddc5d7c0e79cabe0691ffbc75b4fe6b6f8fd12e688bf67eea7 = ci/eval/holdout.sha256",
+   "hash_schritt": "success: Schritt 5 'Fetch the sealed archive and weigh it against the pinned digest', sha256sum -c meldet 'ci/eval/out/gate/fetched.sealed: OK'",
+   "oeffnen_schritt": "failure mit Exit 2 und klarer Meldung: 'the holdout key is not available, and this run opens nothing without it' sowie 'GATE-ARCHIVE bytes=14745628 sha256=ea207833... pinned=ok' und 'GATE-REFUSED reason=KeyNotAvailable'; nichts wurde entschluesselt",
+   "artefakte": "0 Artefakte am Lauf (upload-artifact: 'No files were found'); weder Bericht noch Registerzeile erzeugt",
+   "registerzeilen_vorher": 1,
+   "registerzeilen_nachher": 1,
+   "register_quelle": "wc -l .planning/holdout-openings.jsonl vor dem Dispatch und nach dem Abschluss des Laufs (24.12.2026); gleich=ja, die Oeffnung fand nicht statt",
+   "protokoll_pruefung": "383 Logzeilen in Datei gezogen; 0 Treffer auf Inhaltsmuster (aesgcm, nonce, plain, gold, Dokumentnamen des Korpus); kein Schluesselwert im Protokoll, die Variable war nicht gesetzt. Befund: der NAME PII_HOLDOUT_KEY steht zweimal im Protokoll, im env-Block des Schritts (den der Runner immer druckt) und in der Verweigerungsmeldung, die beide Schluesselwege nennt; der Name ist oeffentlicher Repo-Inhalt (gate.yml Zeile 81), Schluesselmaterial und Holdout-Inhalt treten nicht auf, T-04-62 ist der Sache nach gewahrt"
+  }
  }
 }
