@@ -79,6 +79,7 @@ Sonst 0. Standardbibliothek, kein Produktimport, keine Dokumentbibliothek.
 
 import hashlib
 import html
+import http.client
 import json
 import math
 import os
@@ -196,6 +197,20 @@ class TruncatedEmpty(RunFailed):
 
 class CostCap(RunFailed):
     """Der naechste Aufruf koennte den Deckel reissen, oder eine Antwort hat ihn schon gerissen."""
+
+
+class TransferFailed(RunFailed):
+    """Die Uebertragung brach ab (http.client: IncompleteRead, BadStatusLine und Verwandte).
+
+    Befund der ersten echten Probe vom 24.12.2026: der Router schloss nach rund 38 Sekunden und
+    143 Bytes. cause traegt den Typ der Ursache fuer failure.json; partial den Rest, den nur
+    die lokale Probe als Diagnose ablegt, nie der Holdout-Lauf und nie ein Log.
+    """
+
+    def __init__(self, message: str, cause: str, partial: bytes) -> None:
+        super().__init__(message)
+        self.cause = cause
+        self.partial = partial
 
 
 @dataclass(frozen=True, slots=True)
@@ -882,10 +897,18 @@ def ask_once(model: Model, key: str, payload: bytes, opener: Any) -> bytes:
         headers={"Content-Type": "application/json", model.key_header: f"{model.key_prefix}{key}"},
         method="POST",
     )
-    with opener.open(request, timeout=TIMEOUT_S) as answer:
-        if not host_allowed(answer.geturl(), hosts_of(model)):
-            raise Refused(f"die Antwort kam von {host_of(answer.geturl())}")
-        return answer.read()
+    try:
+        with opener.open(request, timeout=TIMEOUT_S) as answer:
+            if not host_allowed(answer.geturl(), hosts_of(model)):
+                raise Refused(f"die Antwort kam von {host_of(answer.geturl())}")
+            return answer.read()
+    except http.client.HTTPException as error:
+        partial = getattr(error, "partial", b"")
+        raise TransferFailed(
+            f"die Uebertragung von {model.name} brach ab ({type(error).__name__})",
+            type(error).__name__,
+            partial if isinstance(partial, bytes) else b"",
+        ) from None
 
 
 def check_access(model: Model, key: str, opener: Any) -> None:
@@ -917,7 +940,7 @@ def check_access(model: Model, key: str, opener: Any) -> None:
         if status == 404:
             raise Refused(f"{model.name} fehlt fuer diesen Schluessel (HTTP 404); {model.key_var} pruefen") from None
         raise Refused(f"der Schluessel in {model.key_var} wird abgewiesen (HTTP {status})") from None
-    except (urllib.error.URLError, OSError) as error:
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as error:
         raise Refused(f"{model.host} ist nicht erreichbar ({type(error).__name__})") from None
     except ValueError:
         raise Refused(f"der Abruf von {model.name} antwortete nicht mit JSON") from None
@@ -954,7 +977,7 @@ def failure_record(progress: Progress, error: BaseException) -> dict[str, Any]:
         "call": progress.call_number,
         "doc_id": current[1] if current else None,
         "chunk": current[2] if current else None,
-        "error": type(error).__name__,
+        "error": str(getattr(error, "cause", type(error).__name__)),
         "http_status": status,
         "usd_spent": round(progress.usd, 6),
         "usd_cap": progress.cap,
@@ -1321,7 +1344,7 @@ def main(
     except Refused as refusal:
         sys.stderr.write(f"abgewiesen ({refusal})\n")
         return 2
-    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, http.client.HTTPException) as error:
         sys.stderr.write(f"der Lauf brach ab ({type(error).__name__})\n")
         return 2
     return 0

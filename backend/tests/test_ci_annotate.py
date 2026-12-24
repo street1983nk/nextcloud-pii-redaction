@@ -3068,3 +3068,22 @@ def test_an_unknown_or_repeated_arm_is_refused_before_any_check(
     assert start_probe(prepared, opener, arms=arms) == 2
     assert opener.checked == []
     assert opener.sent == 0
+
+
+def test_ask_once_turns_a_broken_transfer_into_a_failed_run_that_keeps_its_rest() -> None:
+    """Die Huelle ist der Vertrag: wer nur Refused faengt, faengt auch den Abbruch (Mutationsprobe T1)."""
+    module = ask()
+
+    class Broken:
+        def open(self, req: urllib.request.Request, timeout: float) -> Answer:
+            assert timeout > 0
+            return BrokenAnswer(PARTIAL[:143], req.get_full_url())
+
+    model = module.MISTRAL
+    with pytest.raises(module.TransferFailed) as caught:
+        module.ask_once(model, "not-a-real-key", b"{}", Broken())
+
+    assert isinstance(caught.value, module.RunFailed)
+    assert caught.value.cause == "IncompleteRead"
+    assert caught.value.partial == PARTIAL[:143]
+    assert "upstream" not in str(caught.value)

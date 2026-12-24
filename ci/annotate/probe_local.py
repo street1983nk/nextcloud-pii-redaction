@@ -37,6 +37,7 @@ sie ausserhalb des Baums. Exit 0, wenn alle Arme durchliefen, sonst 2.
 import argparse
 import dataclasses
 import functools
+import http.client
 import importlib.util
 import json
 import os
@@ -62,6 +63,10 @@ PROJECTED_DOCUMENTS: Final = 120
 KEY_FILE_SUFFIX: Final = "_FILE"
 GOLD: Final = "gold.jsonl"
 SUMMARY: Final = "probe.json"
+#: Wohin der Anfang einer abgebrochenen Antwort geht, und wie viel davon (Owner 24.12.2026): nur
+#: in der Probe, die oeffentliche Kunstdokumente fragt, nie im Holdout-Lauf, nie auf stdout.
+DIAGNOSIS: Final = "diagnosis"
+DIAGNOSIS_BYTES: Final = 200
 #: Abweichungen beim Verorten des Golds im Lesertext: keine (Joker bleiben erlaubt). Gemessen am
 #: 24.12.2026 an den drei Probedokumenten: mit der Toleranz der Leckmessung (eine Abweichung bis
 #: zwoelf Zeichen) lagen 3 Hausnummern an 58 Stellen und 21 Personen an 122, weil ein kurzer Wert
@@ -241,6 +246,11 @@ def arguments(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument("--testset", type=Path, required=True, help="der Testsatz mit documents/ und gold.jsonl")
     parser.add_argument("--out", type=Path, required=True, help="Ausgabeordner ausserhalb des Baums")
     parser.add_argument("--max-usd", required=True, help="Deckel ueber alle Arme, hoechstens 1,20 Dollar")
+    parser.add_argument(
+        "--arms",
+        default="",
+        help="Komma-Liste der Arme (mistral, gpt, gemini-low, gemini-high); leer heisst alle vier",
+    )
     return parser.parse_args(list(argv))
 
 
@@ -254,10 +264,38 @@ def projection(usd: float) -> dict[str, Any]:
     }
 
 
+def selected_arms(named: str | None) -> tuple[tuple[str, Any], ...]:
+    """Die Arme dieses Starts: alle vier, oder die genannten in ihrer Reihenfolge, jeder hoechstens einmal."""
+    known = dict(arms())
+    if named is None:
+        return arms()
+    asked = named.split(",")
+    if not named or any(not arm for arm in asked):
+        raise ProbeRefused("--arms nennt einen leeren Arm")
+    unknown = [arm for arm in asked if arm not in known]
+    if unknown:
+        raise ProbeRefused(f"--arms nennt unbekannte Arme {unknown}; bekannt sind {list(known)}")
+    if len(set(asked)) != len(asked):
+        raise ProbeRefused("--arms nennt einen Arm zweimal")
+    return tuple((arm, known[arm]) for arm in asked)
+
+
+def diagnose(out: Path, arm: str, call: int, error: BaseException) -> None:
+    """Hoechstens DIAGNOSIS_BYTES Bytes einer abgebrochenen Antwort in eine Datei, auf stdout nur die Laenge."""
+    partial = getattr(error, "partial", b"")
+    if not isinstance(partial, bytes) or not partial:
+        return
+    folder = out / DIAGNOSIS
+    folder.mkdir(parents=True, exist_ok=True)
+    kept = partial[:DIAGNOSIS_BYTES]
+    folder.joinpath(f"{arm}.call{call:02d}.partial.bin").write_bytes(kept)
+    say(f"PROBE-DIAGNOSIS arm={arm} call={call} bytes={len(kept)} of={len(partial)}")
+
+
 def run(options: argparse.Namespace, opener: Any) -> int:
     module = ask()
+    chosen = selected_arms(options.arms if options.arms_given else None)
     cap = preflight(options, os.environ)
-    chosen = arms()
     models = [model for _, model in chosen]
     keys = keys_from_files(models, os.environ)
     hosts = frozenset().union(*(module.hosts_of(model) for model in models))
@@ -293,8 +331,10 @@ def run(options: argparse.Namespace, opener: Any) -> int:
             )
         except module.CostCap:
             failed, stopped = "CostCap", True
-        except (module.Refused, OSError, ValueError, KeyError) as error:
-            failed = type(error).__name__
+        except (module.Refused, OSError, ValueError, KeyError, http.client.HTTPException) as error:
+            # Ein Arm scheitert fuer sich; die anderen laufen weiter (Befund der ersten Probe).
+            failed = str(getattr(error, "cause", type(error).__name__))
+            diagnose(options.out, arm, progress.call_number, error)
         entries = [{"arm": arm, **entry} for entry in progress.log[before:]]
         calls += entries
         usd = sum(float(entry["usd"]) for entry in entries)
@@ -345,9 +385,18 @@ def main(argv: Sequence[str], opener: Any = None) -> int:
         options = arguments(argv)
     except SystemExit as stop:
         return int(stop.code or 2)
+    options.arms_given = "--arms" in argv or any(piece.startswith("--arms=") for piece in argv)
     try:
         return run(options, opener)
-    except (ProbeRefused, ask().Refused, OSError, KeyError, ValueError, RuntimeError) as error:
+    except (
+        ProbeRefused,
+        ask().Refused,
+        OSError,
+        KeyError,
+        ValueError,
+        RuntimeError,
+        http.client.HTTPException,
+    ) as error:
         say(f"PROBE-REFUSED reason={type(error).__name__}")
         print(error, file=sys.stderr)
         return 2

@@ -72,6 +72,7 @@ PDF-Leser werden ueber ihren Pfad geladen.
 import argparse
 import functools
 import hashlib
+import http.client
 import importlib.util
 import io
 import json
@@ -444,7 +445,16 @@ def main(argv: Sequence[str], opener: Any = None) -> int:
     options = arguments(argv)
     try:
         return run(options, opener)
-    except (RunRefused, ask().Refused, OSError, KeyError, ValueError, tarfile.TarError, RuntimeError) as error:
+    except (
+        RunRefused,
+        ask().Refused,
+        OSError,
+        KeyError,
+        ValueError,
+        tarfile.TarError,
+        RuntimeError,
+        http.client.HTTPException,
+    ) as error:
         # HoldoutError des Tresors erbt von RuntimeError, Refused aus ask_models.py nennt einen
         # fehlenden Schluessel nur beim Namen: keine dieser Meldungen traegt Material.
         say(f"ANNOTATE-REFUSED reason={type(error).__name__}")
