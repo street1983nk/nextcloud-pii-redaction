@@ -258,7 +258,7 @@ Plans:
 - [x] 04-18-PLAN.md: Erster Push der Phase und Containerbelege auf beiden Architekturen (Checkpoint)
 - [x] 04-19-PLAN.md: O-04-01 entscheiden, Holdout ziehen und versiegeln (Checkpoint)
 - [x] 04-20-PLAN.md: Fremdmodell-Lauf durchfuehren, einfrieren, auswerten (Checkpoint)
-- [ ] 04-21-PLAN.md: Phasenabschluss: Vollstaendigkeit, Erfolgskriterien, Schichtung (Checkpoint; Welle 16, nach 04-28)
+- [x] 04-21-PLAN.md: Phasenabschluss: Vollstaendigkeit, Erfolgskriterien, Schichtung (Checkpoint; Welle 16, nach 04-28)
 - [x] 04-22-PLAN.md: Erfolgskriterium 3: Grundlauf des Harness ueber ein echtes Korpus
 - [x] 04-23-PLAN.md: Zweites Push-Tor: Gate-Workflow, Holdout-Festlegung, Grundlauf (Checkpoint)
 - [x] 04-24-PLAN.md: Erzeugerregeln des Golds: jedes Vorkommen, Umbruchform, G-3-Entscheid (Welle 11, nach 04-20, Checkpoint)
@@ -266,7 +266,7 @@ Plans:
 - [x] 04-26-PLAN.md: Holdout: Gold der Form 2, neues Siegel, neuer Pin statt ea207833 (Welle 13, nach 04-25, Checkpoint)
 - [x] 04-27-PLAN.md: Neuauswertung von Lauf 2 ohne neuen Aufruf, G-4 und G-5 (Welle 14, nach 04-26, Checkpoint)
 - [x] 04-28-PLAN.md: CI-Beleg des neuen Pins: Push-Tor, holdout-seal-2, Gate-Lauf (Welle 15, nach 04-27, Checkpoint)
-- [ ] 04-29-PLAN.md: Kein Test liest den Holdout: Entwicklungsteil-Leser, Laufzeitsperre mit Positivkontrolle, Beweislauf mit Köder (T-04-14 Abhilfe 1; Welle 1 der Entsperrung)
+- [x] 04-29-PLAN.md: Kein Test liest den Holdout: Entwicklungsteil-Leser, Laufzeitsperre mit Positivkontrolle, Beweislauf mit Köder (T-04-14 Abhilfe 1; Welle 1 der Entsperrung)
 - [ ] 04-30-PLAN.md: Drei Hinweise aus 04-SECURITY.md: Gate-Protokoll ohne Fingerabdruck, gate.yml wiegt vor dem Öffnen, canary.sh über die Schrittausgaben (Welle 1)
 - [ ] 04-31-PLAN.md: Pfad-Tor für den Klartext-Ordner des Holdouts mit Erlaubnisliste und Sperrvariable, Mutationsproben (T-04-14 Abhilfe 2; Welle 2, nach 04-29 und 04-30)
 - [ ] 04-32-PLAN.md: Wiederherstellung aus den Siegeln f0e9f00b und ea207833, Probemodus, Werkzeuge ohne Klartext-Ordner (Welle 3, nach 04-31)
