@@ -229,7 +229,11 @@ def one(job: Job, folder: Path, work: Path) -> dict[str, Any]:
         target.unlink(missing_ok=True)
         say(job, found, len(data), "control_failed:" + "+".join(missing), int((time.monotonic() - started) * 1000))
         raise Refused(f"{job.doc_id} bestand die Positivkontrolle nicht, es fehlen {missing}")
-    say(job, len(made.gold), len(data), "ok", int((time.monotonic() - started) * 1000), len(made.zones))
+    # Gold der Form 2 (Plaene 04-24 und 04-25): in den Koordinaten des Lesertexts, mit
+    # Folgestellen und Leseform, aus demselben Regelsatz wie der Testsatz (reader_marks).
+    located = module.reader_marks(made, module.extracted_text(target, job.fmt))
+    gold, traps = module.manifest_entries(made, located)
+    say(job, len(gold), len(data), "ok", int((time.monotonic() - started) * 1000), len(traps))
     return {
         "name": name,
         "doc_id": job.doc_id,
@@ -247,23 +251,12 @@ def one(job: Job, folder: Path, work: Path) -> dict[str, Any]:
             "source_id": structure.source_id,
             "tool": "tesseract" if job.fmt == module.SCAN_FORMAT else "libreoffice",
         },
-        "gold_spans": len(made.gold),
-        "gold_counts": module._counts(mark.category for mark in made.gold),
-        "origin_counts": module._counts(mark.origin for mark in made.gold),
+        "gold_spans": len(gold),
+        "gold_counts": module._counts(str(entry["category"]) for entry in gold),
+        "origin_counts": module._counts(str(entry["origin"]) for entry in gold),
         "trap_counts": module._counts(mark.trap for mark in made.zones),
-        "gold": [
-            {
-                "start": mark.start,
-                "end": mark.end,
-                "text": mark.text,
-                "category": mark.category,
-                "origin": mark.origin,
-            }
-            for mark in made.gold
-        ],
-        "traps": [
-            {"start": mark.start, "end": mark.end, "target": mark.target, "trap": mark.trap} for mark in made.zones
-        ],
+        "gold": gold,
+        "traps": traps,
     }
 
 

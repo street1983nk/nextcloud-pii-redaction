@@ -2040,6 +2040,26 @@ def _gold_lines_v2(made: Draft, located: ReaderGold) -> list[str]:
     return lines
 
 
+#: Was eine Goldzeile der Form 2 ueber ihr Dokument sagt; ein Manifest, das je Datei eine Zeile
+#: fuehrt (ci/corpus/ci_corpus.json), traegt es dort und nicht in jedem Eintrag (Plan 04-25).
+DOCUMENT_FIELDS: Final = ("type", "doc_id", "doctype", "format", "language", "level")
+
+
+def manifest_entries(made: Draft, located: ReaderGold) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Gold- und Fallen-Eintraege der Form 2 fuer ein Manifest mit einer Zeile je Datei.
+
+    Dieselben Felder wie _gold_lines_v2, ohne die Felder des Dokuments: es gibt eine Form 2,
+    und die steht hier, damit build_ci_corpus.py und regold.py sie nicht nachbauen.
+    """
+    gold: list[dict[str, Any]] = []
+    traps: list[dict[str, Any]] = []
+    for line in _gold_lines_v2(made, located):
+        held = json.loads(line)
+        entry = {key: value for key, value in held.items() if key not in DOCUMENT_FIELDS}
+        (gold if held["type"] == "gold" else traps).append(entry)
+    return gold, traps
+
+
 def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 

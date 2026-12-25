@@ -1,7 +1,7 @@
 """Der Gold-Nachzug ohne Neubau: Goldzeilen der Form 2 fuer schon gebaute Dateien (Plan 04-24).
 
 usage: python -I ci/corpus/regold.py --part development|ci|holdout [--testset PATH] [--out PATH]
-       [--count-only] [--reason TEXT]
+       [--count-only] [--reason TEXT] [--write-manifest]
 
 **Warum ohne Neubau.** Die Antworten der Fremdmodelle aus Lauf 2 (Plan 04-20) gelten fuer
 genau diese Dateien. Ein neuer Bau zoege andere Dateien, und jede Antwort waere verfallen.
@@ -13,15 +13,19 @@ nach, haelt ihn gegen das, was es schon gibt, und liest die vorhandene Datei:
    beim Teil ci wie build_ci_corpus.py (selbstverfasste Struktur, leere Sperrliste, salt 0).
 2. Die Goldzeilen der alten Form (build_testset._gold_lines) muessen Byte fuer Byte den
    Zeilen der vorhandenen Golddatei gleichen, beim Teil ci den Gold- und Fallenfeldern von
-   ci/corpus/ci_corpus.json. Weicht eine Zeile ab, ist es nicht derselbe Entwurf, und der Lauf
+   ci/corpus/ci_corpus.json (dort seit Plan 04-25 aus den Eintraegen der Form 2 an ihrer
+   Erzeugerstelle zurueckgerechnet; beim Entwicklungsteil gegen gold.v1.jsonl, sobald die alte
+   Golddatei dort aufgehoben ist). Weicht eine Zeile ab, ist es nicht derselbe Entwurf, und der Lauf
    bricht ab: er nennt Dokument und Fingerabdruck der Zeile, nie den Wert.
 3. Der sha256 jeder Datei muss vor dem Lesen und nach dem ganzen Lauf dem Manifest gleichen.
 4. Erst dann wird die Datei mit build_testset.extracted_text gelesen und reader_marks
    rechnet die Zeilen der Form 2; es gibt einen Regelsatz, und der steht im Erzeuger.
 
-Geschrieben wird hoechstens --out, und nur ausserhalb des Baums. Kein Dokument, keine
-Golddatei und kein Manifest wird je geschrieben; beim Teil ci gehoeren die neuen Gold-Arrays
-in ci/corpus/ci_corpus.json erst zu Plan 04-25.
+Geschrieben wird hoechstens --out, und nur ausserhalb des Baums. Kein Dokument und keine
+Golddatei wird je geschrieben. Einzige Ausnahme im Baum: --part ci --write-manifest schreibt
+in ci/corpus/ci_corpus.json je Datei die Gold- und Fallen-Arrays der Form 2 mit gold_spans,
+gold_counts und origin_counts sowie den Kopfwert gold_spans neu (Plan 04-25), erst nachdem die
+alte Form und der sha256 jeder Datei vor und nach dem Lauf gehalten haben.
 
 **Der Holdout.** --part holdout verlangt --reason und haengt VOR dem ersten Lesen einer
 Holdout-Datei genau eine Zeile an das Oeffnungsregister (ci/eval/holdout.py,
@@ -63,6 +67,8 @@ CHUNK: Final = 1 << 20
 #: Die Felder der alten Form, die ci_corpus.json je Gold-Eintrag und je Falle traegt.
 CI_GOLD_FIELDS: Final = ("start", "end", "text", "category", "origin")
 CI_TRAP_FIELDS: Final = ("start", "end", "target", "trap")
+#: Die alte Golddatei des Entwicklungsteils nach dem Nachzug (Plan 04-25).
+GOLD_V1: Final = "gold.v1.jsonl"
 
 
 class Refused(Exception):
@@ -118,11 +124,70 @@ def _ci_projection(lines: list[str]) -> list[str]:
     return made
 
 
+def _old_entry(entry: Mapping[str, Any], fields: Sequence[str]) -> dict[str, Any]:
+    """Ein Eintrag in der alten Form; einer der Form 2 steht dort mit seiner Erzeugerstelle."""
+    if entry.get("form") != builder().GOLD_FORM:
+        return {key: entry[key] for key in fields}
+    held = {**entry, "start": entry["source_start"], "end": entry["source_end"]}
+    return {key: held[key] for key in fields}
+
+
 def _ci_lines(row: Mapping[str, Any]) -> list[str]:
-    """Die alte Form einer Datei, wie ci_corpus.json sie fuehrt: Gold, dann Fallen."""
-    gold = [{key: entry[key] for key in CI_GOLD_FIELDS} for entry in row["gold"]]
-    traps = [{key: entry[key] for key in CI_TRAP_FIELDS} for entry in row["traps"]]
+    """Die alte Form einer Datei, wie ci_corpus.json sie fuehrt oder seit Plan 04-25 traegt.
+
+    Seit dem Nachzug stehen dort Eintraege der Form 2. Ihre alte Form ist die Einsetzung
+    (occurrence 0) an ihrer Erzeugerstelle; Folgestellen hatte die alte Form nicht. So bleibt
+    der Abgleich der alten Form auch nach dem Schreiben ein Abgleich und kein Freibrief.
+    """
+    gold = [_old_entry(entry, CI_GOLD_FIELDS) for entry in row["gold"] if int(entry.get("occurrence", 0)) == 0]
+    traps = [_old_entry(entry, CI_TRAP_FIELDS) for entry in row["traps"]]
     return [json.dumps(entry, ensure_ascii=False) for entry in [*gold, *traps]]
+
+
+def ci_manifest_with(held: Mapping[str, Any], lines: Sequence[str]) -> dict[str, Any]:
+    """ci_corpus.json mit den Gold- und Fallen-Arrays der Form 2; sonst bleibt jedes Feld, wie es ist.
+
+    Neu geschrieben werden je Datei nur gold, traps, gold_spans, gold_counts und origin_counts,
+    dazu der Kopfwert gold_spans. Name, sha256, Groesse, Lizenz, Herkunft und trap_counts jeder
+    Datei bleiben unberuehrt; die Dateien selbst schreibt dieses Werkzeug nie.
+    """
+    module = builder()
+    by_doc: dict[str, list[dict[str, Any]]] = {}
+    for line in lines:
+        entry = json.loads(line)
+        by_doc.setdefault(str(entry["doc_id"]), []).append(entry)
+    files: list[dict[str, Any]] = []
+    for row in held["files"]:
+        doc_id = str(row["doc_id"])
+        entries = by_doc.get(doc_id)
+        if not entries:
+            raise Refused(f"{doc_id}: der Nachzug brachte fuer diese Datei keine Zeile")
+        strip = module.DOCUMENT_FIELDS
+        gold = [{k: v for k, v in entry.items() if k not in strip} for entry in entries if entry["type"] == "gold"]
+        traps = [{k: v for k, v in entry.items() if k not in strip} for entry in entries if entry["type"] == "zone"]
+        files.append(
+            {
+                **row,
+                "gold_spans": len(gold),
+                "gold_counts": module._counts(str(entry["category"]) for entry in gold),
+                "origin_counts": module._counts(str(entry["origin"]) for entry in gold),
+                "gold": gold,
+                "traps": traps,
+            }
+        )
+    return {**held, "gold_spans": sum(int(row["gold_spans"]) for row in files), "files": files}
+
+
+def _write_ci_manifest(target: Path, held: Mapping[str, Any]) -> None:
+    """Wie build_ci_corpus.write_manifest: indent 1, Zeilenende LF.
+
+    Ohne Zwischendatei und ohne os.replace, weil dieses Werkzeug keinen Ersetzer aufruft (der
+    Test haelt das ueber den AST); das Manifest liegt unter git, ein abgebrochener Lauf ist
+    dort sichtbar und zurueckholbar. Der Text steht vollstaendig fest, bevor die Datei aufgeht.
+    """
+    body = json.dumps(held, ensure_ascii=False, indent=1) + "\n"
+    with target.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(body)
 
 
 def ci_source(manifest: Path, folder: Path) -> Source:
@@ -161,7 +226,10 @@ def testset_source(part: str, testset: Path, manifest: Path) -> Source:
             locate=lambda row: seal().locate(testset, str(row["name"])),
             project=_same,
         )
-    gold = testset / module.GOLD
+    # Nach dem Nachzug liegt die alte Golddatei als gold.v1.jsonl daneben (Plan 04-25); gegen
+    # sie wird die alte Form gehalten, solange es sie gibt.
+    archived = testset / GOLD_V1
+    gold = archived if archived.is_file() else testset / module.GOLD
     lines = gold.read_text(encoding="utf-8").splitlines() if gold.is_file() else []
     folder = testset / module.DOCUMENTS
     return Source(
@@ -256,6 +324,8 @@ def renew(
         "wrapped": {},
         "short_unmarked": {},
         "unplaced": {},
+        "read": {},
+        "zones_read": 0,
     }
     for row in source.rows:
         doc_id = str(row["doc_id"])
@@ -298,10 +368,14 @@ def _count(aggregate: dict[str, Any], located: Any, fmt: str, old_lines: int) ->
             _bump(aggregate["by_rule"], mark.rule, fmt, mark.category)
             if mark.wrapped:
                 _bump(aggregate["wrapped"], fmt, mark.category)
+            if mark.read_deviations:
+                _bump(aggregate["read"], fmt, mark.category)
         else:
             _bump(aggregate["unplaced"], mark.cause or "fehlt", fmt, mark.category)
     for mark in located.zones:
         aggregate["zones_placed" if mark.placed else "zones_unplaced"] += 1
+        if mark.placed and mark.read_deviations:
+            aggregate["zones_read"] += 1
     for category in located.short_unmarked:
         _bump(aggregate["short_unmarked"], fmt, category)
 
@@ -315,6 +389,11 @@ def arguments(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument("--out", type=Path, default=None, help="Zeilen der Form 2, nur ausserhalb des Baums")
     parser.add_argument("--count-only", action="store_true", help="nur zaehlen, nichts schreiben")
     parser.add_argument("--reason", default="", help="Grund der Oeffnung, Pflicht beim Teil holdout")
+    parser.add_argument(
+        "--write-manifest",
+        action="store_true",
+        help="nur beim Teil ci: die Gold- und Fallen-Arrays der Form 2 in ci/corpus/ci_corpus.json schreiben",
+    )
     return parser.parse_args(list(argv))
 
 
@@ -358,6 +437,8 @@ def main(
     try:
         if held.out is not None and not held.count_only:
             module.outside_repository(held.out.resolve().parent)
+        if held.write_manifest and (held.part != "ci" or held.count_only):
+            raise Refused("--write-manifest gilt nur fuer den Teil ci und nie mit --count-only")
         if held.part == "holdout" and not held.reason.strip():
             raise Refused("der Holdout wird nur mit --reason geoeffnet")
         if held.part == "ci":
@@ -378,6 +459,10 @@ def main(
         checked = _check_files(source)
         lines, aggregate = renew(source, make, lambda line: print(line, flush=True))
         after = _check_files(source)
+        if held.write_manifest:
+            target = manifest or CI_MANIFEST
+            renewed = ci_manifest_with(json.loads(target.read_text(encoding="utf-8")), lines)
+            _write_ci_manifest(target, renewed)
     except module.Refused as refusal:
         sys.stderr.write(f"abgewiesen ({refusal})\n")
         return 2
