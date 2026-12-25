@@ -1907,5 +1907,124 @@
     }
    }
   }
+ },
+ "holdout_neues_siegel": {
+  "plan": "04-26",
+  "gemessen_am": "2026-12-25",
+  "owner_ok": "Owner 25.12.2026, woertlich \"Ok\": owner_siegelt, Oeffnungen (1) bis (4) freigegeben",
+  "befehle": {
+   "gold_nachzug": "python -I ci/corpus/regold.py --part holdout --testset <lokal> --out <lokal>/holdout-plain/holdout-gold.jsonl --write-manifest --reason <Plan 04-26, Owner-OK 2026-12-25> (aus backend/, uv run, alte Golddatei vorher als holdout-gold.v1.jsonl aufgehoben)",
+   "neuversiegelung": "python -I ci/eval/seal_holdout.py --reseal --testset <lokal> --commit 915995e (aus backend/, uv run, vom Owner selbst gefahren, Schluessel nur ueber die Umgebung)"
+  },
+  "commit": {
+   "werkzeug": "c4d37b2",
+   "gold_nachzug": "915995ed122db047033fc6a6945caf4d512f98a5",
+   "neues_siegel": "7a7e6f5"
+  },
+  "exit": {
+   "gold_nachzug": 0,
+   "neuversiegelung": 0
+  },
+  "protokoll_sha256": {
+   "gold_nachzug": "9941871cf476083c51ce9e54bc8dcee9562085f814a85a3fd967b564edf8dc36",
+   "neuversiegelung": "a8f83e0b4fdd23686ca69b1b6a43cdd8052e2ad5afb4d177b723c3be84ec8229"
+  },
+  "pin": {
+   "alt": "ea207833a430b8ddc5d7c0e79cabe0691ffbc75b4fe6b6f8fd12e688bf67eea7",
+   "neu": "f0e9f00b80f3215853c78124c88bc05402c552ac219968d83cede3a51a546ab8"
+  },
+  "archiv_bytes": {
+   "alt": 14745628,
+   "neu": 15308828,
+   "tar_neu": 15308800
+  },
+  "altbestand": {
+   "name": "holdout.ea207833a430.sealed",
+   "sha256_gleich_altem_pin": true
+  },
+  "dokumente": 120,
+  "sha256_gleich": 120,
+  "alte_form": {
+   "einsetzungen_gold": 2160,
+   "zeilen_gold_und_fallen": 3120,
+   "dokumente_gleich": 120
+  },
+  "goldzeilen": {
+   "alt": 3120,
+   "neu": 3195
+  },
+  "goldeintraege_form_2": 2235,
+  "einsetzungen_verortet": 2157,
+  "einsetzungen_unverortet": 3,
+  "folgestellen_je_regel_format_kategorie": {
+   "F1": {
+    "docx": {
+     "PERSON": 30
+    },
+    "pdf_scan": {
+     "PERSON": 45
+    }
+   }
+  },
+  "leseformen": {
+   "zeichen_gold_je_format_kategorie": {
+    "pdf_scan": {
+     "IBAN": 2,
+     "ID_CARD": 3,
+     "PERSON": 11,
+     "PLZ": 2,
+     "SOCIAL_NUMBER": 5
+    }
+   },
+   "zeichen_fallen": 10,
+   "umbruch_gold_je_format_kategorie": {
+    "pdf_scan": {
+     "PERSON": 20,
+     "SOCIAL_NUMBER": 12
+    },
+    "pdf_text": {
+     "PERSON": 19,
+     "SOCIAL_NUMBER": 12
+    }
+   }
+  },
+  "unverortet_je_ursache_format_kategorie": {
+   "fehlt": {
+    "pdf_scan": {
+     "PERSON": 1
+    }
+   },
+   "vergeben": {
+    "pdf_scan": {
+     "PERSON": 1
+    }
+   },
+   "zeichen": {
+    "pdf_scan": {
+     "PERSON": 1
+    }
+   }
+  },
+  "fallen_verortet": 957,
+  "fallen_unverortet": 3,
+  "short_unmarked_je_format_kategorie": {
+   "odt": {
+    "HOUSE_NUMBER": 3
+   },
+   "pdf_scan": {
+    "HOUSE_NUMBER": 7
+   }
+  },
+  "register": {
+   "vorher": 10,
+   "nachher": 12,
+   "nur_gewachsen": true
+  },
+  "gegenkontrollen": {
+   "befunde": 0,
+   "probeoeffnung_gleich": true,
+   "probe_registerzeilen": 1
+  },
+  "hinweis": "Nur Zahlen, Kategorienamen und Fingerabdruecke; die Protokolle liegen lokal ausserhalb des Baums. holdout-gold.v1.jsonl traegt den sha256, den local_manifest.json vor dem Nachzug als holdout_gold_file fuehrte. Das alte Archiv lag vor dem Lauf nur in einem alten Worktree und als Sicherung beim Owner und wurde von dort (sha256 gleich altem Pin) in den Haupt-Checkout kopiert."
  }
 }
