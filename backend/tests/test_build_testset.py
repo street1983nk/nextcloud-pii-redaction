@@ -908,6 +908,88 @@ def _testset_dir() -> Path:
     return folder
 
 
+# -- Gold der Form 2 je Teil (Plan 04-25) ------------------------------------------------------
+
+#: Die Zaehlungen, die der Gold-Nachzug je Manifestzeile neu schreibt; sonst aendert sich nichts.
+RENEWED_COUNTS: Final = ("gold_spans", "gold_counts", "origin_counts")
+#: Fingerabdruck der 120 Holdout-Zeilen von testset_manifest.json vor Plan 04-25 (json mit
+#: sort_keys, gemessen am 25.12.2026 auf 1a1d529); bis Plan 04-26 bleiben sie, wie sie sind.
+HOLDOUT_ROWS_BEFORE_GOLD_V2: Final = "9bb1a56cde246afc4b384e93e747b6cb4748653cd9358476d181db8358435344"
+HOLDOUT_SPANS_BEFORE_GOLD_V2: Final = 2160
+#: Dasselbe fuer die 280 Zeilen des Entwicklungsteils OHNE die drei Zaehlungen: sha256, Groesse,
+#: Quelle und Rechtslage jeder Datei bleiben beim Nachzug unberuehrt (T-04-68).
+DEVELOPMENT_ROWS_BEFORE_GOLD_V2: Final = "0a9739d036693c73e45b8cf3337261b977c56173781099addeeea30f1699b999"
+#: So viele Einsetzungen trug das Gold des Entwicklungsteils in der alten Form.
+DEVELOPMENT_INSERTIONS: Final = 5040
+
+
+def rows_digest(rows: Sequence[Mapping[str, Any]]) -> str:
+    return hashlib.sha256(json.dumps(list(rows), sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def rows_of(part: str) -> list[dict[str, Any]]:
+    return [row for row in manifest()["files"] if row["part"] == part]
+
+
+def test_the_holdout_rows_of_the_manifest_stay_as_they_were_until_plan_04_26() -> None:
+    rows = rows_of("holdout")
+
+    assert len(rows) == 120
+    assert sum(int(row["gold_spans"]) for row in rows) == HOLDOUT_SPANS_BEFORE_GOLD_V2
+    assert rows_digest(rows) == HOLDOUT_ROWS_BEFORE_GOLD_V2
+
+
+def test_the_development_rows_changed_only_in_their_counts() -> None:
+    rows = [{key: value for key, value in row.items() if key not in RENEWED_COUNTS} for row in rows_of("development")]
+
+    assert len(rows) == 280
+    assert rows_digest(rows) == DEVELOPMENT_ROWS_BEFORE_GOLD_V2
+
+
+def test_the_development_part_carries_gold_of_form_two_with_every_insertion() -> None:
+    """Form 2 fuehrt jede Einsetzung und dazu Folgestellen: nie weniger Spannen als die alte Form."""
+    rows = rows_of("development")
+
+    assert sum(int(row["gold_spans"]) for row in rows) > DEVELOPMENT_INSERTIONS
+    assert all(int(row["gold_spans"]) == sum(row["gold_counts"].values()) for row in rows)
+    assert all(int(row["gold_spans"]) == sum(row["origin_counts"].values()) for row in rows)
+    assert int(manifest()["gold_spans"]) == sum(int(row["gold_spans"]) for row in manifest()["files"])
+
+
+#: Die Golddatei je Teil neben den Dokumenten; der Holdout liegt seit Plan 04-19 getrennt.
+PART_GOLD: Final = {"development": ("gold.jsonl",), "holdout": ("holdout-plain", "holdout-gold.jsonl")}
+
+
+@pytest.mark.parametrize("part", sorted(PART_GOLD))
+def test_the_gold_file_of_each_part_fits_its_rows_of_the_manifest(part: str) -> None:
+    """Je Teil: Zahl, Kategorien und Herkunft der Goldzeilen je Dokument gleich der Manifestzeile.
+
+    Liest nur die Golddatei DIESES Teils, damit ein Lauf ueber den Entwicklungsteil den
+    Holdout nicht beruehrt (Auswahl mit -k development).
+    """
+    path = _testset_dir().joinpath(*PART_GOLD[part])
+    if not path.is_file():
+        pytest.skip("the gold file of this part lies beside the documents and is not here")
+    found: dict[str, dict[str, dict[str, int]]] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line:
+            continue
+        held = json.loads(line)
+        if held["type"] != "gold":
+            continue
+        counts = found.setdefault(str(held["doc_id"]), {"category": {}, "origin": {}})
+        for key in ("category", "origin"):
+            counts[key][held[key]] = counts[key].get(held[key], 0) + 1
+    rows = {str(row["doc_id"]): row for row in rows_of(part)}
+
+    assert set(found) == set(rows)
+    for doc_id, counts in found.items():
+        row = rows[doc_id]
+        assert sum(counts["category"].values()) == int(row["gold_spans"]), doc_id
+        assert counts["category"] == row["gold_counts"], doc_id
+        assert counts["origin"] == row["origin_counts"], doc_id
+
+
 def test_synth_the_ascii_initial_survives_a_letter_that_nfkd_leaves_standing() -> None:
     """Measured on 19.12.2026: a Vietnamese family name begins with U+0110 and broke the run."""
     module = synth()
