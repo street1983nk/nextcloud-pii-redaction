@@ -4,15 +4,15 @@ milestone: v1.0
 current_phase: 4
 current_phase_name: Testsatz, Leck-Zoo und Eval-Harness
 status: executing
-stopped_at: Completed 04-29-PLAN.md
-last_updated: "2026-12-25T11:13:17.261Z"
-last_activity: "2026-12-25: 04-29 abgeschlossen (Laufzeitsperre über den Klartext-Ordner des Holdouts, alle Testsatz-Leser nur Entwicklungsteil, Beweislauf mit Köder 0 Sperrfehler, Mutationsprobe rot); nächster Schritt 04-30"
-state_head: cc2f20706f052aa827a82da3de594b9d27935ddf
+stopped_at: Completed 04-30-PLAN.md
+last_updated: "2026-12-25T11:33:43.603Z"
+last_activity: "2026-12-25: 04-30 abgeschlossen (Teil holdout zählt ohne Fingerabdruck, gate.yml wiegt vor dem Öffnen als Test, canary.sh --step-logs über sandbox.yml und python.yml); 04-29 und 04-30 lokal, kein Push bis 04-36; nächster Schritt 04-31"
+state_head: d9f46eef8a7f27e9d32270d19c041b62c2d64e5c
 progress:
   total_phases: 15
   completed_phases: 3
   total_plans: 134
-  completed_plans: 108
+  completed_plans: 109
 milestone_name: milestone
 ---
 
@@ -118,6 +118,7 @@ Progress: [█████████░] 96%
 | Phase 04 P27 | 62 min | 3 tasks | 6 files |
 | Phase 04 P28 | ca. 140 min (davon Hauptsitzung und Owner-Freigaben) | 3 tasks | 3 files |
 | Phase 04 P29 | 50 min | 3 tasks | 4 files |
+| Phase 04 P30 | 50 min | 3 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -244,6 +245,7 @@ Recent decisions affecting current work:
 - [Phase 04]: 04-27: Fallenzonen ohne Folgestellen und Leseform sind ein Verbesserungspunkt fuer einen Folgeplan (79 Amtstraeger und 1 IBAN-Falle ohne Zone, 3 unverortete Einsetzungen)
 - [Phase 04]: 04-28: Owner 25.12.2026 woertlich "Ja" fuer Push von genau f977376 und Ablage holdout-seal-2; Push vor Asset, weil kein Push-Workflow das Archiv holt
 - [Phase 04]: 04-29: Testsitzung sperrt den Klartext-Ordner des Holdouts per Audit-Hook (HoldoutLocked), alle Testsatz-Leser nur Entwicklungsteil
+- [Phase 04]: 04-30: Teil holdout zaehlt fehlende Spannen ohne Fingerabdruck, gate_order_findings haelt Wiegen vor Oeffnen, canary.sh --step-logs ueber sandbox.yml und python.yml
 
 ### Pending Todos
 
@@ -272,8 +274,8 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-12-25T11:13:16.901Z
-Stopped at: Completed 04-29-PLAN.md
+Last session: 2026-12-25T11:33:43.261Z
+Stopped at: Completed 04-30-PLAN.md
 Resume file: None
 
 ## Quick Tasks Completed
