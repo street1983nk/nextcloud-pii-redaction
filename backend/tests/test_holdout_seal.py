@@ -1462,3 +1462,128 @@ def test_a_refused_caller_is_refused_even_when_the_folder_is_locked(
 
     with pytest.raises(holdout.PlainReaderRefused):
         holdout.plain_folder(testset)
+
+
+# -- the static gate over the plaintext folder (plan 04-31) ----------------------------------------
+#
+# A tuple of its own beside GUARDED_NAMES, so that the gate above keeps its three names. Two
+# rules: no module under ci/ or backend/tests but the vault and this one names a word of
+# PLAIN_GUARDED, not even in a comment; and under ci/ only PLAIN_READERS name plain_folder and
+# the two gold names, while no ci module but the vault names the folder constant or the lock
+# variable, so the folder itself is made in plain_folder() alone.
+
+#: The test modules that may name the lock variable: the session that sets it and its two guards.
+LOCK_NAMERS = ("conftest.py", "test_holdout_lock.py", "test_holdout_seal.py")
+#: The names a ci module uses to reach the folder; the first three for the readers alone.
+READER_NAMES = ("plain_folder", "PLAIN_GOLD", "PLAIN_GOLD_V1")
+VAULT_ONLY_NAMES = ("PLAIN_DIRNAME", "PLAIN_LOCK_VAR")
+VAULT_PATH = "ci/eval/holdout.py"
+
+
+def named_identifiers(source: str, names: Iterable[str]) -> list[str]:
+    """Every name of the list that a source uses as a name, an attribute, a definition or an import."""
+    words = set(names)
+    found: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Name) and node.id in words:
+            found.add(node.id)
+        elif isinstance(node, ast.Attribute) and node.attr in words:
+            found.add(node.attr)
+        elif isinstance(node, ast.FunctionDef | ast.ClassDef) and node.name in words:
+            found.add(node.name)
+        elif isinstance(node, ast.alias):
+            found.update(name for name in (node.name.rsplit(".", 1)[-1], node.asname) if name in words)
+    return sorted(found)
+
+
+def repo_relative(path: Path) -> str:
+    return path.resolve().relative_to(REPO_ROOT.resolve()).as_posix()
+
+
+def plain_guarded_hits(guarded: Iterable[str], paths: Iterable[Path]) -> dict[str, list[str]]:
+    """Every scanned file that names a guarded word, in the AST or in the plain text."""
+    words = list(guarded)
+    hits: dict[str, list[str]] = {}
+    for path in paths:
+        source = source_of(path)
+        found = guarded_findings(source, words)
+        if plaintext_hits(source, words):
+            found.append("names a guarded word in the plain text")
+        if found:
+            hits[repo_relative(path)] = found
+    return hits
+
+
+def ci_sources() -> dict[str, str]:
+    return {repo_relative(path): source_of(path) for path in sorted(CI.rglob("*.py"))}
+
+
+def ci_plain_findings(holdout: ModuleType, sources: dict[str, str]) -> dict[str, list[str]]:
+    """Every ci module but the vault that reaches for the plaintext folder past plain_folder()."""
+    readers = set(holdout.PLAIN_READERS)
+    findings: dict[str, list[str]] = {}
+    for name, source in sources.items():
+        if name == VAULT_PATH:
+            continue
+        named = set(named_identifiers(source, (*READER_NAMES, *VAULT_ONLY_NAMES)))
+        wrong = named & set(VAULT_ONLY_NAMES)
+        if name not in readers:
+            wrong |= named & set(READER_NAMES)
+        if holdout.PLAIN_LOCK_VAR in source:
+            wrong.add("the value of the lock variable")
+        if wrong:
+            findings[name] = sorted(wrong)
+    return findings
+
+
+def test_no_other_module_names_the_plaintext_folder_or_its_gold_files(holdout: ModuleType) -> None:
+    assert plain_guarded_hits(holdout.PLAIN_GUARDED, _others()) == {}
+    # Positive control: the vault names every guarded word in a string the AST gate sees.
+    source = HOLDOUT.read_text(encoding="utf-8")
+    assert all(guarded_findings(source, [word]) != [] for word in holdout.PLAIN_GUARDED)
+    # The gate of the key variables keeps its three names.
+    assert len(holdout.GUARDED_NAMES) == 3
+
+
+def test_under_ci_only_the_named_readers_ask_the_vault_for_the_plaintext_folder(holdout: ModuleType) -> None:
+    sources = ci_sources()
+
+    assert ci_plain_findings(holdout, sources) == {}
+    # Every reader really goes through the vault, and the vault is the one that defines the way.
+    assert all("plain_folder" in named_identifiers(sources[reader], ["plain_folder"]) for reader in PLAIN_READERS)
+    assert named_identifiers(sources[VAULT_PATH], [*READER_NAMES, *VAULT_ONLY_NAMES]) == sorted(
+        [*READER_NAMES, *VAULT_ONLY_NAMES]
+    )
+
+
+def test_only_the_session_and_its_two_guards_name_the_lock_variable(holdout: ModuleType) -> None:
+    named = {
+        path.name
+        for path in sorted(TESTS.rglob("*.py"))
+        if named_identifiers(source := source_of(path), ["PLAIN_LOCK_VAR"]) or holdout.PLAIN_LOCK_VAR in source
+    }
+
+    assert named == set(LOCK_NAMERS)
+
+
+def test_self_the_plain_gates_fire_at_a_name_a_comment_and_a_fourth_reader(holdout: ModuleType) -> None:
+    guarded = holdout.PLAIN_GUARDED
+    base = (TESTS / "test_container_smoke.py").read_text(encoding="utf-8")
+    assert guarded_findings(base, guarded) == []
+    assert plaintext_hits(base, list(guarded)) == 0
+
+    folder = f'\nFOLDER = "{holdout.PLAIN_DIRNAME}"\n'
+    comment = f"\n# the old gold lies in {holdout.PLAIN_GOLD_V1}\n"
+    assert guarded_findings(base + folder, guarded) == [f"names {holdout.PLAIN_DIRNAME} in a string"]
+    # A comment escapes the AST gate and is caught by the plain text search.
+    assert guarded_findings(base + comment, guarded) == []
+    assert plaintext_hits(base + comment, list(guarded)) == 1
+
+    sources = ci_sources()
+    fourth = {**sources, "ci/annotate/remerge.py": sources["ci/annotate/remerge.py"] + "\nX = vault().plain_folder(T)\n"}
+    assert ci_plain_findings(holdout, fourth) == {"ci/annotate/remerge.py": ["plain_folder"]}
+    built = {**sources, PLAIN_READERS[2]: sources[PLAIN_READERS[2]] + "\nX = T / vault().PLAIN_DIRNAME\n"}
+    assert ci_plain_findings(holdout, built) == {PLAIN_READERS[2]: ["PLAIN_DIRNAME"]}
+    locked = {**sources, PLAIN_READERS[1]: sources[PLAIN_READERS[1]] + f'\nX = "{holdout.PLAIN_LOCK_VAR}"\n'}
+    assert ci_plain_findings(holdout, locked) == {PLAIN_READERS[1]: ["the value of the lock variable"]}
+    assert named_identifiers("from holdout import PLAIN_GOLD as G\n", READER_NAMES) == ["PLAIN_GOLD"]
