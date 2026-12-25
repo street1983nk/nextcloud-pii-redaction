@@ -25,7 +25,11 @@ Geschrieben wird hoechstens --out, und nur ausserhalb des Baums. Kein Dokument u
 Golddatei wird je geschrieben. Einzige Ausnahme im Baum: --part ci --write-manifest schreibt
 in ci/corpus/ci_corpus.json je Datei die Gold- und Fallen-Arrays der Form 2 mit gold_spans,
 gold_counts und origin_counts sowie den Kopfwert gold_spans neu (Plan 04-25), erst nachdem die
-alte Form und der sha256 jeder Datei vor und nach dem Lauf gehalten haben.
+alte Form und der sha256 jeder Datei vor und nach dem Lauf gehalten haben. Beim
+Entwicklungsteil schreibt --write-manifest mit --out auf seine gold.jsonl (die alte liegt dann
+als gold.v1.jsonl daneben) die Zaehlungen gold_spans, gold_counts und origin_counts seiner
+Zeilen in ci/corpus/testset_manifest.json und ci/corpus/local_manifest.json, dazu dort den
+gemessenen sha256 von gold.jsonl; die Holdout-Zeilen und holdout_gold_file bleiben unberuehrt.
 
 **Der Holdout.** --part holdout verlangt --reason und haengt VOR dem ersten Lesen einer
 Holdout-Datei genau eine Zeile an das Oeffnungsregister (ci/eval/holdout.py,
@@ -61,6 +65,7 @@ BUILDER: Final = HERE / "build_testset.py"
 SEAL: Final = REPO_ROOT / "ci" / "eval" / "seal_holdout.py"
 VAULT: Final = REPO_ROOT / "ci" / "eval" / "holdout.py"
 CI_MANIFEST: Final = HERE / "ci_corpus.json"
+LOCAL_MANIFEST: Final = HERE / "local_manifest.json"
 CI_FOLDER: Final = HERE / "ci_corpus"
 PARTS: Final = ("development", "ci", "holdout")
 CHUNK: Final = 1 << 20
@@ -178,7 +183,7 @@ def ci_manifest_with(held: Mapping[str, Any], lines: Sequence[str]) -> dict[str,
     return {**held, "gold_spans": sum(int(row["gold_spans"]) for row in files), "files": files}
 
 
-def _write_ci_manifest(target: Path, held: Mapping[str, Any]) -> None:
+def _write_manifest(target: Path, held: Mapping[str, Any]) -> None:
     """Wie build_ci_corpus.write_manifest: indent 1, Zeilenende LF.
 
     Ohne Zwischendatei und ohne os.replace, weil dieses Werkzeug keinen Ersetzer aufruft (der
@@ -188,6 +193,49 @@ def _write_ci_manifest(target: Path, held: Mapping[str, Any]) -> None:
     body = json.dumps(held, ensure_ascii=False, indent=1) + "\n"
     with target.open("w", encoding="utf-8", newline="\n") as handle:
         handle.write(body)
+
+
+def counted_with(held: Mapping[str, Any], lines: Sequence[str], part: str) -> dict[str, Any]:
+    """Ein Manifest des Testsatzes, in dem nur die Zaehlungen der Zeilen von part neu sind.
+
+    Je Zeile von part folgen gold_spans, gold_counts und origin_counts den Goldzeilen der
+    Form 2; jede andere Zeile und jedes andere Feld bleibt, wie es ist, sha256 und Groesse
+    eingeschlossen. Der Kopfwert gold_spans ist die Summe ueber alle Zeilen.
+    """
+    module = builder()
+    by_doc: dict[str, list[dict[str, Any]]] = {}
+    for line in lines:
+        entry = json.loads(line)
+        if entry["type"] == "gold":
+            by_doc.setdefault(str(entry["doc_id"]), []).append(entry)
+    files: list[dict[str, Any]] = []
+    for row in held["files"]:
+        if row["part"] != part:
+            files.append(dict(row))
+            continue
+        gold = by_doc.get(str(row["doc_id"]))
+        if not gold:
+            raise Refused(f"{row['doc_id']}: der Nachzug brachte fuer diese Zeile kein Gold")
+        files.append(
+            {
+                **row,
+                "gold_spans": len(gold),
+                "gold_counts": module._counts(str(entry["category"]) for entry in gold),
+                "origin_counts": module._counts(str(entry["origin"]) for entry in gold),
+            }
+        )
+    return {**held, "gold_spans": sum(int(row["gold_spans"]) for row in files), "files": files}
+
+
+def local_with(held: Mapping[str, Any], lines: Sequence[str], part: str, gold: Path) -> dict[str, Any]:
+    """local_manifest.json mit den neuen Zaehlungen von part und dem gemessenen sha256 der Golddatei.
+
+    Nur gold_file wird gemessen, holdout_gold_file bleibt unberuehrt: der Holdout wird in
+    diesem Lauf nicht gelesen, auch nicht zum Hashen (ci/corpus/local_manifest.py hasht beide).
+    """
+    renewed = counted_with(held, lines, part)
+    renewed["gold_file"] = {**held["gold_file"], "sha256": sha256_of(gold), "bytes": gold.stat().st_size}
+    return renewed
 
 
 def ci_source(manifest: Path, folder: Path) -> Source:
@@ -392,7 +440,7 @@ def arguments(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument(
         "--write-manifest",
         action="store_true",
-        help="nur beim Teil ci: die Gold- und Fallen-Arrays der Form 2 in ci/corpus/ci_corpus.json schreiben",
+        help="Teil ci: Gold-Arrays in ci_corpus.json; Entwicklungsteil: Zaehlungen in beiden Manifesten",
     )
     return parser.parse_args(list(argv))
 
@@ -420,6 +468,24 @@ def _write(out: Path, lines: Sequence[str]) -> None:
         handle.write("".join(f"{line}\n" for line in lines))
 
 
+def _write_check(held: argparse.Namespace, testset: Path | None) -> None:
+    """Wann --write-manifest gilt: Teil ci, oder Entwicklungsteil mit --out auf seine Golddatei.
+
+    Beim Entwicklungsteil muss die alte Golddatei schon als gold.v1.jsonl daneben liegen; dann
+    haelt der Lauf die alte Form gegen sie, schreibt die neue gold.jsonl und danach die Zaehlungen
+    in testset_manifest.json und local_manifest.json. Der Holdout ist Sache von Plan 04-26.
+    """
+    if not held.write_manifest:
+        return
+    if held.count_only or held.part == "holdout":
+        raise Refused("--write-manifest gilt nur fuer die Teile ci und development und nie mit --count-only")
+    if held.part == "development":
+        if testset is None or held.out is None or held.out.resolve() != (testset / builder().GOLD).resolve():
+            raise Refused("--write-manifest beim Entwicklungsteil verlangt --out auf seine gold.jsonl")
+        if not (testset / GOLD_V1).is_file():
+            raise Refused("--write-manifest beim Entwicklungsteil verlangt die alte Golddatei als gold.v1.jsonl")
+
+
 def main(
     argv: Sequence[str],
     *,
@@ -427,8 +493,9 @@ def main(
     draft_of: Callable[[Mapping[str, Any]], Any] | None = None,
     register: Path | None = None,
     archive_sha256: str | None = None,
+    local: Path | None = None,
 ) -> int:
-    """Der Lauf. Die Schluesselwoerter sind Naehte fuer Tests: Manifest, Entwurf, Register."""
+    """Der Lauf. Die Schluesselwoerter sind Naehte fuer Tests: Manifeste, Entwurf, Register."""
     try:
         held = arguments(argv)
     except SystemExit:
@@ -437,16 +504,16 @@ def main(
     try:
         if held.out is not None and not held.count_only:
             module.outside_repository(held.out.resolve().parent)
-        if held.write_manifest and (held.part != "ci" or held.count_only):
-            raise Refused("--write-manifest gilt nur fuer den Teil ci und nie mit --count-only")
         if held.part == "holdout" and not held.reason.strip():
             raise Refused("der Holdout wird nur mit --reason geoeffnet")
         if held.part == "ci":
+            _write_check(held, None)
             folder = held.testset if held.testset is not None else CI_FOLDER
             source = ci_source(manifest or CI_MANIFEST, folder)
             make = draft_of or ci_draft
         else:
             testset = held.testset if held.testset is not None else _default_testset()
+            _write_check(held, testset)
             if held.part == "holdout":
                 # Vor dem ersten Lesen einer Holdout-Datei, auch vor dem Hashen: genau eine Zeile.
                 vault().append_opening_record(
@@ -459,10 +526,19 @@ def main(
         checked = _check_files(source)
         lines, aggregate = renew(source, make, lambda line: print(line, flush=True))
         after = _check_files(source)
-        if held.write_manifest:
+        aggregate["sha256_equal"] = min(checked, after)
+        vault().assert_only_aggregates(aggregate)
+        if held.out is not None and not held.count_only:
+            _write(held.out, lines)
+        if held.write_manifest and held.part == "ci":
             target = manifest or CI_MANIFEST
-            renewed = ci_manifest_with(json.loads(target.read_text(encoding="utf-8")), lines)
-            _write_ci_manifest(target, renewed)
+            _write_manifest(target, ci_manifest_with(json.loads(target.read_text(encoding="utf-8")), lines))
+        elif held.write_manifest:
+            target = manifest or module.MANIFEST
+            _write_manifest(target, counted_with(json.loads(target.read_text(encoding="utf-8")), lines, held.part))
+            beside = local or LOCAL_MANIFEST
+            renewed = local_with(json.loads(beside.read_text(encoding="utf-8")), lines, held.part, held.out)
+            _write_manifest(beside, renewed)
     except module.Refused as refusal:
         sys.stderr.write(f"abgewiesen ({refusal})\n")
         return 2
@@ -472,10 +548,6 @@ def main(
     except OSError as error:
         sys.stderr.write(f"der Lauf brach ab ({type(error).__name__})\n")
         return 2
-    aggregate["sha256_equal"] = min(checked, after)
-    vault().assert_only_aggregates(aggregate)
-    if held.out is not None and not held.count_only:
-        _write(held.out, lines)
     documents = len(source.rows)
     print(
         f"REGOLD-TOTAL part={held.part} documents={documents} old_equal={aggregate['old_equal']}/{documents} "
