@@ -44,7 +44,7 @@ import pypdf
 import pytest
 from lxml import etree  # pyright: ignore[reportAttributeAccessIssue] - compiled module, no stubs pinned
 
-from tests.conftest import REPO_ROOT
+from tests.conftest import REPO_ROOT, ci_module
 
 # -- the budget, as numbers ----------------------------------------------------------------
 
@@ -644,11 +644,14 @@ LOCAL_FIELDS: Final = frozenset(
 #: that a gold value could arrive in: a name like "Can Aydin" carries a space and a
 #: capital letter, and not one of these patterns lets that through.
 LOWER_WORD: Final = r"^[a-z][a-z0-9_]*$"
+#: Where the pattern of a path takes the plaintext folder of the holdout; its name comes from
+#: the vault, ci/eval/holdout.py, at the time of the test (plan 04-31) and never at import.
+PLAIN_SIGN: Final = "{plain}"
 LOCAL_SHAPES: Final = {
     # Seit Plan 04-19 liegt der Holdout-Klartext getrennt: documents/ traegt den
-    # Entwicklungsteil, holdout-plain/ den Holdout; welcher Teil in welchen Ordner
-    # gehoert, prueft test_the_part_of_every_row_matches_its_folder.
-    "path": r"^(documents|holdout-plain)/[A-Za-z0-9._-]+$",
+    # Entwicklungsteil, der Klartext-Ordner des Holdouts den Holdout; welcher Teil in welchen
+    # Ordner gehoert, prueft test_the_part_of_every_row_matches_its_folder.
+    "path": r"^(documents|" + PLAIN_SIGN + r")/[A-Za-z0-9._-]+$",
     "sha256": r"^[0-9a-f]{64}$",
     "doc_id": r"^[a-z0-9]+(-[a-z0-9_]+)*$",
     "source_id": r"^[a-z0-9]+(-[a-z0-9_]+)*$",
@@ -713,6 +716,16 @@ def wrong_shape(rows: Sequence[Mapping[str, Any]]) -> list[str]:
     return sorted(str(row.get("path", "<a row without a path>")) for row in rows if set(row) != set(LOCAL_FIELDS))
 
 
+def plain_dirname() -> str:
+    """The name of the plaintext folder of the holdout, as the vault alone knows it (plan 04-31)."""
+    return str(ci_module("eval/holdout").PLAIN_DIRNAME)
+
+
+def local_shape(field: str) -> str:
+    """The pattern of a field, with the plaintext folder of the holdout put in where it belongs."""
+    return LOCAL_SHAPES[field].replace(PLAIN_SIGN, re.escape(plain_dirname()))
+
+
 def textual(rows: Sequence[Mapping[str, Any]]) -> list[str]:
     """Every field whose value does not have the shape its name promises.
 
@@ -726,7 +739,7 @@ def textual(rows: Sequence[Mapping[str, Any]]) -> list[str]:
         where = str(row.get("path", "<a row without a path>"))
         for field, value in row.items():
             if field in LOCAL_SHAPES:
-                if not isinstance(value, str) or not re.match(LOCAL_SHAPES[field], value):
+                if not isinstance(value, str) or not re.match(local_shape(field), value):
                     found.append(f"{where}:{field}")
             elif field in LOCAL_COUNTERS:
                 pattern = CATEGORY_KEY if LOCAL_COUNTERS[field] == "CATEGORY" else TRAP_KEY
@@ -873,9 +886,10 @@ def test_no_file_of_the_local_manifest_lies_in_the_tree(local: dict[str, Any]) -
 
 def test_the_part_of_every_row_matches_its_folder(local: dict[str, Any]) -> None:
     """The separation of plan 04-19, held as a rule: the development part lies in
-    documents/, the holdout plaintext in holdout-plain/, never the one in the folder
-    of the other, so no tool that points at one folder can confuse the two parts."""
-    folders = {"development": "documents", "holdout": "holdout-plain"}
+    documents/, the holdout plaintext in the plaintext folder of the holdout (its name
+    from the vault), never the one in the folder of the other, so no tool that points
+    at one folder can confuse the two parts."""
+    folders = {"development": "documents", "holdout": plain_dirname()}
 
     strays = [str(row["path"]) for row in local["files"] if str(row["path"]).split("/")[0] != folders[row["part"]]]
 

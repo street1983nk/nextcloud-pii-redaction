@@ -134,12 +134,6 @@ def vault() -> ModuleType:
     return module
 
 
-#: Der getrennte Ablageort des Holdout-Klartexts nach der Versiegelung (Schritt 6), aus dem Tresor;
-#: steht nur noch, bis conftest.py den Namen selbst beim Tresor holt (Plan 04-31, Task 3).
-PLAIN: Final = vault().PLAIN_DIRNAME
-PLAIN_GOLD: Final = vault().PLAIN_GOLD
-
-
 @functools.cache
 def sampling() -> dict[str, Any]:
     return json.loads(SAMPLING_FILE.read_text(encoding="utf-8"))

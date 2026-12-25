@@ -922,8 +922,8 @@ def test_the_gold_reader_takes_only_the_gold_of_the_development_part(
     holdout = {"type": "gold", "doc_id": "de-hol-pdf_text-bescheid-01", "category": "PERSON"}
     (tmp_path / "documents").mkdir()
     (tmp_path / "gold.jsonl").write_text(f"{json.dumps(development)}\n", encoding="utf-8", newline="\n")
-    tmp_path.joinpath(sealed.PLAIN).mkdir()
-    tmp_path.joinpath(sealed.PLAIN, sealed.PLAIN_GOLD).write_text(
+    tmp_path.joinpath(sealed.vault().PLAIN_DIRNAME).mkdir()
+    tmp_path.joinpath(sealed.vault().PLAIN_DIRNAME, sealed.vault().PLAIN_GOLD).write_text(
         f"{json.dumps(holdout)}\n", encoding="utf-8", newline="\n"
     )
     monkeypatch.setenv("PII_TESTSET_DIR", str(tmp_path))

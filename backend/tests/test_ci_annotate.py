@@ -1649,7 +1649,7 @@ def prepare(
     monkeypatch.setattr(vault, "OPENINGS_FILE", register)
     rows = [
         row(
-            path=f"holdout-plain/{name}",
+            path=f"{vault.PLAIN_DIRNAME}/{name}",
             sha256=hashlib.sha256(data).hexdigest(),
             bytes=len(data),
             doc_id=name.rsplit(".", 1)[0],

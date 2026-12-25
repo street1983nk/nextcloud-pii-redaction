@@ -24,7 +24,11 @@ positive control, because a check that never fired proves nothing:
 
 Beside them the path gate: an AST walk over backend/tests and ci/ in which no
 file but ci/eval/holdout.py may even name the two key variables or the holdout
-directory, with a self test that puts such a name into a real source.
+directory, with a self test that puts such a name into a real source. Since plan
+04-31 a second gate of its own guards the plaintext folder of the holdout: no other
+module names it or its gold files, only the three named readers ask the vault for
+it (plain_folder), and the lock variable the test session sets stops every reader,
+in a child process too.
 
 No real key, no real holdout text and no real digest lives in this module. The
 material below is prepared for the test, and the plaintext search of
@@ -649,7 +653,8 @@ def test_the_split_carries_no_text_no_gold_value_and_no_file_content() -> None:
 
 
 #: The plans whose openings ran on the owner's machine and not in a gate run: the first seal
-#: with its probe (04-19), the gold of form 2 out of holdout-plain and the probe of the reseal (04-26).
+#: with its probe (04-19), the gold of form 2 out of the plaintext folder of the holdout and the
+#: probe of the reseal (04-26).
 LOCAL_OPENING_PLANS = ("Plan 04-19", "Plan 04-26")
 
 
@@ -991,7 +996,7 @@ class PreparedVault:
         self.vault = self.tool.vault()
         self.key = key
         self.testset = tmp_path / "testset"
-        plain = self.testset / self.tool.PLAIN
+        plain = self.testset / self.vault.PLAIN_DIRNAME
         plain.mkdir(parents=True)
         (self.testset / self.tool.DOCUMENTS).mkdir()
         rows: list[dict[str, Any]] = []
@@ -1023,7 +1028,7 @@ class PreparedVault:
             )
         development = {**rows[0], "doc_id": "de-dev-pdf_text-bescheid-01", "name": "dev.pdf", "part": "development"}
         rows.append(development)
-        self.gold = plain / self.tool.PLAIN_GOLD
+        self.gold = plain / self.vault.PLAIN_GOLD
         self.gold.write_text("".join(f"{line}\n" for line in gold), encoding="utf-8", newline="\n")
         self.gold_lines = gold
         self.development_gold = self.testset / self.tool.GOLD
@@ -1117,7 +1122,9 @@ def test_reseal_seals_the_same_documents_with_the_same_key_and_pins_before_the_p
     prepared: PreparedVault, capsys: pytest.CaptureFixture[str]
 ) -> None:
     before = prepared.register.read_text(encoding="utf-8")
-    documents = {path.name: path.read_bytes() for path in (prepared.testset / prepared.tool.PLAIN).glob("*.pdf")}
+    documents = {
+        path.name: path.read_bytes() for path in (prepared.testset / prepared.vault.PLAIN_DIRNAME).glob("*.pdf")
+    }
     development = prepared.development_gold.read_bytes()
     gold = prepared.gold.read_bytes()
     keys = prepared.snapshot()
@@ -1232,7 +1239,7 @@ def test_reseal_takes_the_key_only_from_the_vault_and_never_makes_one(
 
 
 def _changed_document(vault: PreparedVault) -> None:
-    victim = sorted((vault.testset / vault.tool.PLAIN).glob("*.pdf"))[0]
+    victim = sorted((vault.testset / vault.vault.PLAIN_DIRNAME).glob("*.pdf"))[0]
     victim.write_bytes(victim.read_bytes() + b" ")
 
 
@@ -1580,7 +1587,10 @@ def test_self_the_plain_gates_fire_at_a_name_a_comment_and_a_fourth_reader(holdo
     assert plaintext_hits(base + comment, list(guarded)) == 1
 
     sources = ci_sources()
-    fourth = {**sources, "ci/annotate/remerge.py": sources["ci/annotate/remerge.py"] + "\nX = vault().plain_folder(T)\n"}
+    fourth = {
+        **sources,
+        "ci/annotate/remerge.py": sources["ci/annotate/remerge.py"] + "\nX = vault().plain_folder(T)\n",
+    }
     assert ci_plain_findings(holdout, fourth) == {"ci/annotate/remerge.py": ["plain_folder"]}
     built = {**sources, PLAIN_READERS[2]: sources[PLAIN_READERS[2]] + "\nX = T / vault().PLAIN_DIRNAME\n"}
     assert ci_plain_findings(holdout, built) == {PLAIN_READERS[2]: ["PLAIN_DIRNAME"]}

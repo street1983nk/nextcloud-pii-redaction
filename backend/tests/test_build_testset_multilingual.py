@@ -140,8 +140,8 @@ def _tiny_testset(folder: Path) -> tuple[dict[str, Any], dict[str, Any], dict[st
     (folder / "documents").mkdir()
     (folder / "gold.jsonl").write_text(f"{json.dumps(development)}\n", encoding="utf-8", newline="\n")
     (folder / "gold.v1.jsonl").write_text(f"{json.dumps(old_form)}\n", encoding="utf-8", newline="\n")
-    folder.joinpath(sealed.PLAIN).mkdir()
-    folder.joinpath(sealed.PLAIN, sealed.PLAIN_GOLD).write_text(
+    folder.joinpath(sealed.vault().PLAIN_DIRNAME).mkdir()
+    folder.joinpath(sealed.vault().PLAIN_DIRNAME, sealed.vault().PLAIN_GOLD).write_text(
         f"{json.dumps(holdout)}\n", encoding="utf-8", newline="\n"
     )
     return development, old_form, holdout

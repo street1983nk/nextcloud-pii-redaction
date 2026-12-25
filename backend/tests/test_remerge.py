@@ -259,7 +259,7 @@ def material(tmp_path: Path) -> Material:
         request_documents.append(
             {
                 "doc_id": doc_id,
-                "path": f"holdout-plain/{name}",
+                "path": f"{module.vault().PLAIN_DIRNAME}/{name}",
                 "sha256": hashlib.sha256(data).hexdigest(),
                 "language": "de",
                 "chunks": 1,
@@ -344,7 +344,7 @@ def prepare(
     dev_gold.write_bytes(development_gold())
     rows = [
         row(
-            path=f"holdout-plain/{name}",
+            path=f"{vault.PLAIN_DIRNAME}/{name}",
             sha256=hashlib.sha256(data).hexdigest(),
             bytes=len(data),
             doc_id=name.rsplit(".", 1)[0],
