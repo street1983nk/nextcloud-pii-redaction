@@ -1893,7 +1893,7 @@ def _no_plan(vault: RestorableVault) -> list[str]:
     return restore_argv(vault.tmp / "restored", "Test ohne Plankennung")
 
 
-def _no_commit(vault: RestorableVault) -> list[str]:
+def _restore_without_commit(vault: RestorableVault) -> list[str]:
     return ["--restore", "--into", str(vault.tmp / "restored"), "--reason", "Plan 04-99: Test"]
 
 
@@ -1906,7 +1906,7 @@ RESTORE_REFUSALS = {
     "inside_tree": (_inside, "Baum"),
     "existing": (_existing, "besteht"),
     "no_plan": (_no_plan, "Plan NN-NN"),
-    "no_commit": (_no_commit, "--commit"),
+    "no_commit": (_restore_without_commit, "--commit"),
     "no_into": (_no_into, "--into"),
 }
 
