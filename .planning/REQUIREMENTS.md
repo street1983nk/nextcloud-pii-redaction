@@ -149,6 +149,7 @@ Quellen: PROJECT.md, research/SUMMARY.md (mit Konfliktauflösung), Spike 06.11.2
 - **V2-09**: Weitere Formate (XLSX, PPTX, E-Mail, Bilder)
 - **V2-10**: Label-Import und -Export, Prüfexemplar (audit copy)
 - **V2-11**: Diagramme, SmartArt, OLE schwärzen statt entfernen
+- **V2-12**: Die fertige, nachgeprüfte Kopie aus der App heraus an eine KI (TaskProcessing/Assistant) übergeben oder in Talk teilen; nie Original oder Prüfzustand, frühestens nach Phase 10; vor der Planung Owner-Frage, ob nur lokale KI oder auch Cloud-Anbieter (Owner 25.12.2026: "Ja aufnehmen")
 
 ## Out of Scope
 
