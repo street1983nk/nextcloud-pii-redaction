@@ -26,10 +26,17 @@ neu zu wuerfeln, und zwar in dieser Reihenfolge:
        Dokumenttyp und Namensherkunft stehen nur als Verteilung ohne Soll
        (strata.holdout_balance_only), nie ein Text und nie ein Gold-Wert.
     6. Danach wird der Entwicklungsteil getrennt abgelegt: die Holdout-Dateien
-       ziehen in den Ordner holdout-plain des Testsatzverzeichnisses um, ihre
-       Goldzeilen in holdout-plain/holdout-gold.jsonl, und gold.jsonl behaelt nur
-       den Entwicklungsteil. Ein Werkzeug, das auf documents/ und gold.jsonl
-       zeigt, sieht danach kein Holdout-Dokument mehr (T-04-52).
+       ziehen in den Klartext-Ordner des Holdouts im Testsatzverzeichnis um, ihre
+       Goldzeilen in dessen Golddatei, und gold.jsonl behaelt nur den
+       Entwicklungsteil. Ein Werkzeug, das auf documents/ und gold.jsonl zeigt,
+       sieht danach kein Holdout-Dokument mehr (T-04-52).
+
+**Der Klartext-Ordner des Holdouts (T-04-14, Plan 04-31).** Seinen Namen und die
+Namen seiner Golddateien kennt nur der Tresor; dieses Modul kommt nur ueber
+plain_folder() des Tresors dorthin, das den Pfad allein den drei benannten Lesern
+gibt (PLAIN_READERS) und jeden Ordner abweist, den die Sperrvariable des Tresors
+nennt. Die Testsitzung setzt sie, also oeffnet auch ein Unterprozess dieses
+Werkzeugs aus einem Test nie den echten Holdout.
 
 Der Schluessel wird NIE protokolliert und verlaesst diesen Rechner nicht:
 --key-file nennt eine Datei AUSSERHALB des Baums; liegt dort keine, entstehen
@@ -95,9 +102,6 @@ OUTDIR_ENV: Final = "PII_TESTSET_DIR"
 DEFAULT_OUTDIR: Final = REPO_ROOT.parent.joinpath("pii-testset")
 DOCUMENTS: Final = "documents"
 GOLD: Final = "gold.jsonl"
-#: Der getrennte Ablageort des Holdout-Klartexts nach der Versiegelung (Schritt 6).
-PLAIN: Final = "holdout-plain"
-PLAIN_GOLD: Final = "holdout-gold.jsonl"
 #: Die Namen im Archiv, vor den Dokumenten; das tar ist nach Namen sortiert.
 ARCHIVE_MANIFEST: Final = "manifest.json"
 ARCHIVE_GOLD: Final = GOLD
@@ -128,6 +132,12 @@ def vault() -> ModuleType:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+#: Der getrennte Ablageort des Holdout-Klartexts nach der Versiegelung (Schritt 6), aus dem Tresor;
+#: steht nur noch, bis conftest.py den Namen selbst beim Tresor holt (Plan 04-31, Task 3).
+PLAIN: Final = vault().PLAIN_DIRNAME
+PLAIN_GOLD: Final = vault().PLAIN_GOLD
 
 
 @functools.cache
@@ -206,8 +216,8 @@ def draw_findings(rows: Sequence[dict[str, Any]]) -> list[str]:
 
 
 def locate(testset: Path, name: str) -> Path:
-    """Wo eine Holdout-Datei liegt: nach der Trennung in holdout-plain, davor in documents."""
-    separated = testset.joinpath(PLAIN, name)
+    """Wo eine Holdout-Datei liegt: nach der Trennung im Klartext-Ordner des Holdouts, davor in documents."""
+    separated = vault().plain_folder(testset).joinpath(name)
     if separated.is_file():
         return separated
     return testset.joinpath(DOCUMENTS, name)
@@ -230,7 +240,7 @@ def file_findings(testset: Path, rows: Sequence[dict[str, Any]]) -> list[str]:
 def gold_lines(testset: Path) -> list[str]:
     """Alle Goldzeilen des Testsatzes, aus gold.jsonl und, nach der Trennung, dem Holdout-Teil."""
     lines: list[str] = []
-    for where in (testset.joinpath(GOLD), testset.joinpath(PLAIN, PLAIN_GOLD)):
+    for where in (testset.joinpath(GOLD), vault().plain_folder(testset).joinpath(vault().PLAIN_GOLD)):
         if where.is_file():
             lines += [line for line in where.read_text(encoding="utf-8").splitlines() if line.strip()]
     return lines
@@ -454,11 +464,11 @@ def write_split(
 
 
 def separate(testset: Path, rows: Sequence[dict[str, Any]]) -> tuple[int, int, int]:
-    """Holdout-Dateien nach holdout-plain, Holdout-Gold in die eigene Datei, Rest bleibt.
+    """Holdout-Dateien in den Klartext-Ordner des Holdouts, Holdout-Gold in die eigene Datei, Rest bleibt.
 
     Idempotent: ein zweiter Lauf findet nichts mehr zu bewegen und laesst alles stehen.
     """
-    plain = testset.joinpath(PLAIN)
+    plain = vault().plain_folder(testset)
     plain.mkdir(exist_ok=True)
     moved = 0
     for row in rows:
@@ -478,7 +488,7 @@ def separate(testset: Path, rows: Sequence[dict[str, Any]]) -> tuple[int, int, i
             continue
         (taken if json.loads(line)["doc_id"] in held else kept).append(line)
     if taken:
-        target = plain.joinpath(PLAIN_GOLD)
+        target = plain.joinpath(vault().PLAIN_GOLD)
         with target.open("a", encoding="utf-8", newline="\n") as handle:
             handle.write("".join(f"{line}\n" for line in taken))
         temporary = gold.with_name(gold.name + ".tmp")

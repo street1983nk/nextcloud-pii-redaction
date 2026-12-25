@@ -41,6 +41,26 @@ Only this file knows the two variable names and the holdout directory. Every
 other file under backend/tests or ci/ that even names one of them turns the AST
 gate in backend/tests/test_holdout_seal.py red.
 
+**The plaintext folder of the holdout (T-04-14, plan 04-31).** Since plan 04-19 the
+holdout files and their gold lie in a folder of their own in the test set, beside
+documents/ and outside this tree. This vault guards that place as well, with three
+lines that do not depend on each other:
+
+    PLAIN_GUARDED           the folder name and the common prefix of the two gold
+                            files; no other module under ci/ or backend/tests
+                            names them, not even in a comment (the static gate in
+                            backend/tests/test_holdout_seal.py).
+    plain_folder()          the only way to the folder. It hands the path out only
+                            to a direct caller among PLAIN_READERS (seal_holdout.py,
+                            regold.py, local_manifest.py); any other caller ends in
+                            PlainReaderRefused before a path is made.
+    PLAIN_LOCK_VAR          folders, separated by os.pathsep, that plain_folder()
+                            refuses even to a named reader (PlainLocked). It is read
+                            at the time of the call, so a child process inherits it.
+                            The test session sets it for the default place of the
+                            test set and for PII_TESTSET_DIR (backend/tests/conftest.py):
+                            no test, and no tool a test starts, opens the real holdout.
+
 The module imports nothing of the product and no document library: cryptography
 for AESGCM (owner decision of 18.12.2026, plan 04-01) and the standard library.
 """
@@ -51,6 +71,7 @@ import base64
 import binascii
 import hashlib
 import hmac
+import inspect
 import json
 import os
 import re
@@ -87,6 +108,22 @@ KEY_FILE_VAR = "PII_HOLDOUT_KEY_FILE"
 KEY_VAR = "PII_HOLDOUT_KEY"
 # What no other file may even name; the path gate of the test module reads this tuple.
 GUARDED_NAMES = (KEY_FILE_VAR, KEY_VAR, HOLDOUT_DIRNAME)
+
+# -- the plaintext folder of the holdout, and who may ask for it (T-04-14, plan 04-31) --------
+
+# The folder of the test set the holdout files moved into in plan 04-19, and its two gold files:
+# the gold of form 2 (plan 04-26) and the old gold kept beside it.
+PLAIN_DIRNAME = "holdout-plain"
+PLAIN_GOLD = "holdout-gold.jsonl"
+PLAIN_GOLD_V1 = "holdout-gold.v1.jsonl"
+# What no other file may even name: the folder, and the prefix both gold files share. A tuple of
+# its own, so that GUARDED_NAMES keeps its three names.
+PLAIN_GUARDED = (PLAIN_DIRNAME, "holdout-gold")
+# The only modules plain_folder() answers, relative to the repository in POSIX form. Every
+# change of this tuple is a visible diff of the vault.
+PLAIN_READERS = ("ci/eval/seal_holdout.py", "ci/corpus/regold.py", "ci/corpus/local_manifest.py")
+# Folders plain_folder() refuses even to a named reader, separated by os.pathsep.
+PLAIN_LOCK_VAR = "PII_HOLDOUT_PLAIN_LOCK"
 
 HEX_DIGEST = re.compile(r"\A[0-9a-f]{64}\Z")
 # A category name, a metric name or a language tag: letters, digits and underscores, short.
@@ -131,6 +168,14 @@ class AggregateLeak(HoldoutError):
     """A report carries more than numbers, cell counts and category names."""
 
 
+class PlainReaderRefused(HoldoutError):
+    """A caller that is none of PLAIN_READERS asked for the plaintext folder of the holdout."""
+
+
+class PlainLocked(HoldoutError):
+    """The plaintext folder of this test set is locked by PLAIN_LOCK_VAR, for every reader."""
+
+
 # -- digests -----------------------------------------------------------------------------
 
 
@@ -155,6 +200,57 @@ def pinned_digest(path: Path | None = None) -> str:
             f"it holds {len(text)} characters that do not have that shape"
         )
     return text
+
+
+# -- the plaintext folder of the holdout ------------------------------------------------------
+
+
+def _normal(path: str | os.PathLike[str]) -> str:
+    """A path as the file system compares it: real, absolute and, where it folds case, folded."""
+    return os.path.normcase(os.path.realpath(path))
+
+
+def _reader_of(filename: str) -> str | None:
+    """Which of PLAIN_READERS a source file is, or None; compared as the file system compares."""
+    held = _normal(filename)
+    for reader in PLAIN_READERS:
+        if held == _normal(REPO_ROOT / reader):
+            return reader
+    return None
+
+
+def plain_locked_folders(env: Mapping[str, str] | None = None) -> tuple[str, ...]:
+    """The folders PLAIN_LOCK_VAR names right now, each as the file system compares it."""
+    source: Mapping[str, str] = os.environ if env is None else env
+    raw = source.get(PLAIN_LOCK_VAR) or ""
+    return tuple(_normal(part) for part in raw.split(os.pathsep) if part.strip())
+
+
+def plain_folder(testset: Path) -> Path:
+    """The plaintext folder of the holdout in this test set, for a named reader only.
+
+    First the direct caller: the frame above this one must stem from one of PLAIN_READERS,
+    or nothing is made at all. Then the lock: a folder PLAIN_LOCK_VAR names is refused even to
+    a named reader, read from the environment at the time of the call. Only then the path.
+    """
+    frame = inspect.currentframe()
+    caller = frame.f_back if frame is not None else None
+    filename = caller.f_code.co_filename if caller is not None else "<unknown>"
+    del frame, caller
+    if _reader_of(filename) is None:
+        raise PlainReaderRefused(
+            f"{Path(filename).name} asked for the plaintext folder of the holdout and is none of its "
+            f"readers (T-04-14); only {', '.join(PLAIN_READERS)} may ask, through plain_folder()"
+        )
+    folder = Path(testset) / PLAIN_DIRNAME
+    held = _normal(folder)
+    for locked in plain_locked_folders():
+        if held == locked or held.startswith(locked.rstrip(os.sep) + os.sep):
+            raise PlainLocked(
+                f"{PLAIN_LOCK_VAR} locks the plaintext folder of the holdout at {held} for this "
+                "process and its children (T-04-14); a test session never opens the real holdout"
+            )
+    return folder
 
 
 # -- the key, both ways and no default -----------------------------------------------------
