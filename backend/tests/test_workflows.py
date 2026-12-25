@@ -2104,8 +2104,50 @@ def test_self_the_cost_cap_rules_fire() -> None:
 # measurement opens exactly the file that was weighed. The weighed file is read out of the
 # weighing step (the path behind curl -o that is handed to sha256sum), never written here.
 
+GATE_WEIGH_STEP = "Fetch the sealed archive and weigh it against the pinned digest"
+GATE_MEASURE_STEP = "Open the holdout and run the measurement"
+GATE_WEIGH = "sha256sum -c -"
+GATE_PIN = "ci/eval/holdout.sha256"
 #: The selftests of the rule below, each a mutation of the real gate.yml (never of the file).
 GATE_ORDER_CASES = ("swapped", "no_sha256sum", "no_pin", "other_archive", "no_weighing")
+
+
+def weighed_file(step: str) -> str | None:
+    """The file the weighing step fetches with curl -o and hands to sha256sum, or None."""
+    fetched = re.search(r"curl\b[^\n]*\s-o\s+(\S+)", step)
+    if fetched is None:
+        return None
+    path = fetched.group(1)
+    if not re.search(rf"{re.escape(path)}\"?\s*\|\s*{re.escape(GATE_WEIGH)}", step):
+        return None
+    return path
+
+
+def gate_order_findings(source: str) -> list[str]:
+    """Everything that would let gate.yml open an archive it has not weighed against the pin."""
+    found: list[str] = []
+    weigh = step_named(source, GATE_WEIGH_STEP)
+    measure = step_named(source, GATE_MEASURE_STEP)
+    weighed = None
+    if weigh is None:
+        found.append("gate.yml: the archive is never weighed")
+    else:
+        if GATE_WEIGH not in weigh[1] or GATE_PIN not in weigh[1]:
+            found.append("gate.yml: the archive is not weighed with sha256sum against the pin")
+        weighed = weighed_file(weigh[1])
+        if weighed is None:
+            found.append("gate.yml: the weighed file is not the fetched one")
+    if measure is None:
+        found.append("gate.yml: there is no measurement step")
+        return found
+    if weigh is not None and weigh[0] > measure[0]:
+        found.append("gate.yml: the archive is weighed after it was opened")
+    # The measurement runs in backend/, the weighing in the root of the checkout.
+    opened = re.findall(r"--archive\s+(\S+)", measure[1])
+    in_backend = "working-directory: backend" in measure[1]
+    if weighed is not None and (not in_backend or opened != [f"../{weighed}"]):
+        found.append("gate.yml: the measurement opens another file than the weighed one")
+    return found
 
 
 def _gate_step_block(source: str, name: str) -> str:
