@@ -2459,6 +2459,53 @@
    "commit_der_zeilen": "4ebca7b",
    "abschrift_gleich": true
   },
-  "pruefung_der_auffaelligkeit": "Gleiche Kategorieraten und gleiche 423 Widersprueche wie gegen das alte Gold sind kein Fehler: beide Zahlen rechnet merge.py ohne das Gold (agreement_of bekommt nur by_model; die Widerspruchsweiche steht vor dem Goldabgleich), und merge() und agreement_of sind seit 3cf310c unveraendert. Das Gold der Form 2 wirkt nachweislich: 2232 verortete Stellen gingen in merge(), 68 Stellen wanderten von Kandidat zu bestaetigt, 227 Widersprueche liegen jetzt auf einer Gold-Stelle, und gold_only stieg nur bei PERSON (+19) und SOCIAL_NUMBER (+7), den beiden Kategorien, in denen die Form 2 Folgestellen und Umbruchformen traegt."
+  "pruefung_der_auffaelligkeit": "Gleiche Kategorieraten und gleiche 423 Widersprueche wie gegen das alte Gold sind kein Fehler: beide Zahlen rechnet merge.py ohne das Gold (agreement_of bekommt nur by_model; die Widerspruchsweiche steht vor dem Goldabgleich), und merge() und agreement_of sind seit 3cf310c unveraendert. Das Gold der Form 2 wirkt nachweislich: 2232 verortete Stellen gingen in merge(), 68 Stellen wanderten von Kandidat zu bestaetigt, 227 Widersprueche liegen jetzt auf einer Gold-Stelle, und gold_only stieg nur bei PERSON (+19) und SOCIAL_NUMBER (+7), den beiden Kategorien, in denen die Form 2 Folgestellen und Umbruchformen traegt.",
+  "einordnung_other": {
+   "hinweis": "other heisst: beruehrt weder eine verortete Gold-Stelle noch eine verortete Fallenzone. Eingeordnet aus der lokalen Vorlage ohne neue Oeffnung: Amtstraeger, wenn der linke Kontext auf eine Funktionsbezeichnung aus synth.py OFFICES, OFFICES_EN oder OFFICES_FR endet; Lesart einer unverorteten Gold-Person, wenn das Dokument eine G-4-Zeile mit Ursache unplaced traegt und die Nennung gleich lang wie deren Wert ist (Abweichung hoechstens 1 Zeichen).",
+   "kandidaten": {
+    "gesamt": 82,
+    "amtstraeger_wiederholung": 77,
+    "amtstraeger_je_format": {
+     "de_docx": 17,
+     "de_pdf_scan": 32,
+     "en_docx": 6,
+     "en_pdf_scan": 9,
+     "fr_docx": 6,
+     "fr_pdf_scan": 7
+    },
+    "amtstraeger_dokumente": 58,
+    "lesart_unverortete_goldperson": 5,
+    "lesart_je_format": {
+     "en_pdf_scan": 4,
+     "fr_pdf_scan": 1
+    },
+    "lesart_dokumente": 3,
+    "rest_weder_falle_noch_gold": 0,
+    "kategorie": "PERSON"
+   },
+   "widersprueche": {
+    "gesamt": 3,
+    "amtstraeger_mit_titel": 2,
+    "falle_iban_ruecklastschrift_lesart": 1,
+    "rest_weder_falle_noch_gold": 0
+   },
+   "ursache_im_erzeuger": "reader_marks (ci/corpus/build_testset.py) gibt nur Gold-Eintraegen Folgestellen (F1, F2, N) und eine Leseform; eine Falle bekommt je Einsetzung genau eine Zone. Der Lesertext traegt den Amtstraeger oefter, als der Erzeuger ihn einsetzt (Kopfzeile Sachbearbeitung, Officer oder Instruction je Seite), und eine von der Texterkennung veraenderte Falle findet keine Zone.",
+   "folgerung": "Keine Luecke im Gold: die 79 Amtstraeger und die IBAN-Falle sind Fallen nach Grundsatz A, die 5 Lesarten gehoeren zu den 3 Gold-Personen, die schon in 04-26 unverortet blieben. Verbesserungspunkt fuer einen Folgeplan: Fallenzonen mit denselben Regeln F1, F2 und derselben Leseform wie das Gold; Leseform fuer die 3 unverorteten Einsetzungen."
+  },
+  "owner_entscheid": {
+   "datum": "2026-12-25",
+   "lesart_der_hauptsitzung": "genuegt, G-4 geprueft",
+   "woertlich": [
+    "Ok habe mir die Prüfung angeschaut",
+    "Ja das scheinen echte Namen zu sein",
+    "ja",
+    "ja namen",
+    "da sind 2 naamen und eine iban",
+    "ja"
+   ],
+   "zuordnung": "Abschnitt 1 (G-4) bestaetigt mit dem zweiten und, nach Klaerung, dem vierten Satz; Abschnitt 2 (DATE_OF_BIRTH) nur ueber das Doppel-ja des dritten Satzes; Abschnitt 3 (Rest B und C) nicht ausdruecklich beantwortet; Abschnitt 4: fuenfter Satz nach eigener Ansicht, sechster Satz bestaetigt Grundsatz A",
+   "nicht_gesagt": "Der Owner hat das Wort genuegt nicht benutzt; er hat die Abschnitte einzeln bestaetigt",
+   "bezahlter_lauf": false
+  }
  }
 }

@@ -101,3 +101,89 @@ Beobachtungen ohne eigenen Punkt: `gemini-3.1-pro-preview` übersieht Wiederholu
 - Jede Konfliktzeile hat eine Entscheidung mit Datum: über die Grundsätze A, B, C vom 24.12.2026 und die lokale Zuordnung je Zeile (Abschnitt 3.2).
 - Stichprobe mit mindestens drei Fällen je Kategorie und je Namensherkunft: 60 Fälle, vom Owner am 25.12.2026 bestätigt.
 - Befunde gegen das Konstruktionsgold als eigene Punkte G-1 bis G-5, zugeordnet dem Folgeplan 04-24.
+
+## 7. Neuauswertung mit dem Gold der Form 2 (Pläne 04-24 bis 04-27)
+
+Stand: 25.12.2026. Nachtrag, Abschnitte 1 bis 6 bleiben wie sie sind. Wie oben nur Zählungen, Prüfsummen und Regeln; kein Wortlaut des Holdouts, keine Spanne, kein Dokumentname. Die Zahlen stehen vollständig in `04-MEASUREMENTS.json`, Abschnitt `neuauswertung_lauf2`.
+
+### 7.1 Was neu ausgewertet wurde
+
+| Feld | Wert |
+|---|---|
+| Zuordnung aus Abschnitt 5 | Der dort genannte "Folgeplan 04-24" wurde aufgeteilt: 04-24 Erzeuger mit Folgestellen und Umbruchform, 04-25 Leseform nach D-04-06 und Gold-Nachzug, 04-26 neues Siegel, 04-27 diese Neuauswertung, 04-28 Beleg des neuen Pins am Runner |
+| Holdout-Archiv | neuer Pin `f0e9f00b...6ab8` (Plan 04-26), vorher `ea207833...eea7` |
+| Goldzeilen alt und neu | 2160 Einträge der Form 1 (3120 Zeilen mit Fallen), jetzt 2235 Einträge der Form 2 (3195 Zeilen); 2232 verortet, 3 unverortet; 960 Fallenzonen |
+| Antworten | dieselben eingefrorenen Antworten von Lauf 2: `run.sealed` `db22d94a...57d0` und `SHA256SUMS` `74a04031...afcd` gegen `ci/annotate/runs.sha256` gewogen, 243 Dateien gegen ihr SHA256SUMS geprüft |
+| Dokumentbindung | 120 von 120: jedes Dokument des neuen Archivs trägt den sha256, den Lauf 2 vor dem Versand geprüft hat |
+| Werkzeug | `ci/annotate/remerge.py` (Commit `e48b4ec`), Wiedergabe über `ask_models.replay` mit dem Leser des Erzeugers, kein Modellaufruf |
+| Öffnungen | Registerzeilen 13 (Archiv) und 14 (Laufordner), vom Owner selbst gefahren, Exit 0 |
+| Protokoll | sha256 `705e362f...0e64`, nur Zahlen, Kategorienamen und sha256 |
+| Lokale Vorlagen | Bericht `b809ee4e...5fcb`, Vorlage mit Wortlaut `fbe57980...0166`, Prüfliste `05c8be6a...9b58`, lesbare Prüfliste `PRUEFUNG-04-27.md` `2fa56a25...dc78d`; alle nur beim Owner |
+| Kosten | 0 $ in diesem Plan, Restbudget unverändert 11,46 $ von 30 $ |
+
+### 7.2 Nachtrag zu zwei Bezeichnungen in Abschnitt 2 und 5
+
+- **Abschnitt 2** überschreibt die Tabelle mit "Übereinstimmung heißt: Mindestens ein Modell nennt die Gold-Spanne an ihrer Stelle". Das trifft die Zahlen nicht. Die Tabelle kommt aus `merge.agreement_of` und misst die beiden Modelle gegeneinander: Gold-Nennungen sind die Stellen, die mindestens ein Modell nennt, übereinstimmend die, die beide in derselben Kategorie nennen. Das Gold geht in diese Zahl nicht ein. Deshalb ist sie in der Neuauswertung Zahl für Zahl gleich geblieben (PERSON 1359 und 1215, PLZ 350 und 234 und so fort), und gerade diese Gleichheit belegt, dass die Wiedergabe dieselben Spannen liefert wie Lauf 2.
+- **Abschnitt 5, G-4** nennt die 197 Spannen "Gold ohne Modelltreffer". Nach `merge.py` heißt die Zahl gold_only: Gold-Stellen ohne Bestätigung durch beide Modelle. Eine Stelle, die nur ein Modell nennt, zählt dort mit und steht zugleich als Widerspruch in der Liste; die Weiche für Widersprüche steht vor dem Goldabgleich. In der Neuauswertung sind von 223 gold_only-Stellen 222 von genau einem Modell genannt und 1 von keinem.
+
+### 7.3 Übereinstimmung gegen das Gold je Kategorie
+
+Neu ausgewiesen, aus Bericht und Manifest abgeleitet: wie viele verortete Gold-Stellen beide Modelle bestätigen und wie viele mindestens eines nennt.
+
+| Kategorie | Gold verortet | beide Modelle | mindestens eines | gold_only vorher | gold_only nachher |
+|---|---:|---:|---:|---:|---:|
+| PERSON | 912 | 791 | 911 | 102 | 121 |
+| CITY | 120 | 107 | 120 | 13 | 13 |
+| PLZ | 120 | 94 | 120 | 26 | 26 |
+| STREET | 120 | 94 | 120 | 26 | 26 |
+| HOUSE_NUMBER | 120 | 105 | 120 | 15 | 15 |
+| IBAN | 120 | 117 | 120 | 3 | 3 |
+| DATE_OF_BIRTH | 120 | 117 | 120 | 3 | 3 |
+| EMAIL | 120 | 117 | 120 | 3 | 3 |
+| PHONE | 120 | 117 | 120 | 3 | 3 |
+| SOCIAL_NUMBER | 120 | 111 | 120 | 2 | 9 |
+| TAX_ID | 120 | 119 | 120 | 1 | 1 |
+| ID_CARD | 120 | 120 | 120 | 0 | 0 |
+| **Summe** | **2232** | **2009** | **2231** | **197** | **223** |
+
+Die Übereinstimmung der Modelle untereinander (Tabelle aus Abschnitt 2) ist unverändert; das Warnzeichen DATE_OF_BIRTH (97,5 %) bleibt.
+
+Weitere Zählungen der Zusammenführung, vorher und nachher:
+- bestätigt 1944 und 2012, Kandidaten 1136 und 1068. Die Summe bleibt 3080, das sind die Stellen, an denen beide Modelle dieselbe Kategorie nennen; 68 davon liegen jetzt auf einer Gold-Stelle.
+- Widersprüche 423 und 423, alle von nur einem Modell (392 nur `gpt-6.1-sol`, 31 nur `gemini-3.1-pro-preview`). Davon liegen jetzt 227 auf einer Gold-Stelle (vorher nach B und C eingeordnet: 197 + 23 + 2 + 4 = 226), 193 auf einer Fallenzone und 3 auf keiner von beiden.
+- Kandidaten nach Art: 985 auf einer Fallenzone, 1 mit einem Gold-Wert an anderer Stelle, 82 auf keiner verorteten Zone und keiner Gold-Stelle.
+
+### 7.4 Stand der Befunde G-1 bis G-5
+
+| Befund | Stand | Zahl |
+|---|---|---|
+| G-1 Wiederholungen, Namensteile, Initialen | geschlossen | 75 Folgestellen im Holdout-Gold (docx PERSON 30, pdf_scan PERSON 45) und Regel N; 227 Widersprüche liegen jetzt auf einer Gold-Stelle, 68 frühere Kandidaten sind bestätigt; 1 Kandidat trägt noch einen Gold-Wert an anderer Stelle |
+| G-2 Werte über einem Zeilenumbruch | geschlossen | Umbruchform im Holdout-Gold: pdf_scan PERSON 20, SOCIAL_NUMBER 12; pdf_text PERSON 19, SOCIAL_NUMBER 12 |
+| G-3 Texterkennung verändert Gold-Werte | geschlossen nach D-04-06 Weg a, mit Rest | 23 Leseformen im Holdout-Gold, alle pdf_scan; offen bleiben 3 unverortete Einsetzungen (pdf_scan PERSON, Ursachen fehlt, vergeben, zeichen), siehe 7.5 |
+| G-4 Gold ohne Modelltreffer | geschlossen, vom Owner geprüft | 4 Spannen ohne jeden Treffer, alle PERSON: 3 unverortet, 1 ohne erkennbare Ursache; keine DATE_OF_BIRTH-Spanne ohne Treffer, 3 DATE_OF_BIRTH-Stellen nennt je nur ein Modell (2 `gemini-3.1-pro-preview`, 1 `gpt-6.1-sol`) |
+| G-5 Kanarienabgleich über das ganze Gold | geschlossen | 0 Treffer von Präfix und Markern des Leck-Zoos in 406 Gold-Werten des CI-Korpus, 10425 des Entwicklungsteils, 4467 des Holdouts und in 6698 und 6968 Antwortwerten der beiden Modelle; Positivkontrolle 1 und 1 |
+
+D-04-06 (Owner 25.12.2026, wörtlich "A") gilt wie in `04-CONTEXT.md`: Das Gold trägt bei einem von der Texterkennung veränderten Wert den eingesetzten Wert und die exakte Lesart; der Abgleich bleibt exakt.
+
+### 7.5 Die 85 Zeilen ohne Gold-Stelle und ohne verortete Falle
+
+82 Kandidaten und 3 Widersprüche berühren weder eine Gold-Stelle noch eine verortete Fallenzone. Eingeordnet aus der lokalen Vorlage, ohne neue Öffnung:
+- 79 Amtsträger mit Funktionsbezeichnung (77 Kandidaten in 58 Dokumenten, 2 Widersprüche) und 1 Falle der Rücklastschrift in der Lesart der Texterkennung: Fallen nach Grundsatz A an einer Stelle, für die der Erzeuger keine Zone führt. `reader_marks` gibt nur Gold-Einträgen Folgestellen und eine Leseform; eine Falle bekommt je Einsetzung genau eine Zone, und der Lesertext trägt den Amtsträger öfter, etwa in der Kopfzeile jeder Seite.
+- 5 Kandidaten in den 3 Dokumenten mit unverorteter Einsetzung: die Modelle nennen die Gold-Person dort in der Lesart der Texterkennung, das Gold führt für sie keine Stelle.
+- Rest, der weder eine Falle noch das Gold berührt: 0. Eine Lücke im Gold ist damit nicht belegt.
+
+Verbesserungspunkt für einen Folgeplan, ohne Freigabehürde: Fallenzonen bekommen dieselben Regeln F1 und F2 und dieselbe Leseform wie das Gold, und die 3 unverorteten Einsetzungen bekommen ihre Leseform. Die Dokumente bleiben dabei byte-gleich, eine weitere Neuauswertung von Lauf 2 kostet nichts.
+
+### 7.6 Owner-Entscheidung zu Plan 04-27 Task 3
+
+Vorgelegt am 25.12.2026: die Tabellen oben, G-4 mit den Fällen einzeln, die DATE_OF_BIRTH-Fälle, die Reste der früheren Regeln B und C, die drei Widersprüche aus 7.5, G-5 mit Positivkontrolle, die Dokumentbindung und die Kosten von Lauf 2 je Format. Die Prüfliste mit Wortlaut lag nur lokal beim Owner.
+
+Antworten des Owners am 25.12.2026, wörtlich und in dieser Reihenfolge:
+1. "Ok habe mir die Prüfung angeschaut"
+2. auf die Frage, ob die Werte von G-4 echte personenbezogene Angaben sind: "Ja das scheinen echte Namen zu sein"
+3. auf die Doppelfrage zu den drei Widersprüchen und den drei DATE_OF_BIRTH-Fällen: "ja"
+4. auf die Einzelnachfrage zu den drei Widersprüchen: "ja namen"; die Klärung danach ergab, dass sich diese Antwort auf G-4 bezog
+5. nach eigener Ansicht der drei Widersprüche: "da sind 2 naamen und eine iban"
+6. auf die Frage, ob Grundsatz A bleibt: "ja"
+
+Einordnung: G-4 ist bestätigt, die DATE_OF_BIRTH-Fälle nur über das Doppel-"ja" der dritten Antwort, Grundsatz A ist bestätigt, die drei Widersprüche sind Fallen. Zu den Resten der früheren Regeln B und C (1 Kandidat) liegt keine ausdrückliche Antwort vor. Das Wort "genügt" hat der Owner nicht benutzt; die Hauptsitzung liest die einzelnen Bestätigungen als Entscheidung "genügt": Die Neuauswertung ohne neuen Aufruf ist die Gegenprobe des neuen Golds, ein bezahlter Lauf entsteht nicht. Der Owner hat Wortlaut aus der lokalen Prüfliste in die Sitzung kopiert; das war keine Öffnung des Tresors und hat keine Registerzeile, die Werte sind erzeugte Kunstdaten ohne echten Personenbezug.
