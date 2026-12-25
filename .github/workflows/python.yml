@@ -107,8 +107,13 @@ jobs:
 
       # -rs names every skip with its reason; the coverage floor (fail_under in
       # pyproject.toml) rides along, so a feature without tests fails here.
+      # The output also goes into the step logs, which the last step searches for the
+      # canary (plan 04-30); pipefail keeps a red pytest red behind the tee.
       - name: Tests
-        run: uv run pytest -q -rs -m "not container" --cov=src/pii_redaction_backend --cov-report=term
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/step-logs"
+          uv run pytest -q -rs -m "not container" --cov=src/pii_redaction_backend --cov-report=term 2>&1 | tee -a "${RUNNER_TEMP}/step-logs/tests.log"
 
       # The yardstick over a real corpus, not only over cases calculated by hand
       # (plan 04-22). It runs the two baselines and the ceiling over the checked
@@ -119,10 +124,12 @@ jobs:
       # the picture channel of the E2 baseline really run.
       - name: Baseline report of the eval harness
         run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/step-logs"
           uv run python -I ../ci/eval/run_baseline.py \
             --json "$RUNNER_TEMP/04-BASELINE-ci.json" \
             --text "$RUNNER_TEMP/04-BASELINE-ci.txt" \
-            --commit "$GITHUB_SHA"
+            --commit "$GITHUB_SHA" 2>&1 | tee -a "${RUNNER_TEMP}/step-logs/baseline.log"
           cat "$RUNNER_TEMP/04-BASELINE-ci.txt"
 
       # The report carries numbers, cell names and categories and nothing else
@@ -136,3 +143,14 @@ jobs:
           path: ${{ runner.temp }}/04-BASELINE-ci.*
           if-no-files-found: error
           retention-days: 14
+
+      # The canary search over the step logs (plan 04-30, T-04-85): the two steps
+      # above that build and check the leak zoo tee what they print into this
+      # folder, and ci/canary.sh searches every file of it for the canary of
+      # ci/lib.sh and its hex form, after its positive control over the manifest
+      # fragments of the zoo, which carry every marker in plain text. Always, so
+      # that a red run is searched too. The folder holds the output without the
+      # masking of GitHub, so it stays on the runner and no step uploads it.
+      - name: Scan the step logs for the canary
+        if: always()
+        run: bash ../ci/canary.sh --step-logs "${RUNNER_TEMP}/step-logs" ../ci/zoo/manifest.*.json

@@ -51,7 +51,75 @@
 #
 # Uses the contract of ci/lib.sh plus DB_KIND, BACKEND_CONTAINER,
 # HARP_CONTAINER and PHP_SERVER_LOG (default ${RUNNER_TEMP}/php-server.log).
+#
+# The step-log mode (plan 04-30, T-04-85): ci/canary.sh --step-logs LOGDIR CONTROL...
+# sandbox.yml and python.yml build and check the leak zoo, whose every marker
+# carries the canary, and tee what those steps print into LOGDIR under
+# RUNNER_TEMP. No Nextcloud stands in those jobs, so this mode runs before
+# ci/lib.sh is sourced and needs none of its contract; it reads the canary out
+# of the line CANARY='...' of ci/lib.sh, the one source, without sourcing it.
+# Positive control first: the canary stands in every CONTROL (a file, or a
+# folder searched recursively). Then every file below LOGDIR is searched for
+# the canary and its hex form; an empty or missing LOGDIR is a failure, a
+# search over nothing proves nothing. Only counts and file names are printed,
+# never a line that matched. The files of LOGDIR hold the output without the
+# masking of GitHub, so no step uploads them (tests/test_workflows.py).
 set -euo pipefail
+
+if [ "${1:-}" = "--step-logs" ]; then
+	shift
+	if [ "$#" -lt 2 ]; then
+		echo "FAIL: usage: ci/canary.sh --step-logs LOGDIR CONTROL..." >&2
+		exit 1
+	fi
+	logdir="$1"
+	shift
+	step_canary=$(sed -n "s/^CANARY='\([A-Za-z0-9]*\)'\$/\1/p" "$(dirname "$0")/lib.sh")
+	if [ -z "${step_canary}" ] || [ "$(printf '%s\n' "${step_canary}" | wc -l)" -ne 1 ]; then
+		echo "FAIL: ci/lib.sh names no single canary" >&2
+		exit 1
+	fi
+	step_hex=$(printf '%s' "${step_canary}" | od -An -tx1 | tr -d ' \n')
+	for control in "$@"; do
+		if [ -d "${control}" ]; then
+			grep -raqF -e "${step_canary}" "${control}" \
+				|| { echo "FAIL: positive control failed: the canary is in no file below ${control}" >&2; exit 1; }
+		elif [ -f "${control}" ]; then
+			grep -aqF -e "${step_canary}" "${control}" \
+				|| { echo "FAIL: positive control failed: the canary is not in ${control}" >&2; exit 1; }
+		else
+			echo "FAIL: positive control failed: ${control} does not exist" >&2
+			exit 1
+		fi
+	done
+	echo "positive control: the canary stands in all $# controls"
+	if [ ! -d "${logdir}" ]; then
+		echo "FAIL: the step log folder ${logdir} is missing" >&2
+		exit 1
+	fi
+	shopt -s globstar nullglob dotglob
+	logs=()
+	for path in "${logdir}"/**; do
+		if [ -f "${path}" ]; then
+			logs+=("${path}")
+		fi
+	done
+	shopt -u globstar nullglob dotglob
+	if [ "${#logs[@]}" -eq 0 ]; then
+		echo "FAIL: the step log folder ${logdir} holds no file; a search over nothing proves nothing" >&2
+		exit 1
+	fi
+	step_hits=0
+	for path in "${logs[@]}"; do
+		if grep -aqF -e "${step_canary}" "${path}" || grep -aqiF -e "${step_hex}" "${path}"; then
+			echo "FAIL: the canary stands in ${path}" >&2
+			step_hits=$((step_hits + 1))
+		fi
+	done
+	echo "step logs: controls=$# files=${#logs[@]} hits=${step_hits}"
+	[ "${step_hits}" -eq 0 ] || exit 1
+	exit 0
+fi
 
 # shellcheck source=ci/lib.sh
 . "$(dirname "$0")/lib.sh"

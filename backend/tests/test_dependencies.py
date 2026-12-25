@@ -126,7 +126,7 @@ def marker_findings(pyproject: dict) -> list[str]:
 
 def container_filter_findings(workflow: str) -> list[str]:
     """The pytest step of python.yml deselects the container tests."""
-    runs = [line for line in workflow.splitlines() if re.search(r"run: uv run pytest\b", line)]
+    runs = [line for line in workflow.splitlines() if re.search(r"^\s*(?:run: )?uv run pytest\b", line)]
     if len(runs) != 1:
         return [f"expected one pytest step, found {len(runs)}"]
     return [] if '-m "not container"' in runs[0] else ["pytest step keeps the container tests"]

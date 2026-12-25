@@ -344,14 +344,19 @@ jobs:
       # python has none; ci/ is mounted read only and the run has no network.
       # The script exits 1 when a file is missing, which ends the step. The
       # folder stays in RUNNER_TEMP and is mounted into sbx read only; every
-      # marker in it carries the canary, so ci/canary.sh finds one that leaks.
+      # marker in it carries the canary. What this step prints goes into the
+      # step logs as well, and the last step of the job searches them for the
+      # canary with ci/canary.sh, the fixtures being one of its positive
+      # controls (plan 04-30).
       - name: Make the index fixtures
         run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/step-logs"
           fixtures="${RUNNER_TEMP}/index-fixtures"
           sudo install -d -o 10001 -g 10001 -m 0755 "${fixtures}"
           docker run --rm --network none --user 10001:10001 --entrypoint /app/.venv/bin/python \
             -v "${GITHUB_WORKSPACE}/ci:/ci:ro" -v "${fixtures}:/out" \
-            pii-sandbox:test -I /ci/make_index_fixtures.py /out
+            pii-sandbox:test -I /ci/make_index_fixtures.py /out 2>&1 | tee -a "${RUNNER_TEMP}/step-logs/index-fixtures.log"
           test -f "${fixtures}/pdf_ocr_image.pdf"
           test -f "${fixtures}/docx_image.docx"
           test -f "${fixtures}/odt_image.odt"
@@ -367,15 +372,19 @@ jobs:
       # and check_manifest.py is run with --files over the folder of this run.
       # ci/ is mounted read only, the run has no network and is the user of the
       # server; the files stay in RUNNER_TEMP, are mounted into sbx read only and
-      # are never uploaded. Every marker in them carries the canary, so
-      # ci/canary.sh finds one that leaks.
+      # are never uploaded. Every marker in them carries the canary: what the
+      # builder and check_manifest.py print goes into the step logs, and the last
+      # step of the job searches them for the canary with ci/canary.sh, the built
+      # files being one of its positive controls (plan 04-30).
       - name: Build the leak zoo, stage A
         run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/step-logs"
           zoo="${RUNNER_TEMP}/leak-zoo"
           sudo install -d -o 10001 -g 10001 -m 0755 "${zoo}"
           docker run --rm --network none --user 10001:10001 --entrypoint /app/.venv/bin/python \
             -v "${GITHUB_WORKSPACE}/ci:/ci:ro" -v "${zoo}:/out" \
-            pii-sandbox:test -I /ci/zoo/build_ci.py /out
+            pii-sandbox:test -I /ci/zoo/build_ci.py /out 2>&1 | tee -a "${RUNNER_TEMP}/step-logs/zoo-stage-a.log"
           test -f "${zoo}/zoo-build.json"
           for name in pdf_actualtext.pdf pdf_catalog_dests.pdf pdf_shared_header_xobject.pdf pdf_rare_glyphs.pdf \
             odt_conditional_text.odt odt_meta_thumbnail.odt pdf_overlay.pdf pdf_page_labels.pdf \
@@ -389,7 +398,7 @@ jobs:
           if [ -d ci/zoo/files ]; then
             sudo cp -r ci/zoo/files/. "${zoo}/files/"
           fi
-          python3 ci/zoo/check_manifest.py ci/zoo --files "${zoo}"
+          python3 ci/zoo/check_manifest.py ci/zoo --files "${zoo}" 2>&1 | tee -a "${RUNNER_TEMP}/step-logs/zoo-stage-a.log"
           echo "PII_ZOO=${zoo}" >> "${GITHUB_ENV}"
 
       # The MRC substitute of the leak zoo (plan 04-14, class Z09): the one class of
@@ -417,6 +426,7 @@ jobs:
           ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/step-logs"
           log="${RUNNER_TEMP}/zoo-mrc.log"
           for name in pdf_mrc_substitute.pdf pdf_mrc_substitute_ocr.pdf mrc_neutral.pdf; do
             if [ -e "${PII_ZOO}/files/${name}" ]; then
@@ -428,9 +438,11 @@ jobs:
             echo "::error::stage A left no neutral_pdf.pdf in the zoo, the counterpart the builder probes"
             exit 1
           fi
-          docker run --rm --network none --user 10001:10001 --entrypoint /app/.venv/bin/python \
-            -v "${GITHUB_WORKSPACE}/ci:/ci:ro" -v "${PII_ZOO}:/out" \
-            pii-sandbox:test -I /ci/zoo/build_mrc.py /out 2>&1 | tee "${log}"
+          {
+            docker run --rm --network none --user 10001:10001 --entrypoint /app/.venv/bin/python \
+              -v "${GITHUB_WORKSPACE}/ci:/ci:ro" -v "${PII_ZOO}:/out" \
+              pii-sandbox:test -I /ci/zoo/build_mrc.py /out 2>&1 | tee "${log}"
+          } | tee -a "${RUNNER_TEMP}/step-logs/zoo-mrc.log"
           test -f "${PII_ZOO}/zoo-build-mrc.json"
           for name in pdf_mrc_substitute.pdf pdf_mrc_substitute_ocr.pdf mrc_neutral.pdf; do
             test -f "${PII_ZOO}/files/${name}"
@@ -498,7 +510,11 @@ jobs:
       # of its own below.
       - name: Run the container tests
         run: |
-          docker exec -e PII_IN_CONTAINER=1 -e PII_CANARY_SECRET="${CANARY_SECRET}" -e PII_CANARY_HP="${CANARY_HP}" -e PII_CANARY_KEY="${CANARY_KEY}" -e PII_MODELS=/models -e PII_CORPUS=/corpus -e PII_INDEX_FIXTURES=/index-fixtures -e PII_ZOO=/zoo -e PII_CI=/ci -e PII_REAL_DIAG=/real-diag -e PII_REAL_CORPUS=/real-corpus -e PII_REAL_DERIVED=/real-derived sbx /app/.venv/bin/python -m pytest -q -rs -p no:cacheprovider -k "not memflood" -m container /app/tests
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/step-logs"
+          {
+            docker exec -e PII_IN_CONTAINER=1 -e PII_CANARY_SECRET="${CANARY_SECRET}" -e PII_CANARY_HP="${CANARY_HP}" -e PII_CANARY_KEY="${CANARY_KEY}" -e PII_MODELS=/models -e PII_CORPUS=/corpus -e PII_INDEX_FIXTURES=/index-fixtures -e PII_ZOO=/zoo -e PII_CI=/ci -e PII_REAL_DIAG=/real-diag -e PII_REAL_CORPUS=/real-corpus -e PII_REAL_DERIVED=/real-derived sbx /app/.venv/bin/python -m pytest -q -rs -p no:cacheprovider -k "not memflood" -m container /app/tests
+          } 2>&1 | tee -a "${RUNNER_TEMP}/step-logs/container-tests.log"
 
       # The capped container of plan 02-28 (L-02-12, AR-02-12, threats T-02-05,
       # T-02-59 and T-02-60). --memory and --memory-swap keep the OOM killer
@@ -734,3 +750,14 @@ jobs:
               docker rm -f "${name}" > /dev/null
             fi
           done
+
+      # The canary search over the step logs (plan 04-30, T-04-85): the steps that
+      # build and check the zoo above tee what they print into this folder, and
+      # ci/canary.sh searches every file of it for the canary of ci/lib.sh and its
+      # hex form, after its positive control over the index fixtures and the built
+      # zoo. Always, so that a red run is searched too. The folder holds the output
+      # without the masking of GitHub (the canary secrets of this run included), so
+      # it stays on the runner and no step uploads it (tests/test_workflows.py).
+      - name: Scan the step logs for the canary
+        if: always()
+        run: bash ci/canary.sh --step-logs "${RUNNER_TEMP}/step-logs" "${RUNNER_TEMP}/index-fixtures" "${RUNNER_TEMP}/leak-zoo/files"
