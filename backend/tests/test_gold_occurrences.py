@@ -38,6 +38,10 @@ CI_FOLDER: Final = REPO_ROOT / "ci" / "corpus" / "ci_corpus"
 REGOLD: Final = REPO_ROOT / "ci" / "corpus" / "regold.py"
 HOLDOUT: Final = REPO_ROOT / "ci" / "eval" / "holdout.py"
 
+#: Der Stand des Baums, den eine Oeffnung des Holdouts durch regold.py ins Register schreibt
+#: (Hinweis 8 aus 04-SECURITY.md, Owner-Freigabe 25.12.2026, Plan 04-32).
+HOLDOUT_COMMIT: Final = "4" * 40
+
 #: Die Scan-Datei des Tracers: zwei Seiten, die Kopfzeile auf jeder (gemessen 25.12.2026).
 SCAN_DOC: Final = "ci-de-pdf_scan-urteil"
 #: Eine docx-Datei, deren Lesertext die Kopfzeile zweimal traegt (zwei Kopfteil-Varianten).
@@ -1145,7 +1149,17 @@ def test_regold_renews_the_gold_of_a_holdout_beside_its_archived_old_gold_and_on
     old = gold.read_bytes()
     (testset / vault().PLAIN_DIRNAME / vault().PLAIN_GOLD_V1).write_bytes(old)
     register = tmp_path / "openings.jsonl"
-    argv = ["--part", "holdout", "--testset", str(testset), "--out", str(gold), "--write-manifest"]
+    argv = [
+        "--part",
+        "holdout",
+        "--testset",
+        str(testset),
+        "--out",
+        str(gold),
+        "--write-manifest",
+        "--commit",
+        HOLDOUT_COMMIT,
+    ]
 
     code = regold().main(
         [*argv, "--reason", "Test Plan 04-26"],
@@ -1184,7 +1198,17 @@ def test_regold_renews_the_gold_of_a_holdout_beside_its_archived_old_gold_and_on
     assert beside["gold_file"] == {"path": "gold.jsonl", "sha256": "0" * 64, "bytes": 2}
     assert [row["gold_spans"] for row in beside["files"]] == [row["gold_spans"] for row in after["files"]]
     # Ein zweiter Lauf haelt die alte Form gegen die alte Golddatei des Holdouts, nicht gegen die neue.
-    again = ["--part", "holdout", "--testset", str(testset), "--count-only", "--reason", "Test zweiter Lauf"]
+    again = [
+        "--part",
+        "holdout",
+        "--testset",
+        str(testset),
+        "--count-only",
+        "--reason",
+        "Test zweiter Lauf",
+        "--commit",
+        HOLDOUT_COMMIT,
+    ]
     seconds = regold().main(again, manifest=manifest, draft_of=by_ci_draft, register=register, archive_sha256="0" * 64)
     assert seconds == 0
     assert len(register.read_text(encoding="utf-8").splitlines()) == 2
@@ -1204,7 +1228,17 @@ def test_regold_renews_a_holdout_only_beside_its_archived_old_gold_and_before_an
     if case != "ohne_v1":
         (plain / vault().PLAIN_GOLD_V1).write_bytes(gold)
     out = plain / ("anderswo.jsonl" if case == "out_daneben" else vault().PLAIN_GOLD)
-    argv = ["--part", "holdout", "--testset", str(testset), "--write-manifest", "--reason", "Test"]
+    argv = [
+        "--part",
+        "holdout",
+        "--testset",
+        str(testset),
+        "--write-manifest",
+        "--reason",
+        "Test",
+        "--commit",
+        HOLDOUT_COMMIT,
+    ]
     if case != "ohne_out":
         argv += ["--out", str(out)]
     register = tmp_path / "openings.jsonl"
@@ -1227,7 +1261,7 @@ def test_regold_of_a_holdout_needs_a_reason_and_writes_one_register_line_first(
 ) -> None:
     testset, manifest = prepared_testset(tmp_path, "holdout")
     register = tmp_path / "openings.jsonl"
-    argv = ["--part", "holdout", "--testset", str(testset), "--count-only"]
+    argv = ["--part", "holdout", "--testset", str(testset), "--count-only", "--commit", HOLDOUT_COMMIT]
 
     refused = regold().main(argv, manifest=manifest, draft_of=by_ci_draft, register=register, archive_sha256="0" * 64)
     assert refused == 2
@@ -1247,6 +1281,7 @@ def test_regold_of_a_holdout_needs_a_reason_and_writes_one_register_line_first(
     records = [json.loads(line) for line in register.read_text(encoding="utf-8").splitlines()]
     assert len(records) == 1
     assert records[0]["reason"] == "Test Plan 04-24"
+    assert records[0]["commit"] == HOLDOUT_COMMIT
     assert "old_equal=3/3" in said.out
 
 
@@ -1258,7 +1293,17 @@ def test_regold_writes_the_register_line_before_it_reads_a_holdout_file(tmp_path
     register = tmp_path / "openings.jsonl"
 
     code = regold().main(
-        ["--part", "holdout", "--testset", str(testset), "--count-only", "--reason", "Test"],
+        [
+            "--part",
+            "holdout",
+            "--testset",
+            str(testset),
+            "--count-only",
+            "--reason",
+            "Test",
+            "--commit",
+            HOLDOUT_COMMIT,
+        ],
         manifest=manifest,
         draft_of=by_ci_draft,
         register=register,
@@ -1290,3 +1335,21 @@ def test_regold_calls_no_writer_and_names_no_guarded_name() -> None:
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
     }
     assert probe == {"write_document"}
+
+
+@pytest.mark.parametrize("commit", [None, "abc", "G" * 40, "4" * 39])
+def test_regold_of_a_holdout_needs_a_commit_of_40_hex_before_any_opening(
+    commit: str | None, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Hinweis 8 aus 04-SECURITY.md (Owner-Freigabe 25.12.2026): jede Oeffnung nennt ihren Stand."""
+    testset, manifest = prepared_testset(tmp_path, "holdout")
+    register = tmp_path / "openings.jsonl"
+    argv = ["--part", "holdout", "--testset", str(testset), "--count-only", "--reason", "Test Plan 04-32"]
+    if commit is not None:
+        argv += ["--commit", commit]
+
+    code = regold().main(argv, manifest=manifest, draft_of=by_ci_draft, register=register, archive_sha256="0" * 64)
+
+    assert code == 2
+    assert "--commit" in capsys.readouterr().err
+    assert not register.exists()

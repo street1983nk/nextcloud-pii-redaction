@@ -41,6 +41,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 from collections.abc import Iterable
 from pathlib import Path
 from types import ModuleType
@@ -1848,3 +1849,137 @@ def test_the_restore_probe_takes_the_key_only_from_the_vault(
     assert restorable.register.read_bytes() == before
     assert sorted(path.name for path in restorable.keys.iterdir()) == [restorable.key_file.name]
     assert list(restorable.scratch.iterdir()) == []
+
+
+# -- the restore into a named folder, and the reseal after the deletion (plan 04-32) --------------
+
+
+def restore_argv(into: Path, reason: str = "Plan 04-99: Test der Wiederherstellung", *more: str) -> list[str]:
+    return ["--restore", "--into", str(into), "--reason", reason, "--commit", RESTORE_COMMIT, *more]
+
+
+def test_restore_into_a_new_folder_outside_the_tree_lays_down_every_file_with_its_digest(
+    restorable: RestorableVault, capsys: pytest.CaptureFixture[str]
+) -> None:
+    into = restorable.tmp / "restored"
+
+    code = restorable.tool.main(restore_argv(into))
+
+    said = capsys.readouterr()
+    assert code == 0, said.out + said.err
+    folder = into / restorable.vault.PLAIN_DIRNAME
+    assert {path.name for path in folder.iterdir()} == restorable.expected_names()
+    for name in restorable.expected_names():
+        assert (folder / name).read_bytes() == (restorable.plain / name).read_bytes(), name
+    records = lines_of(restorable.register)
+    assert len(records) == PRIOR_LINES + 2
+    assert all("Plan 04-99" in record["reason"] for record in records[-2:])
+    # The output names the folder and that it is to be deleted after use; no value, no text.
+    assert str(into) in said.out
+    assert "loeschen" in said.out
+    assert plaintext_hits(said.out + said.err, [*RESEAL_VALUES, "prepared holdout document"]) == 0
+
+
+def _inside(vault: RestorableVault) -> list[str]:
+    return restore_argv(REPO_ROOT / "ci" / "eval" / "out" / "restore-refused-04-32")
+
+
+def _existing(vault: RestorableVault) -> list[str]:
+    (vault.tmp / "exists").mkdir()
+    return restore_argv(vault.tmp / "exists")
+
+
+def _no_plan(vault: RestorableVault) -> list[str]:
+    return restore_argv(vault.tmp / "restored", "Test ohne Plankennung")
+
+
+def _no_commit(vault: RestorableVault) -> list[str]:
+    return ["--restore", "--into", str(vault.tmp / "restored"), "--reason", "Plan 04-99: Test"]
+
+
+def _no_into(vault: RestorableVault) -> list[str]:
+    del vault
+    return ["--restore", "--reason", "Plan 04-99: Test", "--commit", RESTORE_COMMIT]
+
+
+RESTORE_REFUSALS = {
+    "inside_tree": (_inside, "Baum"),
+    "existing": (_existing, "besteht"),
+    "no_plan": (_no_plan, "Plan NN-NN"),
+    "no_commit": (_no_commit, "--commit"),
+    "no_into": (_no_into, "--into"),
+}
+
+
+@pytest.mark.parametrize("case", sorted(RESTORE_REFUSALS))
+def test_restore_refuses_before_the_first_register_line(
+    case: str, restorable: RestorableVault, capsys: pytest.CaptureFixture[str]
+) -> None:
+    make, word = RESTORE_REFUSALS[case]
+    argv = make(restorable)
+    before = restorable.register.read_bytes()
+
+    code = restorable.tool.main(argv)
+
+    said = capsys.readouterr()
+    assert code == 2, said.out
+    assert word in said.err
+    assert restorable.register.read_bytes() == before
+    assert not (restorable.tmp / "restored").exists()
+    assert not (REPO_ROOT / "ci" / "eval" / "out" / "restore-refused-04-32").exists()
+
+
+def test_restore_removes_the_folder_again_when_a_written_file_deviates(
+    restorable: RestorableVault, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    into = restorable.tmp / "restored"
+    real_write = restorable.tool.write_restored
+
+    def write_and_spoil(folder: Path, contents: dict[str, bytes]) -> None:
+        real_write(folder, contents)
+        victim = folder / restorable.holdout_rows[0]["name"]
+        victim.write_bytes(victim.read_bytes() + b" ")
+
+    monkeypatch.setattr(restorable.tool, "write_restored", write_and_spoil)
+
+    code = restorable.tool.main(restore_argv(into))
+
+    said = capsys.readouterr()
+    assert code == 2, said.out
+    assert restorable.holdout_rows[0]["doc_id"] in said.err
+    assert not into.exists()
+
+
+def test_reseal_without_the_plaintext_folder_points_to_the_restore_and_runs_on_the_restored_one(
+    restorable: RestorableVault, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    into = restorable.tmp / "restored"
+    assert restorable.tool.main(restore_argv(into)) == 0
+    capsys.readouterr()
+    shutil.rmtree(restorable.plain)
+    asked: list[object] = []
+    taken = restorable.vault.key_from_environment
+
+    def counted(env: object = None) -> bytes:
+        asked.append(env)
+        return taken(env)
+
+    monkeypatch.setattr(restorable.vault, "key_from_environment", counted)
+    before = restorable.snapshot()
+
+    code = restorable.tool.main(restorable.argv())
+
+    said = capsys.readouterr()
+    assert code == 2, said.out
+    assert "--restore --into" in said.err
+    assert "--testset" in said.err
+    # Refused before the key was read and before anything was written.
+    assert asked == []
+    assert restorable.snapshot() == before
+
+    code = restorable.tool.main(["--reseal", "--testset", str(into), "--commit", RESEAL_COMMIT])
+
+    said = capsys.readouterr()
+    assert code == 0, said.out + said.err
+    assert asked == [None]
+    assert "HOLDOUT-TOTAL result=ok" in said.out
