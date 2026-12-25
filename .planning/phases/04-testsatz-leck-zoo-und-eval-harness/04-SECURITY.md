@@ -3,15 +3,15 @@ phase: 04
 slug: testsatz-leck-zoo-und-eval-harness
 status: verified
 threats_total: 102
-threats_closed: 100
+threats_closed: 102
 threats_open: 0
-pending_push_gate: [T-04-100, T-04-101]
+pending_push_gate: []
 asvs_level: 1
 block_on: high
 register_authored_at_plan_time: true
 created: 2026-12-25
 audited_commit: 27c9796
-branch: main (lokal, 45 Commits vor origin/main 0a7c8e4, nicht gepusht)
+branch: main (Prüfstand 27c9796 mit 45 Commits vor 0a7c8e4; gepusht als 9e7924f am 25.12.2026, Nachtrag lokal)
 audited_by: gsd-security-auditor
 ---
 
@@ -282,8 +282,8 @@ Weg A zählt das nicht in `threats_open`. Zeilenangaben auf 27c9796 nachgezogen 
 | T-04-82 | Info Disclosure | medium | mitigate | nur Dateien des Entwicklungsteils nach Manifest, Zahl 280, nichts aus dem Holdout-Ordner, Kopie gelöscht, Owner-Freigabe | Owner-Wortlaut "Ja" (`04-29-SUMMARY.md:56`); 280 Dokumente nach Manifest, nichts aus dem Klartext-Ordner gelesen, gelistet oder kopiert (`:102`); Kopie gelöscht (`:106`); eigene Prüfung 25.12.2026: `test -e /c/Users/Student/pii-testset-dev-04-29` ergibt 1 | CLOSED |
 | T-04-83 | Info Disclosure | medium | mitigate | beim Teil holdout nur Dokument, Kategorie und Zahl; Ende-zu-Ende-Test, Gegenkontrolle, Mutationsprobe | `eval/run_baseline.py:110,298-304,704-709`; `eval/gate_run.py:55,207`; Ende zu Ende `tests/test_holdout_seal.py:795-850` (weder Wert noch Fingerabdruck, kein `print=`); `tests/test_eval_baseline.py:316,332,346`; Mutation `04-30-SUMMARY.md:77` (3 von 4 rot) | CLOSED |
 | T-04-84 | Tampering | medium | mitigate | gate_order_findings mit Selbstprüfungen, zweite Linie open_sealed | `tests/test_workflows.py:2126-2207` (Regel und Selbstprüfungen: vertauscht, ohne sha256sum oder Pin, andere Datei, kein Wiegeschritt, Sammelfall); `wf/gate.yml` seit 87d3585 unverändert (`git diff --quiet` Exit 0); zweite Linie `eval/holdout.py:354-360` | CLOSED |
-| T-04-85 | Info Disclosure | medium | mitigate | canary.sh --step-logs mit Positivkontrolle, leerer Ordner ist ein Fehler | `ci/canary.sh:55-122` (vor dem Sourcen von `ci/lib.sh`, Positivkontrolle zuerst, auch Hex-Form, ein leerer oder fehlender Ordner ist ein Fehler); Suchschritte `wf/sandbox.yml:763` und `wf/python.yml:156`, je mit `if: always()`; `tests/test_ci_canary_step_logs.py`; Mutationen `04-30-SUMMARY.md:95`; eigener Lauf grün. **Beleg am echten Runner offen bis zum Push** (04-36 Task 3, Weg A) | CLOSED |
-| T-04-86 | Info Disclosure | high | mitigate | Ordner unter RUNNER_TEMP, kein Upload-Schritt nennt ihn, Regel mit Selbstprüfung | Regel `tests/test_workflows.py:2243-2273`, Upload-Verbot `:2270-2272`, Selbstprüfungen ab `:2289`; die einzigen Upload-Pfade `wf/sandbox.yml:729` (`${{ runner.temp }}/measurements/`) und `wf/python.yml:143` (`04-BASELINE-ci.*`) überlappen `step-logs` nicht, auch nicht über einen Elternordner | CLOSED |
+| T-04-85 | Info Disclosure | medium | mitigate | canary.sh --step-logs mit Positivkontrolle, leerer Ordner ist ein Fehler | `ci/canary.sh:55-122` (vor dem Sourcen von `ci/lib.sh`, Positivkontrolle zuerst, auch Hex-Form, ein leerer oder fehlender Ordner ist ein Fehler); Suchschritte `wf/sandbox.yml:763` und `wf/python.yml:156`, je mit `if: always()`; `tests/test_ci_canary_step_logs.py`; Mutationen `04-30-SUMMARY.md:95`; eigener Lauf grün. **Beleg am echten Runner:** am Runner belegt auf 9e7924f: Lauf 51800647153 (amd64 Job 160142817893, arm64 Job 160142818274) und Lauf 51800647183, je Positivkontrolle und `hits=0` (Nachtrag 25.12.2026) | CLOSED |
+| T-04-86 | Info Disclosure | high | mitigate | Ordner unter RUNNER_TEMP, kein Upload-Schritt nennt ihn, Regel mit Selbstprüfung | Regel `tests/test_workflows.py:2243-2273`, Upload-Verbot `:2270-2272`, Selbstprüfungen ab `:2289`; die einzigen Upload-Pfade `wf/sandbox.yml:729` (`${{ runner.temp }}/measurements/`) und `wf/python.yml:143` (`04-BASELINE-ci.*`) überlappen `step-logs` nicht, auch nicht über einen Elternordner; am Runner auf 9e7924f: Artefakte nur `sandbox-measurements-amd64`, `sandbox-measurements-arm64`, zwei `*.dockerbuild` (51800647153) und `eval-baseline-report` (51800647183), keine Schrittausgaben (Nachtrag 25.12.2026) | CLOSED |
 | T-04-87 | Info Disclosure | high | mitigate | plain_folder mit Aufruferprüfung gegen PLAIN_READERS, statisches Tor mit Positivkontrolle, Mutationsproben M1, M2, M4, M5 | `eval/holdout.py:229-253` (erst Aufrufer, dann Sperre, erst dann ein Pfad); `tests/test_holdout_seal.py:1405-1432` (fremder Aufrufer, Hochstapler mit dem Namen eines Lesers), `:1561-1613` (kein anderes Modul nennt die Namen, unter ci/ fragen nur die drei Leser, Positivkontrolle); Mutationen `04-31-SUMMARY.md:71-78`. Restlicht: Hinweis 13 | CLOSED |
 | T-04-88 | EoP | medium | mitigate | Test auf das genaue Tupel, Mutationsprobe M1, Erweiterung nur als sichtbarer Diff am Tresor | `eval/holdout.py:124`; `tests/test_holdout_seal.py:1363,1377-1378`; M1 (vierter Eintrag, 2 rot) | CLOSED |
 | T-04-89 | Info Disclosure | medium | mitigate | PLAIN_LOCK_VAR aus conftest.py, zum Zeitpunkt des Aufrufs gelesen, Unterprozess-Fall mit Gegenkontrolle, Mutationen M3 und M6 | `tests/conftest.py:218`; `eval/holdout.py:222-227,245-252`; Kindprozess mit Gegenkontrolle `tests/test_holdout_lock.py:169-196`; nur drei Module nennen die Variable (`tests/test_holdout_seal.py:1498,1581-1588`); M3 (3 rot), M6 (1 rot) | CLOSED |
@@ -307,8 +307,8 @@ Weg A zählt das nicht in `threats_open`. Zeilenangaben auf 27c9796 nachgezogen 
 
 | Threat ID | Category | Severity | Disposition | Mitigation | Evidence | Status |
 |-----------|----------|----------|-------------|------------|----------|--------|
-| T-04-100 | Repudiation | high | mitigate | Task 2 von 04-36: blocking-human mit genau einem SHA, Commit-Liste und Autorzeilen gezeigt, Wortlaut im SUMMARY | Steht: `04-36-PLAN.md:75-101,109`; origin/main auf 0a7c8e4, dem zuletzt freigegebenen SHA (`04-28-SUMMARY.md:157`); 45 lokale Commits, alle street1983nk <k.cherif@outlook.de> als Autor und Committer, 0 Trailer, 0 "closes". Bedingung zum Schließen: Abschnitt Open Threats | OFFEN BIS ZUM PUSH (Push-Tor, Owner-Entscheid Weg A) |
-| T-04-101 | Repudiation | high | mitigate | Task 1 von 04-36: secure-phase vor dem Push, threats_open 0 als Bedingung, sonst kein Push | Steht: dieser Durchgang lief vor dem Push (origin/main unverändert 0a7c8e4); Stoppregel `04-36-PLAN.md:65,70-71`; Frontmatter `threats_open: 0` nach Weg A. Bedingung zum Schließen: Abschnitt Open Threats | OFFEN BIS ZUM PUSH (Push-Tor, Owner-Entscheid Weg A) |
+| T-04-100 | Repudiation | high | mitigate | Task 2 von 04-36: blocking-human mit genau einem SHA, Commit-Liste und Autorzeilen gezeigt, Wortlaut im SUMMARY | Steht: `04-36-PLAN.md:75-101,109`; origin/main auf 0a7c8e4, dem zuletzt freigegebenen SHA (`04-28-SUMMARY.md:157`); 45 lokale Commits, alle street1983nk <k.cherif@outlook.de> als Autor und Committer, 0 Trailer, 0 "closes". Bedingung zum Schließen: Abschnitt Open Threats | CLOSED (Nachtrag 25.12.2026: Freigabe wörtlich für 9e7924f, origin/main = 9e7924f, sechs Workflows grün) |
+| T-04-101 | Repudiation | high | mitigate | Task 1 von 04-36: secure-phase vor dem Push, threats_open 0 als Bedingung, sonst kein Push | Steht: dieser Durchgang lief vor dem Push (origin/main unverändert 0a7c8e4); Stoppregel `04-36-PLAN.md:65,70-71`; Frontmatter `threats_open: 0` nach Weg A. Bedingung zum Schließen: Abschnitt Open Threats | CLOSED (Nachtrag 25.12.2026: Durchgang 9e7924f vor dem Push) |
 
 ---
 
@@ -370,6 +370,8 @@ bis zum Push mit der genauen Bedingung. Nach dem Push schließt ein Nachtrag sie
 
 **Zweiter Durchgang (27c9796): keine sperrende Bedrohung offen.** Offen bis zum Push sind T-04-100 und
 T-04-101; nach dem Owner-Entscheid Weg A zählen sie nicht in `threats_open`.
+
+**Nachtrag 25.12.2026:** beide nach dem Push geschlossen, siehe Abschnitt Nachtrag am Ende.
 
 | Threat ID | Category | Severity | Status | Was schon steht | Was beim Push noch geschehen muss |
 |---|---|---|---|---|---|
@@ -442,6 +444,7 @@ Gegenmaßnahmen gefunden:
    dort suchen.
    **Stand 27c9796: im Code erledigt** in 04-30 (`ci/canary.sh:55-122`, Suchschritte `wf/sandbox.yml:763`
    und `wf/python.yml:156`, T-04-85, T-04-86); der Beleg am Runner steht bis zum Push aus (Weg A).
+   **Stand 9e7924f: am Runner belegt auf 9e7924f: Lauf 51800647153 (amd64 Job 160142817893, arm64 Job 160142818274) und Lauf 51800647183, je Positivkontrolle und `hits=0` (Nachtrag 25.12.2026); die Schrittausgaben wurden nicht hochgeladen.**
 6. **Umgebung release-gate:** `can_admins_bypass: true` und `prevent_self_review: false`. Für ein
    Ein-Personen-Repository passend; ein Admin kann die Pflichtfreigabe überspringen.
 7. **Form der Owner-Entscheide:** Das "Ok" vom 25.12.2026 ist eine gemeinsame Antwort auf die
@@ -504,6 +507,7 @@ Die Hinweise 1 bis 7 des Prüfberichts zum zweiten Durchgang, hier als 12 bis 18
 |------------|---------------|--------|------|--------|
 | 2026-12-25 | 80 | 78 | 2 | gsd-security-auditor (secure-phase 4, Register aus der Planungszeit, HEAD 87d3585, origin/main 0a7c8e4) |
 | 2026-12-25 | 102 | 100 | 0 (+2 offen bis zum Push) | gsd-security-auditor (secure-phase 4, zweiter Durchgang, HEAD 27c9796, origin/main 0a7c8e4; Owner-Entscheid Weg A) |
+| 2026-12-25 | 102 | 102 | 0 | Nachtrag nach Weg A (04-36 Task 3): Push 9e7924f mit wörtlicher Freigabe, origin/main = 9e7924f, Läufe 51800647183, 51800647153, 51800647141, 51800647101, 51800647139, 51800647112 grün, Suchschritte am Runner hits=0 |
 
 ---
 
@@ -540,3 +544,58 @@ Nachtrag nach der Regel von Weg A schließt sie.
 | Offen bis zum Push | 2 |
 | Prüfer | gsd-security-auditor |
 | Commit | 27c9796 |
+
+---
+
+## Nachtrag vom 25.12.2026: T-04-100 und T-04-101 sind geschlossen (Push-Tor von 04-36)
+
+Dieser Abschnitt wurde nach dem Push nach der Regel von Weg A angefügt (Plan 04-36 Task 3), damit der
+Prüftext des zweiten Durchgangs selbst unverändert bleibt. Nachgezogen sind nur das Frontmatter
+(`threats_closed: 102`, `pending_push_gate: []`, Zeile `branch`), der Status von T-04-100 und T-04-101 im
+Register, die Belegspalten von T-04-85 und T-04-86, Hinweis 5, ein Verweis unter Open Threats und der
+Audit-Trail.
+
+**T-04-101 (Phasenabschluss mit offener Bedrohung) GESCHLOSSEN.** Der secure-phase-Durchgang lief vor dem
+Push und ist als Commit 9e7924f festgehalten, mit `threats_open: 0` und `status: verified`; origin/main
+stand bis zum Push auf 0a7c8e4. Owner-Entscheid Weg A: Frage "Soll ich Weg A nehmen?", Antwort wörtlich
+"Ok" (25.12.2026).
+
+**T-04-100 (Push ohne Freigabe oder eines anderen SHA) GESCHLOSSEN.** Die sechs Bedingungen aus dem
+Abschnitt Open Threats:
+
+1. Vorprüfung auf 9e7924f, alle elf Prüfungen grün, je als `.log` und `.exit` im Belegordner der
+   Hauptsitzung; Vollsuite 4948 passed, 78 skipped, Exit 0. Nebenbefund: `ci/lib.sh` steht im Arbeitsbaum
+   mit CRLF (i/lf w/crlf), committet ist LF, shellcheck am HEAD-Stand Exit 0.
+2. Commit-Liste `0a7c8e4..9e7924f`: 46 Commits, alle street1983nk <k.cherif@outlook.de>, 0 Trailer.
+3. Freigabe genau eines SHA, des Commits, der den Bericht des zweiten Durchgangs trägt. Frage wörtlich:
+   "Darf ich genau den Commit `9e7924ff67ded85f993a70193493d8376a8ee07a` auf main von
+   `street1983nk/nextcloud-pii-redaction` pushen?", Antwort wörtlich "Ok", 25.12.2026.
+4. Push 2026-12-25T14:35:40Z, `0a7c8e4..9e7924f`, nur Vorspulen.
+5. `git rev-parse origin/main` = 9e7924ff67ded85f993a70193493d8376a8ee07a direkt nach dem Push und nach
+   `git fetch` gegen 16:20Z erneut selbst gemessen.
+6. Wortlaut, SHA und Datum stehen in `04-36-SUMMARY.md`.
+
+Alle Workflows des SHA (`gh run list --commit 9e7924ff67ded85f993a70193493d8376a8ee07a`), completed
+success, Versuch 1: Python gates 51800647183, Sandbox and network proof 51800647153, Deploy through HaRP
+51800647141, Multi-arch image 51800647101, Security scans 51800647139, OpenSSF Scorecard 51800647112.
+Dazu Dependabot Updates 51800807935 (event dynamic, kein Workflow des Repos), ebenfalls success. php.yml
+läuft nicht, der Diff ändert nichts unter `php/`.
+
+**Beleg am Runner für Hinweis 5, T-04-85 und T-04-86.** Schritt "Scan the step logs for the canary"
+(`bash ci/canary.sh --step-logs`), Joblog als Datei, eigene Suche nach den beiden Ausgabezeilen:
+
+| Workflow | Lauf | Job | Schritt | Positivkontrolle | Ergebnis |
+|---|---|---|---|---|---|
+| sandbox.yml, Container suite amd64 | 51800647153 | 160142817893 | 35, success | `positive control: the canary stands in all 2 controls` | `step logs: controls=2 files=4 hits=0` |
+| sandbox.yml, Container suite arm64 | 51800647153 | 160142818274 | 35, success | `positive control: the canary stands in all 2 controls` | `step logs: controls=2 files=4 hits=0` |
+| python.yml | 51800647183 | 160142817875 | 17, success | `positive control: the canary stands in all 4 controls` | `step logs: controls=4 files=2 hits=0` |
+
+Die Schrittausgaben wurden nicht hochgeladen. Artefakte von 51800647153: `sandbox-measurements-amd64`
+(24170 Bytes) und `sandbox-measurements-arm64` (24094 Bytes), beide aus `/home/runner/work/_temp/measurements/`,
+dazu zwei Build-Records `*.dockerbuild` der Docker-Build-Aktion. Artefakt von 51800647183:
+`eval-baseline-report` (8067 Bytes, `/home/runner/work/_temp/04-BASELINE-ci.*`, 2 Dateien). Kein Pfad nennt
+`step-logs` oder einen Elternordner davon. Damit sind auch die Verweise "Beleg am Runner offen bis zum
+Push" bei T-04-04, T-04-29 und T-04-49 sowie die Hinweise 16 und 18 erledigt.
+
+Zahlen und Kennungen: `04-MEASUREMENTS.json`, Abschnitt `abschluss_push`. Der Nachtrag und das SUMMARY von
+04-36 sind lokal committet und gehen mit dem nächsten freigegebenen Push hinaus.
