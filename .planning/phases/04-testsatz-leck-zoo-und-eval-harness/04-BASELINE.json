@@ -1,30 +1,30 @@
 {
  "about": "Der Grundlauf des Eval-Harness ueber zwei echte Korpora (Plan 04-22): zwei Basislinien und eine Obergrenze, je Zahl die Messebene, die Besetzung n, das Wilson-Intervall und der Zustand. Das CI-Korpus steht vollstaendig darin, der Entwicklungsteil nur als Aggregat mit Zellenbesetzung. Keine Gold-Werte, keine Dokumenttexte, keine Dateinamen (Ausgabe-Tor aus Plan 04-06). Das Feld commit ist bei einem lokalen Lauf leer, weil ein lokaler Lauf keinen hat (ci/eval/report.py); was gemessen wurde, steht genauer als jeder Commit in inputs, naemlich als sha256 je Eingabe und je Modul. Im CI-Lauf traegt das Feld GITHUB_SHA.",
  "plan": "04-22",
- "created": "2026-12-22T01:37:13Z",
- "commit": "",
+ "created": "2026-12-25T03:45:30Z",
+ "commit": "fd15946e1ef7fc1cb6ac3d9bc4a736ed5594913a",
  "runs": {
   "ci_corpus": {
    "corpus": {
     "documents": 11,
-    "spans": 198,
+    "spans": 203,
     "zones": 88,
     "empty_cells": 1
    },
    "inputs": {
-    "corpus_manifest": "5813cb62804306bcbf0c7f4a61de2ca919300ad4e2e86a67cd38a2347e14b35f",
+    "corpus_manifest": "a81381ac1e673c82064616752007dac7ccf76d1a669eaad5ac3b32c712171e59",
     "sampling_json": "904afbb21cea28494333adc9372d3b2e9369f023951e89e02b0cfa5de0ac4138",
-    "run_baseline_py": "ecbe57125d4900aa29c3e6fddc97884062480ed6ff2df3fa80c1459c43ff438c",
+    "run_baseline_py": "cba021d2f1aa3362630fe6c3fc5d64e363d10e761290da512b19c675f3dfb4a9",
     "report_py": "3711c70e533c9af4c63dc41dca626a99bc654689e4117154ff4e9b59505732c1",
     "metrics_py": "4d2a7526d413acfc2d3c3cc6bd6b36499e11f9ac33af7f0218230ca7dc2fd569",
     "match_py": "984feb4b0fef116c7c85313987f68ae979d6218a276cb126d1a993f6368ed1f7",
-    "e2_scan_py": "489b6d209590b09053b9b1073756da17f5ce4b1c7644bf8e101b25d5fd9b3fc3"
+    "e2_scan_py": "69b2c1adaf2a58b2561d979f27b985df68e68f41c884d81d35061634904bcd41"
    },
    "control": {
     "level": "E1",
     "ok": true,
-    "found": 198,
-    "wanted": 198
+    "found": 203,
+    "wanted": 203
    },
    "baseline": {
     "level": "E1",
@@ -32,12 +32,12 @@
      "leak_rate": {
       "level": "E1",
       "unit": "chars",
-      "k": 2128,
-      "n": 2128,
-      "spans": 198,
+      "k": 2157,
+      "n": 2157,
+      "spans": 203,
       "state": "belastbar",
       "value": 1.0,
-      "low": 0.9981979899444687,
+      "low": 0.9982221741750992,
       "high": 1.0
      },
      "doc_leak_share": {
@@ -45,7 +45,7 @@
       "unit": "docs",
       "k": 11,
       "n": 11,
-      "spans": 198,
+      "spans": 203,
       "state": "belastbar",
       "value": 1.0,
       "low": 0.7411599827511859,
@@ -55,30 +55,30 @@
       "level": "E1",
       "unit": "spans",
       "k": 0,
-      "n": 198,
-      "spans": 198,
+      "n": 203,
+      "spans": 203,
       "state": "belastbar",
       "value": 0.0,
-      "low": 0.0,
-      "high": 0.01903274647049964
+      "low": 1.734723475976807e-18,
+      "high": 0.01857266623348494
      },
      "recall_exact": {
       "level": "E1",
       "unit": "spans",
       "k": 0,
-      "n": 198,
-      "spans": 198,
+      "n": 203,
+      "spans": 203,
       "state": "belastbar",
       "value": 0.0,
-      "low": 0.0,
-      "high": 0.01903274647049964
+      "low": 1.734723475976807e-18,
+      "high": 0.01857266623348494
      }
     },
     "occupancy": {
      "category": {
       "cells": 12,
       "cells_with_documents": 12,
-      "spans": 198,
+      "spans": 203,
       "occupancy": {
        "not_planned": 12
       },
@@ -90,7 +90,7 @@
      "format": {
       "cells": 4,
       "cells_with_documents": 4,
-      "spans": 198,
+      "spans": 203,
       "occupancy": {
        "deviates": 1,
        "ok": 3
@@ -102,7 +102,7 @@
      "doctype": {
       "cells": 7,
       "cells_with_documents": 4,
-      "spans": 198,
+      "spans": 203,
       "occupancy": {
        "not_planned": 7
       },
@@ -114,7 +114,7 @@
      "name_origin": {
       "cells": 8,
       "cells_with_documents": 8,
-      "spans": 198,
+      "spans": 203,
       "occupancy": {
        "not_planned": 8
       },
@@ -126,7 +126,7 @@
      "language": {
       "cells": 3,
       "cells_with_documents": 3,
-      "spans": 198,
+      "spans": 203,
       "occupancy": {
        "deviates": 1,
        "ok": 2
@@ -138,7 +138,7 @@
      "grid": {
       "cells": 12,
       "cells_with_documents": 11,
-      "spans": 198,
+      "spans": 203,
       "occupancy": {
        "gap": 1,
        "ok": 11
@@ -156,19 +156,19 @@
       "level": "E1",
       "unit": "chars",
       "k": 0,
-      "n": 2128,
-      "spans": 198,
+      "n": 2157,
+      "spans": 203,
       "state": "belastbar",
       "value": 0.0,
       "low": 0.0,
-      "high": 0.0018020100555313306
+      "high": 0.0017778258249008165
      },
      "doc_leak_share": {
       "level": "E1",
       "unit": "docs",
       "k": 0,
       "n": 11,
-      "spans": 198,
+      "spans": 203,
       "state": "belastbar",
       "value": 0.0,
       "low": 2.7755575615628914e-17,
@@ -177,31 +177,31 @@
      "recall_overlap": {
       "level": "E1",
       "unit": "spans",
-      "k": 198,
-      "n": 198,
-      "spans": 198,
+      "k": 203,
+      "n": 203,
+      "spans": 203,
       "state": "belastbar",
       "value": 1.0,
-      "low": 0.9809672535295005,
-      "high": 1.0
+      "low": 0.9814273337665149,
+      "high": 0.9999999999999998
      },
      "recall_exact": {
       "level": "E1",
       "unit": "spans",
-      "k": 198,
-      "n": 198,
-      "spans": 198,
+      "k": 203,
+      "n": 203,
+      "spans": 203,
       "state": "belastbar",
       "value": 1.0,
-      "low": 0.9809672535295005,
-      "high": 1.0
+      "low": 0.9814273337665149,
+      "high": 0.9999999999999998
      }
     },
     "occupancy": {
      "category": {
       "cells": 12,
       "cells_with_documents": 12,
-      "spans": 198,
+      "spans": 203,
       "occupancy": {
        "not_planned": 12
       },
@@ -213,7 +213,7 @@
      "format": {
       "cells": 4,
       "cells_with_documents": 4,
-      "spans": 198,
+      "spans": 203,
       "occupancy": {
        "deviates": 1,
        "ok": 3
@@ -225,7 +225,7 @@
      "doctype": {
       "cells": 7,
       "cells_with_documents": 4,
-      "spans": 198,
+      "spans": 203,
       "occupancy": {
        "not_planned": 7
       },
@@ -237,7 +237,7 @@
      "name_origin": {
       "cells": 8,
       "cells_with_documents": 8,
-      "spans": 198,
+      "spans": 203,
       "occupancy": {
        "not_planned": 8
       },
@@ -249,7 +249,7 @@
      "language": {
       "cells": 3,
       "cells_with_documents": 3,
-      "spans": 198,
+      "spans": 203,
       "occupancy": {
        "deviates": 1,
        "ok": 2
@@ -261,7 +261,7 @@
      "grid": {
       "cells": 12,
       "cells_with_documents": 11,
-      "spans": 198,
+      "spans": 203,
       "occupancy": {
        "gap": 1,
        "ok": 11
@@ -276,21 +276,21 @@
     "meta": {
      "part": "ci",
      "level": "E1",
-     "created": "2026-12-22T01:37:13Z",
-     "commit": "",
+     "created": "2026-12-25T03:45:30Z",
+     "commit": "fd15946e1ef7fc1cb6ac3d9bc4a736ed5594913a",
      "inputs": {
-      "corpus_manifest": "5813cb62804306bcbf0c7f4a61de2ca919300ad4e2e86a67cd38a2347e14b35f",
+      "corpus_manifest": "a81381ac1e673c82064616752007dac7ccf76d1a669eaad5ac3b32c712171e59",
       "sampling_json": "904afbb21cea28494333adc9372d3b2e9369f023951e89e02b0cfa5de0ac4138",
-      "run_baseline_py": "ecbe57125d4900aa29c3e6fddc97884062480ed6ff2df3fa80c1459c43ff438c",
+      "run_baseline_py": "cba021d2f1aa3362630fe6c3fc5d64e363d10e761290da512b19c675f3dfb4a9",
       "report_py": "3711c70e533c9af4c63dc41dca626a99bc654689e4117154ff4e9b59505732c1",
       "metrics_py": "4d2a7526d413acfc2d3c3cc6bd6b36499e11f9ac33af7f0218230ca7dc2fd569",
       "match_py": "984feb4b0fef116c7c85313987f68ae979d6218a276cb126d1a993f6368ed1f7",
-      "e2_scan_py": "489b6d209590b09053b9b1073756da17f5ce4b1c7644bf8e101b25d5fd9b3fc3"
+      "e2_scan_py": "69b2c1adaf2a58b2561d979f27b985df68e68f41c884d81d35061634904bcd41"
      },
      "min_spans_per_cell": 30,
      "seed": 20261218,
      "documents": 11,
-     "spans": 198,
+     "spans": 203,
      "grid_axes": [
       "language",
       "format"
@@ -300,12 +300,12 @@
      "leak_rate": {
       "level": "E1",
       "unit": "chars",
-      "k": 2128,
-      "n": 2128,
-      "spans": 198,
+      "k": 2157,
+      "n": 2157,
+      "spans": 203,
       "state": "belastbar",
       "value": 1.0,
-      "low": 0.9981979899444687,
+      "low": 0.9982221741750992,
       "high": 1.0
      },
      "doc_leak_share": {
@@ -313,7 +313,7 @@
       "unit": "docs",
       "k": 11,
       "n": 11,
-      "spans": 198,
+      "spans": 203,
       "state": "belastbar",
       "value": 1.0,
       "low": 0.7411599827511859,
@@ -327,13 +327,13 @@
      "officials": 0,
      "traps": 0,
      "no_gold": 0,
-     "gold": 198,
+     "gold": 203,
      "rate": {
       "level": "E1",
       "unit": "finds",
       "k": 0,
       "n": 0,
-      "spans": 198,
+      "spans": 203,
       "state": "zu_wenig",
       "value": null,
       "low": 0.0,
@@ -656,7 +656,7 @@
       },
       "PERSON": {
        "documents": 11,
-       "spans": 77,
+       "spans": 82,
        "target_documents": null,
        "target_spans": null,
        "occupancy": "not_planned",
@@ -664,12 +664,12 @@
        "leak_rate": {
         "level": "E1",
         "unit": "chars",
-        "k": 557,
-        "n": 557,
-        "spans": 77,
+        "k": 586,
+        "n": 586,
+        "spans": 82,
         "state": "belastbar",
         "value": 1.0,
-        "low": 0.9931502941293943,
+        "low": 0.9934870650018581,
         "high": 1.0
        },
        "doc_leak_share": {
@@ -677,7 +677,7 @@
         "unit": "docs",
         "k": 11,
         "n": 11,
-        "spans": 77,
+        "spans": 82,
         "state": "belastbar",
         "value": 1.0,
         "low": 0.7411599827511859,
@@ -687,23 +687,23 @@
         "level": "E1",
         "unit": "spans",
         "k": 0,
-        "n": 77,
-        "spans": 77,
+        "n": 82,
+        "spans": 82,
         "state": "belastbar",
         "value": 0.0,
-        "low": 3.469446951953614e-18,
-        "high": 0.047520088667220836
+        "low": 0.0,
+        "high": 0.044752194740079396
        },
        "recall_exact": {
         "level": "E1",
         "unit": "spans",
         "k": 0,
-        "n": 77,
-        "spans": 77,
+        "n": 82,
+        "spans": 82,
         "state": "belastbar",
         "value": 0.0,
-        "low": 3.469446951953614e-18,
-        "high": 0.047520088667220836
+        "low": 0.0,
+        "high": 0.044752194740079396
        }
       },
       "PHONE": {
@@ -1022,7 +1022,7 @@
       },
       "pdf_scan": {
        "documents": 2,
-       "spans": 36,
+       "spans": 38,
        "target_documents": 3,
        "target_spans": null,
        "occupancy": "deviates",
@@ -1030,12 +1030,12 @@
        "leak_rate": {
         "level": "E1",
         "unit": "chars",
-        "k": 380,
-        "n": 380,
-        "spans": 36,
+        "k": 391,
+        "n": 391,
+        "spans": 38,
         "state": "belastbar",
         "value": 1.0,
-        "low": 0.9899917049116094,
+        "low": 0.9902705287386133,
         "high": 1.0
        },
        "doc_leak_share": {
@@ -1043,7 +1043,7 @@
         "unit": "docs",
         "k": 2,
         "n": 2,
-        "spans": 36,
+        "spans": 38,
         "state": "belastbar",
         "value": 1.0,
         "low": 0.34237195288961925,
@@ -1053,28 +1053,28 @@
         "level": "E1",
         "unit": "spans",
         "k": 0,
-        "n": 36,
-        "spans": 36,
+        "n": 38,
+        "spans": 38,
         "state": "belastbar",
         "value": 0.0,
         "low": 0.0,
-        "high": 0.09642183044857634
+        "high": 0.09181293258383999
        },
        "recall_exact": {
         "level": "E1",
         "unit": "spans",
         "k": 0,
-        "n": 36,
-        "spans": 36,
+        "n": 38,
+        "spans": 38,
         "state": "belastbar",
         "value": 0.0,
         "low": 0.0,
-        "high": 0.09642183044857634
+        "high": 0.09181293258383999
        }
       },
       "docx": {
        "documents": 3,
-       "spans": 54,
+       "spans": 57,
        "target_documents": 3,
        "target_spans": null,
        "occupancy": "ok",
@@ -1082,12 +1082,12 @@
        "leak_rate": {
         "level": "E1",
         "unit": "chars",
-        "k": 588,
-        "n": 588,
-        "spans": 54,
+        "k": 606,
+        "n": 606,
+        "spans": 57,
         "state": "belastbar",
         "value": 1.0,
-        "low": 0.9935090740495431,
+        "low": 0.9937006593187478,
         "high": 1.0
        },
        "doc_leak_share": {
@@ -1095,7 +1095,7 @@
         "unit": "docs",
         "k": 3,
         "n": 3,
-        "spans": 54,
+        "spans": 57,
         "state": "belastbar",
         "value": 1.0,
         "low": 0.43849391955098227,
@@ -1105,23 +1105,23 @@
         "level": "E1",
         "unit": "spans",
         "k": 0,
-        "n": 54,
-        "spans": 54,
+        "n": 57,
+        "spans": 57,
         "state": "belastbar",
         "value": 0.0,
-        "low": 6.938893903907228e-18,
-        "high": 0.06641586678100189
+        "low": 0.0,
+        "high": 0.06314100878346394
        },
        "recall_exact": {
         "level": "E1",
         "unit": "spans",
         "k": 0,
-        "n": 54,
-        "spans": 54,
+        "n": 57,
+        "spans": 57,
         "state": "belastbar",
         "value": 0.0,
-        "low": 6.938893903907228e-18,
-        "high": 0.06641586678100189
+        "low": 0.0,
+        "high": 0.06314100878346394
        }
       },
       "odt": {
@@ -1180,7 +1180,7 @@
      "doctype": {
       "bescheid": {
        "documents": 3,
-       "spans": 54,
+       "spans": 55,
        "target_documents": null,
        "target_spans": null,
        "occupancy": "not_planned",
@@ -1188,12 +1188,12 @@
        "leak_rate": {
         "level": "E1",
         "unit": "chars",
-        "k": 582,
-        "n": 582,
-        "spans": 54,
+        "k": 588,
+        "n": 588,
+        "spans": 55,
         "state": "belastbar",
         "value": 1.0,
-        "low": 0.9934425960874066,
+        "low": 0.9935090740495431,
         "high": 1.0
        },
        "doc_leak_share": {
@@ -1201,7 +1201,7 @@
         "unit": "docs",
         "k": 3,
         "n": 3,
-        "spans": 54,
+        "spans": 55,
         "state": "belastbar",
         "value": 1.0,
         "low": 0.43849391955098227,
@@ -1211,28 +1211,28 @@
         "level": "E1",
         "unit": "spans",
         "k": 0,
-        "n": 54,
-        "spans": 54,
+        "n": 55,
+        "spans": 55,
         "state": "belastbar",
         "value": 0.0,
-        "low": 6.938893903907228e-18,
-        "high": 0.06641586678100189
+        "low": 0.0,
+        "high": 0.06528714378942788
        },
        "recall_exact": {
         "level": "E1",
         "unit": "spans",
         "k": 0,
-        "n": 54,
-        "spans": 54,
+        "n": 55,
+        "spans": 55,
         "state": "belastbar",
         "value": 0.0,
-        "low": 6.938893903907228e-18,
-        "high": 0.06641586678100189
+        "low": 0.0,
+        "high": 0.06528714378942788
        }
       },
       "ifg_antwort": {
        "documents": 3,
-       "spans": 54,
+       "spans": 56,
        "target_documents": null,
        "target_spans": null,
        "occupancy": "not_planned",
@@ -1240,20 +1240,20 @@
        "leak_rate": {
         "level": "E1",
         "unit": "chars",
-        "k": 565,
-        "n": 565,
-        "spans": 54,
+        "k": 573,
+        "n": 573,
+        "spans": 56,
         "state": "belastbar",
         "value": 1.0,
-        "low": 0.9932466261257965,
-        "high": 0.9999999999999999
+        "low": 0.9933402861374769,
+        "high": 1.0
        },
        "doc_leak_share": {
         "level": "E1",
         "unit": "docs",
         "k": 3,
         "n": 3,
-        "spans": 54,
+        "spans": 56,
         "state": "belastbar",
         "value": 1.0,
         "low": 0.43849391955098227,
@@ -1263,28 +1263,28 @@
         "level": "E1",
         "unit": "spans",
         "k": 0,
-        "n": 54,
-        "spans": 54,
+        "n": 56,
+        "spans": 56,
         "state": "belastbar",
         "value": 0.0,
-        "low": 6.938893903907228e-18,
-        "high": 0.06641586678100189
+        "low": 0.0,
+        "high": 0.06419614448811528
        },
        "recall_exact": {
         "level": "E1",
         "unit": "spans",
         "k": 0,
-        "n": 54,
-        "spans": 54,
+        "n": 56,
+        "spans": 56,
         "state": "belastbar",
         "value": 0.0,
-        "low": 6.938893903907228e-18,
-        "high": 0.06641586678100189
+        "low": 0.0,
+        "high": 0.06419614448811528
        }
       },
       "urteil": {
        "documents": 3,
-       "spans": 54,
+       "spans": 55,
        "target_documents": null,
        "target_spans": null,
        "occupancy": "not_planned",
@@ -1292,12 +1292,12 @@
        "leak_rate": {
         "level": "E1",
         "unit": "chars",
-        "k": 614,
-        "n": 614,
-        "spans": 54,
+        "k": 622,
+        "n": 622,
+        "spans": 55,
         "state": "belastbar",
         "value": 1.0,
-        "low": 0.9937822250881132,
+        "low": 0.9938617055817318,
         "high": 1.0
        },
        "doc_leak_share": {
@@ -1305,7 +1305,7 @@
         "unit": "docs",
         "k": 3,
         "n": 3,
-        "spans": 54,
+        "spans": 55,
         "state": "belastbar",
         "value": 1.0,
         "low": 0.43849391955098227,
@@ -1315,23 +1315,23 @@
         "level": "E1",
         "unit": "spans",
         "k": 0,
-        "n": 54,
-        "spans": 54,
+        "n": 55,
+        "spans": 55,
         "state": "belastbar",
         "value": 0.0,
-        "low": 6.938893903907228e-18,
-        "high": 0.06641586678100189
+        "low": 0.0,
+        "high": 0.06528714378942788
        },
        "recall_exact": {
         "level": "E1",
         "unit": "spans",
         "k": 0,
-        "n": 54,
-        "spans": 54,
+        "n": 55,
+        "spans": 55,
         "state": "belastbar",
         "value": 0.0,
-        "low": 6.938893903907228e-18,
-        "high": 0.06641586678100189
+        "low": 0.0,
+        "high": 0.06528714378942788
        }
       },
       "ratsvorlage": {
@@ -1492,7 +1492,7 @@
       },
       "buergerbrief": {
        "documents": 2,
-       "spans": 36,
+       "spans": 37,
        "target_documents": null,
        "target_spans": null,
        "occupancy": "not_planned",
@@ -1500,20 +1500,20 @@
        "leak_rate": {
         "level": "E1",
         "unit": "chars",
-        "k": 367,
-        "n": 367,
-        "spans": 36,
+        "k": 374,
+        "n": 374,
+        "spans": 37,
         "state": "belastbar",
         "value": 1.0,
-        "low": 0.9896408601408255,
-        "high": 1.0
+        "low": 0.9898327764862312,
+        "high": 0.9999999999999999
        },
        "doc_leak_share": {
         "level": "E1",
         "unit": "docs",
         "k": 2,
         "n": 2,
-        "spans": 36,
+        "spans": 37,
         "state": "belastbar",
         "value": 1.0,
         "low": 0.34237195288961925,
@@ -1523,30 +1523,30 @@
         "level": "E1",
         "unit": "spans",
         "k": 0,
-        "n": 36,
-        "spans": 36,
+        "n": 37,
+        "spans": 37,
         "state": "belastbar",
         "value": 0.0,
         "low": 0.0,
-        "high": 0.09642183044857634
+        "high": 0.09406095745514377
        },
        "recall_exact": {
         "level": "E1",
         "unit": "spans",
         "k": 0,
-        "n": 36,
-        "spans": 36,
+        "n": 37,
+        "spans": 37,
         "state": "belastbar",
         "value": 0.0,
         "low": 0.0,
-        "high": 0.09642183044857634
+        "high": 0.09406095745514377
        }
       }
      },
      "name_origin": {
       "de": {
        "documents": 7,
-       "spans": 51,
+       "spans": 52,
        "target_documents": null,
        "target_spans": null,
        "occupancy": "not_planned",
@@ -1554,12 +1554,12 @@
        "leak_rate": {
         "level": "E1",
         "unit": "chars",
-        "k": 567,
-        "n": 567,
-        "spans": 51,
+        "k": 574,
+        "n": 574,
+        "spans": 52,
         "state": "belastbar",
         "value": 1.0,
-        "low": 0.993270287239052,
+        "low": 0.9933518112922296,
         "high": 1.0
        },
        "doc_leak_share": {
@@ -1567,7 +1567,7 @@
         "unit": "docs",
         "k": 7,
         "n": 7,
-        "spans": 51,
+        "spans": 52,
         "state": "belastbar",
         "value": 1.0,
         "low": 0.6456611570247934,
@@ -1577,28 +1577,28 @@
         "level": "E1",
         "unit": "spans",
         "k": 0,
-        "n": 51,
-        "spans": 51,
+        "n": 52,
+        "spans": 52,
         "state": "belastbar",
         "value": 0.0,
         "low": 0.0,
-        "high": 0.07004901388726806
+        "high": 0.06879459041288215
        },
        "recall_exact": {
         "level": "E1",
         "unit": "spans",
         "k": 0,
-        "n": 51,
-        "spans": 51,
+        "n": 52,
+        "spans": 52,
         "state": "belastbar",
         "value": 0.0,
         "low": 0.0,
-        "high": 0.07004901388726806
+        "high": 0.06879459041288215
        }
       },
       "tr": {
        "documents": 3,
-       "spans": 28,
+       "spans": 29,
        "target_documents": null,
        "target_spans": null,
        "occupancy": "not_planned",
@@ -1606,20 +1606,20 @@
        "leak_rate": {
         "level": "E1",
         "unit": "chars",
-        "k": 318,
-        "n": 318,
-        "spans": 28,
+        "k": 323,
+        "n": 323,
+        "spans": 29,
         "state": "zu_wenig",
         "value": null,
-        "low": 0.9880636934442285,
-        "high": 1.0
+        "low": 0.9882462942293758,
+        "high": 0.9999999999999999
        },
        "doc_leak_share": {
         "level": "E1",
         "unit": "docs",
         "k": 3,
         "n": 3,
-        "spans": 28,
+        "spans": 29,
         "state": "zu_wenig",
         "value": null,
         "low": 0.43849391955098227,
@@ -1629,23 +1629,23 @@
         "level": "E1",
         "unit": "spans",
         "k": 0,
-        "n": 28,
-        "spans": 28,
+        "n": 29,
+        "spans": 29,
         "state": "zu_wenig",
         "value": null,
         "low": 0.0,
-        "high": 0.12064720365810762
+        "high": 0.11697359446555587
        },
        "recall_exact": {
         "level": "E1",
         "unit": "spans",
         "k": 0,
-        "n": 28,
-        "spans": 28,
+        "n": 29,
+        "spans": 29,
         "state": "zu_wenig",
         "value": null,
         "low": 0.0,
-        "high": 0.12064720365810762
+        "high": 0.11697359446555587
        }
       },
       "ar_latin": {
@@ -1754,7 +1754,7 @@
       },
       "ru_latin": {
        "documents": 4,
-       "spans": 21,
+       "spans": 22,
        "target_documents": null,
        "target_spans": null,
        "occupancy": "not_planned",
@@ -1762,20 +1762,20 @@
        "leak_rate": {
         "level": "E1",
         "unit": "chars",
-        "k": 233,
-        "n": 233,
-        "spans": 21,
+        "k": 241,
+        "n": 241,
+        "spans": 22,
         "state": "zu_wenig",
         "value": null,
-        "low": 0.9837798765081812,
-        "high": 1.0
+        "low": 0.9843098558414908,
+        "high": 0.9999999999999999
        },
        "doc_leak_share": {
         "level": "E1",
         "unit": "docs",
         "k": 4,
         "n": 4,
-        "spans": 21,
+        "spans": 22,
         "state": "zu_wenig",
         "value": null,
         "low": 0.5100999795960008,
@@ -1785,28 +1785,28 @@
         "level": "E1",
         "unit": "spans",
         "k": 0,
-        "n": 21,
-        "spans": 21,
+        "n": 22,
+        "spans": 22,
         "state": "zu_wenig",
         "value": null,
-        "low": 0.0,
-        "high": 0.15464382326420195
+        "low": 1.3877787807814457e-17,
+        "high": 0.14865952572596125
        },
        "recall_exact": {
         "level": "E1",
         "unit": "spans",
         "k": 0,
-        "n": 21,
-        "spans": 21,
+        "n": 22,
+        "spans": 22,
         "state": "zu_wenig",
         "value": null,
-        "low": 0.0,
-        "high": 0.15464382326420195
+        "low": 1.3877787807814457e-17,
+        "high": 0.14865952572596125
        }
       },
       "vi": {
        "documents": 7,
-       "spans": 58,
+       "spans": 59,
        "target_documents": null,
        "target_spans": null,
        "occupancy": "not_planned",
@@ -1814,20 +1814,20 @@
        "leak_rate": {
         "level": "E1",
         "unit": "chars",
-        "k": 604,
-        "n": 604,
-        "spans": 58,
+        "k": 607,
+        "n": 607,
+        "spans": 59,
         "state": "belastbar",
         "value": 1.0,
-        "low": 0.993679932403442,
-        "high": 1.0
+        "low": 0.9937109718787979,
+        "high": 0.9999999999999999
        },
        "doc_leak_share": {
         "level": "E1",
         "unit": "docs",
         "k": 7,
         "n": 7,
-        "spans": 58,
+        "spans": 59,
         "state": "belastbar",
         "value": 1.0,
         "low": 0.6456611570247934,
@@ -1837,23 +1837,23 @@
         "level": "E1",
         "unit": "spans",
         "k": 0,
-        "n": 58,
-        "spans": 58,
+        "n": 59,
+        "spans": 59,
         "state": "belastbar",
         "value": 0.0,
         "low": 0.0,
-        "high": 0.062119996895293766
+        "high": 0.061131479784092065
        },
        "recall_exact": {
         "level": "E1",
         "unit": "spans",
         "k": 0,
-        "n": 58,
-        "spans": 58,
+        "n": 59,
+        "spans": 59,
         "state": "belastbar",
         "value": 0.0,
         "low": 0.0,
-        "high": 0.062119996895293766
+        "high": 0.061131479784092065
        }
       },
       "it": {
@@ -1910,7 +1910,7 @@
       },
       "fr": {
        "documents": 2,
-       "spans": 16,
+       "spans": 17,
        "target_documents": null,
        "target_spans": null,
        "occupancy": "not_planned",
@@ -1918,12 +1918,12 @@
        "leak_rate": {
         "level": "E1",
         "unit": "chars",
-        "k": 189,
-        "n": 189,
-        "spans": 16,
+        "k": 195,
+        "n": 195,
+        "spans": 17,
         "state": "zu_wenig",
         "value": null,
-        "low": 0.9800789871065165,
+        "low": 0.9806800991341854,
         "high": 1.0
        },
        "doc_leak_share": {
@@ -1931,7 +1931,7 @@
         "unit": "docs",
         "k": 2,
         "n": 2,
-        "spans": 16,
+        "spans": 17,
         "state": "zu_wenig",
         "value": null,
         "low": 0.34237195288961925,
@@ -1941,30 +1941,30 @@
         "level": "E1",
         "unit": "spans",
         "k": 0,
-        "n": 16,
-        "spans": 16,
+        "n": 17,
+        "spans": 17,
         "state": "zu_wenig",
         "value": null,
         "low": 0.0,
-        "high": 0.19361341827271994
+        "high": 0.18432366037156456
        },
        "recall_exact": {
         "level": "E1",
         "unit": "spans",
         "k": 0,
-        "n": 16,
-        "spans": 16,
+        "n": 17,
+        "spans": 17,
         "state": "zu_wenig",
         "value": null,
         "low": 0.0,
-        "high": 0.19361341827271994
+        "high": 0.18432366037156456
        }
       }
      },
      "language": {
       "de": {
        "documents": 4,
-       "spans": 72,
+       "spans": 74,
        "target_documents": 4,
        "target_spans": null,
        "occupancy": "ok",
@@ -1972,12 +1972,12 @@
        "leak_rate": {
         "level": "E1",
         "unit": "chars",
-        "k": 740,
-        "n": 740,
-        "spans": 72,
+        "k": 753,
+        "n": 753,
+        "spans": 74,
         "state": "belastbar",
         "value": 1.0,
-        "low": 0.9948354595924725,
+        "low": 0.9949241690731588,
         "high": 1.0
        },
        "doc_leak_share": {
@@ -1985,7 +1985,7 @@
         "unit": "docs",
         "k": 4,
         "n": 4,
-        "spans": 72,
+        "spans": 74,
         "state": "belastbar",
         "value": 1.0,
         "low": 0.5100999795960008,
@@ -1995,28 +1995,28 @@
         "level": "E1",
         "unit": "spans",
         "k": 0,
-        "n": 72,
-        "spans": 72,
+        "n": 74,
+        "spans": 74,
         "state": "belastbar",
         "value": 0.0,
         "low": 0.0,
-        "high": 0.05065293981139638
+        "high": 0.049351503566216516
        },
        "recall_exact": {
         "level": "E1",
         "unit": "spans",
         "k": 0,
-        "n": 72,
-        "spans": 72,
+        "n": 74,
+        "spans": 74,
         "state": "belastbar",
         "value": 0.0,
         "low": 0.0,
-        "high": 0.05065293981139638
+        "high": 0.049351503566216516
        }
       },
       "en": {
        "documents": 4,
-       "spans": 72,
+       "spans": 74,
        "target_documents": 4,
        "target_spans": null,
        "occupancy": "ok",
@@ -2024,12 +2024,12 @@
        "leak_rate": {
         "level": "E1",
         "unit": "chars",
-        "k": 765,
-        "n": 765,
-        "spans": 72,
+        "k": 775,
+        "n": 775,
+        "spans": 74,
         "state": "belastbar",
         "value": 1.0,
-        "low": 0.9950033921161395,
+        "low": 0.9950675464690124,
         "high": 1.0
        },
        "doc_leak_share": {
@@ -2037,7 +2037,7 @@
         "unit": "docs",
         "k": 4,
         "n": 4,
-        "spans": 72,
+        "spans": 74,
         "state": "belastbar",
         "value": 1.0,
         "low": 0.5100999795960008,
@@ -2047,28 +2047,28 @@
         "level": "E1",
         "unit": "spans",
         "k": 0,
-        "n": 72,
-        "spans": 72,
+        "n": 74,
+        "spans": 74,
         "state": "belastbar",
         "value": 0.0,
         "low": 0.0,
-        "high": 0.05065293981139638
+        "high": 0.049351503566216516
        },
        "recall_exact": {
         "level": "E1",
         "unit": "spans",
         "k": 0,
-        "n": 72,
-        "spans": 72,
+        "n": 74,
+        "spans": 74,
         "state": "belastbar",
         "value": 0.0,
         "low": 0.0,
-        "high": 0.05065293981139638
+        "high": 0.049351503566216516
        }
       },
       "fr": {
        "documents": 3,
-       "spans": 54,
+       "spans": 55,
        "target_documents": 4,
        "target_spans": null,
        "occupancy": "deviates",
@@ -2076,12 +2076,12 @@
        "leak_rate": {
         "level": "E1",
         "unit": "chars",
-        "k": 623,
-        "n": 623,
-        "spans": 54,
+        "k": 629,
+        "n": 629,
+        "spans": 55,
         "state": "belastbar",
         "value": 1.0,
-        "low": 0.9938714979988563,
+        "low": 0.9939296026051383,
         "high": 0.9999999999999998
        },
        "doc_leak_share": {
@@ -2089,7 +2089,7 @@
         "unit": "docs",
         "k": 3,
         "n": 3,
-        "spans": 54,
+        "spans": 55,
         "state": "belastbar",
         "value": 1.0,
         "low": 0.43849391955098227,
@@ -2099,23 +2099,23 @@
         "level": "E1",
         "unit": "spans",
         "k": 0,
-        "n": 54,
-        "spans": 54,
+        "n": 55,
+        "spans": 55,
         "state": "belastbar",
         "value": 0.0,
-        "low": 6.938893903907228e-18,
-        "high": 0.06641586678100189
+        "low": 0.0,
+        "high": 0.06528714378942788
        },
        "recall_exact": {
         "level": "E1",
         "unit": "spans",
         "k": 0,
-        "n": 54,
-        "spans": 54,
+        "n": 55,
+        "spans": 55,
         "state": "belastbar",
         "value": 0.0,
-        "low": 6.938893903907228e-18,
-        "high": 0.06641586678100189
+        "low": 0.0,
+        "high": 0.06528714378942788
        }
       }
      }
@@ -2175,7 +2175,7 @@
      },
      "de_pdf_scan": {
       "documents": 1,
-      "spans": 18,
+      "spans": 19,
       "target_documents": 1,
       "target_spans": null,
       "occupancy": "ok",
@@ -2183,12 +2183,12 @@
       "leak_rate": {
        "level": "E1",
        "unit": "chars",
-       "k": 205,
-       "n": 205,
-       "spans": 18,
+       "k": 213,
+       "n": 213,
+       "spans": 19,
        "state": "zu_wenig",
        "value": null,
-       "low": 0.9816051974319293,
+       "low": 0.982283842214778,
        "high": 1.0
       },
       "doc_leak_share": {
@@ -2196,7 +2196,7 @@
        "unit": "docs",
        "k": 1,
        "n": 1,
-       "spans": 18,
+       "spans": 19,
        "state": "zu_wenig",
        "value": null,
        "low": 0.20654329147389294,
@@ -2206,28 +2206,28 @@
        "level": "E1",
        "unit": "spans",
        "k": 0,
-       "n": 18,
-       "spans": 18,
+       "n": 19,
+       "spans": 19,
        "state": "zu_wenig",
        "value": null,
        "low": 0.0,
-       "high": 0.1758845505823749
+       "high": 0.16818436536845052
       },
       "recall_exact": {
        "level": "E1",
        "unit": "spans",
        "k": 0,
-       "n": 18,
-       "spans": 18,
+       "n": 19,
+       "spans": 19,
        "state": "zu_wenig",
        "value": null,
        "low": 0.0,
-       "high": 0.1758845505823749
+       "high": 0.16818436536845052
       }
      },
      "de_docx": {
       "documents": 1,
-      "spans": 18,
+      "spans": 19,
       "target_documents": 1,
       "target_spans": null,
       "occupancy": "ok",
@@ -2235,20 +2235,20 @@
       "leak_rate": {
        "level": "E1",
        "unit": "chars",
-       "k": 186,
-       "n": 186,
-       "spans": 18,
+       "k": 191,
+       "n": 191,
+       "spans": 19,
        "state": "zu_wenig",
        "value": null,
-       "low": 0.979764182349917,
-       "high": 1.0
+       "low": 0.9802834712915516,
+       "high": 0.9999999999999998
       },
       "doc_leak_share": {
        "level": "E1",
        "unit": "docs",
        "k": 1,
        "n": 1,
-       "spans": 18,
+       "spans": 19,
        "state": "zu_wenig",
        "value": null,
        "low": 0.20654329147389294,
@@ -2258,23 +2258,23 @@
        "level": "E1",
        "unit": "spans",
        "k": 0,
-       "n": 18,
-       "spans": 18,
+       "n": 19,
+       "spans": 19,
        "state": "zu_wenig",
        "value": null,
        "low": 0.0,
-       "high": 0.1758845505823749
+       "high": 0.16818436536845052
       },
       "recall_exact": {
        "level": "E1",
        "unit": "spans",
        "k": 0,
-       "n": 18,
-       "spans": 18,
+       "n": 19,
+       "spans": 19,
        "state": "zu_wenig",
        "value": null,
        "low": 0.0,
-       "high": 0.1758845505823749
+       "high": 0.16818436536845052
       }
      },
      "de_odt": {
@@ -2383,7 +2383,7 @@
      },
      "en_pdf_scan": {
       "documents": 1,
-      "spans": 18,
+      "spans": 19,
       "target_documents": 1,
       "target_spans": null,
       "occupancy": "ok",
@@ -2391,12 +2391,12 @@
       "leak_rate": {
        "level": "E1",
        "unit": "chars",
-       "k": 175,
-       "n": 175,
-       "spans": 18,
+       "k": 178,
+       "n": 178,
+       "spans": 19,
        "state": "zu_wenig",
        "value": null,
-       "low": 0.9785195390781564,
+       "low": 0.9788739210389701,
        "high": 1.0
       },
       "doc_leak_share": {
@@ -2404,7 +2404,7 @@
        "unit": "docs",
        "k": 1,
        "n": 1,
-       "spans": 18,
+       "spans": 19,
        "state": "zu_wenig",
        "value": null,
        "low": 0.20654329147389294,
@@ -2414,28 +2414,28 @@
        "level": "E1",
        "unit": "spans",
        "k": 0,
-       "n": 18,
-       "spans": 18,
+       "n": 19,
+       "spans": 19,
        "state": "zu_wenig",
        "value": null,
        "low": 0.0,
-       "high": 0.1758845505823749
+       "high": 0.16818436536845052
       },
       "recall_exact": {
        "level": "E1",
        "unit": "spans",
        "k": 0,
-       "n": 18,
-       "spans": 18,
+       "n": 19,
+       "spans": 19,
        "state": "zu_wenig",
        "value": null,
        "low": 0.0,
-       "high": 0.1758845505823749
+       "high": 0.16818436536845052
       }
      },
      "en_docx": {
       "documents": 1,
-      "spans": 18,
+      "spans": 19,
       "target_documents": 1,
       "target_spans": null,
       "occupancy": "ok",
@@ -2443,20 +2443,20 @@
       "leak_rate": {
        "level": "E1",
        "unit": "chars",
-       "k": 190,
-       "n": 190,
-       "spans": 18,
+       "k": 197,
+       "n": 197,
+       "spans": 19,
        "state": "zu_wenig",
        "value": null,
-       "low": 0.980181756650791,
-       "high": 0.9999999999999999
+       "low": 0.9808724885681055,
+       "high": 1.0
       },
       "doc_leak_share": {
        "level": "E1",
        "unit": "docs",
        "k": 1,
        "n": 1,
-       "spans": 18,
+       "spans": 19,
        "state": "zu_wenig",
        "value": null,
        "low": 0.20654329147389294,
@@ -2466,23 +2466,23 @@
        "level": "E1",
        "unit": "spans",
        "k": 0,
-       "n": 18,
-       "spans": 18,
+       "n": 19,
+       "spans": 19,
        "state": "zu_wenig",
        "value": null,
        "low": 0.0,
-       "high": 0.1758845505823749
+       "high": 0.16818436536845052
       },
       "recall_exact": {
        "level": "E1",
        "unit": "spans",
        "k": 0,
-       "n": 18,
-       "spans": 18,
+       "n": 19,
+       "spans": 19,
        "state": "zu_wenig",
        "value": null,
        "low": 0.0,
-       "high": 0.1758845505823749
+       "high": 0.16818436536845052
       }
      },
      "en_odt": {
@@ -2643,7 +2643,7 @@
      },
      "fr_docx": {
       "documents": 1,
-      "spans": 18,
+      "spans": 19,
       "target_documents": 1,
       "target_spans": null,
       "occupancy": "ok",
@@ -2651,12 +2651,12 @@
       "leak_rate": {
        "level": "E1",
        "unit": "chars",
-       "k": 212,
-       "n": 212,
-       "spans": 18,
+       "k": 218,
+       "n": 218,
+       "spans": 19,
        "state": "zu_wenig",
        "value": null,
-       "low": 0.9822017627741826,
+       "low": 0.9826831396816468,
        "high": 1.0
       },
       "doc_leak_share": {
@@ -2664,7 +2664,7 @@
        "unit": "docs",
        "k": 1,
        "n": 1,
-       "spans": 18,
+       "spans": 19,
        "state": "zu_wenig",
        "value": null,
        "low": 0.20654329147389294,
@@ -2674,23 +2674,23 @@
        "level": "E1",
        "unit": "spans",
        "k": 0,
-       "n": 18,
-       "spans": 18,
+       "n": 19,
+       "spans": 19,
        "state": "zu_wenig",
        "value": null,
        "low": 0.0,
-       "high": 0.1758845505823749
+       "high": 0.16818436536845052
       },
       "recall_exact": {
        "level": "E1",
        "unit": "spans",
        "k": 0,
-       "n": 18,
-       "spans": 18,
+       "n": 19,
+       "spans": 19,
        "state": "zu_wenig",
        "value": null,
        "low": 0.0,
-       "high": 0.1758845505823749
+       "high": 0.16818436536845052
       }
      },
      "fr_odt": {
@@ -2762,7 +2762,7 @@
      "unit": "docs",
      "k": 11,
      "n": 11,
-     "spans": 198,
+     "spans": 203,
      "state": "belastbar",
      "value": 1.0,
      "low": 0.7411599827511859,
@@ -2910,26 +2910,26 @@
   },
   "development": {
    "corpus": {
-    "documents": 266,
-    "spans": 4788,
-    "zones": 2128,
-    "empty_cells": 7
+    "documents": 280,
+    "spans": 5216,
+    "zones": 2240,
+    "empty_cells": 0
    },
    "inputs": {
-    "corpus_manifest": "5813cb62804306bcbf0c7f4a61de2ca919300ad4e2e86a67cd38a2347e14b35f",
+    "corpus_manifest": "a81381ac1e673c82064616752007dac7ccf76d1a669eaad5ac3b32c712171e59",
     "sampling_json": "904afbb21cea28494333adc9372d3b2e9369f023951e89e02b0cfa5de0ac4138",
-    "run_baseline_py": "ecbe57125d4900aa29c3e6fddc97884062480ed6ff2df3fa80c1459c43ff438c",
+    "run_baseline_py": "cba021d2f1aa3362630fe6c3fc5d64e363d10e761290da512b19c675f3dfb4a9",
     "report_py": "3711c70e533c9af4c63dc41dca626a99bc654689e4117154ff4e9b59505732c1",
     "metrics_py": "4d2a7526d413acfc2d3c3cc6bd6b36499e11f9ac33af7f0218230ca7dc2fd569",
     "match_py": "984feb4b0fef116c7c85313987f68ae979d6218a276cb126d1a993f6368ed1f7",
-    "e2_scan_py": "489b6d209590b09053b9b1073756da17f5ce4b1c7644bf8e101b25d5fd9b3fc3",
-    "local_manifest": "f24e31c1ab199bf3b99c198f8532e80b555bd2ce1e616aee2d971b772cf0fa0d"
+    "e2_scan_py": "69b2c1adaf2a58b2561d979f27b985df68e68f41c884d81d35061634904bcd41",
+    "local_manifest": "271a1b2fd29c3f5620180e5e4d642a14d5f19ad7b040585c038027bd03d11d5b"
    },
    "control": {
     "level": "E1",
     "ok": true,
-    "found": 4788,
-    "wanted": 4788
+    "found": 5216,
+    "wanted": 5216
    },
    "baseline": {
     "level": "E1",
@@ -2937,53 +2937,53 @@
      "leak_rate": {
       "level": "E1",
       "unit": "chars",
-      "k": 53364,
-      "n": 53364,
-      "spans": 4788,
+      "k": 57399,
+      "n": 57399,
+      "spans": 5216,
       "state": "belastbar",
       "value": 1.0,
-      "low": 0.9999280165754353,
+      "low": 0.9999330764837956,
       "high": 1.0
      },
      "doc_leak_share": {
       "level": "E1",
       "unit": "docs",
-      "k": 266,
-      "n": 266,
-      "spans": 4788,
+      "k": 280,
+      "n": 280,
+      "spans": 5216,
       "state": "belastbar",
       "value": 1.0,
-      "low": 0.9857634997717181,
+      "low": 0.9864656907232768,
       "high": 1.0
      },
      "recall_overlap": {
       "level": "E1",
       "unit": "spans",
       "k": 0,
-      "n": 4788,
-      "spans": 4788,
+      "n": 5216,
+      "spans": 5216,
       "state": "belastbar",
       "value": 0.0,
       "low": 0.0,
-      "high": 0.0008016959492150158
+      "high": 0.0007359610299285709
      },
      "recall_exact": {
       "level": "E1",
       "unit": "spans",
       "k": 0,
-      "n": 4788,
-      "spans": 4788,
+      "n": 5216,
+      "spans": 5216,
       "state": "belastbar",
       "value": 0.0,
       "low": 0.0,
-      "high": 0.0008016959492150158
+      "high": 0.0007359610299285709
      }
     },
     "occupancy": {
      "category": {
       "cells": 12,
       "cells_with_documents": 12,
-      "spans": 4788,
+      "spans": 5216,
       "occupancy": {
        "not_planned": 12
       },
@@ -2994,10 +2994,9 @@
      "format": {
       "cells": 4,
       "cells_with_documents": 4,
-      "spans": 4788,
+      "spans": 5216,
       "occupancy": {
-       "deviates": 1,
-       "ok": 3
+       "ok": 4
       },
       "state": {
        "belastbar": 4
@@ -3006,9 +3005,9 @@
      "doctype": {
       "cells": 7,
       "cells_with_documents": 7,
-      "spans": 4788,
+      "spans": 5216,
       "occupancy": {
-       "deviates": 7
+       "ok": 7
       },
       "state": {
        "belastbar": 7
@@ -3017,7 +3016,7 @@
      "name_origin": {
       "cells": 8,
       "cells_with_documents": 8,
-      "spans": 4788,
+      "spans": 5216,
       "occupancy": {
        "ok": 8
       },
@@ -3028,10 +3027,9 @@
      "language": {
       "cells": 3,
       "cells_with_documents": 3,
-      "spans": 4788,
+      "spans": 5216,
       "occupancy": {
-       "deviates": 1,
-       "ok": 2
+       "ok": 3
       },
       "state": {
        "belastbar": 3
@@ -3039,15 +3037,13 @@
      },
      "grid": {
       "cells": 84,
-      "cells_with_documents": 77,
-      "spans": 4788,
+      "cells_with_documents": 84,
+      "spans": 5216,
       "occupancy": {
-       "gap": 7,
-       "ok": 77
+       "ok": 84
       },
       "state": {
-       "belastbar": 77,
-       "zu_wenig": 7
+       "belastbar": 84
       }
      }
     }
@@ -3059,52 +3055,52 @@
       "level": "E1",
       "unit": "chars",
       "k": 0,
-      "n": 53364,
-      "spans": 4788,
+      "n": 57399,
+      "spans": 5216,
       "state": "belastbar",
       "value": 0.0,
-      "low": 0.0,
-      "high": 7.198342456480382e-05
+      "low": 6.776263578034403e-21,
+      "high": 6.692351620446609e-05
      },
      "doc_leak_share": {
       "level": "E1",
       "unit": "docs",
       "k": 0,
-      "n": 266,
-      "spans": 4788,
+      "n": 280,
+      "spans": 5216,
       "state": "belastbar",
       "value": 0.0,
       "low": 0.0,
-      "high": 0.014236500228282073
+      "high": 0.013534309276723356
      },
      "recall_overlap": {
       "level": "E1",
       "unit": "spans",
-      "k": 4788,
-      "n": 4788,
-      "spans": 4788,
+      "k": 5216,
+      "n": 5216,
+      "spans": 5216,
       "state": "belastbar",
       "value": 1.0,
-      "low": 0.9991983040507849,
-      "high": 0.9999999999999999
+      "low": 0.9992640389700715,
+      "high": 1.0
      },
      "recall_exact": {
       "level": "E1",
       "unit": "spans",
-      "k": 4788,
-      "n": 4788,
-      "spans": 4788,
+      "k": 5216,
+      "n": 5216,
+      "spans": 5216,
       "state": "belastbar",
       "value": 1.0,
-      "low": 0.9991983040507849,
-      "high": 0.9999999999999999
+      "low": 0.9992640389700715,
+      "high": 1.0
      }
     },
     "occupancy": {
      "category": {
       "cells": 12,
       "cells_with_documents": 12,
-      "spans": 4788,
+      "spans": 5216,
       "occupancy": {
        "not_planned": 12
       },
@@ -3115,10 +3111,9 @@
      "format": {
       "cells": 4,
       "cells_with_documents": 4,
-      "spans": 4788,
+      "spans": 5216,
       "occupancy": {
-       "deviates": 1,
-       "ok": 3
+       "ok": 4
       },
       "state": {
        "belastbar": 4
@@ -3127,9 +3122,9 @@
      "doctype": {
       "cells": 7,
       "cells_with_documents": 7,
-      "spans": 4788,
+      "spans": 5216,
       "occupancy": {
-       "deviates": 7
+       "ok": 7
       },
       "state": {
        "belastbar": 7
@@ -3138,7 +3133,7 @@
      "name_origin": {
       "cells": 8,
       "cells_with_documents": 8,
-      "spans": 4788,
+      "spans": 5216,
       "occupancy": {
        "ok": 8
       },
@@ -3149,10 +3144,9 @@
      "language": {
       "cells": 3,
       "cells_with_documents": 3,
-      "spans": 4788,
+      "spans": 5216,
       "occupancy": {
-       "deviates": 1,
-       "ok": 2
+       "ok": 3
       },
       "state": {
        "belastbar": 3
@@ -3160,15 +3154,13 @@
      },
      "grid": {
       "cells": 84,
-      "cells_with_documents": 77,
-      "spans": 4788,
+      "cells_with_documents": 84,
+      "spans": 5216,
       "occupancy": {
-       "gap": 7,
-       "ok": 77
+       "ok": 84
       },
       "state": {
-       "belastbar": 77,
-       "zu_wenig": 7
+       "belastbar": 84
       }
      }
     }

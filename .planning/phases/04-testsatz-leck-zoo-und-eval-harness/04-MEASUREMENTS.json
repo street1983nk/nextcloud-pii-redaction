@@ -1650,5 +1650,262 @@
    "Hausnummer_wiederholt": 1,
    "Altform_aus": 1
   }
+ },
+ "gold_v2_nachzug": {
+  "plan": "04-25",
+  "gemessen_am": "2026-12-25",
+  "owner_entscheid": "D-04-06 Weg a (Owner 25.12.2026): Originalwert in text, exakte Lesart in read mit read_deviations",
+  "befehle": {
+   "ci": "python -I ci/corpus/regold.py --part ci --write-manifest (aus backend/, uv run)",
+   "development": "python -I ci/corpus/regold.py --part development --testset <lokal> --out <lokal>/gold.jsonl --write-manifest (aus backend/, uv run, alte Golddatei vorher als gold.v1.jsonl aufgehoben)",
+   "grundlauf": "python -I ci/eval/run_baseline.py --json 04-BASELINE.json --development <lokal> --commit <40 hex> (aus backend/, Tesseract im PATH, TESSDATA_PREFIX auf deu und eng)"
+  },
+  "commit": {
+   "ci": "6def985",
+   "development": "fc2947b",
+   "grundlauf": "fd15946e1ef7fc1cb6ac3d9bc4a736ed5594913a"
+  },
+  "exit": {
+   "ci": 0,
+   "development": 0,
+   "grundlauf": 0
+  },
+  "protokoll_sha256": {
+   "ci": "4cb088916619363e17a2ed154f446c3af37cba239471663b5043f7324d7b9202",
+   "development": "13e66b5d6b04bbcefdf855eceaf8a906d8ed0880b83eefa2ea0f30a5970340ab",
+   "grundlauf": "03c0df1ffe990ed259605e42c3c03ca766907261c3a5883487d3ac04a9b2fb57"
+  },
+  "hinweis": "Nur Zahlen und Kategorienamen; die Protokolle liegen lokal ausserhalb des Baums. Der Holdout wurde nicht gelesen, auch nicht zum Hashen. alte_form: Einsetzungen und Zeilen der alten Form, alle Byte-gleich (Entwicklungsteil gegen gold.v1.jsonl) beziehungsweise feldgleich mit ci_corpus.json. leseformen.zeichen: Einsetzungen, die die Texterkennung anders liest und die nach D-04-06 tolerant an der Stelle verortet sind, die Nachbarn und Rahmen erwarten (je Rahmenseite die Toleranz von match.py, ohne Rahmen hoechstens 24 Zeichen neben der Erwartung), mit read exakt wiederfindbar bei max_deviations=0. leseformen.umbruch: Regel U aus 04-24. Gegen gold_v2_messung (04-24): Entwicklungsteil 55 unverortete Einsetzungen auf 7 (6 fehlt, 1 zeichen), 42 unverortete Fallen auf 8; die 3 F2-Folgestellen PERSON von 04-24 und 3 nur gezaehlte kurze PERSON-Stellen liegen jetzt in Leseformen von Einsetzungen (gemessen mit dem Erzeuger von 1a1d529 gegen den von 04-25), daher 5216 statt 5219 Goldzeilen. Hausnummern bekommen nie eine Folgestelle (Owner-Grundsatz B).",
+  "ci": {
+   "dokumente": 11,
+   "alte_form": {
+    "einsetzungen_gold": 198,
+    "zeilen_gold_und_fallen": 286,
+    "dokumente_gleich": 11
+   },
+   "sha256_gleich": 11,
+   "goldzeilen_form_2": 203,
+   "einsetzungen_verortet": 198,
+   "einsetzungen_unverortet": 0,
+   "folgestellen_je_regel_format_kategorie": {
+    "F1": {
+     "docx": {
+      "PERSON": 3
+     },
+     "pdf_scan": {
+      "PERSON": 2
+     }
+    }
+   },
+   "leseformen": {
+    "zeichen_gold_je_format_kategorie": {},
+    "zeichen_fallen": 0,
+    "umbruch_gold_je_format_kategorie": {
+     "pdf_scan": {
+      "PERSON": 2,
+      "SOCIAL_NUMBER": 1
+     },
+     "pdf_text": {
+      "PERSON": 1,
+      "SOCIAL_NUMBER": 2
+     }
+    }
+   },
+   "unverortet_je_ursache_format_kategorie": {},
+   "fallen_verortet": 88,
+   "fallen_unverortet": 0,
+   "short_unmarked_je_format_kategorie": {}
+  },
+  "development": {
+   "dokumente": 280,
+   "alte_form": {
+    "einsetzungen_gold": 5040,
+    "zeilen_gold_und_fallen": 7280,
+    "dokumente_gleich": 280
+   },
+   "sha256_gleich": 280,
+   "goldzeilen_form_2": 5216,
+   "einsetzungen_verortet": 5033,
+   "einsetzungen_unverortet": 7,
+   "folgestellen_je_regel_format_kategorie": {
+    "F1": {
+     "docx": {
+      "PERSON": 70
+     },
+     "pdf_scan": {
+      "PERSON": 106
+     }
+    }
+   },
+   "leseformen": {
+    "zeichen_gold_je_format_kategorie": {
+     "pdf_scan": {
+      "DATE_OF_BIRTH": 4,
+      "EMAIL": 3,
+      "IBAN": 8,
+      "ID_CARD": 6,
+      "PERSON": 16,
+      "SOCIAL_NUMBER": 11
+     }
+    },
+    "zeichen_fallen": 34,
+    "umbruch_gold_je_format_kategorie": {
+     "pdf_scan": {
+      "PERSON": 47,
+      "SOCIAL_NUMBER": 28
+     },
+     "pdf_text": {
+      "PERSON": 42,
+      "SOCIAL_NUMBER": 28
+     }
+    }
+   },
+   "unverortet_je_ursache_format_kategorie": {
+    "fehlt": {
+     "pdf_scan": {
+      "HOUSE_NUMBER": 1,
+      "IBAN": 2,
+      "PERSON": 3
+     }
+    },
+    "zeichen": {
+     "pdf_scan": {
+      "PERSON": 1
+     }
+    }
+   },
+   "fallen_verortet": 2232,
+   "fallen_unverortet": 8,
+   "short_unmarked_je_format_kategorie": {
+    "docx": {
+     "HOUSE_NUMBER": 10
+    },
+    "odt": {
+     "HOUSE_NUMBER": 9
+    },
+    "pdf_scan": {
+     "HOUSE_NUMBER": 8
+    },
+    "pdf_text": {
+     "HOUSE_NUMBER": 2
+    }
+   }
+  },
+  "grundlauf": {
+   "ci_corpus": {
+    "dokumente": 11,
+    "spannen": 203,
+    "zonen": 88,
+    "positivkontrolle": {
+     "gefunden": 203,
+     "gesucht": 203
+    },
+    "baseline": {
+     "leak_rate": {
+      "k": 2157,
+      "n": 2157,
+      "wert": 1.0
+     },
+     "doc_leak_share": {
+      "k": 11,
+      "n": 11,
+      "wert": 1.0
+     },
+     "recall_overlap": {
+      "k": 0,
+      "n": 203,
+      "wert": 0.0
+     },
+     "recall_exact": {
+      "k": 0,
+      "n": 203,
+      "wert": 0.0
+     }
+    },
+    "ceiling": {
+     "leak_rate": {
+      "k": 0,
+      "n": 2157,
+      "wert": 0.0
+     },
+     "doc_leak_share": {
+      "k": 0,
+      "n": 11,
+      "wert": 0.0
+     },
+     "recall_overlap": {
+      "k": 203,
+      "n": 203,
+      "wert": 1.0
+     },
+     "recall_exact": {
+      "k": 203,
+      "n": 203,
+      "wert": 1.0
+     }
+    },
+    "e2": {
+     "documents": 11,
+     "leaks": 11,
+     "clean": 0,
+     "void": 0,
+     "refusals": 0,
+     "ocr_engine": true
+    }
+   },
+   "development": {
+    "dokumente": 280,
+    "spannen": 5216,
+    "zonen": 2240,
+    "positivkontrolle": {
+     "gefunden": 5216,
+     "gesucht": 5216
+    },
+    "baseline": {
+     "leak_rate": {
+      "k": 57399,
+      "n": 57399,
+      "wert": 1.0
+     },
+     "doc_leak_share": {
+      "k": 280,
+      "n": 280,
+      "wert": 1.0
+     },
+     "recall_overlap": {
+      "k": 0,
+      "n": 5216,
+      "wert": 0.0
+     },
+     "recall_exact": {
+      "k": 0,
+      "n": 5216,
+      "wert": 0.0
+     }
+    },
+    "ceiling": {
+     "leak_rate": {
+      "k": 0,
+      "n": 57399,
+      "wert": 0.0
+     },
+     "doc_leak_share": {
+      "k": 0,
+      "n": 280,
+      "wert": 0.0
+     },
+     "recall_overlap": {
+      "k": 5216,
+      "n": 5216,
+      "wert": 1.0
+     },
+     "recall_exact": {
+      "k": 5216,
+      "n": 5216,
+      "wert": 1.0
+     }
+    }
+   }
+  }
  }
 }
