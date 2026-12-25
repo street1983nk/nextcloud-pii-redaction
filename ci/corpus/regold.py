@@ -33,8 +33,13 @@ gemessenen sha256 von gold.jsonl; die Holdout-Zeilen und holdout_gold_file bleib
 
 **Der Holdout.** --part holdout verlangt --reason und haengt VOR dem ersten Lesen einer
 Holdout-Datei genau eine Zeile an das Oeffnungsregister (ci/eval/holdout.py,
-append_opening_record). In Plan 04-24 laeuft dieser Teil nur in Tests gegen einen
-vorbereiteten Testsatz mit eigenem Register.
+append_opening_record). Seit Plan 04-26 gilt --write-manifest auch hier, nach dem Muster des
+Entwicklungsteils: --out zeigt auf holdout-plain/holdout-gold.jsonl, die alte Golddatei liegt
+schon als holdout-plain/holdout-gold.v1.jsonl daneben, und gegen sie wird die alte Form
+gehalten. Geschrieben werden dann die neue holdout-gold.jsonl, in testset_manifest.json die
+Zaehlungen der Holdout-Zeilen und in local_manifest.json dieselben Zaehlungen mit dem
+gemessenen sha256 von holdout_gold_file; gold_file und die Zeilen des Entwicklungsteils bleiben
+unberuehrt. Ein falscher Aufruf wird vor der Registerzeile abgewiesen und ist keine Oeffnung.
 
 Zeilen im Lauf-Log, nur Kennungen und Zahlen (T-04-65):
 
@@ -74,6 +79,10 @@ CI_GOLD_FIELDS: Final = ("start", "end", "text", "category", "origin")
 CI_TRAP_FIELDS: Final = ("start", "end", "target", "trap")
 #: Die alte Golddatei des Entwicklungsteils nach dem Nachzug (Plan 04-25).
 GOLD_V1: Final = "gold.v1.jsonl"
+#: Die alte Golddatei des Holdouts nach dem Nachzug (Plan 04-26), in holdout-plain.
+HOLDOUT_GOLD_V1: Final = "holdout-gold.v1.jsonl"
+#: Welcher Eintrag von local_manifest.json die Golddatei eines Teils misst.
+LOCAL_GOLD_KEY: Final = {"development": "gold_file", "holdout": "holdout_gold_file"}
 
 
 class Refused(Exception):
@@ -230,11 +239,13 @@ def counted_with(held: Mapping[str, Any], lines: Sequence[str], part: str) -> di
 def local_with(held: Mapping[str, Any], lines: Sequence[str], part: str, gold: Path) -> dict[str, Any]:
     """local_manifest.json mit den neuen Zaehlungen von part und dem gemessenen sha256 der Golddatei.
 
-    Nur gold_file wird gemessen, holdout_gold_file bleibt unberuehrt: der Holdout wird in
-    diesem Lauf nicht gelesen, auch nicht zum Hashen (ci/corpus/local_manifest.py hasht beide).
+    Gemessen wird nur die Golddatei von part (gold_file beim Entwicklungsteil, holdout_gold_file
+    beim Holdout); die des anderen Teils wird in diesem Lauf nicht gelesen, auch nicht zum
+    Hashen (ci/corpus/local_manifest.py hasht beide).
     """
     renewed = counted_with(held, lines, part)
-    renewed["gold_file"] = {**held["gold_file"], "sha256": sha256_of(gold), "bytes": gold.stat().st_size}
+    entry = LOCAL_GOLD_KEY[part]
+    renewed[entry] = {**held[entry], "sha256": sha256_of(gold), "bytes": gold.stat().st_size}
     return renewed
 
 
@@ -267,7 +278,13 @@ def testset_source(part: str, testset: Path, manifest: Path) -> Source:
     wanted = {str(row["doc_id"]) for row in rows}
     module = builder()
     if part == "holdout":
-        lines = seal().gold_lines(testset)
+        # Nach dem Nachzug liegt die alte Golddatei als holdout-gold.v1.jsonl in holdout-plain
+        # (Plan 04-26); gegen sie wird die alte Form gehalten, solange es sie gibt.
+        archived_holdout = testset / seal().PLAIN / HOLDOUT_GOLD_V1
+        if archived_holdout.is_file():
+            lines = archived_holdout.read_text(encoding="utf-8").splitlines()
+        else:
+            lines = seal().gold_lines(testset)
         return Source(
             rows=rows,
             old=_lines_by_doc(lines, wanted),
@@ -440,7 +457,7 @@ def arguments(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument(
         "--write-manifest",
         action="store_true",
-        help="Teil ci: Gold-Arrays in ci_corpus.json; Entwicklungsteil: Zaehlungen in beiden Manifesten",
+        help="Teil ci: Gold-Arrays in ci_corpus.json; Entwicklungsteil und Holdout: Zaehlungen in beiden Manifesten",
     )
     return parser.parse_args(list(argv))
 
@@ -469,16 +486,24 @@ def _write(out: Path, lines: Sequence[str]) -> None:
 
 
 def _write_check(held: argparse.Namespace, testset: Path | None) -> None:
-    """Wann --write-manifest gilt: Teil ci, oder Entwicklungsteil mit --out auf seine Golddatei.
+    """Wann --write-manifest gilt: Teil ci, oder ein Teil des Testsatzes mit --out auf seine Golddatei.
 
-    Beim Entwicklungsteil muss die alte Golddatei schon als gold.v1.jsonl daneben liegen; dann
-    haelt der Lauf die alte Form gegen sie, schreibt die neue gold.jsonl und danach die Zaehlungen
-    in testset_manifest.json und local_manifest.json. Der Holdout ist Sache von Plan 04-26.
+    Beim Entwicklungsteil muss die alte Golddatei schon als gold.v1.jsonl daneben liegen, beim
+    Holdout als holdout-gold.v1.jsonl in holdout-plain (Plan 04-26); dann haelt der Lauf die alte
+    Form gegen sie, schreibt die neue Golddatei und danach die Zaehlungen in testset_manifest.json
+    und local_manifest.json. Geprueft wird hier nur, ob Dateien liegen, nie ihr Inhalt, und beim
+    Holdout vor der Registerzeile.
     """
     if not held.write_manifest:
         return
-    if held.count_only or held.part == "holdout":
-        raise Refused("--write-manifest gilt nur fuer die Teile ci und development und nie mit --count-only")
+    if held.count_only:
+        raise Refused("--write-manifest gilt nie mit --count-only")
+    if held.part == "holdout":
+        plain = None if testset is None else testset / seal().PLAIN
+        if plain is None or held.out is None or held.out.resolve() != (plain / seal().PLAIN_GOLD).resolve():
+            raise Refused("--write-manifest beim Holdout verlangt --out auf seine holdout-gold.jsonl")
+        if not (plain / HOLDOUT_GOLD_V1).is_file():
+            raise Refused("--write-manifest beim Holdout verlangt die alte Golddatei als holdout-gold.v1.jsonl")
     if held.part == "development":
         if testset is None or held.out is None or held.out.resolve() != (testset / builder().GOLD).resolve():
             raise Refused("--write-manifest beim Entwicklungsteil verlangt --out auf seine gold.jsonl")

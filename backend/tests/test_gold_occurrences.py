@@ -1174,7 +1174,8 @@ def test_regold_renews_the_gold_of_a_holdout_beside_its_archived_old_gold_and_on
     assert [row["gold_spans"] for row in beside["files"]] == [row["gold_spans"] for row in after["files"]]
     # Ein zweiter Lauf haelt die alte Form gegen holdout-gold.v1.jsonl, nicht gegen die neue Datei.
     again = ["--part", "holdout", "--testset", str(testset), "--count-only", "--reason", "Test zweiter Lauf"]
-    assert regold().main(again, manifest=manifest, draft_of=by_ci_draft, register=register, archive_sha256="0" * 64) == 0
+    seconds = regold().main(again, manifest=manifest, draft_of=by_ci_draft, register=register, archive_sha256="0" * 64)
+    assert seconds == 0
     assert len(register.read_text(encoding="utf-8").splitlines()) == 2
 
 

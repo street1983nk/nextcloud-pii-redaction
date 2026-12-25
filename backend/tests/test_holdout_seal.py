@@ -944,7 +944,7 @@ class PreparedVault:
         self.pin = tmp_path / "holdout.sha256"
         self.pin.write_text(f"{self.old_pin}\n", encoding="utf-8", newline="\n")
         self.register = tmp_path / "openings.jsonl"
-        prior = [json.dumps({name: "" for name in RECORD_KEYS}) for _ in range(PRIOR_LINES)]
+        prior = [json.dumps(dict.fromkeys(RECORD_KEYS, "")) for _ in range(PRIOR_LINES)]
         self.register.write_text("".join(f"{line}\n" for line in prior), encoding="utf-8", newline="\n")
         monkeypatch.setattr(self.vault, "DIGEST_FILE", self.pin)
         monkeypatch.setattr(self.vault, "OPENINGS_FILE", self.register)

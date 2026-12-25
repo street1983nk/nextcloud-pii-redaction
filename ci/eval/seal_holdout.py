@@ -1,6 +1,7 @@
-"""Ziehen, Versiegeln und Festlegen des Holdouts (Plan 04-19).
+"""Ziehen, Versiegeln und Festlegen des Holdouts (Plan 04-19), Neuversiegelung (Plan 04-26).
 
 usage: python -I ci/eval/seal_holdout.py --key-file PATH [--testset PATH] [--commit SHA]
+       python -I ci/eval/seal_holdout.py --reseal --commit SHA [--testset PATH]
 
 Der Holdout wurde mit dem Seed aus ci/corpus/sampling.json beim Bau des Testsatzes
 gezogen (Plaene 04-09 und 04-12): jede Kennung traegt ihren Teil, und das
@@ -36,6 +37,28 @@ Der Schluessel wird NIE protokolliert und verlaesst diesen Rechner nicht:
 Entscheid vom 23.12.2026) legt der Owner den Inhalt dieser Datei selbst als
 Geheimnis der Umgebung release-gate ab; dieses Modul laedt nichts hoch.
 
+**Die Neuversiegelung (--reseal, Plan 04-26).** Der Holdout bekommt Gold der Form 2,
+aus denselben 120 Dokumenten und mit demselben Schluessel; der Owner hat ihn als
+Geheimnis der Umgebung release-gate hinterlegt, ein neuer Schluessel verlangte dort
+einen neuen Handgriff. Deshalb gilt fuer diesen Weg:
+
+    a. Der Schluessel kommt NUR ueber key_from_environment() des Tresors; welche
+       Variable ihn nennt, weiss nur ci/eval/holdout.py. --key-file mit --reseal ist
+       ein Abbruch, und dieser Weg erzeugt nie einen Schluessel. Ist kein Weg
+       gesetzt, endet der Lauf mit Exit 2, bevor eine Datei oder Registerzeile
+       entsteht.
+    b. Vor jedem Schreiben: Ziehung und sha256 jeder Holdout-Datei wie in Schritt 1,
+       jede Goldzeile des Holdouts in Form 2, das vorhandene Archiv traegt den
+       heutigen Pin, und --commit nennt den Stand mit 40 Hexzeichen.
+    c. Das vorhandene Archiv bleibt im selben Ordner liegen, unter seinem Namen mit
+       den ersten zwoelf Zeichen seines sha256 (holdout.<zwoelf>.sealed); liegt dort
+       eine andere Datei, Abbruch, liegen dort dieselben Bytes, gilt es als
+       aufgehoben.
+    d. Danach wie Schritte 2 bis 5: neues Archiv, neuer Pin vor jeder Messung,
+       Gegenkontrollen, Probeoeffnung mit genau einer Registerzeile, Split mit plan,
+       sealed_on, gold_lines, archive und previous_archive. Die Trennung aus
+       Schritt 6 laeuft nicht erneut: der Testsatz ist seit Plan 04-19 getrennt.
+
 Importe: die Standardbibliothek und der Tresor; kein Produktcode, kein
 PDF-Werkzeug (das Tor aus Plan 04-07 deckt auch dieses Modul).
 
@@ -50,6 +73,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import sys
 import tarfile
 import tempfile
@@ -79,6 +103,15 @@ ARCHIVE_MANIFEST: Final = "manifest.json"
 ARCHIVE_GOLD: Final = GOLD
 CHUNK: Final = 1 << 20
 KEY_BYTES: Final = 32
+#: Der Plan der ersten Versiegelung und der der Neuversiegelung.
+FIRST_PLAN: Final = "04-19"
+RESEAL_PLAN: Final = "04-26"
+#: Die Form des Golds, das die Neuversiegelung verlangt; gleich build_testset.GOLD_FORM
+#: (der Test haelt beide gleich, dieses Modul importiert den Erzeuger nicht).
+GOLD_FORM: Final = 2
+#: So viele Zeichen des sha256 traegt der Name des aufgehobenen Archivs.
+KEPT_DIGITS: Final = 12
+COMMIT_SHAPE: Final = re.compile(r"\A[0-9a-f]{40}\Z")
 
 
 class Refused(Exception):
@@ -247,9 +280,11 @@ def archive_bytes(entries: Sequence[tuple[str, bytes]]) -> bytes:
     return buffer.getvalue()
 
 
-def archive_entries(testset: Path, rows: Sequence[dict[str, Any]], lines: Sequence[str]) -> list[tuple[str, bytes]]:
+def archive_entries(
+    testset: Path, rows: Sequence[dict[str, Any]], lines: Sequence[str], plan: str = FIRST_PLAN
+) -> list[tuple[str, bytes]]:
     ordered = sorted(rows, key=lambda row: str(row["doc_id"]))
-    body = json.dumps({"plan": "04-19", "part": "holdout", "files": ordered}, ensure_ascii=False, indent=1) + "\n"
+    body = json.dumps({"plan": plan, "part": "holdout", "files": ordered}, ensure_ascii=False, indent=1) + "\n"
     entries: list[tuple[str, bytes]] = [
         (ARCHIVE_MANIFEST, body.encode("utf-8")),
         (ARCHIVE_GOLD, "".join(f"{line}\n" for line in lines).encode("utf-8")),
@@ -286,20 +321,21 @@ def key_material(named: Path) -> bytes:
 # -- Gegenkontrollen und Probeoeffnung -----------------------------------------------------------
 
 
-def counter_controls(sealed: bytes, key: bytes, scratch: Path) -> list[str]:
+def counter_controls(sealed: bytes, key: bytes, scratch: Path, plan: str = FIRST_PLAN) -> list[str]:
     """Der Verschluss wird mit einem gekippten Bit belegt, die Festlegung mit einem fremden Hash."""
     found: list[str] = []
     module = vault()
+    reason = f"Gegenkontrolle Plan {plan}"
     flipped = bytearray(sealed)
     flipped[len(flipped) // 2] ^= 0x01
     changed = bytes(flipped)
     try:
-        module.open_sealed(changed, key, module.digest(changed), "Gegenkontrolle Plan 04-19", openings_path=scratch)
+        module.open_sealed(changed, key, module.digest(changed), reason, openings_path=scratch)
         found.append("ein gekipptes Bit hat sich geoeffnet, das Siegel haelt nicht")
     except module.SealBroken:
         pass
     try:
-        module.open_sealed(changed, key, None, "Gegenkontrolle Plan 04-19", openings_path=scratch)
+        module.open_sealed(changed, key, None, reason, openings_path=scratch)
         found.append("ein fremdes Archiv kam an der Festlegung vorbei")
     except module.ArchiveDigestMismatch:
         pass
@@ -308,7 +344,13 @@ def counter_controls(sealed: bytes, key: bytes, scratch: Path) -> list[str]:
     return found
 
 
-def probe_opening(plain: bytes, key: bytes, commit: str) -> list[str]:
+FIRST_PROBE: Final = "Probeoeffnung nach der Versiegelung (Plan 04-19): das Archiv kommt vollstaendig zurueck"
+RESEAL_PROBE: Final = (
+    "Probeoeffnung nach der Neuversiegelung (Plan 04-26): das Archiv mit Gold der Form 2 kommt vollstaendig zurueck"
+)
+
+
+def probe_opening(plain: bytes, key: bytes, commit: str, reason: str = FIRST_PROBE) -> list[str]:
     """Einmal oeffnen, vollstaendig vergleichen, genau eine Registerzeile."""
     module = vault()
     register: Path = module.OPENINGS_FILE
@@ -317,7 +359,7 @@ def probe_opening(plain: bytes, key: bytes, commit: str) -> list[str]:
         module.SEALED_ARCHIVE.read_bytes(),
         key,
         None,
-        "Probeoeffnung nach der Versiegelung (Plan 04-19): das Archiv kommt vollstaendig zurueck",
+        reason,
         run_url="",
         commit=commit,
     )
@@ -354,7 +396,21 @@ def balance(rows: Sequence[dict[str, Any]]) -> dict[str, dict[str, dict[str, int
     }
 
 
-def write_split(rows: Sequence[dict[str, Any]], lines: Sequence[str], pinned: str, size: int) -> None:
+RESEAL_ABOUT: Final = (
+    " Neu versiegelt in Plan 04-26 mit Gold der Form 2 aus denselben Dokumenten (sha256 je Datei gegen "
+    "das Manifest) und mit demselben Schluessel. Das vorige Archiv steht unter previous_archive und "
+    "liegt unter kept_as neben dem neuen; sein Pin ist der, an den die Antworten von Lauf 2 gebunden sind."
+)
+
+
+def write_split(
+    rows: Sequence[dict[str, Any]],
+    lines: Sequence[str],
+    pinned: str,
+    size: int,
+    plan: str = FIRST_PLAN,
+    previous: dict[str, Any] | None = None,
+) -> None:
     counted: dict[str, dict[str, Any]] = {}
     for row in sorted(rows, key=lambda row: str(row["doc_id"])):
         cell = counted.setdefault(cell_of(row), {"target": target_cells()[cell_of(row)], "documents": 0, "doc_ids": []})
@@ -368,8 +424,9 @@ def write_split(rows: Sequence[dict[str, Any]], lines: Sequence[str], pinned: st
             "blosse Ausgleichsmerkmale der Ziehung (strata.holdout_balance_only) und tragen deshalb "
             "keine Sollpruefung. Der sha256 unter archive ist der des VERSIEGELTEN Archivs und steht "
             "zugleich in ci/eval/holdout.sha256; vor jeder Messung wird er verglichen."
+            + (RESEAL_ABOUT if previous is not None else "")
         ),
-        "plan": "04-19",
+        "plan": plan,
         "part": "holdout",
         "seed": int(sampling()["seed"]),
         "sealed_on": datetime.now(UTC).date().isoformat(),
@@ -386,6 +443,8 @@ def write_split(rows: Sequence[dict[str, Any]], lines: Sequence[str], pinned: st
             "digest_file": "ci/eval/holdout.sha256",
         },
     }
+    if previous is not None:
+        body["previous_archive"] = previous
     temporary = SPLIT_FILE.with_name(SPLIT_FILE.name + ".tmp")
     temporary.write_text(json.dumps(body, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
     os.replace(temporary, SPLIT_FILE)
@@ -433,10 +492,117 @@ def separate(testset: Path, rows: Sequence[dict[str, Any]]) -> tuple[int, int, i
 
 def arguments(argv: Sequence[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Den Holdout ziehen, versiegeln und festlegen (Plan 04-19).")
-    parser.add_argument("--key-file", type=Path, required=True, help="Schluesseldatei AUSSERHALB des Baums")
+    parser.add_argument("--key-file", type=Path, default=None, help="Schluesseldatei AUSSERHALB des Baums")
+    parser.add_argument(
+        "--reseal",
+        action="store_true",
+        help="neu versiegeln mit dem vorhandenen Schluessel aus der Umgebung (Plan 04-26), nie mit --key-file",
+    )
     parser.add_argument("--testset", type=Path, default=None, help="das Testsatzverzeichnis ausserhalb des Baums")
     parser.add_argument("--commit", default="", help="der Stand des Baums zur Probeoeffnung, 40 Hexzeichen")
     return parser.parse_args(list(argv))
+
+
+def form_findings(lines: Sequence[str]) -> list[str]:
+    """Jede Goldzeile des Holdouts, die nicht Form 2 traegt; gezaehlt, nie gezeigt."""
+    off = sum(1 for line in lines if json.loads(line).get("form") != GOLD_FORM)
+    if off:
+        return [f"{off} von {len(lines)} Goldzeilen des Holdouts tragen nicht Form {GOLD_FORM}"]
+    return []
+
+
+def kept_path(archive: Path, sha256: str) -> Path:
+    """Der Name des aufgehobenen Archivs: derselbe Ordner, die ersten zwoelf Zeichen seines sha256."""
+    return archive.with_name(f"{archive.stem}.{sha256[:KEPT_DIGITS]}{archive.suffix}")
+
+
+def pinned_archive() -> tuple[str, int]:
+    """Das vorhandene Archiv traegt den heutigen Pin; sonst wird nichts neu versiegelt."""
+    module = vault()
+    archive: Path = module.SEALED_ARCHIVE
+    if not archive.is_file():
+        raise Refused("es liegt kein versiegeltes Archiv, das neu versiegelt werden koennte")
+    pinned = module.pinned_digest()
+    sha256, size = digest_of(archive)
+    if sha256 != pinned:
+        raise Refused("das vorhandene Archiv traegt nicht den heutigen Pin; neu versiegelt wird nur das gepinnte")
+    return (sha256, size)
+
+
+def keep_previous(sha256: str) -> Path:
+    """Das vorhandene Archiv im selben Ordner aufheben; eine andere Datei unter dem Namen ist ein Abbruch."""
+    archive: Path = vault().SEALED_ARCHIVE
+    kept = kept_path(archive, sha256)
+    if kept.exists():
+        if not kept.is_file() or digest_of(kept)[0] != sha256:
+            raise Refused(f"unter {kept.name} liegt schon eine andere Datei; der Altbestand wird nie ueberschrieben")
+        say(f"HOLDOUT-KEPT name={kept.name} result=already")
+        return kept
+    with kept.open("xb") as handle:
+        handle.write(archive.read_bytes())
+    if digest_of(kept)[0] != sha256:
+        raise Refused(f"{kept.name} traegt nach dem Aufheben nicht den sha256 des vorhandenen Archivs")
+    say(f"HOLDOUT-KEPT name={kept.name} result=written")
+    return kept
+
+
+def reseal_key() -> bytes:
+    """Der vorhandene Schluessel, nur ueber den Tresor; erzeugt wird hier nie einer."""
+    module = vault()
+    try:
+        return module.key_from_environment()
+    except module.HoldoutError as error:
+        raise Refused(
+            "die Neuversiegelung nimmt den vorhandenen Schluessel nur aus der Umgebung "
+            "(ci/eval/holdout.py, key_from_environment) und erzeugt nie einen; es wurde nichts geschrieben. "
+            f"Der Tresor meldet: {error}"
+        ) from None
+
+
+def reseal(options: argparse.Namespace, testset: Path) -> int:
+    """Gold der Form 2, dieselben Dokumente, derselbe Schluessel: neues Siegel, neuer Pin (Plan 04-26)."""
+    if options.key_file is not None:
+        raise Refused("--reseal nimmt nie --key-file: der Schluessel kommt nur ueber die Umgebung des Tresors")
+    if not COMMIT_SHAPE.match(options.commit):
+        raise Refused("--reseal verlangt --commit mit dem Stand des Baums in 40 Hexzeichen")
+    key = reseal_key()
+    rows = holdout_rows()
+    found = draw_findings(rows)
+    found += file_findings(testset, rows)
+    lines = holdout_gold(gold_lines(testset), rows)
+    found += gold_findings(lines, rows)
+    found += form_findings(lines)
+    for finding in found:
+        say(f"HOLDOUT-CHECK-FAILED {finding}")
+    if found:
+        return 2
+    previous, previous_size = pinned_archive()
+    say(f"HOLDOUT-RESEAL-CHECK documents={len(rows)} gold_lines={len(lines)} form={GOLD_FORM} previous={previous}")
+
+    module = vault()
+    kept = keep_previous(previous)
+    plain = archive_bytes(archive_entries(testset, rows, lines, RESEAL_PLAN))
+    sealed = module.seal(plain, key)
+    module.SEALED_ARCHIVE.write_bytes(sealed)
+    pinned = module.digest(sealed)
+    module.DIGEST_FILE.write_text(f"{pinned}\n", encoding="utf-8", newline="\n")
+    say(f"HOLDOUT-SEAL plain_bytes={len(plain)} sealed_bytes={len(sealed)} sha256={pinned} previous={previous}")
+
+    with tempfile.TemporaryDirectory(prefix="holdout-counter-") as scratch_dir:
+        found = counter_controls(sealed, key, Path(scratch_dir).joinpath("scratch.jsonl"), RESEAL_PLAN)
+    say(f"HOLDOUT-COUNTER-CONTROL result={'ok' if not found else 'failed'} findings={len(found)}")
+    found += probe_opening(plain, key, options.commit, RESEAL_PROBE)
+    write_split(
+        rows,
+        lines,
+        pinned,
+        len(sealed),
+        RESEAL_PLAN,
+        {"sha256": previous, "bytes": previous_size, "kept_as": kept.name},
+    )
+    for finding in found:
+        say(f"HOLDOUT-CHECK-FAILED {finding}")
+    return 2 if found else 0
 
 
 def main(argv: Sequence[str]) -> int:
@@ -445,6 +611,14 @@ def main(argv: Sequence[str]) -> int:
     named = os.environ.get(OUTDIR_ENV)
     testset = options.testset or (Path(named) if named else DEFAULT_OUTDIR)
     try:
+        if options.reseal:
+            code = reseal(options, testset)
+            if code:
+                return code
+            say(f"HOLDOUT-TOTAL result=ok ms={int((time.monotonic() - started) * 1000)}")
+            return 0
+        if options.key_file is None:
+            raise Refused("die erste Versiegelung (Plan 04-19) verlangt --key-file mit einem Pfad ausserhalb des Baums")
         rows = holdout_rows()
         found = draw_findings(rows)
         found += file_findings(testset, rows)
