@@ -2697,5 +2697,108 @@
    "pyright_basic_latest": "0 errors, Exit 0",
    "vulture": 0
   }
+ },
+ "abschluss_push": {
+  "beschreibung": "Das Push-Tor des Phasenabschlusses (Plan 04-36): der secure-phase-Bericht des zweiten Durchgangs nach dem Owner-Entscheid Weg A auf 9e7924f, gepusht nach woertlicher Freigabe genau dieses SHA, und die Suchschritte ueber die Schrittausgaben aus 04-30 am echten Runner (sandbox.yml auf amd64 und arm64, python.yml). Nur Kennungen und Zahlen.",
+  "sha": "9e7924ff67ded85f993a70193493d8376a8ee07a",
+  "branch": "main",
+  "secure_phase": {
+   "commit": "9e7924f",
+   "ergebnis": "threats_open 0, status verified, T-04-100 und T-04-101 offen bis zum Push nach Weg A",
+   "weg_a_frage": "Soll ich Weg A nehmen?",
+   "weg_a_antwort_woertlich": "Ok",
+   "datum": "2026-12-25"
+  },
+  "lokale_pruefung_vor_dem_push": {
+   "stand": "9e7924f",
+   "pruefungen": 11,
+   "gruen": 11,
+   "vollsuite": "4948 passed, 78 skipped, Exit 0",
+   "commits_seit_origin_main": 46,
+   "autor_und_committer": "street1983nk <k.cherif@outlook.de>",
+   "trailer": 0,
+   "nebenbefund": "ci/lib.sh im Arbeitsbaum CRLF (i/lf w/crlf), committet LF, shellcheck am HEAD-Stand Exit 0"
+  },
+  "freigabe": {
+   "datum": "2026-12-25",
+   "frage": "Darf ich genau den Commit `9e7924ff67ded85f993a70193493d8376a8ee07a` auf main von `street1983nk/nextcloud-pii-redaction` pushen?",
+   "antwort_woertlich": "Ok"
+  },
+  "push": {
+   "zeit": "2026-12-25T14:35:40Z",
+   "bereich": "0a7c8e4..9e7924f",
+   "commits": 46,
+   "origin_main_danach": "9e7924ff67ded85f993a70193493d8376a8ee07a",
+   "nachgemessen": "git fetch und git rev-parse origin/main am 2026-12-25 gegen 16:20Z: 9e7924ff67ded85f993a70193493d8376a8ee07a"
+  },
+  "workflows_auf_diesem_sha_gruen": {
+   "liste": [
+    "Python gates (51800647183)",
+    "Sandbox and network proof (51800647153)",
+    "Deploy through HaRP (51800647141)",
+    "Multi-arch image (51800647101)",
+    "Security scans (51800647139)",
+    "OpenSSF Scorecard (51800647112)"
+   ],
+   "zusaetzlich": "Dependabot Updates (51800807935), event dynamic, kein Workflow des Repos, success",
+   "run_url_muster": "https://github.com/street1983nk/nextcloud-pii-redaction/actions/runs/<run>",
+   "gestartet": "2026-12-25T14:35:43Z",
+   "letzter_fertig": "2026-12-25T16:15:09Z (Deploy through HaRP)",
+   "versuch": 1,
+   "quelle": "gh run list --commit 9e7924ff67ded85f993a70193493d8376a8ee07a, alle completed success, attempt 1; php.yml laeuft nicht, der Diff 0a7c8e4..9e7924f aendert nichts unter php/"
+  },
+  "suchschritte": {
+   "schritt": "Scan the step logs for the canary (bash ci/canary.sh --step-logs)",
+   "sandbox_amd64": {
+    "run": "51800647153",
+    "job": "160142817893",
+    "job_name": "Container suite amd64",
+    "step": 35,
+    "conclusion": "success",
+    "positivkontrolle": "positive control: the canary stands in all 2 controls",
+    "ergebnis": "step logs: controls=2 files=4 hits=0",
+    "controls": 2,
+    "files": 4,
+    "hits": 0
+   },
+   "sandbox_arm64": {
+    "run": "51800647153",
+    "job": "160142818274",
+    "job_name": "Container suite arm64",
+    "step": 35,
+    "conclusion": "success",
+    "positivkontrolle": "positive control: the canary stands in all 2 controls",
+    "ergebnis": "step logs: controls=2 files=4 hits=0",
+    "controls": 2,
+    "files": 4,
+    "hits": 0
+   },
+   "python": {
+    "run": "51800647183",
+    "job": "160142817875",
+    "job_name": "ruff, format, pyright, vulture, pytest, shellcheck",
+    "step": 17,
+    "conclusion": "success",
+    "positivkontrolle": "positive control: the canary stands in all 4 controls",
+    "ergebnis": "step logs: controls=4 files=2 hits=0",
+    "controls": 4,
+    "files": 2,
+    "hits": 0
+   },
+   "quelle": "Joblogs per gh api actions/jobs/<job>/logs bzw. gh run view --log --job als Datei, eigene Suche nach den beiden Ausgabezeilen von ci/canary.sh"
+  },
+  "artefakte": {
+   "sandbox_51800647153": [
+    "sandbox-measurements-amd64 (24170 Bytes, Pfad /home/runner/work/_temp/measurements/)",
+    "sandbox-measurements-arm64 (24094 Bytes, Pfad /home/runner/work/_temp/measurements/)",
+    "zwei Build-Records *.dockerbuild (114004 und 112387 Bytes) der Docker-Build-Aktion"
+   ],
+   "python_51800647183": [
+    "eval-baseline-report (8067 Bytes, Pfad /home/runner/work/_temp/04-BASELINE-ci.*, 2 Dateien)"
+   ],
+   "step_logs_hochgeladen": false,
+   "begruendung": "kein Upload-Pfad nennt step-logs oder einen Elternordner davon; die Schrittausgaben liegen unter /home/runner/work/_temp/step-logs"
+  },
+  "beobachtung": "Run the container tests auf amd64 dauerte 14:39:58Z bis etwa 16:13Z (rund 94 min, beim Lauf 51741747554 rund 72 min), arm64 14:39:13Z bis 15:46:53Z; Job-Grenze 150 min nicht erreicht"
  }
 }
