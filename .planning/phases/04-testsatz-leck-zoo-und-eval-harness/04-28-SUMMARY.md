@@ -117,7 +117,7 @@ Task 1 erzeugte keinen Repo-Stand. commits=2 gemessen über `git rev-list --coun
 ## Deviations from Plan
 
 1. **Task 2 lief außerhalb dieses Ausführers:** Push, Ablage und Dispatch hat die Hauptsitzung nach der Owner-Freigabe gefahren; dieser Ausführer hat jede Angabe lesend nachgemessen (Workflows, Release, anonymer Download, Lauf). Gleiche Form wie in 04-18 und 04-23.
-2. **Release als Entwurf vor dem Push angelegt:** holdout-seal-2 trägt createdAt 06:20:54Z, also vor dem Push um 06:44Z, und publishedAt 08:16:52Z, also nach dem Ende aller Workflows. Der Tag steht auf f977376, so wie in Task 1 empfohlen. Am Ergebnis ändert das nichts.
+2. **Zeitstempel des Releases (Berichtigung der Hauptsitzung):** holdout-seal-2 trägt createdAt 06:20:54Z und publishedAt 08:16:52Z. createdAt ist bei GitHub die Commit-Zeit des Tag-Ziels (f977376, committet 2026-12-25 07:20:54 +0100 = 06:20:54Z), nicht der Zeitpunkt der Anlage. Angelegt und veröffentlicht wurde das Release in einem Schritt um 08:16:52Z, nach dem Ende aller Workflows des SHA. Keine Abweichung.
 3. **Zweig ist main, kein Phasenzweig:** wie seit 04-18 gefahren.
 
 ## Known Stubs
