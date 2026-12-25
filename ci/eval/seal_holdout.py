@@ -2,6 +2,7 @@
 
 usage: python -I ci/eval/seal_holdout.py --key-file PATH [--testset PATH] [--commit SHA]
        python -I ci/eval/seal_holdout.py --reseal --commit SHA [--testset PATH]
+       python -I ci/eval/seal_holdout.py --restore-probe --commit SHA [--testset PATH]
 
 Der Holdout wurde mit dem Seed aus ci/corpus/sampling.json beim Bau des Testsatzes
 gezogen (Plaene 04-09 und 04-12): jede Kennung traegt ihren Teil, und das
@@ -66,6 +67,25 @@ einen neuen Handgriff. Deshalb gilt fuer diesen Weg:
        sealed_on, gold_lines, archive und previous_archive. Die Trennung aus
        Schritt 6 laeuft nicht erneut: der Testsatz ist seit Plan 04-19 getrennt.
 
+**Die Wiederherstellung aus den Siegeln (Plan 04-32).** Bevor der Klartext-Ordner
+des Holdouts geloescht werden darf, muss belegt sein, dass die Siegel alle seine
+Dateien Byte fuer Byte zurueckgeben: die 120 Dokumente und das Gold der Form 2 aus
+dem heutigen Archiv, das alte Gold aus dem Vorgaenger (previous_archive im Split,
+liegt unter kept_as neben dem heutigen Archiv). restore_plain() oeffnet beide mit
+open_sealed (je genau eine Registerzeile), entpackt nur im Speicher (nur Dateien,
+nur documents/<name>, gold.jsonl und manifest.json), haelt manifest.json gegen die
+Holdout-Zeilen von testset_manifest.json und jede Datei gegen ihren festgehaltenen
+sha256 (Dokumente gegen das Manifest, Gold der Form 2 gegen local_manifest.json,
+altes Gold gegen OLD_GOLD_SHA256), BEVOR es schreibt, und danach noch einmal auf
+der Platte. Der Schluessel kommt wie bei --reseal nur ueber key_from_environment.
+
+    --restore-probe     stellt in einen Temporaerordner her, vergleicht jede Datei
+                        per sha256 mit der gleichen Namens im heutigen Klartext-Ordner,
+                        verlangt gleiche Namensmengen und loescht den Temporaerordner
+                        in jedem Fall, auch nach einem Abbruch. Zeilen: HOLDOUT-RESTORE
+                        je Archiv, HOLDOUT-RESTORE-COMPARE, HOLDOUT-RESTORE-TOTAL; nur
+                        Kennungen und Zahlen. Zwei Registerzeilen, Grund RESTORE_REASON.
+
 Importe: die Standardbibliothek und der Tresor; kein Produktcode, kein
 PDF-Werkzeug (das Tor aus Plan 04-07 deckt auch dieses Modul).
 
@@ -87,7 +107,7 @@ import tempfile
 import time
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from types import ModuleType
 from typing import Any, Final
 
@@ -97,6 +117,14 @@ CORPUS_DIR: Final = REPO_ROOT.joinpath("ci", "corpus")
 SAMPLING_FILE: Final = CORPUS_DIR.joinpath("sampling.json")
 MANIFEST_FILE: Final = CORPUS_DIR.joinpath("testset_manifest.json")
 SPLIT_FILE: Final = EVAL_DIR.joinpath("holdout_split.json")
+#: Die festgehaltene Groesse und der sha256 des Golds der Form 2 (holdout_gold_file).
+LOCAL_MANIFEST_FILE: Final = CORPUS_DIR.joinpath("local_manifest.json")
+#: Das alte Gold des Holdouts, so in ci/corpus/local_manifest.json bis 271bb90 (holdout_gold_file,
+#: nachzulesen mit git show 271bb90:ci/corpus/local_manifest.json); heute steht der Wert nur hier.
+OLD_GOLD_SHA256: Final = "ca3547ac84fa7e3601f18644bca830a5df10f4fb34a853b389c3eb6720716d43"
+OLD_GOLD_BYTES: Final = 607856
+#: Wo die Probe ihren Temporaerordner anlegt; None ist der Temporaerordner des Systems.
+RESTORE_SCRATCH: Path | None = None
 #: Wo der Testsatz liegt; derselbe Schalter wie im Erzeuger (ci/corpus/build_testset.py).
 OUTDIR_ENV: Final = "PII_TESTSET_DIR"
 DEFAULT_OUTDIR: Final = REPO_ROOT.parent.joinpath("pii-testset")
@@ -502,6 +530,11 @@ def arguments(argv: Sequence[str]) -> argparse.Namespace:
         action="store_true",
         help="neu versiegeln mit dem vorhandenen Schluessel aus der Umgebung (Plan 04-26), nie mit --key-file",
     )
+    parser.add_argument(
+        "--restore-probe",
+        action="store_true",
+        help="aus beiden Siegeln in einen Temporaerordner herstellen und vergleichen (Plan 04-32), nie mit --key-file",
+    )
     parser.add_argument("--testset", type=Path, default=None, help="das Testsatzverzeichnis ausserhalb des Baums")
     parser.add_argument("--commit", default="", help="der Stand des Baums zur Probeoeffnung, 40 Hexzeichen")
     return parser.parse_args(list(argv))
@@ -609,12 +642,187 @@ def reseal(options: argparse.Namespace, testset: Path) -> int:
     return 2 if found else 0
 
 
+# -- die Wiederherstellung aus den Siegeln (Plan 04-32) ---------------------------------------------
+
+RESTORE_REASON: Final = "Wiederherstellungsprobe vor dem Loeschen des Klartext-Ordners (Plan 04-33)"
+#: Wie die Ausgabe die beiden Golddateien nennt: eine Rolle, nie ein Dateiname.
+GOLD_ROLES: Final = ("gold_form2", "gold_v1")
+
+
+def unpack_sealed(plain: bytes) -> tuple[dict[str, bytes], bytes, bytes]:
+    """Dokumente (Name zu Bytes), gold.jsonl und manifest.json eines Archivs, nur im Speicher.
+
+    Erlaubt sind nur Dateieintraege mit den Namen documents/<name>, gold.jsonl und
+    manifest.json, jeder hoechstens einmal; alles andere ist ein Abbruch vor dem Schreiben.
+    """
+    documents: dict[str, bytes] = {}
+    gold: bytes | None = None
+    body: bytes | None = None
+    with tarfile.open(fileobj=io.BytesIO(plain), mode="r:") as archive:
+        for member in archive.getmembers():
+            held = archive.extractfile(member) if member.isfile() else None
+            if held is None:
+                raise Refused("das Archiv traegt einen Eintrag, der keine Datei ist")
+            data = held.read()
+            parts = PurePosixPath(member.name).parts
+            if member.name == ARCHIVE_MANIFEST and body is None:
+                body = data
+            elif member.name == ARCHIVE_GOLD and gold is None:
+                gold = data
+            elif (
+                len(parts) == 2
+                and parts[0] == DOCUMENTS
+                and parts[1] not in (".", "..")
+                and "\\" not in parts[1]
+                and member.name == f"{DOCUMENTS}/{parts[1]}"
+                and parts[1] not in documents
+            ):
+                documents[parts[1]] = data
+            else:
+                raise Refused("das Archiv traegt einen Eintrag ausserhalb von documents/, gold.jsonl und manifest.json")
+    if gold is None or body is None:
+        raise Refused(f"das Archiv traegt kein {ARCHIVE_GOLD} oder kein {ARCHIVE_MANIFEST}")
+    return (documents, gold, body)
+
+
+def previous_archive() -> tuple[Path, str]:
+    """Wo der Vorgaenger liegt und welchen sha256 der Split fuer ihn festhaelt."""
+    previous = json.loads(SPLIT_FILE.read_text(encoding="utf-8")).get("previous_archive")
+    if not isinstance(previous, dict):
+        raise Refused("der Split nennt kein previous_archive; das alte Gold liegt nur im Vorgaenger")
+    kept = str(previous.get("kept_as", ""))
+    sha256 = str(previous.get("sha256", ""))
+    if not kept or Path(kept).name != kept or not re.fullmatch(r"[0-9a-f]{64}", sha256):
+        raise Refused("previous_archive im Split hat nicht die Form kept_as und sha256")
+    return (vault().SEALED_ARCHIVE.with_name(kept), sha256)
+
+
+def expected_files() -> dict[str, tuple[str, int]]:
+    """Der festgehaltene sha256 und die Groesse jeder Datei des Klartext-Ordners, aus dem Baum."""
+    module = vault()
+    expected = {str(row["name"]): (str(row["sha256"]), int(row["bytes"])) for row in holdout_rows()}
+    held = json.loads(LOCAL_MANIFEST_FILE.read_text(encoding="utf-8"))["holdout_gold_file"]
+    expected[module.PLAIN_GOLD] = (str(held["sha256"]), int(held["bytes"]))
+    expected[module.PLAIN_GOLD_V1] = (OLD_GOLD_SHA256, OLD_GOLD_BYTES)
+    return expected
+
+
+def label_of(name: str) -> str:
+    """Wie die Ausgabe eine Datei nennt: Kennung des Dokuments oder Rolle des Golds."""
+    module = vault()
+    roles = dict(zip((module.PLAIN_GOLD, module.PLAIN_GOLD_V1), GOLD_ROLES, strict=True))
+    if name in roles:
+        return roles[name]
+    ids = {str(row["name"]): str(row["doc_id"]) for row in holdout_rows()}
+    return ids.get(name, "unbekannt")
+
+
+def write_restored(folder: Path, contents: dict[str, bytes]) -> None:
+    """Die geprueften Dateien in einen neuen Klartext-Ordner; keine Datei wird ueberschrieben."""
+    folder.mkdir(parents=True)
+    for name, data in sorted(contents.items()):
+        with folder.joinpath(name).open("xb") as handle:
+            handle.write(data)
+
+
+def restore_plain(into: Path, *, key: bytes, commit: str, reason: str) -> dict[str, int]:
+    """Beide Siegel oeffnen, pruefen und den Klartext-Ordner unter into herstellen.
+
+    Zwei Registerzeilen, eine je Archiv. Geschrieben wird erst, wenn manifest.json und jede
+    Datei gegen das Festgehaltene stimmen; danach wird jede geschriebene Datei noch einmal
+    gemessen. Der Bericht traegt nur Zahlen.
+    """
+    module = vault()
+    old_path, old_sha256 = previous_archive()
+    today_blob = module.SEALED_ARCHIVE.read_bytes()
+    old_blob = old_path.read_bytes()
+    today_sha256 = module.digest(today_blob)
+    today = module.open_sealed(
+        today_blob, key, None, f"{reason}, heutiges Archiv {today_sha256[:KEPT_DIGITS]}", run_url="", commit=commit
+    )
+    say(f"HOLDOUT-RESTORE role=today archive={today_sha256} plain_bytes={len(today)}")
+    old = module.open_sealed(
+        old_blob, key, old_sha256, f"{reason}, Vorgaenger {old_sha256[:KEPT_DIGITS]}", run_url="", commit=commit
+    )
+    say(f"HOLDOUT-RESTORE role=previous archive={old_sha256} plain_bytes={len(old)}")
+    documents, gold, body = unpack_sealed(today)
+    _, old_gold, _ = unpack_sealed(old)
+    rows = sorted(holdout_rows(), key=lambda row: str(row["doc_id"]))
+    if json.loads(body.decode("utf-8")).get("files") != rows:
+        raise Refused("manifest.json des heutigen Archivs gleicht nicht den Holdout-Zeilen von testset_manifest.json")
+    contents = {**documents, module.PLAIN_GOLD: gold, module.PLAIN_GOLD_V1: old_gold}
+    expected = expected_files()
+    if set(contents) != set(expected):
+        raise Refused(f"die Archive geben {len(contents)} Dateien statt der {len(expected)} festgehaltenen")
+    off = sorted(
+        label_of(name) for name, data in contents.items() if (module.digest(data), len(data)) != expected[name]
+    )
+    if off:
+        raise Refused(f"{len(off)} Dateien der Archive weichen vom festgehaltenen sha256 ab: {', '.join(off)}")
+    folder = module.plain_folder(into)
+    write_restored(folder, contents)
+    written = sorted(label_of(name) for name in contents if digest_of(folder.joinpath(name)) != expected[name])
+    if written:
+        raise Refused(f"{len(written)} geschriebene Dateien weichen vom festgehaltenen sha256 ab: {', '.join(written)}")
+    report = {
+        "archives": 2,
+        "documents": len(documents),
+        "gold_files": 2,
+        "files": len(contents),
+        "bytes": sum(len(data) for data in contents.values()),
+    }
+    module.assert_only_aggregates(report)
+    return report
+
+
+def compare_plain(here: Path, restored: Path) -> dict[str, list[str]]:
+    """Jede Datei des heutigen Klartext-Ordners gegen die gleichen Namens aus den Siegeln, per sha256."""
+    present = {path.name for path in here.iterdir()}
+    back = {path.name for path in restored.iterdir()}
+    common = sorted(present & back)
+    differs = [name for name in common if digest_of(here.joinpath(name)) != digest_of(restored.joinpath(name))]
+    return {
+        "equal": [name for name in common if name not in differs],
+        "differs": differs,
+        "missing": sorted(back - present),
+        "extra": sorted(present - back),
+    }
+
+
+def restore_probe(options: argparse.Namespace, testset: Path) -> int:
+    """Herstellen in einen Temporaerordner und mit dem heutigen Klartext-Ordner vergleichen (Plan 04-33)."""
+    if options.key_file is not None:
+        raise Refused("--restore-probe nimmt nie --key-file: der Schluessel kommt nur ueber die Umgebung des Tresors")
+    if not COMMIT_SHAPE.match(options.commit):
+        raise Refused("--restore-probe verlangt --commit mit dem Stand des Baums in 40 Hexzeichen")
+    here = vault().plain_folder(testset)
+    if not here.is_dir():
+        raise Refused("die Probe vergleicht mit dem heutigen Klartext-Ordner des Holdouts, und der liegt nicht vor")
+    key = reseal_key()
+    with tempfile.TemporaryDirectory(prefix="holdout-restore-", dir=RESTORE_SCRATCH) as scratch:
+        report = restore_plain(Path(scratch), key=key, commit=options.commit, reason=RESTORE_REASON)
+        found = compare_plain(here, vault().plain_folder(Path(scratch)))
+    for kind in ("differs", "missing", "extra"):
+        for name in found[kind]:
+            say(f"HOLDOUT-RESTORE-{kind.upper()} id={label_of(name)}")
+    files = report["files"]
+    say(
+        f"HOLDOUT-RESTORE-COMPARE files={files} equal={len(found['equal'])} differs={len(found['differs'])} "
+        f"missing={len(found['missing'])} extra={len(found['extra'])}"
+    )
+    clean = len(found["equal"]) == files and not (found["differs"] or found["missing"] or found["extra"])
+    say(f"HOLDOUT-RESTORE-TOTAL result={'ok' if clean else 'differs'} documents={report['documents']}")
+    return 0 if clean else 2
+
+
 def main(argv: Sequence[str]) -> int:
     options = arguments(argv)
     started = time.monotonic()
     named = os.environ.get(OUTDIR_ENV)
     testset = options.testset or (Path(named) if named else DEFAULT_OUTDIR)
     try:
+        if options.restore_probe:
+            return restore_probe(options, testset)
         if options.reseal:
             code = reseal(options, testset)
             if code:
