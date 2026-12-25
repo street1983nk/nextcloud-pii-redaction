@@ -768,7 +768,8 @@ def test_the_usage_line_answers_a_wrong_call() -> None:
 # -- the phase gate (plan 04-21) ---------------------------------------------------------------
 
 # The entries of the REAL zoo the strict run may name as open, each with the register entry where
-# the owner decides about it. Measured on 25.12.2026 in plan 04-21: exactly one. Z07 has its file
+# the owner decides about it. Measured on 25.12.2026 in plan 04-21: exactly one, decided the same day (not accepted,
+# a small follow-up plan before phase 5 writes its entry). Z07 has its file
 # built, frozen and pinned (HELD_BACK_PINS in tests/test_zoo_stage_b.py), and no fragment entry.
 # A key leaves this table in the same commit that writes its entry; any other open entry, and a
 # finding of any kind, turns the gate red, so a gap torn open later cannot pass unnoticed (T-04-56).

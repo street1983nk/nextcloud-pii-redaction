@@ -4,20 +4,20 @@ Stand: 25.12.2026, Plan 04-21 Task 2. Format nach `03-ACCEPTED-RISKS.md`: je Res
 
 Messquellen, wenn nicht anders genannt: `04-MEASUREMENTS.json` (Containerbelege aus Lauf 51358712064 auf amd64 und arm64, Abschnitte `neuauswertung_lauf2` und `drittes_push_tor`), `04-BASELINE.json`, `04-ANNOTATION.md` und `04-GATE.md`. Kein Eintrag trägt einen Markerwert, einen Gold-Wert oder Wortlaut des Holdouts. Wo kein Messwert vorliegt, steht "Messwert: fehlt, Nachweis nötig".
 
-**Stand der Entscheide: alle offen.** Je Eintrag steht ein Vorschlag mit Begründung; entschieden hat der Owner noch nichts.
+**Stand der Entscheide: alle entschieden am 25.12.2026.** Der Owner hat die Sammelvorlage der Hauptsitzung (AR-04-01 bis AR-04-07 annehmen, AR-04-08 als Folgeplan vor Phase 5, Z09 ohne Gerätekauf) mit einem gemeinsamen "Ok" angenommen, nicht Eintrag für Eintrag; AR-04-06 hat er danach mit "Ja" zum harten Release-Tor nachgeschärft. Je Eintrag steht unten, was damit angenommen ist. Kein offener Entscheid blockiert den Phasenabschluss.
 
 Übersicht:
 
 | AR | Titel | Threat-IDs | Vorschlag | Status |
 |----|-------|------------|-----------|--------|
-| AR-04-01 | Z09 MRC nur ersatzweise geprüft, schwächster Nachweis der Phase | T-04-38, T-04-39 | annehmen, echter Scan vor Phase 12 | offen |
-| AR-04-02 | Acrobat-Verhalten außerhalb der Runde vom 22.12.2026 | T-04-40, T-04-41 | annehmen, drei Befunde an Phase 5 | offen |
-| AR-04-03 | Namensherkunft mit zwei Stärken (Studie und Wikidata) | T-04-09, T-04-10 | annehmen | offen |
-| AR-04-04 | Werkzeugannahmen A1 bis A3 der Recherche nur teilweise bestätigt | T-04-19, T-04-30, T-04-31 | annehmen, Z02-Lücke an Phase 5 | offen |
-| AR-04-05 | Vorschaumodell `gemini-3.1-pro-preview` kann verschwinden | T-04-46, T-04-55 | annehmen | offen |
-| AR-04-06 | Stufe C fehlt: keine echten Scans, keine echten Behördendateien im Maßstab | T-04-12, T-04-13, T-04-25 | annehmen bis Phase 12, Pflichtmessung vor dem Store-Release | offen |
-| AR-04-07 | Kosten der Fremdmodell-Messung | T-04-47 | annehmen | offen |
-| AR-04-08 | Z07 beschnittenes Bild ohne Manifest-Eintrag | T-04-05, T-04-56 | Eintrag in einem kleinen Folgeplan vor Phase 5 | offen |
+| AR-04-01 | Z09 MRC nur ersatzweise geprüft, schwächster Nachweis der Phase | T-04-38, T-04-39 | annehmen, echter Scan vor Phase 12 | entschieden 25.12. |
+| AR-04-02 | Acrobat-Verhalten außerhalb der Runde vom 22.12.2026 | T-04-40, T-04-41 | annehmen, drei Befunde an Phase 5 | entschieden 25.12. |
+| AR-04-03 | Namensherkunft mit zwei Stärken (Studie und Wikidata) | T-04-09, T-04-10 | annehmen | entschieden 25.12. |
+| AR-04-04 | Werkzeugannahmen A1 bis A3 der Recherche nur teilweise bestätigt | T-04-19, T-04-30, T-04-31 | annehmen, Z02-Lücke an Phase 5 | entschieden 25.12. |
+| AR-04-05 | Vorschaumodell `gemini-3.1-pro-preview` kann verschwinden | T-04-46, T-04-55 | annehmen | entschieden 25.12. |
+| AR-04-06 | Stufe C fehlt: keine echten Scans, keine echten Behördendateien im Maßstab | T-04-12, T-04-13, T-04-25 | annehmen nur bis zum harten Release-Tor (Phase 15) | entschieden 25.12. |
+| AR-04-07 | Kosten der Fremdmodell-Messung | T-04-47 | annehmen | entschieden 25.12. |
+| AR-04-08 | Z07 beschnittenes Bild ohne Manifest-Eintrag | T-04-05, T-04-56 | nicht angenommen: Folgeplan vor Phase 5 | entschieden 25.12., Folgeplan |
 
 ---
 
@@ -41,7 +41,7 @@ Messquellen, wenn nicht anders genannt: `04-MEASUREMENTS.json` (Containerbelege 
   7. Der Fundort eines Nachweiskanals ist bei dieser Klasse kein Beweis: die drei Kanarien liegen zwei und drei Editierschritte auseinander, und die Gegenkontrolle der Textebene hält mit einem Abstand von einem Punkt (87,0 gegen 88).
 - **Bedingung für Neubewertung:** Ein Scangerät ist vorhanden (Grenze 5), **oder** im Testabbild findet sich ein Bild-Exportfilter (dann trägt der Ausschnitt dieselbe Zeile in derselben Schriftgröße mit mehr Bildpunkten; lokal gemessen: 2pt bei 300 Punkten je Zoll nicht gelesen, bei 1200 exakt). Spätestens vor Phase 12 (Scans und OCR), weil Büro-Multifunktionsgeräte, mit denen Behörden scannen, ihre kompakten PDF genau so zerlegen.
 - **Vorschlag:** Annehmen für den Abschluss der Phase 4; die Ersatzprüfung gilt bis auf Weiteres. Der echte Nachweis wird vor Phase 12 nachgeholt. Dafür muss kein Gerät gekauft werden: ein Kanarienblatt, gescannt auf einem beliebigen Büro-Multifunktionsgerät mit der Einstellung "kompaktes" oder "hochkomprimiertes PDF" (Copyshop, Bibliothek, Büro), genügt; die Datei bleibt als Stufe C außerhalb des Repos. **Begründung:** Phase 5 bis 8 messen an Text-PDF und Office-Dateien, für die Z09 nicht der tragende Nachweis ist; erst Phase 12 schwärzt Scans, und dort ist ein echtes MRC-PDF Pflicht. Ein Kauf jetzt würde die Phase verzögern, ohne eine Messung der Phasen 5 bis 8 zu verbessern.
-- **Owner-Entscheid:** offen.
+- **Owner-Entscheid 25.12.2026: annehmen.** Wortlaut des Owners: "Ok". Das ist eine gemeinsame Antwort auf die Sammelvorlage der Hauptsitzung zu allen acht Einträgen und zu Z09 (Frage: "Nimmst du die Vorschläge so an?"), kein Einzelentscheid je Eintrag; auf die Rückfrage des Owners "Empfehlst du sie anzunehmen?" hat die Hauptsitzung alle Vorschläge empfohlen. Angenommen wird: die Ersatzprüfung gilt vorerst, es wird kein Gerät gekauft; vor Phase 12 wird ein Kanarienblatt einmal gescannt (auch im Copyshop), die Datei bleibt als Stufe C außerhalb des Repos.
 
 ---
 
@@ -57,7 +57,7 @@ Messquellen, wenn nicht anders genannt: `04-MEASUREMENTS.json` (Containerbelege 
 - **Restwirkung:** Eine andere Acrobat-Fassung oder ein anderer Bedienweg kann anders schreiben, und der Zoo würde das nicht zeigen. Der Prüfer der Phase 5 darf sich bei gezeichnetem Text nicht auf den Rohstromkanal verlassen (eingebettete Schriften), muss Annotationsfelder als eigene Quelle personenbezogener Daten behandeln und darf keine Dateigröße als Grenze für Altrevisionen annehmen.
 - **Bedingung für Neubewertung:** neue Hauptfassung von Acrobat bei einer Zielbehörde, ein Fund aus echtem Behördenmaterial, den der Zoo nicht kennt, oder eine weitere Handrunde (die Probelizenz läuft bis 29.12.2026; danach braucht jede Runde eine Lizenz).
 - **Vorschlag:** Annehmen. Die drei Befunde gehen als Pflichtpunkte in die Planung der Phase 5 (Annotationsfelder, keine Größenschwelle, Rohstrom nicht allein bei eingebetteten Schriften). Keine weitere Runde vor dem 29.12.2026. **Begründung:** Die Klassen sind mit dem Werkzeug der Behörden gebaut und eingefroren; die offene Schwelle zu messen ändert keinen Nachweis, weil Phase 5 ohnehin jede Größe prüfen muss.
-- **Owner-Entscheid:** offen.
+- **Owner-Entscheid 25.12.2026: annehmen.** Wortlaut des Owners: "Ok", als gemeinsame Antwort auf die Sammelvorlage (siehe AR-04-01). Angenommen wird die Restwirkung der Acrobat-Runde; die drei Befunde (Bearbeitername in Annotationen, keine Größenschwelle für Altrevisionen, Rohstrom nicht allein bei eingebetteten Schriften) sind Pflichtpunkte der Phase 5; keine weitere Acrobat-Runde vor dem 29.12.2026.
 
 ---
 
@@ -73,7 +73,7 @@ Messquellen, wenn nicht anders genannt: `04-MEASUREMENTS.json` (Containerbelege 
 - **Restwirkung:** Ein Recall "nach Namensherkunft" sagt für pl, ru_latin, vi und it nur "Namen dieser Sprache", nicht "Namen, die als dieser Herkunft wahrgenommen werden". Ein späterer Fairness-Befund in diesen vier Gruppen ist schwächer begründet als in den anderen vier.
 - **Bedingung für Neubewertung:** eine validierte Quelle für die vier Gruppen, oder ein Befund, bei dem die Unterscheidung über einen Release-Entscheid mitbestimmt.
 - **Vorschlag:** Annehmen. **Begründung:** Die Messung bleibt möglich, die Herkunft ist je Zeile ehrlich ausgewiesen, und die Lizenzfrage ist belegt geklärt; eine bessere Quelle für die vier Gruppen ist nicht bekannt.
-- **Owner-Entscheid:** offen.
+- **Owner-Entscheid 25.12.2026: annehmen.** Wortlaut des Owners: "Ok", als gemeinsame Antwort auf die Sammelvorlage (siehe AR-04-01). Angenommen werden die zwei Stärken der Herkunftsangabe, ausgewiesen je Zeile.
 
 ---
 
@@ -89,7 +89,7 @@ Messquellen, wenn nicht anders genannt: `04-MEASUREMENTS.json` (Containerbelege 
 - **Restwirkung:** Z02 prüft einen Wert neben einer ActualText-Spanne, nicht in ihr. Ein Prüfer, der den Inhalt von `/ActualText` nicht liest, käme durch Z02. Die Mutation von Z02 (`pdf_stream_insert` mit qpdf, Slot `actual_text`) kann diese Lücke in Phase 5 schließen.
 - **Bedingung für Neubewertung:** eine LibreOffice- oder Word-Fassung, die ActualText für freien Text schreibt, oder der Mutationstest der Phase 5.
 - **Vorschlag:** Annehmen; in Phase 5 verlangt der Mutationstest für Z02 ausdrücklich einen Wert **im** `/ActualText`. **Begründung:** Die Umhängungen sind gemessen und machen die Klassen echter, nicht schwächer; die eine Lücke ist mit vorhandenen Mitteln in Phase 5 zu schließen.
-- **Owner-Entscheid:** offen.
+- **Owner-Entscheid 25.12.2026: annehmen.** Wortlaut des Owners: "Ok", als gemeinsame Antwort auf die Sammelvorlage (siehe AR-04-01). Angenommen werden die bestätigten und die nach Messung umgehängten Werkzeugannahmen; der Mutationstest der Phase 5 setzt für Z02 einen Wert in das `/ActualText`.
 
 ---
 
@@ -105,7 +105,7 @@ Messquellen, wenn nicht anders genannt: `04-MEASUREMENTS.json` (Containerbelege 
 - **Restwirkung:** Ein neuer Holdout oder ein geändertes Gold, das neue Antworten braucht, kann nicht mit demselben Modell gefahren werden, wenn die Vorschau weg ist; dann ist ein Modellwechsel ein eigener Entscheid, und die Übereinstimmungsraten sind nicht mehr direkt vergleichbar.
 - **Bedingung für Neubewertung:** Ankündigung oder Rückzug des Modells beim Anbieter, oder ein neuer Fremdmodell-Lauf wird nötig.
 - **Vorschlag:** Annehmen. **Begründung:** Der Maßstab ruht auf dem eingefrorenen Lauf, nicht auf der Verfügbarkeit des Modells; solange das Gold sich ändert, die Dokumente aber byte-gleich bleiben, genügt die kostenlose Neuauswertung.
-- **Owner-Entscheid:** offen.
+- **Owner-Entscheid 25.12.2026: annehmen.** Wortlaut des Owners: "Ok", als gemeinsame Antwort auf die Sammelvorlage (siehe AR-04-01). Angenommen wird, dass der Maßstab auf dem eingefrorenen Lauf 2 ruht; ein Modellwechsel ist ein eigener Entscheid.
 
 ---
 
@@ -119,9 +119,9 @@ Messquellen, wenn nicht anders genannt: `04-MEASUREMENTS.json` (Containerbelege 
 - **Belege (Tests):** `test_ci_corpus_budget.py::test_no_file_of_stage_c_is_checked_in`, Herkunftsfelder `derivative_may_be_published`, `personal_data`, `public` je Zeile in `ci/corpus/local_manifest.json`.
 - **Wirksame Gegenmaßnahmen:** Echtstruktur statt erfundener Vorlagen, Fallen (Grundsatz A) gegen Überschwärzung, Kunstpersonen mit belegter Namensherkunft, Fremdmodell-Gegenprobe und Owner-Stichprobe.
 - **Restwirkung:** Eine Leckrate am Testsatz ist eine Aussage über diese Struktur mit Kunstpersonen. Fehler, die nur an echten Layouts, echten Scans oder echten Namen auftreten (Stempel über Text, Handschrift, Namen mit Adelsprädikat in echter Satzstellung), zeigt der Maßstab nicht.
-- **Bedingung für Neubewertung:** Beginn von Phase 12 (Scans) und spätestens der große Volltest vor dem Store-Release (Phase 15).
+- **Bedingung für Neubewertung:** Beginn von Phase 12 (Scans) und spätestens der große Volltest vor dem Store-Release (Phase 15); seit dem 25.12.2026 ist die bestandene Messung mit echtem Material ein hartes Tor des Store-Release.
 - **Vorschlag:** Annehmen bis Phase 12; als Pflicht festschreiben, dass vor dem Store-Release eine Stufe-C-Messung läuft: echte öffentliche Behördendateien und echte Scans (zusammen mit dem Kanarienblatt aus AR-04-01), nur lokal, mit Leckrate und Recall je Kategorie, Ziel Leckrate 0. **Begründung:** Die Auflage des Owners verlangt Aussagekraft; für die Phasen 5 bis 8 trägt die Echtstruktur mit Kunstpersonen, für ein Release an Behörden nicht.
-- **Owner-Entscheid:** offen.
+- **Owner-Entscheid 25.12.2026: annehmen, nur bis zum harten Release-Tor.** Zwei Antworten des Owners am 25.12.2026, wörtlich: (1) "Ok", als gemeinsame Antwort auf die Sammelvorlage (siehe AR-04-01); (2) "Ja" auf die Nachschärfung der Hauptsitzung "Soll ich AR-04-06 so als hartes Release-Tor festschreiben lassen?". Angenommen wird das Fehlen der Stufe C nur bis zu diesem Tor: **kein Store-Release ohne bestandene lokale Messung mit echtem Material** (echte Scans und echte, öffentlich zugängliche Behördendateien, Owner-Regel vom 28.11.2026), Leckrate 0, im Repo nur als Zählung. Das Tor steht als Erfolgskriterium in Phase 15 von `ROADMAP.md` und als Bezug bei REL-05 in `REQUIREMENTS.md` (Store-Release, misst am Maßstab aus REL-01). Die Messung läuft frühestens mit Phase 12 an; das Material wird in diesem Plan nicht berührt.
 
 ---
 
@@ -137,7 +137,7 @@ Messquellen, wenn nicht anders genannt: `04-MEASUREMENTS.json` (Containerbelege 
 - **Restwirkung:** Ein weiterer vollständiger Lauf passt in den Rest (rund 6,35 $ plus Probe), ein zweiter nicht ohne neue Freigabe; Denk-Token der Ausgabeseite schwanken und machen jede Schätzung ohne Probe unsicher.
 - **Bedingung für Neubewertung:** jeder neue bezahlte Lauf, ein Preiswechsel eines Anbieters oder ein Modellwechsel (AR-04-05).
 - **Vorschlag:** Annehmen. **Begründung:** Gemessen billiger als geschätzt, und jede weitere Ausgabe hängt ohnehin an einem eigenen Owner-Entscheid.
-- **Owner-Entscheid:** offen.
+- **Owner-Entscheid 25.12.2026: annehmen.** Wortlaut des Owners: "Ok", als gemeinsame Antwort auf die Sammelvorlage (siehe AR-04-01). Angenommen werden 18,54 $ von 30 $ für die ganze Messung; jeder weitere bezahlte Lauf braucht einen eigenen Owner-Entscheid mit Probe und Kostenbremse.
 
 ---
 
@@ -153,4 +153,4 @@ Messquellen, wenn nicht anders genannt: `04-MEASUREMENTS.json` (Containerbelege 
 - **Restwirkung:** Solange der Eintrag fehlt, prüft ein Werkzeug, das aus dem Manifest liest (Phase 5), die Klasse "beschnittene Bilder" nicht. Der Klassenbeleg selbst ist vorhanden.
 - **Bedingung für Neubewertung:** Der Eintrag wird geschrieben (dann verlässt Z07 `OPEN_WITH_OWNER_DECISION` im selben Commit), oder Phase 5 beginnt.
 - **Vorschlag:** Kein dauerhaftes Annehmen, sondern ein kleiner Folgeplan vor Phase 5: Containerfall mit der gepinnten Engine messen, Eintrag in `manifest.stage_b.json` schreiben, die Eintragstests behandeln eine fehlende Engine wie den heutigen Haltefall (benannte Verweigerung statt rot), danach ist der strenge Lauf ohne offene Klasse (Exit 0). Phase 4 darf bis dahin mit diesem einen benannten Punkt schließen. **Begründung:** Der Beleg ist im Runner und lokal schon grün, es fehlt nur die Form; Phase 5 muss Recall 100 % je Leckklasse zeigen und braucht Z07 dafür im Manifest.
-- **Owner-Entscheid:** offen.
+- **Owner-Entscheid 25.12.2026: nicht annehmen, Folgeplan vor Phase 5.** Wortlaut des Owners: "Ok", als gemeinsame Antwort auf die Sammelvorlage (siehe AR-04-01). Z07 bekommt seinen Eintrag in einem kleinen Folgeplan vor Phase 5 (Containerfall mit der gepinnten Engine, Eintrag in `manifest.stage_b.json`, Eintragstests mit benannter Verweigerung statt rot, wo keine Engine steht); Phase 4 schließt mit diesem benannten Punkt (FP-2 in `04-GATE.md`). Bis dahin hält `OPEN_WITH_OWNER_DECISION` in `test_zoo_manifest.py` Z07 als einzige erlaubte offene Klasse.

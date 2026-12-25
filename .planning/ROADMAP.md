@@ -440,6 +440,7 @@ Plans:
   3. Das Sicherheitsaudit mit Negativtests (Rechteentzug, Etag-Wechsel, Download-Sperre, Zweitprüfer ohne Zugriff) und der Integrationstest mit Versionen-App und Findling sind grün; das Holdout-Gate ist bestanden.
   4. Alle nutzersichtbaren Texte, Pseudonym-Schemata, Protokoll und README liegen in DE, EN und FR im Gleichstand; das Sprach-Gate in CI findet keine fehlenden Texte, ASCII-Ersatzumlaute, Gedankenstriche oder Emojis.
   5. Die gemeinsame UI-Abnahme per Playwright (3 Breiten, hell/dunkel) und der große Volltest DE/EN/FR sind mit dem Owner abgeschlossen.
+  6. Kein Store-Release ohne bestandene lokale Messung mit echtem Material: echte Scans und echte, öffentlich zugängliche Behördendateien (Owner-Regel 28.11.2026) laufen nur lokal durch Erkennung, Schwärzung und Leck-Prüfer, die Leckrate ist 0, und im Repo steht das Ergebnis nur als Zählung (hartes Release-Tor, Owner 25.12.2026, AR-04-06 in 04-ACCEPTED-RISKS.md).
 
 **Plans**: TBD
 **UI hint**: yes

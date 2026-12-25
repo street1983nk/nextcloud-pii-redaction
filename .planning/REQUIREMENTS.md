@@ -128,7 +128,7 @@ Quellen: PROJECT.md, research/SUMMARY.md (mit Konfliktauflösung), Spike 06.11.2
 - [ ] **REL-02**: Ende-zu-Ende-Lecktest in CI über alle Formate; Release-Gate vor jedem Store-Release
 - [ ] **REL-03**: Gemessen im Container: Image-Größe, RAM, Laufzeit je Seite auf amd64 und arm64
 - [ ] **REL-04**: Sicherheitsaudit mit Negativtests (Rechteentzug, Etag-Wechsel, Download-Sperre, Zweitprüfer ohne Zugriff) und Integrationstest mit Versionen-App und Findling
-- [ ] **REL-05**: Gemeinsame UI-Abnahme per Playwright (3 Breiten, hell/dunkel) und großer Volltest DE/EN/FR vor Store-Release
+- [ ] **REL-05**: Gemeinsame UI-Abnahme per Playwright (3 Breiten, hell/dunkel) und großer Volltest DE/EN/FR vor Store-Release; dazu als hartes Release-Tor eine bestandene lokale Messung mit echtem Material (echte Scans und echte öffentliche Behördendateien, Leckrate 0, im Repo nur als Zählung; Owner 25.12.2026, AR-04-06, misst am Maßstab aus REL-01)
 
 ### Sprache und Texte (I18N)
 
