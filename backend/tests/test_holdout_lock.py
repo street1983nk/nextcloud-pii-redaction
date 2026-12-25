@@ -11,11 +11,20 @@ None of the cases touches an existing entry of the real holdout: at the default
 place they aim at a child that does not exist, so a broken lock would end in
 FileNotFoundError and still read nothing. Every case first asks whether the lock
 is active and covers the place, so a missing lock turns red before any call.
+
+Since plan 04-31 the session also writes the locked folders into the lock
+variable of the vault (ci/eval/holdout.py), so a child process of a test inherits
+the lock: plain_folder() of the vault refuses them even to a named reader. The
+child case below runs ci/corpus/local_manifest.py on a prepared test set in
+tmp_path, with and without that variable.
 """
 
 import glob
 import os
+import subprocess
+import sys
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -23,6 +32,11 @@ from tests import conftest
 
 #: A name that never lies in the holdout: the cases below aim at it, not at a real entry.
 ABSENT = "kein-eintrag-04-29"
+
+
+def vault() -> ModuleType:
+    """ci/eval/holdout.py, the one place that names the plaintext folder and its lock variable."""
+    return conftest.ci_module("eval/holdout")
 
 
 def default_folder() -> Path:
@@ -110,3 +124,73 @@ def test_the_same_folder_name_below_tmp_path_stays_usable(tmp_path: Path) -> Non
     assert (folder / "gold.jsonl").read_text(encoding="utf-8") == "{}\n"
     assert [entry.name for entry in os.scandir(folder)] == ["gold.jsonl"]
     assert [path.name for path in folder.glob("*")] == ["gold.jsonl"]
+
+
+# -- the lock reaches child processes (plan 04-31) ------------------------------------------------
+
+
+def test_the_lock_takes_the_folder_name_from_the_vault() -> None:
+    if os.environ.get("PII_IN_CONTAINER") == "1":
+        pytest.skip("the image carries no ci/, so the lock has no folder name there")
+    assert conftest.holdout_lock_active(), conftest.holdout_lock_reason()
+    assert conftest.holdout_plain_name() == vault().PLAIN_DIRNAME
+
+
+def test_the_session_hands_the_locked_folders_to_child_processes() -> None:
+    if os.environ.get("PII_IN_CONTAINER") == "1":
+        pytest.skip("the image carries no ci/, so the lock has no folder name there")
+    named = os.environ.get(vault().PLAIN_LOCK_VAR, "")
+    handed = set(vault().plain_locked_folders())
+
+    assert named, "the session did not set the lock variable of the vault"
+    assert os.path.normcase(os.path.realpath(default_folder())) in handed
+    testset = conftest.holdout_lock_testset()
+    if testset is not None:
+        assert os.path.normcase(os.path.realpath(testset / conftest.holdout_plain_name())) in handed
+    # The variable and the audit hook name the same folders.
+    assert handed == set(conftest.holdout_locked_folders())
+
+
+def local_manifest_child(testset: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    """ci/corpus/local_manifest.py on a prepared test set, in a child process of its own."""
+    tool = conftest.CI_ROOT / "corpus" / "local_manifest.py"
+    return subprocess.run(  # noqa: S603 - fixed interpreter and a script of this repository
+        [sys.executable, "-I", str(tool), str(testset)],
+        env=env,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=300,
+        check=False,
+    )
+
+
+def test_a_child_process_of_a_named_reader_inherits_the_lock(tmp_path: Path) -> None:
+    held = vault()
+    testset = tmp_path / "testset"
+    (testset / "documents").mkdir(parents=True)
+    folder = testset / held.PLAIN_DIRNAME
+    folder.mkdir()
+    (folder / "de-hol-pdf_text-bescheid-01.pdf").write_bytes(b"prepared holdout document, not real")
+    target = conftest.CI_ROOT / "corpus" / "local_manifest.json"
+    before = target.read_bytes()
+    inherited = os.environ.get(held.PLAIN_LOCK_VAR, "")
+    locked_env = {**os.environ, held.PLAIN_LOCK_VAR: os.pathsep.join(part for part in (inherited, str(folder)) if part)}
+
+    locked = local_manifest_child(testset, locked_env)
+
+    assert locked.returncode == 2, locked.stdout + locked.stderr
+    assert "PlainLocked" in locked.stderr
+    assert "LOCAL-MANIFEST-FILE" not in locked.stdout
+
+    # Counter control: without the variable the same child passes the lock and fails at another,
+    # named place (the files of the real manifest do not lie in the prepared test set).
+    free_env = {name: value for name, value in os.environ.items() if name != held.PLAIN_LOCK_VAR}
+    free = local_manifest_child(testset, free_env)
+
+    assert free.returncode == 2, free.stdout + free.stderr
+    assert "PlainLocked" not in free.stderr
+    assert "abgewiesen" in free.stderr
+    # Neither run wrote the manifest of the tree.
+    assert target.read_bytes() == before
