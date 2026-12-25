@@ -3128,7 +3128,7 @@ def test_the_probe_stops_before_any_paid_call_when_a_document_is_unreadable(
     assert start_probe(prepared, opener) == 2
     assert opener.sent == 0
     # Die Gueltigkeitsabrufe kosten nichts und laufen zuerst; bezahlt wird nichts.
-    assert len(opener.checked) == 3
+    assert len(opener.checked) == 2
 
 
 def test_the_three_fixed_probe_documents_are_public_development_files_of_three_formats() -> None:

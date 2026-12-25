@@ -3,13 +3,16 @@
 usage: python -I ci/annotate/probe_local.py --testset DIR --out DIR --max-usd X
 
 Der Owner startet sie selbst in seiner Shell, mit seinen Schluesseln. Sie vergleicht
-vier Arme an denselben drei oeffentlichen Dokumenten des Entwicklungsteils, die nie im
-Holdout lagen:
+drei Arme an denselben drei oeffentlichen Dokumenten des Entwicklungsteils, die nie im
+Holdout lagen, und spricht nur die zwei Anbieter aus D-04-05 an:
 
-    mistral       Mistral Large 4 ueber den Hugging-Face-Router, Anbieter gepinnt (:mistral)
     gpt           gpt-6.1-sol, unveraendert
     gemini-low    gemini-3.1-pro-preview auf der niedrigsten zulaessigen Stufe (LOW)
     gemini-high   dasselbe Modell mit der Vorgabe des Anbieters (high), wie Lauf 1
+
+Ein vierter Arm (Mistral Large 4 ueber einen fremden Router) lief am 24.12.2026 zweimal und
+ist seit Plan 04-34 entfernt (Owner-Entscheid 25.12.2026, Weg A): was hinausging, steht in
+04-20-SUMMARY.md, die Bedingungen in 04-TERMS.md Abschnitt 7.
 
 Was sie zusichert, in dieser Reihenfolge, und jeder Schritt bricht vor dem naechsten ab:
 
@@ -113,10 +116,9 @@ def say(line: str) -> None:
 
 def arms() -> tuple[tuple[str, Any], ...]:
     gemini, openai = ask().MODELS
-    # Billig zuerst, der teuerste Arm zuletzt: reisst die Bremse, fehlt nur er, und die drei
+    # Billig zuerst, der teuerste Arm zuletzt: reisst die Bremse, fehlt nur er, und die zwei
     # anderen sind vollstaendig gemessen (Lauf 1: rund 13.000 Ausgabe-Token je Aufruf bei high).
     return (
-        ("mistral", ask().MISTRAL),
         ("gpt", openai),
         ("gemini-low", gemini),
         ("gemini-high", dataclasses.replace(gemini, thinking_level=None)),
@@ -249,7 +251,7 @@ def arguments(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument(
         "--arms",
         default="",
-        help="Komma-Liste der Arme (mistral, gpt, gemini-low, gemini-high); leer heisst alle vier",
+        help="Komma-Liste der Arme (gpt, gemini-low, gemini-high); leer heisst alle drei",
     )
     return parser.parse_args(list(argv))
 
@@ -265,7 +267,7 @@ def projection(usd: float) -> dict[str, Any]:
 
 
 def selected_arms(named: str | None) -> tuple[tuple[str, Any], ...]:
-    """Die Arme dieses Starts: alle vier, oder die genannten in ihrer Reihenfolge, jeder hoechstens einmal."""
+    """Die Arme dieses Starts: alle drei, oder die genannten in ihrer Reihenfolge, jeder hoechstens einmal."""
     known = dict(arms())
     if named is None:
         return arms()

@@ -202,9 +202,10 @@ class CostCap(RunFailed):
 class TransferFailed(RunFailed):
     """Die Uebertragung brach ab (http.client: IncompleteRead, BadStatusLine und Verwandte).
 
-    Befund der ersten echten Probe vom 24.12.2026: der Router schloss nach rund 38 Sekunden und
-    143 Bytes. cause traegt den Typ der Ursache fuer failure.json; partial den Rest, den nur
-    die lokale Probe als Diagnose ablegt, nie der Holdout-Lauf und nie ein Log.
+    Befund der ersten echten Probe vom 24.12.2026: der Router des Mistral-Arms (seit Plan 04-34
+    entfernt) schloss nach rund 38 Sekunden und 143 Bytes. cause traegt den Typ der Ursache fuer
+    failure.json; partial den Rest, den nur die lokale Probe als Diagnose ablegt, nie der
+    Holdout-Lauf und nie ein Log.
     """
 
     def __init__(self, message: str, cause: str, partial: bytes) -> None:
@@ -233,8 +234,6 @@ class Model:
     check_url: str
     #: Die Denkstufe, wenn der Koerper eine setzt; None heisst die Vorgabe des Anbieters.
     thinking_level: str | None = None
-    #: Der Modellname im Koerper, wenn er nicht in einen Dateinamen passt (Hugging Face).
-    api_name: str = ""
 
 
 #: Die beiden Modelle, festgeschrieben (Owner 07.11.2026). Die Preise stehen in der
@@ -272,29 +271,6 @@ MODELS: Final = (
     ),
 )
 ALLOWED_HOSTS: Final = frozenset(model.host for model in MODELS)
-
-#: Mistral Large 4 ueber den Hugging-Face-Router, nur fuer die lokale Probe und nicht in
-#: MODELS: ob es ein Modell des Holdout-Laufs wird, entscheidet der Owner nach der Probe, und
-#: die Nutzungsbedingungen prueft die Hauptsitzung vorher. Gelesen am 24.12.2026: routing.md
-#: "...:novita | Only Novita, or an error if it doesn't serve the model" und "A pinned provider
-#: (`:novita`) is never replaced"; providers.md "### Mistral `:mistral`". Preis aus der
-#: Router-Liste /v1/models vom 24.12.2026 (Anbieter mistral: input 0.7, output 2.1 je 1M),
-#: hier als Konstante und nie aus dem Netz gelesen. Der Gueltigkeitsabruf ist whoami-v2 der
-#: Hugging-Face-API; er kennt kein Modell, prueft also nur den Schluessel.
-MISTRAL: Final = Model(
-    name="mistral-large-4-1t-a52b",
-    kind="chat",
-    host="router.huggingface.co",
-    url="https://router.huggingface.co/v1/chat/completions",
-    key_var="PII_ANNOTATE_HF_KEY",
-    key_header="Authorization",
-    key_prefix="Bearer ",
-    price_in=0.7,
-    price_out=2.1,
-    success="stop",
-    check_url="https://huggingface.co/api/whoami-v2",
-    api_name="mistralai/Mistral-Large-4-1T-A52B:mistral",
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -529,18 +505,6 @@ def body(model: Model, prompt: str, chunk: str) -> dict[str, Any]:
             "generationConfig": config,
             "store": False,
         }
-    if model.kind == "chat":
-        # chat-completion.md: response_format "Possible values: json_schema"; die Router-Liste
-        # nennt fuer Mistral Large 4 supports_structured_output true und max_tokens.
-        return {
-            "max_tokens": MAX_OUTPUT_TOKENS,
-            "messages": [{"content": asked, "role": "user"}],
-            "model": model.api_name or model.name,
-            "response_format": {
-                "json_schema": {"name": "pii_holdout_annotation_v1", "schema": schema(), "strict": True},
-                "type": "json_schema",
-            },
-        }
     return {
         "input": [{"content": [{"text": asked, "type": "input_text"}], "role": "user"}],
         "max_output_tokens": MAX_OUTPUT_TOKENS,
@@ -581,15 +545,6 @@ def answer_of(model: Model, raw: Mapping[str, Any]) -> dict[str, Any]:
             raise RunFailed(f"{model.name} antwortete ohne candidates")
         finish = str(candidates[0].get("finishReason", ""))
         pieces = [str(part.get("text", "")) for part in candidates[0].get("content", {}).get("parts") or []]
-    elif model.kind == "chat":
-        choices = list(raw.get("choices") or [])
-        if not choices:
-            raise RunFailed(f"{model.name} antwortete ohne choices")
-        finish = str(choices[0].get("finish_reason", ""))
-        content = (choices[0].get("message") or {}).get("content")
-        if not isinstance(content, str):
-            raise RunFailed(f"{model.name} antwortete ohne Textinhalt")
-        pieces = [content]
     else:
         finish = str(raw.get("status", ""))
         if raw.get("incomplete_details"):
@@ -641,14 +596,8 @@ def usage_of(model: Model, raw: Mapping[str, Any]) -> tuple[int, int, int] | Non
     held = raw.get("usage")
     if not isinstance(held, Mapping):
         return None
-    if model.kind == "chat":
-        # OpenAI-kompatibel: prompt_tokens, completion_tokens samt Denk-Token, wenn gemeldet
-        # completion_tokens_details.reasoning_tokens (darin schon enthalten).
-        details = held.get("completion_tokens_details")
-        given, out = _count(held.get("prompt_tokens")), _count(held.get("completion_tokens"))
-    else:
-        details = held.get("output_tokens_details")
-        given, out = _count(held.get("input_tokens")), _count(held.get("output_tokens"))
+    details = held.get("output_tokens_details")
+    given, out = _count(held.get("input_tokens")), _count(held.get("output_tokens"))
     thoughts = _count(details.get("reasoning_tokens", 0)) if isinstance(details, Mapping) else 0
     if given is None or out is None or thoughts is None:
         return None
@@ -685,10 +634,6 @@ def finish_of(model: Model, raw: Mapping[str, Any]) -> str:
         candidates = raw.get("candidates")
         first = candidates[0] if isinstance(candidates, list) and candidates else {}
         found = first.get("finishReason", "") if isinstance(first, Mapping) else ""
-    elif model.kind == "chat":
-        choices = raw.get("choices")
-        first = choices[0] if isinstance(choices, list) and choices else {}
-        found = first.get("finish_reason", "") if isinstance(first, Mapping) else ""
     else:
         found = raw.get("status", "")
     return found if isinstance(found, str) and _FINISH_WORD.match(found) else "?"
@@ -1020,11 +965,6 @@ def check_access(model: Model, key: str, opener: Any) -> None:
         raise Refused(f"{model.host} ist nicht erreichbar ({type(error).__name__})") from None
     except ValueError:
         raise Refused(f"der Abruf von {model.name} antwortete nicht mit JSON") from None
-    if model.kind == "chat":
-        # whoami-v2 nennt den Konto-Namen; er wird geprueft, nie ausgegeben.
-        if not isinstance(held, dict) or not isinstance(held.get("name"), str) or not held["name"]:
-            raise Refused(f"der Schluessel in {model.key_var} ergibt kein Konto")
-        return
     expected = f"models/{model.name}" if model.kind == "gemini" else model.name
     named = (held.get("name") if model.kind == "gemini" else held.get("id")) if isinstance(held, dict) else None
     if named != expected:
