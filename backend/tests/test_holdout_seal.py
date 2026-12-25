@@ -654,8 +654,9 @@ def test_the_split_carries_no_text_no_gold_value_and_no_file_content() -> None:
 
 #: The plans whose openings ran on the owner's machine and not in a gate run: the first seal
 #: with its probe (04-19), the gold of form 2 out of the plaintext folder of the holdout and the
-#: probe of the reseal (04-26).
-LOCAL_OPENING_PLANS = ("Plan 04-19", "Plan 04-26")
+#: probe of the reseal (04-26), and the restore probe before the plaintext folder is deleted (04-33).
+#: Every later local opening (seal_holdout.py --restore --into) needs its own entry here.
+LOCAL_OPENING_PLANS = ("Plan 04-19", "Plan 04-26", "Plan 04-33")
 
 
 def is_local_opening(record: dict[str, str]) -> bool:
@@ -695,6 +696,11 @@ def test_the_register_starts_with_the_probe_opening_and_every_later_one_names_it
     # Positive control of the exception: a gate opening without its run is no local opening.
     assert not is_local_opening({**records[0], "reason": "gate run of plan 04-23"})
     assert not is_local_opening({**records[0], "run_url": "https://example.invalid/run"})
+    # Positive control of plan 04-33: its line is a local opening, and one that names no archive
+    # sealed in this tree is caught by the check of the loop above.
+    restore_line = {**records[0], "reason": f"{RESTORE_REASON_OF_TOOL}, Vorgaenger", "archive_sha256": "f" * 64}
+    assert is_local_opening(restore_line)
+    assert restore_line["archive_sha256"] not in sealed_archives(holdout)
 
 
 @functools.cache
@@ -947,6 +953,9 @@ BUILDER = REPO_ROOT / "ci" / "corpus" / "build_testset.py"
 #: The values of the prepared holdout; no real holdout text, no real key, no real digest.
 RESEAL_VALUES = ("Anna Beispiel", "Omer Yilmaz")
 RESEAL_COMMIT = "2" * 40
+#: The reason the restore probe of plan 04-33 writes into the register, as the tool names it.
+RESTORE_REASON_OF_TOOL = "Wiederherstellungsprobe vor dem Loeschen des Klartext-Ordners (Plan 04-33)"
+RESTORE_COMMIT = "3" * 40
 #: The probe of the reseal and the two prior lines of the prepared register.
 PRIOR_LINES = 2
 
@@ -1084,7 +1093,12 @@ class PreparedVault:
         }
 
 
-REAL_FILES = (REPO_ROOT / "ci" / "eval" / "holdout.sha256", OPENINGS, REPO_ROOT / "ci" / "eval" / "holdout_split.json")
+REAL_FILES = (
+    REPO_ROOT / "ci" / "eval" / "holdout.sha256",
+    OPENINGS,
+    REPO_ROOT / "ci" / "eval" / "holdout_split.json",
+    REPO_ROOT / "ci" / "corpus" / "local_manifest.json",
+)
 
 
 @pytest.fixture
@@ -1597,3 +1611,240 @@ def test_self_the_plain_gates_fire_at_a_name_a_comment_and_a_fourth_reader(holdo
     locked = {**sources, PLAIN_READERS[1]: sources[PLAIN_READERS[1]] + f'\nX = "{holdout.PLAIN_LOCK_VAR}"\n'}
     assert ci_plain_findings(holdout, locked) == {PLAIN_READERS[1]: ["the value of the lock variable"]}
     assert named_identifiers("from holdout import PLAIN_GOLD as G\n", READER_NAMES) == ["PLAIN_GOLD"]
+
+
+# -- the restore from the seals (plan 04-32) --------------------------------------------------------
+#
+# Before the plaintext folder of the holdout may be deleted, the seals must give back all of its
+# files byte for byte: the documents and the gold of form 2 out of today's archive, the old gold
+# out of the previous one. These cases build both archives in tmp_path, beside a plaintext folder
+# that holds the very files, and run the probe and the restore of seal_holdout.py against them.
+
+
+def _form_one(doc_id: str, start: int, value: str) -> str:
+    """One line of the old gold, prepared values only."""
+    return json.dumps(
+        {
+            "type": "gold",
+            "doc_id": doc_id,
+            "start": start,
+            "end": start + len(value),
+            "text": value,
+            "category": "PERSON",
+        },
+        ensure_ascii=False,
+    )
+
+
+class RestorableVault(PreparedVault):
+    """A prepared vault whose archive is today's tar and whose predecessor carries the old gold."""
+
+    def __init__(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, key: bytes) -> None:
+        super().__init__(tmp_path, monkeypatch, key)
+        self.plain = self.testset / self.vault.PLAIN_DIRNAME
+        self.holdout_rows = [row for row in self.manifest["files"] if row["part"] == "holdout"]
+        old_lines = [_form_one(json.loads(line)["doc_id"], 0, RESEAL_VALUES[0]) for line in self.gold_lines[::2]]
+        self.old_gold = "".join(f"{line}\n" for line in old_lines).encode("utf-8")
+        (self.plain / self.vault.PLAIN_GOLD_V1).write_bytes(self.old_gold)
+        previous = self.tool.archive_bytes(
+            [
+                ("manifest.json", b'{"plan": "04-19"}\n'),
+                ("gold.jsonl", self.old_gold),
+                *[(f"documents/{row['name']}", (self.plain / row["name"]).read_bytes()) for row in self.holdout_rows],
+            ]
+        )
+        self.old = self.vault.seal(previous, key)
+        self.old_pin = self.vault.digest(self.old)
+        self.kept().write_bytes(self.old)
+        self.seal_today(self.tool.archive_entries(self.testset, self.holdout_rows, self.gold_lines, "04-26"))
+        self.split.write_text(
+            json.dumps(
+                {"previous_archive": {"sha256": self.old_pin, "bytes": len(self.old), "kept_as": self.kept().name}}
+            ),
+            encoding="utf-8",
+            newline="\n",
+        )
+        self.local = tmp_path / "local_manifest.json"
+        gold = self.gold.read_bytes()
+        self.local.write_text(
+            json.dumps({"holdout_gold_file": {"sha256": self.vault.digest(gold), "bytes": len(gold)}}),
+            encoding="utf-8",
+            newline="\n",
+        )
+        monkeypatch.setattr(self.tool, "LOCAL_MANIFEST_FILE", self.local)
+        monkeypatch.setattr(self.tool, "OLD_GOLD_SHA256", self.vault.digest(self.old_gold))
+        monkeypatch.setattr(self.tool, "OLD_GOLD_BYTES", len(self.old_gold))
+        self.scratch = tmp_path / "scratch"
+        self.scratch.mkdir()
+        monkeypatch.setattr(self.tool, "RESTORE_SCRATCH", self.scratch)
+
+    def seal_today(self, entries: list[tuple[str, bytes]]) -> None:
+        """Seal these entries as today's archive and pin it."""
+        self.today = self.vault.seal(self.tool.archive_bytes(entries), self.key)
+        self.archive.write_bytes(self.today)
+        self.today_pin = self.vault.digest(self.today)
+        self.pin.write_text(f"{self.today_pin}\n", encoding="utf-8", newline="\n")
+
+    def probe(self, *more: str) -> list[str]:
+        return ["--restore-probe", "--testset", str(self.testset), "--commit", RESTORE_COMMIT, *more]
+
+    def expected_names(self) -> set[str]:
+        return {*(row["name"] for row in self.holdout_rows), self.vault.PLAIN_GOLD, self.vault.PLAIN_GOLD_V1}
+
+
+@pytest.fixture
+def restorable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, key: bytes) -> Iterable[RestorableVault]:
+    real = {path: path.read_bytes() for path in REAL_FILES}
+    vault = RestorableVault(tmp_path, monkeypatch, key)
+
+    def no_key_is_made(*_: object, **__: object) -> bytes:
+        raise AssertionError("the restore made or read a key past the vault")
+
+    monkeypatch.setattr(vault.tool, "key_material", no_key_is_made)
+    yield vault
+    # No restore ever moved the real pin, the real register, the real split or the local manifest.
+    assert {path: path.read_bytes() for path in REAL_FILES} == real
+
+
+def test_the_restore_probe_gives_back_every_file_and_opens_each_archive_once(
+    restorable: RestorableVault, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = restorable.tool.main(restorable.probe())
+
+    said = capsys.readouterr()
+    assert code == 0, said.out + said.err
+    files = len(restorable.expected_names())
+    assert f"HOLDOUT-RESTORE-COMPARE files={files} equal={files} differs=0 missing=0 extra=0" in said.out
+    assert "HOLDOUT-RESTORE-TOTAL result=ok" in said.out
+    # Exactly two lines, one per archive, each with its own digest, the commit and plan 04-33.
+    records = lines_of(restorable.register)
+    assert len(records) == PRIOR_LINES + 2
+    assert [record["archive_sha256"] for record in records[-2:]] == [restorable.today_pin, restorable.old_pin]
+    assert all(record["commit"] == RESTORE_COMMIT for record in records[-2:])
+    assert all(RESTORE_REASON_OF_TOOL in record["reason"] for record in records[-2:])
+    assert records[-2]["reason"] != records[-1]["reason"]
+    assert all(record["run_url"] == "" for record in records[-2:])
+    # The temporary folder is gone, and nothing else was written beside the test set.
+    assert list(restorable.scratch.iterdir()) == []
+
+
+def test_a_flipped_byte_in_the_plaintext_folder_is_named_by_its_document_and_ends_in_exit_2(
+    restorable: RestorableVault, capsys: pytest.CaptureFixture[str]
+) -> None:
+    victim = restorable.plain / restorable.holdout_rows[0]["name"]
+    data = bytearray(victim.read_bytes())
+    data[3] ^= 0x01
+    victim.write_bytes(bytes(data))
+
+    code = restorable.tool.main(restorable.probe())
+
+    said = capsys.readouterr()
+    assert code == 2, said.out
+    assert "differs=1" in said.out
+    assert restorable.holdout_rows[0]["doc_id"] in said.out
+    assert "HOLDOUT-RESTORE-TOTAL result=differs" in said.out
+    assert list(restorable.scratch.iterdir()) == []
+
+
+def test_a_missing_and_an_extra_file_are_counted_each(
+    restorable: RestorableVault, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (restorable.plain / restorable.holdout_rows[1]["name"]).unlink()
+    (restorable.plain / "stray.pdf").write_bytes(b"a file the seals do not know")
+
+    code = restorable.tool.main(restorable.probe())
+
+    said = capsys.readouterr()
+    assert code == 2, said.out
+    assert "missing=1" in said.out
+    assert "extra=1" in said.out
+    assert list(restorable.scratch.iterdir()) == []
+
+
+def _manifest_off(vault: RestorableVault) -> None:
+    entries = vault.tool.archive_entries(vault.testset, vault.holdout_rows, vault.gold_lines, "04-26")
+    entries = [
+        (name, data.replace(b'"bytes": ', b'"bytes": 1') if name == "manifest.json" else data) for name, data in entries
+    ]
+    vault.seal_today(entries)
+
+
+def _entry_outside(vault: RestorableVault) -> None:
+    entries = vault.tool.archive_entries(vault.testset, vault.holdout_rows, vault.gold_lines, "04-26")
+    vault.seal_today([*entries, ("other/stray.pdf", b"outside documents")])
+
+
+ARCHIVE_REFUSALS = {"manifest_off": (_manifest_off, "manifest"), "entry_outside": (_entry_outside, "documents/")}
+
+
+@pytest.mark.parametrize("case", sorted(ARCHIVE_REFUSALS))
+def test_an_archive_off_the_manifest_or_with_an_entry_outside_is_refused_before_writing(
+    case: str, restorable: RestorableVault, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    change, word = ARCHIVE_REFUSALS[case]
+    change(restorable)
+    written: list[int] = []
+
+    def no_write(_folder: Path, contents: dict[str, bytes]) -> None:
+        written.append(len(contents))
+
+    monkeypatch.setattr(restorable.tool, "write_restored", no_write)
+
+    code = restorable.tool.main(restorable.probe())
+
+    said = capsys.readouterr()
+    assert code == 2, said.out
+    assert word in said.err
+    assert "HOLDOUT-RESTORE-COMPARE" not in said.out
+    assert list(restorable.scratch.iterdir()) == []
+    # Refused before a single file was written.
+    assert written == []
+
+
+def test_the_probe_leaves_no_temporary_folder_after_an_abort(
+    restorable: RestorableVault, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def broken(*_: object) -> dict[str, object]:
+        raise RuntimeError("prepared abort of the comparison")
+
+    monkeypatch.setattr(restorable.tool, "compare_plain", broken)
+
+    code = restorable.tool.main(restorable.probe())
+
+    assert code == 2
+    assert "RuntimeError" in capsys.readouterr().out
+    assert list(restorable.scratch.iterdir()) == []
+
+
+def test_the_probe_prints_ids_and_numbers_and_no_value_or_text(
+    restorable: RestorableVault, capsys: pytest.CaptureFixture[str]
+) -> None:
+    victim = restorable.plain / restorable.holdout_rows[0]["name"]
+    victim.write_bytes(victim.read_bytes() + b" ")
+
+    restorable.tool.main(restorable.probe())
+
+    said = capsys.readouterr()
+    values = [*RESEAL_VALUES, "prepared holdout document", restorable.key.hex()]
+    assert plaintext_hits(said.out + said.err, values) == 0
+    # Positive control: the search finds the values where they stand.
+    assert plaintext_hits(restorable.gold.read_bytes() + victim.read_bytes(), values) >= 3
+
+
+def test_the_restore_probe_takes_the_key_only_from_the_vault(
+    restorable: RestorableVault, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    before = restorable.register.read_bytes()
+
+    refused = restorable.tool.main(restorable.probe("--key-file", str(restorable.key_file)))
+    assert refused == 2
+    assert "--key-file" in capsys.readouterr().err
+    monkeypatch.delenv(restorable.vault.KEY_FILE_VAR, raising=False)
+    monkeypatch.delenv(restorable.vault.KEY_VAR, raising=False)
+    keyless = restorable.tool.main(restorable.probe())
+    assert keyless == 2
+    capsys.readouterr()
+    # Neither way left a line in the register, and no key was made.
+    assert restorable.register.read_bytes() == before
+    assert sorted(path.name for path in restorable.keys.iterdir()) == [restorable.key_file.name]
+    assert list(restorable.scratch.iterdir()) == []
