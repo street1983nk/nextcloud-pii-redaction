@@ -118,10 +118,128 @@ def pytest_sessionstart(session: pytest.Session) -> None:
     it itself, as test_container_corpus_helpers.py does).
     """
     del session
+    install_holdout_lock(os.environ)
     from pii_redaction_backend.sandbox import probe
 
     if needs_sandbox_probe(os.environ, probe.current() is not None):
         asyncio.run(probe.run())
+
+
+# -- the lock over the sealed holdout (T-04-14, plan 04-29) -------------------------------
+#
+# No test reads the plaintext or the gold of the holdout: the readers of the test set
+# take the development part alone. That alone is a habit of the code, so the session
+# also refuses every open, listing and glob below the plaintext folder of the holdout,
+# at the default place beside the tree and under PII_TESTSET_DIR as it stood when the
+# session began, before the operating system sees the path. An audit hook cannot be
+# removed (see no_server_network_guard above), so it is installed once per session and
+# looks at the name of the event first, which keeps it cheap for every other open. The
+# name of the folder comes from ci/eval/seal_holdout.py, read here at the start of the
+# session and never at import (tests/test_collection_reads_no_files.py). Without ci/
+# (the test stage of the image) the lock stays off and says why;
+# tests/test_holdout_lock.py turns red when that happens outside the image.
+# A child process of a test has no hook of its own: the readers stay the first line.
+
+
+class HoldoutLocked(PermissionError):
+    """A test reached for the sealed holdout; the operating system was never asked."""
+
+
+#: The events whose first argument is a path the lock looks at.
+LOCK_EVENTS: frozenset[str] = frozenset(
+    {"open", "os.listdir", "os.scandir", "glob.glob", "glob.glob/2", "pathlib.Path.glob", "pathlib.Path.rglob"}
+)
+#: The state of the lock in this session, written once by install_holdout_lock.
+_HOLDOUT_LOCK: dict[str, object] = {"active": False, "folders": (), "testset": None, "plain": "", "reason": "not set"}
+
+
+def _normal(path: str) -> str:
+    return os.path.normcase(os.path.realpath(path))
+
+
+def _event_path(event: str, args: tuple[object, ...]) -> str | None:
+    """The path of an event as text, or None when it names none (a file descriptor, for one)."""
+    if not args:
+        return None
+    first = args[0]
+    if not isinstance(first, (str, bytes, os.PathLike)):
+        return None
+    path = os.fsdecode(os.fspath(first))
+    if event == "glob.glob/2" and len(args) > 2 and isinstance(args[2], (str, bytes, os.PathLike)):
+        path = os.path.join(os.fsdecode(os.fspath(args[2])), path)
+    return path
+
+
+def _locked_folder_of(path: str, folders: tuple[str, ...]) -> str | None:
+    held = _normal(path)
+    for folder in folders:
+        if held == folder or held.startswith(folder.rstrip(os.sep) + os.sep):
+            return folder
+    return None
+
+
+def _holdout_hook(event: str, args: tuple[object, ...]) -> None:
+    if event not in LOCK_EVENTS:
+        return
+    folders = _HOLDOUT_LOCK["folders"]
+    if not folders or not isinstance(folders, tuple):
+        return
+    path = _event_path(event, args)
+    if path is None:
+        return
+    folder = _locked_folder_of(path, folders)
+    if folder is not None:
+        msg = f"{folder} is the sealed holdout and locked for the test session (T-04-14)"
+        raise HoldoutLocked(msg)
+
+
+def install_holdout_lock(env: Mapping[str, str]) -> None:
+    """Lock the plaintext folder of the holdout for the rest of this process; once per session."""
+    if _HOLDOUT_LOCK["active"]:
+        return
+    seal_tool = CI_ROOT / "eval" / "seal_holdout.py"
+    if not seal_tool.is_file():
+        _HOLDOUT_LOCK["reason"] = f"{seal_tool} is missing, so the lock has no folder name"
+        return
+    plain = str(ci_module("eval/seal_holdout").PLAIN)
+    places = [REPO_ROOT.parent / "pii-testset"]
+    named = env.get("PII_TESTSET_DIR")
+    if named:
+        places.append(Path(named))
+        _HOLDOUT_LOCK["testset"] = Path(named)
+    _HOLDOUT_LOCK["plain"] = plain
+    _HOLDOUT_LOCK["folders"] = tuple(dict.fromkeys(_normal(str(place / plain)) for place in places))
+    _HOLDOUT_LOCK["active"] = True
+    _HOLDOUT_LOCK["reason"] = "active"
+    sys.addaudithook(_holdout_hook)
+
+
+def holdout_lock_active() -> bool:
+    return _HOLDOUT_LOCK["active"] is True
+
+
+def holdout_lock_reason() -> str:
+    return str(_HOLDOUT_LOCK["reason"])
+
+
+def holdout_locked_folders() -> tuple[str, ...]:
+    folders = _HOLDOUT_LOCK["folders"]
+    return folders if isinstance(folders, tuple) else ()
+
+
+def holdout_lock_testset() -> Path | None:
+    """PII_TESTSET_DIR as it stood when the session began, or None."""
+    named = _HOLDOUT_LOCK["testset"]
+    return named if isinstance(named, Path) else None
+
+
+def holdout_plain_name() -> str:
+    """The name of the plaintext folder of the holdout, as the lock took it out of ci/."""
+    return str(_HOLDOUT_LOCK["plain"])
+
+
+def holdout_lock_covers(path: Path) -> bool:
+    return _locked_folder_of(str(path), holdout_locked_folders()) is not None
 
 
 def signed_headers(user: str = "admin", secret: str = SECRET, app_id: str = APP_ID) -> dict[str, str]:

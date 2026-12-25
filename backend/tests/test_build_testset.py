@@ -878,13 +878,17 @@ def _located(row: dict[str, Any]) -> Path:
 
 
 def _gold_lines() -> list[dict[str, Any]]:
-    """Every line of the gold standard: the development file and, once the holdout is
-    separated (plan 04-19), its own file beside the moved documents."""
-    lines: list[dict[str, Any]] = []
-    for where in (_testset_dir() / "gold.jsonl", _testset_dir() / "holdout-plain" / "holdout-gold.jsonl"):
-        if where.is_file():
-            lines += [json.loads(line) for line in where.read_text(encoding="utf-8").splitlines() if line]
-    return lines
+    """Every line of the gold standard of the development part, and nothing of the sealed holdout.
+
+    Since plan 04-29 (T-04-14) no test reads the plaintext or the gold of the holdout. The
+    holdout is checked elsewhere: when it is sealed (ci/eval/seal_holdout.py, sha256 of 120 of
+    120 files and gold of form 2), in the restore probe (plans 04-32 and 04-33) and in the gate
+    run, each with its own key and its own register line.
+    """
+    where = _testset_dir() / "gold.jsonl"
+    if not where.is_file():
+        return []
+    return [json.loads(line) for line in where.read_text(encoding="utf-8").splitlines() if line]
 
 
 def test_the_gold_reader_takes_only_the_gold_of_the_development_part(
@@ -907,14 +911,19 @@ def test_the_gold_reader_takes_only_the_gold_of_the_development_part(
 
 
 def test_the_gold_standard_beside_the_documents_names_every_document_of_the_manifest() -> None:
+    """The gold of the development part against the development rows of the manifest.
+
+    The sealed holdout is not read here (plan 04-29); see _gold_lines for where it is checked.
+    """
     lines = _gold_lines()
     if not lines:
         pytest.skip("the gold standard lies beside the documents and is not here")
+    rows = rows_of("development")
     spans = [line for line in lines if line["type"] == "gold"]
     zones = [line for line in lines if line["type"] == "zone"]
-    assert {line["doc_id"] for line in spans} == {row["doc_id"] for row in manifest()["files"]}
-    assert len(spans) == sum(row["gold_spans"] for row in manifest()["files"])
-    assert len(zones) == sum(sum(row["trap_counts"].values()) for row in manifest()["files"])
+    assert {line["doc_id"] for line in spans} == {row["doc_id"] for row in rows}
+    assert len(spans) == sum(row["gold_spans"] for row in rows)
+    assert len(zones) == sum(sum(row["trap_counts"].values()) for row in rows)
     # The minimum of distinct artificial people per origin group (sampling.json).
     people: dict[str, set[str]] = {}
     for line in spans:
