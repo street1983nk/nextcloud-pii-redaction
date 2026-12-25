@@ -2591,5 +2591,111 @@
    },
    "protokoll_pruefung": "398 Logzeilen in Datei gezogen (gh run view --log); eigenes Muster: 0 der 120 Holdout-Dokumentkennungen aus ci/eval/holdout_split.json (Positivkontrolle gegen die Split-Datei selbst 120/120), 0 Zeilen auf aesgcm, nonce, plaintext, holdout-plain, gold.jsonl, gold.vN, -----BEGIN (Positivkontrolle 4/4), 0 IBAN-foermige Folgen (Positivkontrolle 1/1); 64-Hex-Folgen nur Pin, Artefakt-Digest und uv-Cache-Schluessel. Schluessel: einzige Zeile 'PII_HOLDOUT_KEY: ***' im env-Block, vom Runner maskiert, kein Schluesselwert im Protokoll. Artefakt: 0 Dokumentkennungen in beiden Dateien"
   }
+ },
+ "holdout_klartext_geloescht": {
+  "plan": "04-33",
+  "gemessen_am": "2026-12-25",
+  "beschreibung": "Owner-Entscheid 25.12.2026, Punkt 3, zweiter Teil: Wiederherstellungsprobe beider Siegel am echten Holdout, vom Owner mit seinem Schluessel in seinem eigenen PowerShell-Fenster gefahren, danach Loeschung des Klartext-Ordners des Holdouts und der Owner-Vorlagen von Lauf 2 durch den Owner, danach Nachpruefung. Nur Zahlen, Kennungen und sha256; kein Inhalt eines Dokuments oder einer Golddatei. Der Ausfuehrer hat keinen Schluessel gesetzt oder gelesen, kein Siegel geoeffnet und keine Datei im Klartext-Ordner gelesen.",
+  "freigabe": {
+   "oeffnungen_und_loeschung": "Fragen (1) und (2): durch die Anweisungen in NEXT.md vom 25.12.2026 und das Fahren der Probe durch den Owner selbst; geloescht hat der Owner im eigenen Fenster",
+   "pii_merge_lauf2": "Frage (3): Empfehlung der Hauptsitzung 'Ja, mitloeschen, aber vorher lauf2-artefakt (run.sealed, run.sha256, SHA256SUMS, opening-line.jsonl) nach C:\\Users\\Student\\pii-holdout-key\\lauf2-artefakt verschieben', Owner woertlich \"Ok\"",
+   "wer_oeffnet": "Owner",
+   "wer_loescht": "Owner"
+  },
+  "probe": {
+   "befehl": "uv run python -I ..\\ci\\eval\\seal_holdout.py --restore-probe --commit f29aa66e572b5386591888bec5bbc6b4fcae2be9 (aus backend/, Ausgabe mit *> in eine Datei ausserhalb des Baums, PII_HOLDOUT_KEY_FILE danach entfernt)",
+   "commit": "f29aa66e572b5386591888bec5bbc6b4fcae2be9",
+   "exit": 0,
+   "protokoll": {
+    "datei": "C:\\Users\\Student\\pii-restore-probe-04-33.log",
+    "bytes": 736,
+    "kodierung": "UTF-16LE mit BOM",
+    "sha256": "21e9fb493e3ffc48866ccc7125b044e5776e494080d8e26c2ca1bf8223a33865",
+    "zeilen": 4,
+    "fremde_zeilen": 0,
+    "hex64_ausser_den_beiden_pins": 0,
+    "base64_43_oder_44_zeichen": 0,
+    "positivkontrolle_der_suche": "eigene Probezeile mit 64 Hex: 1 Treffer; eigene Probezeile mit 43 Zeichen base64 plus '=' nach 'key=': 1 Treffer (erst nach Korrektur der Suche, die erste Fassung sah einen Wert hinter '=' nicht und meldete 0); Pin selbst: 0 Treffer"
+   },
+   "zeilen": [
+    "HOLDOUT-RESTORE role=today archive=f0e9f00b80f3215853c78124c88bc05402c552ac219968d83cede3a51a546ab8 plain_bytes=15308800",
+    "HOLDOUT-RESTORE role=previous archive=ea207833a430b8ddc5d7c0e79cabe0691ffbc75b4fe6b6f8fd12e688bf67eea7 plain_bytes=14745600",
+    "HOLDOUT-RESTORE-COMPARE files=122 equal=122 differs=0 missing=0 extra=0",
+    "HOLDOUT-RESTORE-TOTAL result=ok documents=120"
+   ],
+   "register": {
+    "vorher_zeilen": 15,
+    "nachher_zeilen": 17,
+    "nur_gewachsen": "die ersten 15 Zeilen byte-gleich mit git show f29aa66:.planning/holdout-openings.jsonl; sha256 der ersten 15 Zeilen 8275877520273e11a3754147f8a626a91d21b2aaf756d6ed9efce58200d0a09f wie vor der Probe",
+    "zeile_16": "opened_at 2026-12-25T13:06:18Z, commit f29aa66e572b5386591888bec5bbc6b4fcae2be9, archive_sha256 f0e9f00b80f3215853c78124c88bc05402c552ac219968d83cede3a51a546ab8 (gleich ci/eval/holdout.sha256), Grund mit 'Plan 04-33', run_url leer",
+    "zeile_17": "opened_at 2026-12-25T13:06:18Z, commit f29aa66e572b5386591888bec5bbc6b4fcae2be9, archive_sha256 ea207833a430b8ddc5d7c0e79cabe0691ffbc75b4fe6b6f8fd12e688bf67eea7 (gleich previous_archive in ci/eval/holdout_split.json), Grund mit 'Plan 04-33', run_url leer"
+   },
+   "siegel_unveraendert": "sha256 von ci/eval/out/holdout-sealed/holdout.sealed gleich ci/eval/holdout.sha256 und archive.sha256 im Split; sha256 von holdout.ea207833a430.sealed gleich previous_archive.sha256 (Hashen ist kein Oeffnen)",
+   "pruefskript_exit": 0
+  },
+  "lauf2_artefakt_gesichert": {
+   "ziel": "C:\\Users\\Student\\pii-holdout-key\\lauf2-artefakt",
+   "kopie_gleich_original": "vor der Loeschung von der Hauptsitzung gemessen, danach vom Ausfuehrer an der Kopie nachgemessen",
+   "sha256": {
+    "run.sealed": "db22d94ab3cdc783993f9adc8926ac2cd8cfcad31c76ee88eb693af62cae57d0",
+    "run.sha256": "2992e1d102f19a2f0f444dd15a5c11c0ba4135b767ac89fd0892d1d3ae7d718c",
+    "opening-line.jsonl": "c2beb43cf9c54e0222f04eb45fa6baff3297b5db6582cafdc6dc4b4bb727af99",
+    "SHA256SUMS": "74a04031be9eca33e7479d47f3674713d1d2849871f057121ebd72d4be7eafcd"
+   },
+   "run_sealed_gleich_pin": "db22d94a... steht in run.sha256, in ci/annotate/runs.sha256 und in Registerzeile 14; die Kopie ist nur Siegel, kein Klartext"
+  },
+  "geloescht": {
+   "datum": "2026-12-25",
+   "wer": "Owner, im eigenen PowerShell-Fenster",
+   "befehl": "Remove-Item -LiteralPath <Ordner> -Recurse -Force, je einmal fuer den Klartext-Ordner des Holdouts und fuer pii-merge-lauf2 (ohne Papierkorb)",
+   "test_path_owner": "nach der Loeschung beide False",
+   "test_e_ausfuehrer": {
+    "pii-testset/holdout-plain": 1,
+    "pii-merge-lauf2": 1
+   },
+   "testsatzordner_danach": "documents/, gold.jsonl, gold.v1.jsonl und eine Markerdatei .claude-active eines Hooks (keine Daten)",
+   "documents_dateien": 280,
+   "documents_nach_endung": {
+    "pdf": 140,
+    "docx": 70,
+    "odt": 70
+   },
+   "documents_marker": "zusaetzlich eine Markerdatei .claude-active eines Hooks, keine Daten",
+   "reste_nach_namen": "find ueber C:\\Users\\Student bis Tiefe 4 (ohne AppData, .git, .venv, node_modules) nach holdout-plain, holdout-gold*, pii-merge-lauf2: 0 Treffer; Positivkontrolle an einem eigenen Probeordner: 2 von 2"
+  },
+  "nachpruefung": {
+   "head": "f29aa66e572b5386591888bec5bbc6b4fcae2be9",
+   "schluesselvariablen_in_der_umgebung": 0,
+   "regold_holdout_count_only": {
+    "befehl": "uv run python -I ../ci/corpus/regold.py --part holdout --count-only --commit <HEAD> --reason \"Plan 04-33: Abbruch ohne Klartext-Ordner\"",
+    "exit": 2,
+    "hinweis": "abgewiesen, Klartext-Ordner liegt nicht vor, erst aus den Siegeln herstellen mit seal_holdout.py --restore --into DIR"
+   },
+   "local_manifest_ohne_holdout_from": {
+    "befehl": "uv run python -I ../ci/corpus/local_manifest.py C:/Users/Student/pii-testset",
+    "exit": 2,
+    "hinweis": "abgewiesen, Klartext-Ordner liegt nicht vor, erst seal_holdout.py --restore --into DIR, dann --holdout-from DIR",
+    "erster_versuch_ohne_testsatzargument": "Exit 2 aus dem falschen Grund ('weder ein Argument noch PII_TESTSET_DIR'), deshalb mit Testsatzargument wiederholt",
+    "local_manifest_json_unveraendert": true
+   },
+   "seal_holdout_reseal_ohne_schluessel": {
+    "befehl": "uv run python -I ../ci/eval/seal_holdout.py --reseal --commit <HEAD>",
+    "exit": 2,
+    "hinweis": "HOLDOUT-REFUSED reason=Refused, Klartext-Ordner liegt nicht vor, erst seal_holdout.py --restore --into DIR, dann --reseal --testset DIR"
+   },
+   "register_nach_jedem_abbruch": 17,
+   "register_sha256_unveraendert": true
+  },
+  "vollsuite": {
+   "befehl": "uv run pytest -q -rs -m \"not container\" -x -p no:cacheprovider, PII_TESTSET_DIR auf leerem Ordner",
+   "ergebnis": "4948 passed, 78 skipped, 296 deselected",
+   "exit": 0
+  },
+  "gates": {
+   "ruff_check": 0,
+   "ruff_format_check": 0,
+   "pyright_basic_latest": "0 errors, Exit 0",
+   "vulture": 0
+  }
  }
 }
