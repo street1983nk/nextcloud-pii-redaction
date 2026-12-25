@@ -211,3 +211,10 @@ Eine Lücke: Z07 (beschnittene Bilder) hat Datei, Pin und Kanalbeleg, aber keine
 
 _Verifiziert: 2026-12-25_
 _Prüfer: Claude (gsd-verifier)_
+
+## Nachtrag 25.12.2026: Human-needed zu den Bauversionen erledigt
+
+- **Owner-Bestätigung:** Frage der Hauptsitzung "Soll ich deine Bestätigung der Bauversionen so in 04-VERIFICATION.md eintragen und die Prüfung der Acrobat-Klassen vor dem 29.12. einplanen?", Antwort wörtlich "Ja" (25.12.2026). Damit bestätigt der Owner, dass die Stufe-B-Dateien mit Word 16.0.20625.20232 und Adobe Acrobat 26.003.22210 gebaut wurden.
+- **Belege daneben:** Word-Build am 17.12.2026 beim Bau gemessen (`04-11-SUMMARY.md`, Herstellungsprotokoll); Acrobat-Build steht im Signaturwörterbuch der Dateien selbst (`04-13-SUMMARY.md`). Installiert am 25.12.2026: Acrobat 26.3.22210.0 (seit 08.12.2026), Word 16.0.20625.20254 (Update am 25.12.2026 um 02:20, also nach dem letzten Zoo-Commit vom 23.12.2026). Neue Word-Dateien ab jetzt protokollieren die dann gemessene Build-Nummer.
+- **Acrobat-Klassen eingefroren (Prüfung vor dem Lizenzende 29.12.2026):** Alle 5 Einträge in `ci/zoo/manifest.acrobat.json` (pdf_acrobat_sanitize, pdf_acrobat_incremental, pdf_signature, pdf_incremental, pdf_named_dests) haben eine vorhandene Datei, deren sha256 dem Pin gleicht, und eine Herkunft mit Werkzeug, Version 26.003.22210, Betriebssystem, Baudatum und Rezept `recipes/acrobat.md` (vorhanden). Phase 5 (Plan 05-18) verwendet nur diese gepinnten Dateien und baut nichts nach. Ergebnis: Die Lizenz muss für Phase 5 nicht verlängert werden; nur ein Neubau einer Acrobat-Datei nach dem 29.12. bräuchte eine neue Entscheidung.
+- Der Status dieser Verifikation bleibt `gaps_found` wegen Z07 (Folgeplan 04-37).
