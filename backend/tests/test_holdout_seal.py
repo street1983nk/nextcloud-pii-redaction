@@ -648,20 +648,48 @@ def test_the_split_carries_no_text_no_gold_value_and_no_file_content() -> None:
     assert "holdout" in raw
 
 
+#: The plans whose openings ran on the owner's machine and not in a gate run: the first seal
+#: with its probe (04-19), the gold of form 2 out of holdout-plain and the probe of the reseal (04-26).
+LOCAL_OPENING_PLANS = ("Plan 04-19", "Plan 04-26")
+
+
+def is_local_opening(record: dict[str, str]) -> bool:
+    return record["run_url"] == "" and any(plan in record["reason"] for plan in LOCAL_OPENING_PLANS)
+
+
+def sealed_archives(holdout: ModuleType) -> set[str]:
+    """The pin of today and, since the reseal of plan 04-26, the archive it replaced."""
+    held = {holdout.pinned_digest()}
+    previous = split_file().get("previous_archive")
+    if previous is not None:
+        held.add(previous["sha256"])
+    return held
+
+
 def test_the_register_starts_with_the_probe_opening_and_every_later_one_names_its_run(holdout: ModuleType) -> None:
-    """The first opening is the probe of the seal; every later opening names its run and comes in order."""
+    """The first opening is the probe of the seal; every later opening names its run and comes in order.
+
+    The only exceptions are the local openings of plans 04-19 and 04-26 with the owner's OK:
+    they name no run, and each of them names an archive that was sealed in this tree.
+    """
     records = lines_of(OPENINGS)
 
     assert records
     assert all(list(record) == RECORD_KEYS for record in records)
     assert "04-19" in records[0]["reason"]
-    assert records[0]["archive_sha256"] == holdout.pinned_digest()
+    assert records[0]["archive_sha256"] in sealed_archives(holdout)
     for record in records[1:]:
+        assert re.fullmatch(r"[0-9a-f]{64}", record["archive_sha256"])
+        if is_local_opening(record):
+            assert record["archive_sha256"] in sealed_archives(holdout), record["reason"]
+            continue
         assert record["run_url"].startswith("https://github.com/street1983nk/nextcloud-pii-redaction/actions/runs/")
         assert re.fullmatch(r"[0-9a-f]{40}", record["commit"])
-        assert re.fullmatch(r"[0-9a-f]{64}", record["archive_sha256"])
     stamps = [record["opened_at"] for record in records]
     assert stamps == sorted(stamps)
+    # Positive control of the exception: a gate opening without its run is no local opening.
+    assert not is_local_opening({**records[0], "reason": "gate run of plan 04-23"})
+    assert not is_local_opening({**records[0], "run_url": "https://example.invalid/run"})
 
 
 @functools.cache

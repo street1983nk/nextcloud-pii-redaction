@@ -913,8 +913,13 @@ def _testset_dir() -> Path:
 #: Die Zaehlungen, die der Gold-Nachzug je Manifestzeile neu schreibt; sonst aendert sich nichts.
 RENEWED_COUNTS: Final = ("gold_spans", "gold_counts", "origin_counts")
 #: Fingerabdruck der 120 Holdout-Zeilen von testset_manifest.json vor Plan 04-25 (json mit
-#: sort_keys, gemessen am 25.12.2026 auf 1a1d529); bis Plan 04-26 bleiben sie, wie sie sind.
+#: sort_keys, gemessen am 25.12.2026 auf 1a1d529); so standen sie bis zum Nachzug in Plan 04-26.
 HOLDOUT_ROWS_BEFORE_GOLD_V2: Final = "9bb1a56cde246afc4b384e93e747b6cb4748653cd9358476d181db8358435344"
+#: Derselbe Fingerabdruck nach dem Nachzug des Holdouts (Plan 04-26, regold --part holdout
+#: --write-manifest am 25.12.2026, Registerzeile 11): nur gold_spans, gold_counts und
+#: origin_counts sind neu, der Fingerabdruck ohne Zaehlungen darunter haelt das.
+HOLDOUT_ROWS_AFTER_GOLD_V2: Final = "f411b9a289ddb95158c823fab39973bbcca9c51baeadc64295e5cd6b2fc430e9"
+#: So viele Einsetzungen trug das Gold des Holdouts in der alten Form.
 HOLDOUT_SPANS_BEFORE_GOLD_V2: Final = 2160
 #: Dasselbe fuer die 280 Zeilen des Entwicklungsteils OHNE die drei Zaehlungen: sha256, Groesse,
 #: Quelle und Rechtslage jeder Datei bleiben beim Nachzug unberuehrt (T-04-68).
@@ -935,12 +940,17 @@ def rows_of(part: str) -> list[dict[str, Any]]:
     return [row for row in manifest()["files"] if row["part"] == part]
 
 
-def test_the_holdout_rows_of_the_manifest_stay_as_they_were_until_plan_04_26() -> None:
+def test_the_holdout_rows_carry_the_counts_of_gold_of_form_two_since_plan_04_26() -> None:
+    """Der Nachzug ist bewusst: der alte Fingerabdruck gilt nicht mehr, der neue steht fest."""
     rows = rows_of("holdout")
 
     assert len(rows) == 120
-    assert sum(int(row["gold_spans"]) for row in rows) == HOLDOUT_SPANS_BEFORE_GOLD_V2
-    assert rows_digest(rows) == HOLDOUT_ROWS_BEFORE_GOLD_V2
+    assert rows_digest(rows) == HOLDOUT_ROWS_AFTER_GOLD_V2
+    assert rows_digest(rows) != HOLDOUT_ROWS_BEFORE_GOLD_V2
+    # Form 2 fuehrt jede Einsetzung und dazu Folgestellen: nie weniger Spannen als die alte Form.
+    assert sum(int(row["gold_spans"]) for row in rows) > HOLDOUT_SPANS_BEFORE_GOLD_V2
+    assert all(int(row["gold_spans"]) == sum(row["gold_counts"].values()) for row in rows)
+    assert all(int(row["gold_spans"]) == sum(row["origin_counts"].values()) for row in rows)
 
 
 def test_the_holdout_rows_keep_every_field_but_their_counts() -> None:
