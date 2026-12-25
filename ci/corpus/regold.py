@@ -533,7 +533,8 @@ def main(
         if held.write_manifest and held.part == "ci":
             target = manifest or CI_MANIFEST
             _write_manifest(target, ci_manifest_with(json.loads(target.read_text(encoding="utf-8")), lines))
-        elif held.write_manifest:
+        elif held.write_manifest and held.out is not None:
+            # _write_check hat --out schon verlangt; die Bedingung macht es auch fuer den Typ fest.
             target = manifest or module.MANIFEST
             _write_manifest(target, counted_with(json.loads(target.read_text(encoding="utf-8")), lines, held.part))
             beside = local or LOCAL_MANIFEST
