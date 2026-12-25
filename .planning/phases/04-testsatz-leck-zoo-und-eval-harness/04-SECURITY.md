@@ -567,6 +567,9 @@ Abschnitt Open Threats:
    Hauptsitzung; Vollsuite 4948 passed, 78 skipped, Exit 0. Nebenbefund: `ci/lib.sh` steht im Arbeitsbaum
    mit CRLF (i/lf w/crlf), committet ist LF, shellcheck am HEAD-Stand Exit 0.
 2. Commit-Liste `0a7c8e4..9e7924f`: 46 Commits, alle street1983nk <k.cherif@outlook.de>, 0 Trailer.
+   Dem Owner gezeigt wurde vor der Freigabe die Zusammenfassung dieser Liste (Anzahl 46, Autor und
+   Committer je street1983nk, 0 Trailer, 0 "closes") samt Inhalt des Pushs, nicht jede einzelne Zeile;
+   die vollständige Liste liegt als `08_commits.log` im Belegordner der Vorprüfung.
 3. Freigabe genau eines SHA, des Commits, der den Bericht des zweiten Durchgangs trägt. Frage wörtlich:
    "Darf ich genau den Commit `9e7924ff67ded85f993a70193493d8376a8ee07a` auf main von
    `street1983nk/nextcloud-pii-redaction` pushen?", Antwort wörtlich "Ok", 25.12.2026.
