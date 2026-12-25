@@ -2026,5 +2026,439 @@
    "probe_registerzeilen": 1
   },
   "hinweis": "Nur Zahlen, Kategorienamen und Fingerabdruecke; die Protokolle liegen lokal ausserhalb des Baums. holdout-gold.v1.jsonl traegt den sha256, den local_manifest.json vor dem Nachzug als holdout_gold_file fuehrte. Das alte Archiv lag vor dem Lauf nur in einem alten Worktree und als Sicherung beim Owner und wurde von dort (sha256 gleich altem Pin) in den Haupt-Checkout kopiert."
+ },
+ "neuauswertung_lauf2": {
+  "plan": "04-27",
+  "gemessen_am": "2026-12-25",
+  "owner_ok": "Owner 25.12.2026, woertlich \"Ok\" (04-26 Task 2): Oeffnungen (3) run.sealed von Lauf 2 und (4) das neue Archiv; owner_siegelt, der Owner fuhr den Befehl selbst",
+  "befehl": "uv run python -I ..\\ci\\annotate\\remerge.py --run-archive <lauf2-artefakt>\\run.sealed --holdout-archive <haupt-checkout>\\ci\\eval\\out\\<siegelordner>\\holdout.sealed --development-gold <testsatz>\\gold.jsonl --workdir <ausserhalb> --out <ausserhalb> --reason \"Plan 04-27: Neuauswertung Lauf 2 gegen Gold der Form 2, ohne Aufruf, Owner-OK 2026-12-25\" --commit e48b4ec38558aa7fc13aa7156c30cf5b60f8d14a --run-url https://github.com/street1983nk/nextcloud-pii-redaction/actions/runs/51590133236",
+  "commit_werkzeug": "e48b4ec38558aa7fc13aa7156c30cf5b60f8d14a",
+  "exit": 0,
+  "protokoll_sha256": "705e362f5c0550de9ad3ee9c2508e81141b404b1d6e2768b6693dcda6b560e64",
+  "protokoll_bytes": 10328,
+  "protokoll_kodierung": "UTF-16 (PowerShell *>), 68 Zeilen, nur Zahlen, Kategorienamen und sha256",
+  "bericht_sha256": "b809ee4e2d308f193ccda3589d9b81d6d4e8d00683448053e41e95346b965fcb",
+  "owner_vorlage_sha256": "fbe5798042a0286b2f92aa1445eee46380c9d6e3f531557ea81d3fcfcb070166",
+  "pruefliste_sha256": "05c8be6ae6ec15c71d6de998d7c1cc9e5616602ebd6beef74d90fdb0d5dc9b58",
+  "eingang": {
+   "run_sealed_sha256": "db22d94ab3cdc783993f9adc8926ac2cd8cfcad31c76ee88eb693af62cae57d0",
+   "run_sealed_bytes": 5314588,
+   "run_sealed_gegen_runs_sha256": "ok",
+   "sha256sums_sha256": "74a04031be9eca33e7479d47f3674713d1d2849871f057121ebd72d4be7eafcd",
+   "sha256sums_gegen_runs_sha256": "ok",
+   "laufordner_dateien": 243,
+   "laufordner_gegen_eigenes_sha256sums": "ok",
+   "archiv_sha256": "f0e9f00b80f3215853c78124c88bc05402c552ac219968d83cede3a51a546ab8",
+   "archiv_bytes": 15308828,
+   "archiv_gegen_pin": "ok",
+   "entwicklungsgold_sha256": "17cd9efce0e1b93c90cecca3946f8836203d2d158c509c37242c60a16a9a9f9e",
+   "entwicklungsgold_gegen_manifest": "ok"
+  },
+  "dokumentbindung": {
+   "dokumente": 120,
+   "gebunden": 120,
+   "unbekannt_im_archiv": 0,
+   "quelle": "sha256 je Dokument aus request.json von Lauf 2"
+  },
+  "wiedergabe": {
+   "dokumente": 120,
+   "spannen": 6583,
+   "widersprueche_der_wiedergabe": 1211,
+   "ambiguous": 962,
+   "not_found": 249,
+   "unlesbare_antworten": 0,
+   "modellaufrufe": 0
+  },
+  "gold": {
+   "form": 2,
+   "goldzeilen": 2235,
+   "verortet": 2232,
+   "unverortet": 3,
+   "fallenzeilen": 960,
+   "je_kategorie_laut_manifest": {
+    "CITY": 120,
+    "DATE_OF_BIRTH": 120,
+    "EMAIL": 120,
+    "HOUSE_NUMBER": 120,
+    "IBAN": 120,
+    "ID_CARD": 120,
+    "PERSON": 915,
+    "PHONE": 120,
+    "PLZ": 120,
+    "SOCIAL_NUMBER": 120,
+    "STREET": 120,
+    "TAX_ID": 120
+   }
+  },
+  "uebereinstimmung_je_kategorie": {
+   "hinweis": "merge.agreement_of: Stellen, die mindestens ein Modell nennt (named), und davon die, die beide Modelle in derselben Kategorie nennen (agreed). Das Mass haengt nur an den Antworten und am Lesertext, nicht am Gold; deshalb ist es Zahl fuer Zahl gleich der Auswertung von 04-20 gegen das alte Gold (04-ANNOTATION.md Abschnitt 2). Die Gleichheit belegt zugleich, dass die Wiedergabe dieselben Spannen liefert wie Lauf 2.",
+   "CITY": {
+    "named": 356,
+    "agreed": 300,
+    "rate": 0.8427,
+    "state": "belastbar"
+   },
+   "DATE_OF_BIRTH": {
+    "named": 120,
+    "agreed": 117,
+    "rate": 0.975,
+    "state": "belastbar"
+   },
+   "EMAIL": {
+    "named": 120,
+    "agreed": 117,
+    "rate": 0.975,
+    "state": "belastbar"
+   },
+   "HOUSE_NUMBER": {
+    "named": 238,
+    "agreed": 210,
+    "rate": 0.8824,
+    "state": "belastbar"
+   },
+   "IBAN": {
+    "named": 240,
+    "agreed": 214,
+    "rate": 0.8917,
+    "state": "belastbar"
+   },
+   "ID_CARD": {
+    "named": 120,
+    "agreed": 120,
+    "rate": 1.0,
+    "state": "belastbar"
+   },
+   "PERSON": {
+    "named": 1359,
+    "agreed": 1215,
+    "rate": 0.894,
+    "state": "belastbar"
+   },
+   "PHONE": {
+    "named": 120,
+    "agreed": 117,
+    "rate": 0.975,
+    "state": "belastbar"
+   },
+   "PLZ": {
+    "named": 350,
+    "agreed": 234,
+    "rate": 0.6686,
+    "state": "belastbar"
+   },
+   "SOCIAL_NUMBER": {
+    "named": 120,
+    "agreed": 111,
+    "rate": 0.925,
+    "state": "belastbar"
+   },
+   "STREET": {
+    "named": 240,
+    "agreed": 206,
+    "rate": 0.8583,
+    "state": "belastbar"
+   },
+   "TAX_ID": {
+    "named": 120,
+    "agreed": 119,
+    "rate": 0.9917,
+    "state": "belastbar"
+   },
+   "warnzeichen": [
+    "DATE_OF_BIRTH"
+   ]
+  },
+  "zusammenfuehrung": {
+   "kandidaten": 1068,
+   "kandidaten_vorher": 1136,
+   "bestaetigt": 2012,
+   "bestaetigt_vorher": 1944,
+   "beide_einig_summe": 3080,
+   "beide_einig_summe_vorher": 3080,
+   "widersprueche": 423,
+   "widersprueche_vorher": 423,
+   "widersprueche_je_grund": {
+    "one_model": 423,
+    "category_differs": 0
+   },
+   "gold_only": 223,
+   "gold_only_vorher": 197,
+   "hinweis": "Kandidaten plus bestaetigt sind die Stellen, an denen beide Modelle dieselbe Kategorie nennen (3080, gleich der Summe von agreed); das Gold entscheidet nur, wie sie sich aufteilen. Widersprueche sind die Stellen, die nur ein Modell nennt; merge() zaehlt sie, bevor es das Gold ansieht (merge.py Zeilen 381 bis 390). Eine Gold-Stelle, die nur ein Modell trifft, ist deshalb ein Widerspruch und zugleich gold_only."
+  },
+  "gold_gegen_modelle_je_kategorie": {
+   "hinweis": "verortet aus dem Manifest minus den 3 unverorteten PERSON-Zeilen; beide = verortet minus gold_only; mindestens_eines = verortet minus kein_modell. Abgeleitet aus Bericht und Manifest, ohne neue Oeffnung.",
+   "CITY": {
+    "verortet": 120,
+    "beide": 107,
+    "mindestens_eines": 120,
+    "gold_only": 13,
+    "gold_only_vorher": 13
+   },
+   "DATE_OF_BIRTH": {
+    "verortet": 120,
+    "beide": 117,
+    "mindestens_eines": 120,
+    "gold_only": 3,
+    "gold_only_vorher": 3
+   },
+   "EMAIL": {
+    "verortet": 120,
+    "beide": 117,
+    "mindestens_eines": 120,
+    "gold_only": 3,
+    "gold_only_vorher": 3
+   },
+   "HOUSE_NUMBER": {
+    "verortet": 120,
+    "beide": 105,
+    "mindestens_eines": 120,
+    "gold_only": 15,
+    "gold_only_vorher": 15
+   },
+   "IBAN": {
+    "verortet": 120,
+    "beide": 117,
+    "mindestens_eines": 120,
+    "gold_only": 3,
+    "gold_only_vorher": 3
+   },
+   "ID_CARD": {
+    "verortet": 120,
+    "beide": 120,
+    "mindestens_eines": 120,
+    "gold_only": 0,
+    "gold_only_vorher": 0
+   },
+   "PERSON": {
+    "verortet": 912,
+    "beide": 791,
+    "mindestens_eines": 911,
+    "gold_only": 121,
+    "gold_only_vorher": 102
+   },
+   "PHONE": {
+    "verortet": 120,
+    "beide": 117,
+    "mindestens_eines": 120,
+    "gold_only": 3,
+    "gold_only_vorher": 3
+   },
+   "PLZ": {
+    "verortet": 120,
+    "beide": 94,
+    "mindestens_eines": 120,
+    "gold_only": 26,
+    "gold_only_vorher": 26
+   },
+   "SOCIAL_NUMBER": {
+    "verortet": 120,
+    "beide": 111,
+    "mindestens_eines": 120,
+    "gold_only": 9,
+    "gold_only_vorher": 2
+   },
+   "STREET": {
+    "verortet": 120,
+    "beide": 94,
+    "mindestens_eines": 120,
+    "gold_only": 26,
+    "gold_only_vorher": 26
+   },
+   "TAX_ID": {
+    "verortet": 120,
+    "beide": 119,
+    "mindestens_eines": 120,
+    "gold_only": 1,
+    "gold_only_vorher": 1
+   },
+   "summe": {
+    "verortet": 2232,
+    "beide": 2009,
+    "mindestens_eines": 2231,
+    "gold_only": 223,
+    "gold_only_vorher": 197
+   }
+  },
+  "gold_only_aufteilung": {
+   "gesamt": 223,
+   "kein_modell": 1,
+   "ein_modell": 222,
+   "hinweis": "gold_only hiess in 04-ANNOTATION.md Abschnitt 5 Gold ohne Modelltreffer; nach merge.py heisst es Gold ohne Bestaetigung durch BEIDE Modelle. Ohne jeden Treffer sind jetzt 1 verortete Spanne und 3 unverortete."
+  },
+  "g4": {
+   "gesamt": 4,
+   "je_ursache": {
+    "unplaced": 3,
+    "leseform": 0,
+    "folgestelle": 0,
+    "nachbar": 0,
+    "kurz": 0,
+    "sonst": 1
+   },
+   "je_kategorie": {
+    "PERSON": {
+     "sonst": 1,
+     "unplaced": 3
+    }
+   },
+   "date_of_birth_ohne_jeden_treffer": 0,
+   "date_of_birth_gold_only": 3,
+   "date_of_birth_gold_only_je_modell": {
+    "gemini": 2,
+    "openai": 1
+   }
+  },
+  "widersprueche_je_art": {
+   "at_gold": {
+    "gesamt": 227,
+    "gemini": 10,
+    "openai": 217
+   },
+   "trap": {
+    "gesamt": 193,
+    "gemini": 21,
+    "openai": 172
+   },
+   "other": {
+    "gesamt": 3,
+    "gemini": 0,
+    "openai": 3
+   },
+   "gold_value": 0,
+   "gold_part": 0,
+   "je_modell_gesamt": {
+    "gemini": 31,
+    "openai": 392
+   },
+   "gegen_04_20_abschnitt_3_2": "B und C vorher 197 + 23 + 2 + 4 = 226, jetzt at_gold 227; Regel A vorher 197, jetzt trap plus other 196"
+  },
+  "kandidaten_je_art": {
+   "trap": 985,
+   "other": 82,
+   "gold_value": 1,
+   "gold_part": 0,
+   "at_gold": 0,
+   "gegen_04_20_abschnitt_3_2": "Regel A vorher 1063, B und C vorher 35 + 37 + 1 = 73; bestaetigt jetzt 68 mehr, Kandidaten 68 weniger"
+  },
+  "g5": {
+   "positivkontrolle": {
+    "praefix": 1,
+    "marker": 1,
+    "ergebnis": "ok"
+   },
+   "quellen": {
+    "gold_ci": {
+     "werte": 406,
+     "praefix": 0,
+     "marker": 0
+    },
+    "gold_development": {
+     "werte": 10425,
+     "praefix": 0,
+     "marker": 0
+    },
+    "gold_holdout": {
+     "werte": 4467,
+     "praefix": 0,
+     "marker": 0
+    },
+    "answers_gemini": {
+     "werte": 6698,
+     "praefix": 0,
+     "marker": 0
+    },
+    "answers_openai": {
+     "werte": 6968,
+     "praefix": 0,
+     "marker": 0
+    }
+   },
+   "treffer": 0,
+   "hinweis": "Werte sind Wert und Lesart jeder Goldzeile sowie Text und linker Kontext jeder Nennung aller 240 Antworten; die Marker kommen aus ci/zoo/classes.json, jeder beginnt mit dem Praefix"
+  },
+  "kosten_lauf2_aus_usage": {
+   "gemini": {
+    "docx": {
+     "aufrufe": 30,
+     "eingabe": 27398,
+     "ausgabe": 50959,
+     "denken": 17802,
+     "usd": 0.666304
+    },
+    "odt": {
+     "aufrufe": 30,
+     "eingabe": 53818,
+     "ausgabe": 50804,
+     "denken": 17854,
+     "usd": 0.717284
+    },
+    "pdf_scan": {
+     "aufrufe": 30,
+     "eingabe": 28120,
+     "ausgabe": 48642,
+     "denken": 12600,
+     "usd": 0.639944
+    },
+    "pdf_text": {
+     "aufrufe": 30,
+     "eingabe": 25531,
+     "ausgabe": 59314,
+     "denken": 28522,
+     "usd": 0.76283
+    }
+   },
+   "openai": {
+    "docx": {
+     "aufrufe": 30,
+     "eingabe": 30670,
+     "ausgabe": 67718,
+     "denken": 48700,
+     "usd": 0.73852
+    },
+    "odt": {
+     "aufrufe": 30,
+     "eingabe": 58895,
+     "ausgabe": 66933,
+     "denken": 48811,
+     "usd": 0.78712
+    },
+    "pdf_scan": {
+     "aufrufe": 30,
+     "eingabe": 31242,
+     "ausgabe": 83512,
+     "denken": 61244,
+     "usd": 0.897604
+    },
+    "pdf_text": {
+     "aufrufe": 30,
+     "eingabe": 29353,
+     "ausgabe": 77557,
+     "denken": 56901,
+     "usd": 0.834276
+    }
+   },
+   "gesamt": {
+    "aufrufe": 240,
+    "ohne_usage": 0,
+    "eingabe": 285027,
+    "ausgabe": 505439,
+    "denken": 292434,
+    "usd": 6.043882,
+    "usd_mit_aufschlag": 6.346076
+   },
+   "hinweis": "ausgabe enthaelt die Denk-Token (usage_of); usd ohne Aufschlag aus cost_of, mit Aufschlag COST_MARGIN 1,05: gleich den 6,35 $ aus 04-ANNOTATION.md Abschnitt 1"
+  },
+  "fremdmodell_ausgaben_dieses_plans_usd": 0,
+  "restbudget_usd": 11.46,
+  "register": {
+   "vorher": 12,
+   "nachher": 14,
+   "nur_gewachsen": true,
+   "zeile_13_archiv": "f0e9f00b80f3215853c78124c88bc05402c552ac219968d83cede3a51a546ab8",
+   "zeile_14_archiv": "db22d94ab3cdc783993f9adc8926ac2cd8cfcad31c76ee88eb693af62cae57d0",
+   "commit_der_zeilen": "4ebca7b",
+   "abschrift_gleich": true
+  },
+  "pruefung_der_auffaelligkeit": "Gleiche Kategorieraten und gleiche 423 Widersprueche wie gegen das alte Gold sind kein Fehler: beide Zahlen rechnet merge.py ohne das Gold (agreement_of bekommt nur by_model; die Widerspruchsweiche steht vor dem Goldabgleich), und merge() und agreement_of sind seit 3cf310c unveraendert. Das Gold der Form 2 wirkt nachweislich: 2232 verortete Stellen gingen in merge(), 68 Stellen wanderten von Kandidat zu bestaetigt, 227 Widersprueche liegen jetzt auf einer Gold-Stelle, und gold_only stieg nur bei PERSON (+19) und SOCIAL_NUMBER (+7), den beiden Kategorien, in denen die Form 2 Folgestellen und Umbruchformen traegt."
  }
 }
