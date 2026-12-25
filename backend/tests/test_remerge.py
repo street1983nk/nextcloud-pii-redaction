@@ -421,6 +421,9 @@ def test_the_remerge_weighs_opens_twice_binds_replays_and_merges_without_a_call(
     assert all(line["reason"].startswith(REASON) for line in lines)
     assert lines[0]["reason"] != lines[1]["reason"]
     assert all(line["commit"] == COMMIT and line["run_url"] == RUN_URL for line in lines)
+    # Nach dem Oeffnen liegt kein Weg des Schluessels mehr in der Umgebung dieses Prozesses.
+    assert vault.KEY_VAR not in os.environ
+    assert vault.KEY_FILE_VAR not in os.environ
     assert register_lines(prepared.out / remerge().OPENING_LINES) == lines
     # Dokumentbindung 2 von 2, Wiedergabe ohne Fehlschlag.
     assert "REMERGE-BIND documents=2 bound=2 result=ok" in said.out
@@ -697,6 +700,8 @@ def test_a_run_whose_answers_were_changed_after_its_sums_ends_before_the_merge(
     assert code == 2
     assert "REMERGE-RUN" in said.out
     assert "sums=differs" in said.out
+    # Das Ende kommt von der eigenen Pruefung, vor der Bindung, nicht erst von replay.
+    assert "REMERGE-BIND" not in said.out
     assert "ANNOTATE-MERGE" not in said.out
     assert len(register_lines(prepared.register)) == 2
     assert not any(prepared.workdir.rglob("*"))
