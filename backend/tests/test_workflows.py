@@ -2150,8 +2150,8 @@ def gate_order_findings(source: str) -> list[str]:
     return found
 
 
-def _gate_step_block(source: str, name: str) -> str:
-    """The text of one step of gate.yml, from its name line to the next step or comment."""
+def step_block(source: str, name: str) -> str:
+    """The text of one step of a workflow, from its name line to the next step or comment."""
     found = re.search(rf"(?ms)^ {{6}}- name: {re.escape(name)}\n.*?(?=^ {{6}}- name: |^ {{6}}#|\Z)", source)
     assert found is not None, name
     return found.group(0)
@@ -2159,8 +2159,8 @@ def _gate_step_block(source: str, name: str) -> str:
 
 def gate_order_mutation(source: str, case: str) -> str:
     """The real gate.yml with one defect of the given case built in."""
-    weigh = _gate_step_block(source, GATE_WEIGH_STEP)
-    measure = _gate_step_block(source, GATE_MEASURE_STEP)
+    weigh = step_block(source, GATE_WEIGH_STEP)
+    measure = step_block(source, GATE_MEASURE_STEP)
     if case == "swapped":
         mutated = source.replace(weigh, "\x00").replace(measure, weigh).replace("\x00", measure)
     elif case == "no_sha256sum":
@@ -2205,3 +2205,134 @@ def test_self_the_gate_order_rule_fires_without_a_weighing_step() -> None:
 def test_self_every_case_of_the_gate_order_rule_is_tested() -> None:
     source = GATE.read_text(encoding="utf-8")
     assert all(gate_order_findings(gate_order_mutation(source, case)) for case in GATE_ORDER_CASES)
+
+
+# -- the step logs of sandbox.yml and python.yml (plan 04-30, hint 5 of 04-SECURITY.md) -------------
+#
+# The steps that build and check the leak zoo tee what they print into a folder under
+# RUNNER_TEMP, and a last step with if: always() hands that folder to the step-log mode of
+# ci/canary.sh. GitHub starts run: without pipefail, so a tee would hide a failed command:
+# every such step begins with set -euo pipefail. The file holds the output WITHOUT the
+# masking of GitHub, so no upload step may name its folder.
+
+STEP_LOG_DIR = "${RUNNER_TEMP}/step-logs"
+STEP_LOG_TEE = f'tee -a "{STEP_LOG_DIR}/'
+STEP_LOG_MKDIR = f'mkdir -p "{STEP_LOG_DIR}"'
+STEP_LOG_SCAN = "Scan the step logs for the canary"
+STEP_LOG_MODE = "ci/canary.sh --step-logs"
+STEP_LOG_STEPS: dict[str, tuple[str, ...]] = {
+    "sandbox.yml": (
+        "Make the index fixtures",
+        "Build the leak zoo, stage A",
+        "Build the leak zoo, the MRC substitute",
+        "Run the container tests",
+    ),
+    "python.yml": ("Tests", "Baseline report of the eval harness"),
+}
+
+
+def run_script(step: str) -> str:
+    """The script of a step as bash gets it: the block below run: |, unindented, or the one line."""
+    block = re.search(r"(?m)^ {8}run: \|\n((?: {10}.*\n|\n)*)", step + "\n")
+    if block is not None:
+        return "".join(line[10:] for line in block.group(1).splitlines(keepends=True))
+    single = re.search(r"(?m)^ {8}run: (.+)$", step)
+    return f"{single.group(1)}\n" if single is not None else ""
+
+
+def step_log_findings(source: str, workflow: str) -> list[str]:
+    """Everything that would let a step of the zoo print the canary unseen, or let its log out."""
+    found: list[str] = []
+    scan = step_named(source, STEP_LOG_SCAN)
+    for name in STEP_LOG_STEPS[workflow]:
+        step = step_named(source, name)
+        if step is None:
+            found.append(f"{workflow}: the step {name!r} is missing")
+            continue
+        script = run_script(step[1])
+        if not script.startswith("set -euo pipefail\n"):
+            found.append(f"{workflow}: the step {name!r} does not begin with set -euo pipefail")
+        if STEP_LOG_TEE not in script or STEP_LOG_MKDIR not in script:
+            found.append(f"{workflow}: the step {name!r} does not tee its output into the step logs")
+        elif script.index(STEP_LOG_MKDIR) > script.index(STEP_LOG_TEE):
+            found.append(f"{workflow}: the step {name!r} tees before the folder exists")
+        if scan is not None and scan[0] < step[0]:
+            found.append(f"{workflow}: the step logs are scanned before {name!r}")
+    if scan is None:
+        found.append(f"{workflow}: no step scans the step logs for the canary")
+    else:
+        if "if: always()" not in scan[1]:
+            found.append(f"{workflow}: the scan of the step logs does not run on a red job")
+        if f'{STEP_LOG_MODE} "{STEP_LOG_DIR}"' not in run_script(scan[1]):
+            found.append(f"{workflow}: the scan does not hand the step logs to ci/canary.sh")
+    if source.count("--step-logs") != 1:
+        found.append(f"{workflow}: the step-log mode is named {source.count('--step-logs')} times")
+    uploads = [step for step in re.split(r"(?m)^ {6}- name: ", source)[1:] if "upload-artifact" in step]
+    if any("step-logs" in step for step in uploads):
+        found.append(f"{workflow}: an upload step names the folder of the step logs")
+    return found
+
+
+def workflow_text(workflow: str) -> str:
+    return (WORKFLOWS / workflow).read_text(encoding="utf-8")
+
+
+def test_the_steps_of_the_zoo_tee_their_output_and_the_last_step_scans_it() -> None:
+    assert step_log_findings(workflow_text("sandbox.yml"), "sandbox.yml") == []
+    assert step_log_findings(workflow_text("python.yml"), "python.yml") == []
+
+
+def test_python_yml_tees_exactly_the_two_steps() -> None:
+    assert workflow_text("python.yml").count(f'tee -a "{STEP_LOG_DIR}') == 2
+
+
+@pytest.mark.parametrize("workflow", sorted(STEP_LOG_STEPS))
+def test_self_the_step_log_rule_fires_on_a_step_without_pipefail_or_tee(workflow: str) -> None:
+    source = workflow_text(workflow)
+    for name in STEP_LOG_STEPS[workflow]:
+        block = step_block(source, name)
+        loose = source.replace(block, block.replace("set -euo pipefail\n", "set -eu\n", 1))
+        assert loose != source, name
+        assert f"{workflow}: the step {name!r} does not begin with set -euo pipefail" in step_log_findings(
+            loose, workflow
+        )
+        untold = source.replace(block, block.replace(STEP_LOG_TEE, 'tee -a "${RUNNER_TEMP}/elsewhere/'))
+        assert untold != source, name
+        assert f"{workflow}: the step {name!r} does not tee its output into the step logs" in step_log_findings(
+            untold, workflow
+        )
+
+
+@pytest.mark.parametrize("workflow", sorted(STEP_LOG_STEPS))
+def test_self_the_step_log_rule_fires_on_the_scan_step(workflow: str) -> None:
+    source = workflow_text(workflow)
+    scan = step_block(source, STEP_LOG_SCAN)
+
+    gone = source.replace(scan, "")
+    assert f"{workflow}: no step scans the step logs for the canary" in step_log_findings(gone, workflow)
+    fair_weather = source.replace(scan, scan.replace("        if: always()\n", ""))
+    assert fair_weather != source
+    assert f"{workflow}: the scan of the step logs does not run on a red job" in step_log_findings(
+        fair_weather, workflow
+    )
+    first = step_block(gone, STEP_LOG_STEPS[workflow][0])
+    early = gone.replace(first, scan + first)
+    assert f"{workflow}: the step logs are scanned before {STEP_LOG_STEPS[workflow][0]!r}" in step_log_findings(
+        early, workflow
+    )
+    twice = source.replace(scan, scan + scan)
+    assert f"{workflow}: the step-log mode is named 2 times" in step_log_findings(twice, workflow)
+
+
+@pytest.mark.parametrize("workflow", sorted(STEP_LOG_STEPS))
+def test_self_the_step_log_rule_fires_on_an_upload_of_the_folder(workflow: str) -> None:
+    source = workflow_text(workflow)
+    steps = re.split(r"(?m)^(?= {6}- name: )", source)
+    index = next(number for number, step in enumerate(steps) if "upload-artifact" in step)
+    steps[index] = re.sub(
+        r"(?m)^ {10}path: .*$", lambda line: f"{line.group(0)}\n            {STEP_LOG_DIR}/", steps[index], count=1
+    )
+    leaked = "".join(steps)
+    assert leaked != source
+
+    assert f"{workflow}: an upload step names the folder of the step logs" in step_log_findings(leaked, workflow)
