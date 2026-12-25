@@ -237,11 +237,32 @@ def test_the_form_two_lines_carry_reader_coordinates_and_the_context_fields() ->
         assert line["coords"] == ("reader" if line["placed"] else "source")
         assert line["doc_id"] == SCAN_DOC
         assert (line["doctype"], line["format"], line["language"], line["level"]) == ("urteil", "pdf_scan", "de", "E1")
-        wanted = {"start", "end", "text", "read", "occurrence", "source_start", "source_end", "category", "origin"}
+        wanted = {
+            "start",
+            "end",
+            "text",
+            "read",
+            "read_deviations",
+            "occurrence",
+            "source_start",
+            "source_end",
+            "category",
+            "origin",
+        }
         assert wanted <= set(line)
     for line in zones:
         assert line["form"] == 2
-        assert {"start", "end", "read", "occurrence", "source_start", "source_end", "target", "trap"} <= set(line)
+        assert {
+            "start",
+            "end",
+            "read",
+            "read_deviations",
+            "occurrence",
+            "source_start",
+            "source_end",
+            "target",
+            "trap",
+        } <= set(line)
     # Die alte Form bleibt die alte: _gold_lines traegt kein Feld der Form 2.
     assert all("form" not in json.loads(line) for line in module._gold_lines(made))
 
@@ -326,6 +347,10 @@ GERMAN_DOCS: Final = (
 #: Ein langer und ein kurzer Ort, beide erfunden.
 LONG_CITY: Final = "Platzhalterbrück"
 SHORT_CITY: Final = "Ulm"
+#: Der lange Ort, wie eine Texterkennung ihn mit einem falschen Zeichen liest (eine Abweichung).
+MISREAD_CITY: Final = "Platzha1terbrück"
+#: Dieselbe Zahl Abweichungen an anderer Stelle des Werts: ein zweiter toleranter Kandidat.
+OTHER_MISREAD: Final = "Platzhaltcrbrück"
 
 
 def gold(text: str, category: str) -> Any:
@@ -584,13 +609,106 @@ def test_u_every_insertion_of_the_scan_tracer_is_placed() -> None:
 
 
 def test_an_unplaced_value_names_its_cause() -> None:
+    """zeichen: nur tolerant lesbar, aber nicht an der erwarteten Stelle; fehlt: gar nicht."""
     made = small_draft(("Wohnort {city}.", {"city": gold(LONG_CITY, "CITY")}))
+    elsewhere = made.text.replace(LONG_CITY, "Qqqq") + f"\nAnderswo liegt {OTHER_MISREAD} vor."
 
-    glyph = builder().reader_marks(made, made.text.replace(LONG_CITY, "Platzha1terbrück"))
+    glyph = builder().reader_marks(made, elsewhere)
     gone = builder().reader_marks(made, made.text.replace(LONG_CITY, "Qqqq"))
 
     assert [(mark.placed, mark.cause) for mark in glyph.gold] == [(False, "zeichen")]
     assert [(mark.placed, mark.cause) for mark in gone.gold] == [(False, "fehlt")]
+
+
+# -- D-04-06 Weg a: die Leseform eines Werts, den die Texterkennung anders liest (Plan 04-25) -----
+#
+# Owner 25.12.2026: text bleibt der eingesetzte Originalwert, read ist die exakte Lesart an der
+# vom Rahmen erwarteten Stelle, beim Bau tolerant gefunden und mit der Zahl der Abweichungen
+# vermerkt. Der spaetere Abgleich bleibt exakt (max_deviations=0).
+
+
+def reading_view(mark: Any) -> tuple[bool, str, str, str, int]:
+    """Eine Zeile ohne Wert: verortet, coords, Fingerabdruck von Wert und Lesart, Abweichungen."""
+    return (mark.placed, mark.coords, fingerprint(mark.text), fingerprint(mark.read), mark.read_deviations)
+
+
+def test_d0406_a_misread_insertion_carries_its_exact_reading_and_its_deviations() -> None:
+    made = small_draft(("Wohnort {city}.", {"city": gold(LONG_CITY, "CITY")}))
+    text = made.text.replace(LONG_CITY, MISREAD_CITY)
+
+    located = builder().reader_marks(made, text)
+
+    [mark] = located.gold
+    assert reading_view(mark) == (True, "reader", fingerprint(LONG_CITY), fingerprint(MISREAD_CITY), 1)
+    assert (mark.rule, mark.occurrence, mark.wrapped) == ("insert", 0, False)
+    assert mark.read == text[mark.start : mark.end]
+    # Der gespeicherte Befund ist exakt: der spaetere Abgleich ohne Toleranz findet ihn genau dort.
+    spots = [(found.start, found.end) for found in matcher().find_spans(text, mark.read, max_deviations=0)]
+    assert (mark.start, mark.end) in spots
+
+
+def test_d0406_of_two_tolerant_candidates_only_the_expected_place_is_taken() -> None:
+    made = small_draft(("Wohnort {city}.", {"city": gold(LONG_CITY, "CITY")}))
+    text = made.text.replace(LONG_CITY, MISREAD_CITY) + f"\nAnderswo liegt {OTHER_MISREAD} vor."
+
+    located = builder().reader_marks(made, text)
+
+    [mark] = located.gold
+    assert (mark.start, mark.end) == (text.index(MISREAD_CITY), text.index(MISREAD_CITY) + len(MISREAD_CITY))
+    assert fingerprint(mark.read) == fingerprint(MISREAD_CITY)
+    # Gegenkontrolle: steht an der erwarteten Stelle nichts mehr, wird der andere Kandidat
+    # trotzdem nicht genommen; sein Rahmen ist ein anderer.
+    alone = builder().reader_marks(
+        made, made.text.replace(LONG_CITY, "Qqqq") + f"\nAnderswo liegt {OTHER_MISREAD} vor."
+    )
+    assert [(mark.placed, mark.read, mark.read_deviations) for mark in alone.gold] == [(False, "", 0)]
+
+
+def test_d0406_without_a_frame_only_the_place_the_neighbours_expect_counts() -> None:
+    made = small_draft(("{city}", {"city": gold(LONG_CITY, "CITY")}))
+    near = made.text.replace(LONG_CITY, MISREAD_CITY)
+
+    placed = builder().reader_marks(made, near)
+    far = builder().reader_marks(made, "Vorspann " * 12 + near)
+
+    assert [reading_view(mark)[0] for mark in placed.gold] == [True]
+    assert [(mark.placed, mark.cause) for mark in far.gold] == [(False, "zeichen")]
+
+
+def test_d0406_a_misread_trap_is_placed_with_its_reading() -> None:
+    """Die 42 Fallen am Entwicklungsteil ohne exakte Stelle (04-24) laufen denselben Weg."""
+    made = trap_draft()
+    authority = made.zones[0].text
+    misread = authority.replace("Rathausplatz", "Rathausp1atz")
+    text = made.text.replace(authority, misread)
+
+    located = builder().reader_marks(made, text)
+
+    [zone] = located.zones
+    assert (zone.placed, fingerprint(zone.read), zone.read_deviations) == (True, fingerprint(misread), 1)
+    assert zone.read == text[zone.start : zone.end]
+    # Ausschluss A gilt weiter: der Ort in der verorteten Falle ist keine Folgestelle.
+    assert copies_of(located) == []
+
+
+def test_d0406_an_exact_place_carries_no_deviation_at_any_ci_document() -> None:
+    lines = 0
+    for doc_id in sorted(ci_rows()):
+        for mark in ci_located(doc_id).marks:
+            assert mark.read_deviations == 0, (doc_id, mark.start, mark.category)
+            lines += 1
+    assert lines >= 11 * 20
+
+
+def test_d0406_the_form_two_line_names_its_deviations() -> None:
+    made = small_draft(("Wohnort {city}.", {"city": gold(LONG_CITY, "CITY")}))
+    located = builder().reader_marks(made, made.text.replace(LONG_CITY, MISREAD_CITY))
+
+    [line] = [json.loads(line) for line in builder()._gold_lines_v2(made, located)]
+
+    assert (line["read_deviations"], line["coords"], line["placed"]) == (1, "reader", True)
+    assert fingerprint(line["read"]) == fingerprint(MISREAD_CITY)
+    assert fingerprint(line["text"]) == fingerprint(LONG_CITY)
 
 
 # -- der Bau schreibt Form 2 -------------------------------------------------------------------------

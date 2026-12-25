@@ -119,7 +119,7 @@ def spans() -> tuple[Any, ...]:
 @functools.cache
 def control() -> Any:
     """The positive control over the whole CI corpus; the duty before every number below."""
-    return baseline().control_of(spans(), baseline().texts_of(manifest()))
+    return baseline().control_of(manifest(), baseline().texts_of(manifest()))
 
 
 @functools.cache
@@ -270,6 +270,134 @@ def test_the_same_run_with_a_findable_value_ends_with_exit_zero(tmp_path: Path) 
     assert code == 0
     assert (tmp_path / "out.json").is_file()
     assert (tmp_path / "out.txt").is_file()
+
+
+# -- D-04-06 way a: the original value and its reading (plan 04-25) -------------------------------
+#
+# The owner decided on 25.12.2026 that a value the text recognition reads otherwise carries both:
+# text is the inserted original, read the exact reading at its place. A loader that drops the
+# reading makes the measurement blind to the text layer of a scan (T-04-67).
+
+#: An invented value and a reading with one wrong glyph, as a text recognition hands it out.
+ORIGINAL = "Platzhalterbrück"
+READING = "Platzha1terbrück"
+TINY_DOC = "ci-de-docx-bescheid"
+
+
+def form_two_line(start: int, *, read: str = READING, coords: str = "reader") -> dict[str, Any]:
+    """A gold line of form 2 as the builder writes it; reader coordinates unless told otherwise."""
+    placed = coords == "reader"
+    return {
+        "type": "gold",
+        "doc_id": TINY_DOC,
+        "form": 2,
+        "coords": coords,
+        "placed": placed,
+        "start": start,
+        "end": start + (len(read) if placed else len(ORIGINAL)),
+        "text": ORIGINAL,
+        "read": read if placed else "",
+        "read_deviations": 1 if placed else 0,
+        "occurrence": 0,
+        "source_start": 0,
+        "source_end": len(ORIGINAL),
+        "category": "CITY",
+        "origin": "de",
+        "rule": "insert",
+    }
+
+
+def tiny_row(gold: list[dict[str, Any]]) -> dict[str, Any]:
+    entry = baseline().gold_entry
+    return {
+        "name": f"{TINY_DOC}.docx",
+        "doc_id": TINY_DOC,
+        "language": "de",
+        "format": "docx",
+        "doctype": "bescheid",
+        "gold": [entry(line) for line in gold],
+        "traps": [],
+    }
+
+
+def print_of(value: str) -> str:
+    return str(matching().fingerprint(value))
+
+
+def test_the_loader_takes_the_reading_where_a_line_stands_in_reader_coordinates() -> None:
+    entry = baseline().gold_entry
+
+    held = entry(form_two_line(8))
+    old = entry({"type": "gold", "start": 8, "end": 24, "text": ORIGINAL, "category": "CITY", "origin": "de"})
+    unplaced = entry(form_two_line(0, coords="source"))
+
+    assert (print_of(held["text"]), print_of(held["read"])) == (print_of(ORIGINAL), print_of(READING))
+    assert "read" not in old
+    assert "read" not in unplaced
+
+
+def test_the_gate_run_takes_the_reading_out_of_the_archive_as_well(tmp_path: Path) -> None:
+    gate = load("ci_eval_gate_run_reading", REPO_ROOT / "ci" / "eval" / "gate_run.py")
+    row = {"name": f"{TINY_DOC}.docx", "doc_id": TINY_DOC, "part": "holdout", "language": "de"}
+    row |= {"format": "docx", "doctype": "bescheid", "gold_spans": 1}
+    (tmp_path / "manifest.json").write_text(json.dumps({"files": [row]}), encoding="utf-8", newline="\n")
+    (tmp_path / "gold.jsonl").write_text(json.dumps(form_two_line(8)) + "\n", encoding="utf-8", newline="\n")
+
+    [held] = gate.corpus_of(tmp_path)["files"][0]["gold"]
+
+    assert print_of(held["read"]) == print_of(READING)
+
+
+def test_a_reading_of_another_length_is_the_span_at_its_place() -> None:
+    """A reading over a line break is longer than its value; the span is what stands there."""
+    broken = "Platzhalter-\nbrück"
+
+    [span] = baseline().spans_of({"files": [tiny_row([form_two_line(8, read=broken)])]})
+
+    assert (span.start, span.end) == (8, 8 + len(broken))
+
+
+def test_the_positive_control_wants_the_reading_exactly_where_a_form_two_line_stands() -> None:
+    texts = {TINY_DOC: f"Wohnort {READING}."}
+    control = baseline().control_of
+
+    assert control({"files": [tiny_row([form_two_line(8)])]}, texts).ok
+    shifted = control({"files": [tiny_row([form_two_line(7)])]}, texts)
+    assert not shifted.ok
+    assert shifted.missing == (print_of(ORIGINAL),)
+    # Counter control: the same shifted place without a reading passes, because the tolerant
+    # search finds the value somewhere; only the reading makes the place checkable at all.
+    old = {"type": "gold", "start": 7, "end": 23, "text": ORIGINAL, "category": "CITY", "origin": "de"}
+    assert control({"files": [tiny_row([old])]}, texts).ok
+
+
+def reading_document(folder: Path) -> None:
+    """A docx that carries the value ONLY in its reading, the text layer of a scan in small."""
+    with zipfile.ZipFile(folder / f"{TINY_DOC}.docx", "w") as archive:
+        archive.writestr("word/document.xml", f"<w:document><w:t>Wohnort {READING}.</w:t></w:document>")
+
+
+def test_e2_sees_a_value_that_only_its_reading_carries(tmp_path: Path) -> None:
+    reading_document(tmp_path)
+
+    verdict = baseline().verdict_of(tiny_row([form_two_line(8)]), tmp_path)
+
+    assert verdict["word"] == "leaks"
+    assert verdict["values"] == 2
+    # Counter control: with the original value alone the same file does not judge leaks; this is
+    # the blind spot the reading closes.
+    blind = {key: value for key, value in form_two_line(8).items() if key != "read"}
+    assert baseline().verdict_of(tiny_row([blind]), tmp_path)["word"] != "leaks"
+
+
+def test_e2_asks_for_a_reading_that_equals_its_value_only_once(tmp_path: Path) -> None:
+    reading_document(tmp_path)
+
+    verdict = baseline().verdict_of(
+        tiny_row([form_two_line(8, read=READING), form_two_line(30, read=READING)]), tmp_path
+    )
+
+    assert verdict["values"] == 2
 
 
 # -- the two known states ----------------------------------------------------------------------
