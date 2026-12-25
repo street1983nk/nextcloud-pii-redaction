@@ -90,7 +90,7 @@ import sys
 import tempfile
 import time
 import zipfile
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cache
 from io import BytesIO, StringIO
@@ -177,6 +177,11 @@ LONG_VALUE: Final = 8
 #: Wie viele Zeichen des Lesertexts je Seite hoechstens nach dem Rahmen abgesucht werden.
 #: Gemessen am CI-Korpus: office_text setzt zwischen zwei Laeufe bis zu rund 60 Leerzeichen.
 FRAME_REACH: Final = 400
+#: So weit darf eine tolerant gefundene Stelle einer Einsetzung OHNE Rahmen (leerer Vorlagentext
+#: links und rechts) von der Stelle liegen, die ihre Nachbarn erwarten (D-04-06, Plan 04-25).
+#: Gemessen am 25.12.2026 am Entwicklungsteil: die Stellen ohne Rahmen lagen hoechstens 4 Zeichen
+#: daneben; der Rahmen selbst ist 24 Zeichen lang, weiter reicht dieses Mass also nie.
+TOLERANT_REACH: Final = FRAME_CHARS
 
 # -- die Vorlagen: der ganze Wortschatz dieses Erzeugers ----------------------------------------
 
@@ -1538,6 +1543,8 @@ class ReaderMark:
     wrapped: bool = False
     #: Warum ein Eintrag unverortet blieb: zeichen, vergeben oder fehlt; sonst leer.
     cause: str = ""
+    #: D-04-06 Weg a: so viele Abweichungen hat die Lesart read vom Wert text (0, wenn exakt).
+    read_deviations: int = 0
 
     @property
     def coords(self) -> str:
@@ -1724,8 +1731,8 @@ def _cause(text: str, value: str, taken: Sequence[tuple[int, int]]) -> str:
     return "fehlt"
 
 
-def _inserted_mark(mark: Mark, spot: tuple[int, int] | None, text: str) -> ReaderMark:
-    """Die Einsetzung selbst: im Lesertext, wenn place_document sie verortet hat."""
+def _inserted_mark(mark: Mark, spot: tuple[int, int] | None, text: str, deviations: int = 0) -> ReaderMark:
+    """Die Einsetzung selbst: im Lesertext, wenn place_document oder die Leseform sie verortet hat."""
     start, end = spot if spot is not None else (mark.start, mark.end)
     read = text[start:end] if spot is not None else ""
     return ReaderMark(
@@ -1743,8 +1750,100 @@ def _inserted_mark(mark: Mark, spot: tuple[int, int] | None, text: str) -> Reade
         trap=mark.trap,
         placed=spot is not None,
         rule="insert",
-        wrapped=spot is not None and _is_wrapped(text, mark.text, spot),
+        wrapped=spot is not None and not deviations and _is_wrapped(text, mark.text, spot),
+        read_deviations=deviations,
     )
+
+
+# -- D-04-06 Weg a: die Leseform eines Werts, den die Texterkennung anders liest (Plan 04-25) ----
+#
+# Owner 25.12.2026, woertlich "A": text bleibt der eingesetzte Originalwert, read ist die exakte
+# Lesart an der vom Rahmen erwarteten Stelle, beim Bau tolerant gefunden und mit der Zahl der
+# Abweichungen vermerkt. Die Toleranz gilt nur hier beim Bau; der gespeicherte Befund ist exakt,
+# und der spaetere Abgleich bleibt bei max_deviations=0.
+
+
+def _side_deviations(key: str, near: Callable[[int], str]) -> int:
+    """Die wenigsten Abweichungen zwischen einer Rahmenseite und dem Lesertext an derselben Seite.
+
+    Verglichen wird mit Ausschnitten von der Laenge der Seite plus und minus der Toleranz, weil
+    eine Texterkennung ein Zeichen auch einfuegen oder auslassen kann.
+    """
+    module = match()
+    budget = module.allowed_deviations(key)
+    return min(
+        int(module._joker_distance(key, near(length), budget))
+        for length in range(max(1, len(key) - budget), len(key) + budget + 1)
+    )
+
+
+def _frame_agrees(text: str, spot: tuple[int, int], frame: tuple[str, str]) -> bool | None:
+    """Ob der Lesertext um spot den Rahmen traegt, je Seite mit der Toleranz von match.py.
+
+    None, wenn der Rahmen leer ist: dann sagt er nichts, und nur die Naehe zur Erwartung der
+    Nachbarn entscheidet (TOLERANT_REACH).
+    """
+    left, right = frame
+    if not left and not right:
+        return None
+    allowed = match().allowed_deviations
+    if left and _side_deviations(left, lambda length: _key_before(text, spot[0], length)) > allowed(left):
+        return False
+    return not right or _side_deviations(right, lambda length: _key_after(text, spot[1], length)) <= allowed(right)
+
+
+def _tolerant_spots(
+    text: str,
+    entries: Sequence[Mapping[str, Any]],
+    placed: Mapping[int, tuple[int, int]],
+    frames: Sequence[tuple[str, str]],
+) -> dict[int, tuple[int, int, int]]:
+    """Je Einsetzung ohne exakte Stelle hoechstens eine tolerante: Index -> (start, end, Abweichungen).
+
+    Dasselbe Nachbarprinzip wie place_document (ci/annotate/merge.py): der Eintrag, der im
+    Erzeugertext am naechsten an einem verorteten steht, ist zuerst dran, und erwartet wird die
+    Stelle des Nachbarn plus derselbe Abstand. Eine tolerante Stelle gilt nur, wenn
+
+    1. sie frei ist, fuer sich steht und mindestens eine Abweichung hat (sonst waere sie exakt);
+    2. sie der Erwartung naeher liegt als jeder andere Kandidat (ein Gleichstand bleibt offen);
+    3. der Rahmen der Einsetzung um sie herum steht, je Seite mit der Toleranz von match.py, oder
+       der Rahmen leer ist und sie hoechstens TOLERANT_REACH Zeichen neben der Erwartung liegt;
+    4. find_spans mit max_deviations=0 ihre Lesart genau dort wiederfindet.
+
+    Alles andere bleibt unverortet und gezaehlt: lieber eine offene Zaehlung als eine geratene Stelle.
+    """
+    module = match()
+    merge = merging()
+    held = dict(placed)
+    found: dict[int, tuple[int, int, int]] = {}
+    waiting = [index for index in range(len(entries)) if index not in held]
+    while waiting:
+        _, index, expected = min(merge._expected(entries, held, index) for index in waiting)
+        waiting.remove(index)
+        candidates = sorted(
+            (
+                (int(spot.start), int(spot.end), int(spot.deviations))
+                for spot in module.find_spans(text, str(entries[index]["text"]))
+                if int(spot.deviations) > 0
+                and merge._standalone(text, int(spot.start), int(spot.end))
+                and not any(_touches((int(spot.start), int(spot.end)), other) for other in held.values())
+            ),
+            key=lambda candidate: abs(candidate[0] - expected),
+        )
+        if not candidates:
+            continue
+        start, end, deviations = candidates[0]
+        if len(candidates) > 1 and abs(candidates[1][0] - expected) <= abs(start - expected):
+            continue
+        agrees = _frame_agrees(text, (start, end), frames[index])
+        if agrees is False or (agrees is None and abs(start - expected) > TOLERANT_REACH):
+            continue
+        exact = module.find_spans(text, text[start:end], max_deviations=0)
+        if not any((int(spot.start), int(spot.end)) == (start, end) for spot in exact):
+            continue
+        held[index] = (start, end)
+        found[index] = (start, end, deviations)
+    return found
 
 
 def _is_long(value: str) -> bool:
@@ -1778,7 +1877,10 @@ def reader_marks(made: Draft, text: str) -> ReaderGold:
     1. Jede Einsetzung (Gold und Falle) bekommt hoechstens eine Stelle, in Erzeugerreihenfolge
        mit dem Nachbarprinzip aus ci/annotate/merge.py (place_document); Kandidaten sind die
        allein stehenden exakten Stellen ihres Werts, auch ueber einen Zeilenumbruch (Regel U).
-       Was keine Stelle findet, bleibt mit Erzeugerkoordinaten, placed False, und nennt den Grund.
+       Was exakt keine Stelle findet, bekommt seine Leseform nach D-04-06 (Weg a, _tolerant_spots):
+       die exakte Lesart an der Stelle, die Nachbarn und Rahmen erwarten, mit der Zahl der
+       Abweichungen. Was auch so keine Stelle findet, bleibt mit Erzeugerkoordinaten, placed
+       False, und nennt den Grund.
     2. Jede weitere allein stehende Stelle eines Gold-Werts, die keine vergebene Stelle und
        keine Falle beruehrt (Ausschluss A, Owner-Grundsatz A):
        - F1: traegt sie denselben Rahmen wie eine Einsetzung des Werts, ist sie deren Folgestelle;
@@ -1794,11 +1896,17 @@ def reader_marks(made: Draft, text: str) -> ReaderGold:
     marks = list(made.marks)
     entries = [{"start": mark.start, "end": mark.end, "text": mark.text} for mark in marks]
     spots = merging().place_document(text, entries, _exact_find)
-    located = [_inserted_mark(mark, spots.get(index), text) for index, mark in enumerate(marks)]
+    frames = _frames(made)
+    read = _tolerant_spots(text, entries, spots, [frames[mark.start] for mark in marks])
+    located = [
+        _inserted_mark(mark, (read[index][0], read[index][1]), text, read[index][2])
+        if index in read
+        else _inserted_mark(mark, spots.get(index), text)
+        for index, mark in enumerate(marks)
+    ]
     taken = [(mark.start, mark.end) for mark in located if mark.placed and mark.kind == "gold"]
     zones = [(mark.start, mark.end) for mark in located if mark.placed and mark.kind == "trap"]
     zones += _unplaced_zones(text, marks, located, taken)
-    frames = _frames(made)
     values: dict[str, list[int]] = {}
     for index, mark in enumerate(marks):
         if mark.kind == "gold":
@@ -1892,6 +2000,7 @@ def _gold_lines_v2(made: Draft, located: ReaderGold) -> list[str]:
                     "end": mark.end,
                     "text": mark.text,
                     "read": mark.read,
+                    "read_deviations": mark.read_deviations,
                     "occurrence": mark.occurrence,
                     "source_start": mark.source_start,
                     "source_end": mark.source_end,
@@ -1918,6 +2027,7 @@ def _gold_lines_v2(made: Draft, located: ReaderGold) -> list[str]:
                     "start": mark.start,
                     "end": mark.end,
                     "read": mark.read,
+                    "read_deviations": mark.read_deviations,
                     "occurrence": mark.occurrence,
                     "source_start": mark.source_start,
                     "source_end": mark.source_end,

@@ -90,6 +90,12 @@ CORPUS_FOLDER: Final = CORPUS_DIR.joinpath("ci_corpus")
 LOCAL_FILE: Final = CORPUS_DIR.joinpath("local_manifest.json")
 LOCAL_DOCUMENTS: Final = "documents"
 LOCAL_GOLD: Final = "gold.jsonl"
+#: The fields of a gold line and of a trap line the run measures with (plans 04-22 and 04-25).
+GOLD_FIELDS: Final = ("start", "end", "text", "category", "origin")
+TRAP_FIELDS: Final = ("start", "end", "target", "trap")
+#: A gold line of form 2 in these coordinates stands in the text of the reader and carries its
+#: reading there (plan 04-24, D-04-06); any other line keeps the old way.
+READER: Final = "reader"
 
 #: The part of the stratification this corpus belongs to; it stands beside the test set.
 PART: Final = "ci"
@@ -193,15 +199,43 @@ def corpus(path: Path | None = None) -> dict[str, Any]:
     return json.loads(target.read_text(encoding="utf-8"))
 
 
+def gold_entry(mark: Mapping[str, Any]) -> dict[str, Any]:
+    """One gold line as the run takes it: its five fields, and its reading where it has one.
+
+    D-04-06 (owner, 25.12.2026, way a): a value the text recognition reads otherwise carries
+    the inserted original in text and the exact reading at its place in read. A loader that
+    drops the reading makes the positive control and E2 blind to exactly that text (T-04-67).
+    A line of form 1, and a line of form 2 that found no place, carries no reading.
+    """
+    entry = {key: mark[key] for key in GOLD_FIELDS}
+    if mark.get("coords") == READER and mark.get("read"):
+        entry["read"] = mark["read"]
+    return entry
+
+
+def trap_entry(mark: Mapping[str, Any]) -> dict[str, Any]:
+    """One trap line as the run takes it: where it stands and what it is a trap for."""
+    return {key: mark[key] for key in TRAP_FIELDS}
+
+
+def _at_place(mark: Mapping[str, Any]) -> str:
+    """What stands at start:end of a gold line: its reading where it has one, else its value."""
+    return str(mark.get("read") or mark["text"])
+
+
 def spans_of(manifest: Mapping[str, Any]) -> tuple[Any, ...]:
-    """Every gold span of the manifest as metrics.Span; the shape is checked there."""
+    """Every gold span of the manifest as metrics.Span; the shape is checked there.
+
+    The span is what stands at its place: for a line with a reading that is the reading, which
+    may be longer or shorter than the value (a line break, a glyph read twice).
+    """
     span = metrics().Span
     return tuple(
         span(
             doc_id=row["doc_id"],
             start=mark["start"],
             end=mark["end"],
-            text=mark["text"],
+            text=_at_place(mark),
             category=mark["category"],
             origin=mark["origin"],
             doctype=row["doctype"],
@@ -232,14 +266,24 @@ def texts_of(manifest: Mapping[str, Any], folder: Path | None = None) -> dict[st
     return {row["doc_id"]: read(where.joinpath(row["name"]), row["format"]) for row in manifest["files"]}
 
 
-def missing_of(spans: Sequence[Any], texts: Mapping[str, str]) -> tuple[tuple[str, str], ...]:
-    """Every gold span that cannot be found in its own document, as document and fingerprint."""
+def missing_of(manifest: Mapping[str, Any], texts: Mapping[str, str]) -> tuple[tuple[str, str], ...]:
+    """Every gold line that cannot be found in its own document, as document and fingerprint.
+
+    Every value has to be findable in its document with the tolerance of match.py, and a line
+    with a reading (D-04-06) has to carry that reading letter for letter at start:end besides:
+    a reading that stands nowhere or somewhere else is a broken gold line, not a measurement.
+    """
     module = matching()
-    missed = {
-        (span.doc_id, module.fingerprint(span.text))
-        for span in spans
-        if not module.find_spans(texts.get(span.doc_id, ""), span.text)
-    }
+    missed: set[tuple[str, str]] = set()
+    for row in manifest["files"]:
+        text = texts.get(row["doc_id"], "")
+        for mark in row["gold"]:
+            value = str(mark["text"])
+            found = bool(module.find_spans(text, value))
+            if mark.get("read"):
+                found = found and text[int(mark["start"]) : int(mark["end"])] == mark["read"]
+            if not found:
+                missed.add((str(row["doc_id"]), module.fingerprint(value)))
     return tuple(sorted(missed))
 
 
@@ -253,9 +297,9 @@ def control_from(spans: Sequence[Any], missed: Sequence[tuple[str, str]]) -> Any
     )
 
 
-def control_of(spans: Sequence[Any], texts: Mapping[str, str]) -> Any:
+def control_of(manifest: Mapping[str, Any], texts: Mapping[str, str]) -> Any:
     """The duty before every number: every gold span has to stand in its unredacted document."""
-    return control_from(spans, missing_of(spans, texts))
+    return control_from(spans_of(manifest), missing_of(manifest, texts))
 
 
 # -- the three states ---------------------------------------------------------------------------
@@ -402,7 +446,9 @@ def verdict_of(row: Mapping[str, Any], folder: Path | None = None) -> dict[str, 
     """
     where = CORPUS_FOLDER if folder is None else folder
     blob = where.joinpath(row["name"]).read_bytes()
-    values = [mark["text"] for mark in row["gold"]]
+    # D-04-06: the original value AND its reading, each once. With the value alone a scan whose
+    # text layer carries only the reading would judge clean (T-04-67).
+    values = list(dict.fromkeys(form for mark in row["gold"] for form in (mark["text"], mark.get("read")) if form))
     verdict = scanning().scan(blob, values, original=blob)
     return {
         "level": LEVEL_E2,
@@ -632,7 +678,7 @@ def run_over(
     spans = spans_of(manifest)
     zones = zones_of(manifest)
     started = time.monotonic()
-    missed = missing_of(spans, texts_of(manifest, folder))
+    missed = missing_of(manifest, texts_of(manifest, folder))
     control = control_from(spans, missed)
     control_ms = int((time.monotonic() - started) * 1000)
     say(
@@ -712,9 +758,9 @@ def local_corpus(folder: Path) -> dict[str, Any]:
             if row is None:
                 continue
             if mark["type"] == "gold":
-                row["gold"].append({key: mark[key] for key in ("start", "end", "text", "category", "origin")})
+                row["gold"].append(gold_entry(mark))
             elif mark["type"] == "zone":
-                row["traps"].append({key: mark[key] for key in ("start", "end", "target", "trap")})
+                row["traps"].append(trap_entry(mark))
     files = [rows[doc_id] for doc_id in sorted(rows)]
     return {
         "documents": len(files),

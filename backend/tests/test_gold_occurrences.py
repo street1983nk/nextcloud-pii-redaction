@@ -580,7 +580,11 @@ def test_u_a_space_at_the_same_place_is_no_line_break() -> None:
     located = builder().reader_marks(made, text)
 
     mark = next(mark for mark in located.gold if mark.source_start == iban_of(made).start)
-    assert not mark.placed
+    # Regel U nimmt die Stelle nicht: ein schlichtes Leerzeichen ist kein Umbruch. Seit D-04-06
+    # (Plan 04-25) ist sie aber eine Leseform an der erwarteten Stelle, mit einer Abweichung.
+    assert not mark.wrapped
+    assert (mark.placed, mark.read_deviations) == (True, 1)
+    assert mark.read == text[mark.start : mark.end]
 
 
 def test_u_a_name_broken_after_a_trailing_space_with_indentation_is_placed() -> None:
@@ -673,6 +677,27 @@ def test_d0406_without_a_frame_only_the_place_the_neighbours_expect_counts() -> 
 
     assert [reading_view(mark)[0] for mark in placed.gold] == [True]
     assert [(mark.placed, mark.cause) for mark in far.gold] == [(False, "zeichen")]
+
+
+def test_d0406_a_reading_the_exact_search_does_not_find_there_is_never_stored(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Regel 4 von _tolerant_spots: der gespeicherte Befund muss exakt wiederfindbar sein."""
+    module = builder()
+    made = small_draft(("Wohnort {city}.", {"city": gold(LONG_CITY, "CITY")}))
+    text = made.text.replace(LONG_CITY, MISREAD_CITY)
+    real = module.match().find_spans
+
+    def blind(haystack: str, value: str, *, max_deviations: int | None = None) -> Any:
+        if max_deviations == 0 and value == MISREAD_CITY:
+            return ()
+        return real(haystack, value, max_deviations=max_deviations)
+
+    monkeypatch.setattr(module.match(), "find_spans", blind)
+
+    located = module.reader_marks(made, text)
+
+    assert [(mark.placed, mark.read) for mark in located.gold] == [(False, "")]
 
 
 def test_d0406_a_misread_trap_is_placed_with_its_reading() -> None:

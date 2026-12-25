@@ -133,9 +133,9 @@ def corpus_of(folder: Path) -> dict[str, Any]:
             if row is None:
                 raise GateError("eine Goldzeile des Archivs gehoert zu keinem seiner Dokumente")
             if mark["type"] == "gold":
-                row["gold"].append({key: mark[key] for key in ("start", "end", "text", "category", "origin")})
+                row["gold"].append(baseline().gold_entry(mark))
             elif mark["type"] == "zone":
-                row["traps"].append({key: mark[key] for key in ("start", "end", "target", "trap")})
+                row["traps"].append(baseline().trap_entry(mark))
     files = [rows[doc_id] for doc_id in sorted(rows)]
     return {
         "documents": len(files),
