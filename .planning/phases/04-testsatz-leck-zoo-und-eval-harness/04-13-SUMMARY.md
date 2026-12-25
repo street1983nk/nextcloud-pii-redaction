@@ -73,7 +73,7 @@ completed: 2026-12-22
 # Dritter Nachtrag 22.12.2026: die Stufe-A-Haelfte des Audit-Tors laeuft im Container. Der Plan
 # bleibt partial: der Containerlauf steht weiter aus, und vier Faelle der MRC-Klasse sind dort
 # rot, bis ein Schritt in sandbox.yml ihre Datei baut.
-status: partial
+status: complete
 ---
 
 # Phase 4 Plan 13: Positivkontrollen und Messseite E2 Summary
@@ -958,3 +958,5 @@ Geändert sind zwei Dateien unter `backend/tests/`: `test_zoo_class_proof.py` un
 ### Bestätigungslauf nach dem Nachtrag
 
 Die Tore oben liefen am Stand `a5acc92`. Danach kamen nur noch Dateien unter `.planning/` dazu (der Abschnitt der Tore, die Zusammenfassung von Quick 261223-ocl, eine Zeile in `STATE.md`). Acht Testmodule lesen `.planning/`; sie sind für diesen Stand nachgefahren, ohne diesen letzten Abschnitt: `test_canary_hygiene.py`, `test_public_texts.py`, `test_zoo_manifest.py`, `test_eval_baseline.py`, `test_holdout_seal.py`, `test_ci_fetch_corpus.py`, `test_ci_soffice_cap.py`, `test_index_office_paths.py`: **251 passed, Exit 0**.
+
+**Status nachgezogen (04-35, 25.12.2026):** Die Runde ist geliefert: Task 1 und Task 2 sind mit den Nachträgen vom 22. und 23.12.2026 erledigt (Z05 und P2 im Acrobat-Bruchstück eingefroren), und der Containerlauf, auf den dieser Plan wartete, ist Sandbox and network proof 51358712064 (S1 in 04-GATE.md); deshalb steht im Frontmatter seit 04-35 `status: complete` statt `partial`.

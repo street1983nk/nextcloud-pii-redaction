@@ -64,7 +64,7 @@ requirements-completed: []
 # Metrics
 duration: ~20min
 completed: 2026-12-22
-status: blocked
+status: complete
 ---
 
 # Phase 4 Plan 15: Acrobat-Runde Summary
@@ -439,3 +439,5 @@ Z05 und P2 warten seit dem 17.12. auf ein Signierwerkzeug. Eine digitale Untersc
 haengt laut PDF-Format zwingend eine Revision an, eine mit Acrobat signierte Datei waere
 also beide Klassen auf einmal. Das Probe-Abo laeuft bis zum 29.12.2026. Entscheid beim
 Owner.
+
+**Status nachgezogen (04-35, 25.12.2026):** Die Acrobat-Runde ist geliefert: die Handrunde lief am 22.12.2026, Z19 und Z20 liegen eingefroren im Acrobat-Bruchstück (`ci/zoo/manifest.acrobat.json`, 04-GATE.md Abschnitt 1), Z05 und P2 kamen mit den Nachträgen von 04-13 am 22. und 23.12.2026 dazu; deshalb steht im Frontmatter seit 04-35 `status: complete` statt `blocked`.
