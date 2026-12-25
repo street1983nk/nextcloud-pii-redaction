@@ -40,7 +40,10 @@ Golddatei des Holdouts liegt schon daneben, und gegen sie wird die alte Form geh
 Geschrieben werden dann die neue Golddatei, in testset_manifest.json die Zaehlungen der
 Holdout-Zeilen und in local_manifest.json dieselben Zaehlungen mit dem gemessenen sha256 von
 holdout_gold_file; gold_file und die Zeilen des Entwicklungsteils bleiben unberuehrt. Ein
-falscher Aufruf wird vor der Registerzeile abgewiesen und ist keine Oeffnung.
+falscher Aufruf wird vor der Registerzeile abgewiesen und ist keine Oeffnung. Fehlt der
+Klartext-Ordner (nach dem Loeschen, Plan 04-33), ist das ebenfalls ein Abbruch vor der
+Registerzeile, und die Meldung nennt den Weg: seal_holdout.py --restore --into DIR, dann
+--testset DIR (Plan 04-32).
 
 **Der Klartext-Ordner des Holdouts (T-04-14, Plan 04-31).** Seinen Namen und die Namen seiner
 beiden Golddateien kennt nur der Tresor (ci/eval/holdout.py); dieses Werkzeug kommt nur ueber
@@ -550,6 +553,13 @@ def main(
             make = draft_of or ci_draft
         else:
             testset = held.testset if held.testset is not None else _default_testset()
+            if held.part == "holdout" and not vault().plain_folder(testset).is_dir():
+                # Nur die Existenz und vor der Registerzeile: ohne Ordner wird nichts geoeffnet (Plan 04-32).
+                raise Refused(
+                    "der Klartext-Ordner des Holdouts liegt in diesem Testsatz nicht vor; erst aus den Siegeln "
+                    "herstellen mit seal_holdout.py --restore --into DIR --reason 'Plan NN-NN: ...' --commit SHA, "
+                    "dann --testset DIR und DIR danach loeschen"
+                )
             _write_check(held, testset)
             if held.part == "holdout":
                 # Vor dem ersten Lesen einer Holdout-Datei, auch vor dem Hashen: genau eine Zeile.

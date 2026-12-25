@@ -1,6 +1,6 @@
 """Das Manifest der grossen Korpora, die nur lokal liegen (Plan 04-16).
 
-usage: python -I ci/corpus/local_manifest.py [testsetdir]
+usage: python -I ci/corpus/local_manifest.py [testsetdir] [--holdout-from DIR]
 
 Der volle Testsatz (Plaene 04-09 und 04-12) liegt ausserhalb des Baums und bleibt
 dort: 380 Dokumente mit 39,5 MB sprengen jedes Budget, und ihr Goldstandard
@@ -38,6 +38,15 @@ ihn nur den drei benannten Lesern und weist jeden Ordner ab, den seine Sperrvari
 Pfade in local_manifest.json behalten ihre Schreibweise: der Pfad der Datei unter diesem Ordner,
 relativ zum Testsatzverzeichnis und in POSIX-Form.
 
+**Nach dem Loeschen des Klartext-Ordners (Plan 04-32).** Fehlt der Klartext-Ordner im
+Testsatz, bricht der Lauf ab, bevor eine einzige Datei gehasht ist, und nennt den Weg:
+erst seal_holdout.py --restore --into DIR (zwei Registerzeilen), dann dieses Werkzeug mit
+--holdout-from DIR, danach DIR loeschen. Mit --holdout-from kommen die Zeilen des
+Entwicklungsteils aus documents/ des Testsatzes, die Holdout-Zeilen und holdout_gold_file
+aus dem Klartext-Ordner unter DIR; DIR liegt ausserhalb des Baums, und die Pfade im
+Ergebnis heissen wie heute. Liegen Klartext-Ordner und --holdout-from zugleich vor, ist
+das ein Fehler und keine Wahl.
+
 Zeilen im Lauf-Log:
 
     LOCAL-MANIFEST-FILE path=<pfad> bytes=<n> result=<w>
@@ -47,6 +56,7 @@ Exit 2 fuer falsche Argumente, ein fehlendes Verzeichnis, eine fehlende Datei od
 eine Abweichung zwischen Datei und Manifest des Erzeugers. Sonst 0.
 """
 
+import argparse
 import functools
 import hashlib
 import importlib.util
@@ -60,6 +70,7 @@ from types import ModuleType
 from typing import Any, Final
 
 HERE: Final = Path(__file__).resolve().parent
+REPO_ROOT: Final = HERE.parent.parent
 VAULT: Final = HERE.parent / "eval" / "holdout.py"
 TESTSET_MANIFEST: Final = HERE / "testset_manifest.json"
 SAMPLING: Final = HERE / "sampling.json"
@@ -158,7 +169,7 @@ def located(outdir: Path, plain: Path, entry: dict[str, Any]) -> tuple[Path, str
                 f"{name} liegt in {DOCUMENTS} UND im Klartext-Ordner des Holdouts; "
                 "die Trennung verlangt genau einen Ort"
             )
-        return (separated, written(outdir, separated))
+        return (separated, written(plain.parent, separated))
     if not mixed.is_file():
         raise Refused(
             f"{name} steht im Manifest des Erzeugers, liegt aber weder in {DOCUMENTS} "
@@ -167,16 +178,18 @@ def located(outdir: Path, plain: Path, entry: dict[str, Any]) -> tuple[Path, str
     return (mixed, written(outdir, mixed))
 
 
-def rows(outdir: Path, plain: Path, held: dict[str, Any]) -> tuple[list[dict[str, Any]], list[str]]:
-    """Je Dokument eine Zeile, gemessen; dazu jede Datei, die vom Erzeugermanifest abweicht."""
+def rows(outdir: Path, plain: Path, held: dict[str, Any]) -> tuple[list[dict[str, Any]], list[str], list[Path]]:
+    """Je Dokument eine Zeile, gemessen; dazu jede abweichende Datei und wo jede Datei lag."""
     folder = outdir / DOCUMENTS
     if not folder.is_dir():
         raise Refused(f"{folder} liegt nicht; setze {OUTDIR_ENV} oder nenne das Verzeichnis als Argument")
     made: list[dict[str, Any]] = []
     different: list[str] = []
+    paths: list[Path] = []
     for entry in held["files"]:
         name = str(entry["name"])
         path, line_path = located(outdir, plain, entry)
+        paths.append(path)
         sha256, size = digest_of(path)
         same = sha256 == str(entry["sha256"]) and size == int(entry["bytes"])
         if not same:
@@ -188,7 +201,7 @@ def rows(outdir: Path, plain: Path, held: dict[str, Any]) -> tuple[list[dict[str
                 raise Refused(f"{name} traegt im Manifest des Erzeugers kein {field}")
             row[field] = entry[field]
         made.append(row)
-    return (made, different)
+    return (made, different, paths)
 
 
 def occupancy(made: list[dict[str, Any]]) -> dict[str, int]:
@@ -201,14 +214,42 @@ def occupancy(made: list[dict[str, Any]]) -> dict[str, int]:
     return dict(sorted(found.items()))
 
 
-def write(outdir: Path, target: Path = TARGET) -> tuple[list[dict[str, Any]], list[str]]:
-    """Das Manifest schreiben und die gemessenen Zeilen zurueckgeben."""
+def holdout_plain(outdir: Path, holdout_from: Path | None) -> Path:
+    """Der Klartext-Ordner, aus dem der Holdout gemessen wird: im Testsatz oder unter --holdout-from.
+
+    Nur Existenz, kein Lesen; jeder Abbruch hier kommt vor dem ersten Hashen.
+    """
     # Der Klartext-Ordner des Holdouts kommt nur ueber den Tresor, einmal und vor jedem Hashen.
-    plain = vault().plain_folder(outdir)
+    here = vault().plain_folder(outdir)
+    if holdout_from is None:
+        if not here.is_dir():
+            raise Refused(
+                "der Klartext-Ordner des Holdouts liegt in diesem Testsatz nicht vor; erst aus den Siegeln "
+                "herstellen mit seal_holdout.py --restore --into DIR --reason 'Plan NN-NN: ...' --commit SHA, "
+                "dann dieses Werkzeug mit --holdout-from DIR und DIR danach loeschen"
+            )
+        return here
+    restored = holdout_from.expanduser().resolve()
+    if restored == REPO_ROOT or REPO_ROOT in restored.parents:
+        raise Refused("--holdout-from muss ausserhalb des Baums liegen; Klartext des Holdouts kommt nie in den Baum")
+    if here.exists():
+        raise Refused(
+            "der Klartext-Ordner liegt im Testsatz UND --holdout-from ist gesetzt; das ist ein Fehler und keine Wahl"
+        )
+    plain = vault().plain_folder(restored)
+    if not plain.is_dir():
+        raise Refused("unter --holdout-from liegt kein Klartext-Ordner des Holdouts")
+    return plain
+
+
+def write(
+    outdir: Path, target: Path = TARGET, holdout_from: Path | None = None
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Das Manifest schreiben und die gemessenen Zeilen zurueckgeben."""
+    plain = holdout_plain(outdir, holdout_from)
     held = json.loads(TESTSET_MANIFEST.read_text(encoding="utf-8"))
     plan = json.loads(SAMPLING.read_text(encoding="utf-8"))
-    made, different = rows(outdir, plain, held)
-    paths = [outdir / str(row["path"]) for row in made]
+    made, different, paths = rows(outdir, plain, held)
     gold = outdir / GOLD
     gold_sha, gold_bytes = digest_of(gold) if gold.is_file() else ("", 0)
     plain_gold = plain / vault().PLAIN_GOLD
@@ -239,7 +280,7 @@ def write(outdir: Path, target: Path = TARGET) -> tuple[list[dict[str, Any]], li
         "gold_file": {"path": GOLD, "sha256": gold_sha, "bytes": gold_bytes},
         # Seit Plan 04-19 liegt das Gold des Holdouts getrennt; fehlt die Datei (ein frisch
         # gebauter, noch ungetrennter Satz), steht hier ein leerer Fingerabdruck.
-        "holdout_gold_file": {"path": written(outdir, plain_gold), "sha256": plain_sha, "bytes": plain_bytes},
+        "holdout_gold_file": {"path": written(plain.parent, plain_gold), "sha256": plain_sha, "bytes": plain_bytes},
         "blocked_cells": dict(sorted(dict(held.get("blocked_cells") or {}).items())),
         "occupancy": occupancy(made),
         "files": made,
@@ -263,17 +304,31 @@ def tools() -> dict[str, str]:
     return dict(held) if isinstance(held, dict) else {}
 
 
-def main(argv: list[str]) -> int:
+def arguments(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Das Manifest der nur lokal liegenden Korpora (Plan 04-16).")
+    parser.add_argument("testsetdir", nargs="?", default="", help="das Testsatzverzeichnis ausserhalb des Baums")
+    parser.add_argument(
+        "--holdout-from",
+        type=Path,
+        default=None,
+        help="ein aus den Siegeln hergestellter Ordner (seal_holdout.py --restore --into), ausserhalb des Baums",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str], *, target: Path | None = None) -> int:
+    """Der Lauf. target ist eine Naht fuer Tests; ohne sie schreibt der Lauf ci/corpus/local_manifest.json."""
     started = time.monotonic()
-    if len(argv) > 1:
-        sys.stderr.write(f"usage: python -I {Path(__file__).name} [testsetdir]\n")
+    try:
+        held = arguments(argv)
+    except SystemExit:
         return 2
-    named = argv[0] if argv else os.environ.get(OUTDIR_ENV, "")
+    named = held.testsetdir or os.environ.get(OUTDIR_ENV, "")
     if not named:
         sys.stderr.write(f"weder ein Argument noch {OUTDIR_ENV}: wo liegt der Testsatz?\n")
         return 2
     try:
-        made, different = write(Path(named).resolve())
+        made, different = write(Path(named).resolve(), target or TARGET, held.holdout_from)
     except Refused as refusal:
         sys.stderr.write(f"abgewiesen ({refusal})\n")
         return 2
