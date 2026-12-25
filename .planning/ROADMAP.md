@@ -236,7 +236,7 @@ Plans:
   3. Der Harness berichtet Leckrate (Zeichen), Anteil Dokumente mit Leck, Recall je Kategorie, Format und Dokumenttyp sowie Recall nach Namensherkunft; ein Holdout-Teil stammt von anderer Hand und wird nur zum Gate geöffnet.
   4. Ein kleines lizenzfreies CI-Korpus liegt im Repo, große Korpora nur lokal mit sha256-Manifest.
 
-**Plans**: 36/40 plans executed (04-24 bis 04-28 korrigieren das Konstruktionsgold nach 04-ANNOTATION.md, Befunde G-1 bis G-5; 04-21 schloss in Welle 16; 04-29 bis 04-36 entsperren den Abschluss nach 04-SECURITY.md vom 25.12.2026, Owner-Entscheid 25.12.2026, sechs Wellen; 04-37 bis 04-39 schließen die Lücke Z07 aus 04-VERIFICATION.md nach AR-04-08, drei Wellen; 04-40 klärt den Benachrichtigungs-Wettlauf aus Lauf 51801034504, außerhalb des Phasenziels)
+**Plans**: 36/41 plans executed (04-24 bis 04-28 korrigieren das Konstruktionsgold nach 04-ANNOTATION.md, Befunde G-1 bis G-5; 04-21 schloss in Welle 16; 04-29 bis 04-36 entsperren den Abschluss nach 04-SECURITY.md vom 25.12.2026, Owner-Entscheid 25.12.2026, sechs Wellen; 04-37 bis 04-39 schließen die Lücke Z07 aus 04-VERIFICATION.md nach AR-04-08, drei Wellen; 04-40 klärt den Benachrichtigungs-Wettlauf aus Lauf 51801034504, außerhalb des Phasenziels; 04-41 entfernt nach Owner-Entscheid B1 vom 25.12.2026 den Klarnamen des Owners aus den Autorfeldern der eingefrorenen Word-Dateien, Welle 4)
 
 Plans:
 - [x] 04-01-PLAN.md: Werkzeuge und Pakete beschaffen (qpdf, JRE, vier Messpakete, Checkpoint)
@@ -279,6 +279,7 @@ Plans:
 - [ ] 04-38-PLAN.md: Regel der benannten Verweigerung, Wächter in python.yml, Eintrag docx_cropped_image mit allen Eintragstests in einem Commit, strenger Lauf Exit 0, Buchführung AR-04-08 und FP-2 (Lückenschluss Welle 2)
 - [ ] 04-39-PLAN.md: secure-phase, Push-Freigabe für genau einen SHA, Z07-Beleg am Runner auf amd64 und arm64, Übergabe an die Re-Verifikation (Lückenschluss Welle 3, Checkpoint)
 - [ ] 04-40-PLAN.md: Ursache des Benachrichtigungs-Wettlaufs (notification.spec.ts:62), Reproduktion in PHPUnit, Abhilfe nach Owner-Entscheid, Endzustand je Auftrag im Playwright-Fall (Lückenschluss Welle 1, Checkpoint, Docker-Tor)
+- [ ] 04-41-PLAN.md: Klarname des Owners aus den Autorfeldern (Owner-Entscheid B1): zehn Word-Dateien mit dem Rezept unter neutraler Identität neu gebaut, Klassen vorher und nachher gleich, Personenfeld-Positivliste, Namenswächter mit gesalzenen Digests, Push-Freigabe für genau einen SHA, Beleg auf amd64 und arm64 (Lückenschluss Welle 4, Checkpoints, kein Docker, kein Acrobat)
 
 **Research flag**: Keiner in der Recherche; Herkunft und Lizenz der Zoo-Dateien und des Holdouts (FAU/ALeKS-Goldstandard am 07.11. abgelehnt). OWNER 07.11.: EIGENER GOLDSTANDARD aus öffentlichen Dokumenten (Urteile, Ratsvorlagen; Lizenz je Quelle prüfen, amtliche Werke § 5 UrhG). Holdout "von anderer Hand" = ZWEI fremde Modelle (Owner 07.11.: Gemini 3.1 Pro und GPT-6.1-sol über API, NICHT Claude, weil der Erkenner mit Claude gebaut wird), unabhängig, ohne Erkenner-Ergebnisse; Übereinstimmung gilt, Widersprüche entscheidet der Owner; nur zum Gate geöffnet. Modell, Version und Prompt werden festgeschrieben (reproduzierbar). Zusätzlich Stichprobe je Kategorie und Namensherkunft und Abgleich gegen die Kanarienwerte des Leck-Zoos. Nur öffentliche Dokumente an die APIs. Kosten ca. 8 bis 11 $ je Durchlauf (Stand 07.11.). Nutzungsbedingungen GEPRÜFT 07.11.: Gemini API Terms ("You may not use the Services to develop models that compete with the Services") und OpenAI Services Agreement ("use Output to develop artificial intelligence models that compete with OpenAI's products and services" verboten; Output gehört uns; keine Nutzung der API-Daten zum Training). Im EWR gelten bei Gemini die Paid-Regeln auch für die kostenlose Quote (keine Produktverbesserung mit unseren Daten). Folge: Auszeichnungen NUR zur Messung (Holdout/Gate). Für V2-01 (eigenes Modell) keine Modell-Auszeichnungen als Trainingsdaten, sondern eigene/menschliche Auszeichnung oder vorher rechtliche Klärung.
 
@@ -469,7 +470,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 →
 | 1. Zwei-App-Gerüst und Integrationsbeweis | 21/21 | Complete | 2026-11-15 |
 | 2. Sicherer Dateieingang und Kindprozess-Sandbox | 41/41 | In Progress|  |
 | 3. Positionsindex und Dokumentmodell | 17/18 | In Progress|  |
-| 4. Testsatz, Leck-Zoo und Eval-Harness | 36/36 | In Progress | - |
+| 4. Testsatz, Leck-Zoo und Eval-Harness | 36/41 | In Progress | - |
 | 5. Unabhängiger Leck-Prüfer | 0/TBD | Not started | - |
 | 6. Echte Schwärzung Text-PDF | 0/TBD | Not started | - |
 | 7. Echte Schwärzung DOCX/ODT und Ausgabe-PDF | 0/TBD | Not started | - |
