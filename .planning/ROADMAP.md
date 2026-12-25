@@ -234,7 +234,7 @@ Plans:
   3. Der Harness berichtet Leckrate (Zeichen), Anteil Dokumente mit Leck, Recall je Kategorie, Format und Dokumenttyp sowie Recall nach Namensherkunft; ein Holdout-Teil stammt von anderer Hand und wird nur zum Gate geöffnet.
   4. Ein kleines lizenzfreies CI-Korpus liegt im Repo, große Korpora nur lokal mit sha256-Manifest.
 
-**Plans**: 32/36 plans executed (04-24 bis 04-28 korrigieren das Konstruktionsgold nach 04-ANNOTATION.md, Befunde G-1 bis G-5; 04-21 schloss in Welle 16; 04-29 bis 04-36 entsperren den Abschluss nach 04-SECURITY.md vom 25.12.2026, Owner-Entscheid 25.12.2026, sechs Wellen)
+**Plans**: 33/36 plans executed (04-24 bis 04-28 korrigieren das Konstruktionsgold nach 04-ANNOTATION.md, Befunde G-1 bis G-5; 04-21 schloss in Welle 16; 04-29 bis 04-36 entsperren den Abschluss nach 04-SECURITY.md vom 25.12.2026, Owner-Entscheid 25.12.2026, sechs Wellen)
 
 Plans:
 - [x] 04-11-PLAN.md
@@ -270,7 +270,7 @@ Plans:
 - [x] 04-30-PLAN.md: Drei Hinweise aus 04-SECURITY.md: Gate-Protokoll ohne Fingerabdruck, gate.yml wiegt vor dem Öffnen, canary.sh über die Schrittausgaben (Welle 1)
 - [x] 04-31-PLAN.md: Pfad-Tor für den Klartext-Ordner des Holdouts mit Erlaubnisliste und Sperrvariable, Mutationsproben (T-04-14 Abhilfe 2; Welle 2, nach 04-29 und 04-30)
 - [x] 04-32-PLAN.md: Wiederherstellung aus den Siegeln f0e9f00b und ea207833, Probemodus, Werkzeuge ohne Klartext-Ordner (Welle 3, nach 04-31)
-- [ ] 04-33-PLAN.md: Owner fährt die Wiederherstellungsprobe, Löschung des Klartext-Ordners, Nachprüfung (T-04-14 Abhilfe 3; Welle 4, nach 04-32, Checkpoint)
+- [x] 04-33-PLAN.md: Owner fährt die Wiederherstellungsprobe, Löschung des Klartext-Ordners, Nachprüfung (T-04-14 Abhilfe 3; Welle 4, nach 04-32, Checkpoint)
 - [x] 04-34-PLAN.md: Mistral-Arm der lokalen Probe: Bedingungen in 04-TERMS.md, Entfernen nach Owner-Entscheid (Welle 3, nach 04-31, Checkpoint)
 - [ ] 04-35-PLAN.md: Buchführung FP-4: STATE, ROADMAP, Meilenstein v1.0, Frontmatter 04-13 und 04-15, WINDOWS.md (Welle 5)
 - [ ] 04-36-PLAN.md: Erneuter secure-phase-Durchgang mit threats_open 0, Push des Abschluss-SHA mit Owner-Freigabe (Welle 6, Checkpoint)
@@ -464,7 +464,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 →
 | 1. Zwei-App-Gerüst und Integrationsbeweis | 21/21 | Complete | 2026-11-15 |
 | 2. Sicherer Dateieingang und Kindprozess-Sandbox | 41/41 | In Progress|  |
 | 3. Positionsindex und Dokumentmodell | 17/18 | In Progress|  |
-| 4. Testsatz, Leck-Zoo und Eval-Harness | 32/36 | In Progress | - |
+| 4. Testsatz, Leck-Zoo und Eval-Harness | 33/36 | In Progress | - |
 | 5. Unabhängiger Leck-Prüfer | 0/TBD | Not started | - |
 | 6. Echte Schwärzung Text-PDF | 0/TBD | Not started | - |
 | 7. Echte Schwärzung DOCX/ODT und Ausgabe-PDF | 0/TBD | Not started | - |
