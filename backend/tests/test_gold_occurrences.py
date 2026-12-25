@@ -1092,6 +1092,124 @@ def test_regold_renews_a_development_part_only_beside_its_archived_old_gold(
     assert not (testset / "anderswo.jsonl").exists()
 
 
+def counted_holdout_manifests(tmp_path: Path, testset: Path, manifest: Path) -> tuple[Path, dict[str, Any]]:
+    """Beide Manifeste eines vorbereiteten Holdouts mit alten Zaehlungen und einer Zeile des Entwicklungsteils."""
+    module = builder()
+    held = json.loads(manifest.read_text(encoding="utf-8"))
+    for row in held["files"]:
+        made = ci_draft(str(row["doc_id"]))
+        row["gold_spans"] = len(made.gold)
+        row["gold_counts"] = module._counts(mark.category for mark in made.gold)
+        row["origin_counts"] = module._counts(mark.origin for mark in made.gold)
+    development = {**held["files"][0], "doc_id": "de-dev-x", "name": "de-dev-x.pdf", "part": "development"}
+    held["files"].append(development)
+    held["gold_spans"] = sum(row["gold_spans"] for row in held["files"])
+    manifest.write_text(json.dumps(held, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
+    gold = testset / "holdout-plain" / "holdout-gold.jsonl"
+    local = {
+        "gold_spans": held["gold_spans"],
+        "gold_file": {"path": "gold.jsonl", "sha256": "0" * 64, "bytes": 2},
+        "holdout_gold_file": {
+            "path": "holdout-plain/holdout-gold.jsonl",
+            "sha256": hashlib.sha256(gold.read_bytes()).hexdigest(),
+            "bytes": 1,
+        },
+        "files": [
+            {key: row[key] for key in ("doc_id", "part", "gold_spans", "gold_counts", "origin_counts")}
+            for row in held["files"]
+        ],
+    }
+    target = tmp_path / "local_manifest.json"
+    target.write_text(json.dumps(local, indent=1) + "\n", encoding="utf-8", newline="\n")
+    return target, held
+
+
+def test_regold_renews_the_gold_of_a_holdout_beside_its_archived_old_gold_and_only_its_counts(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Plan 04-26: der Holdout zieht nach dem Muster des Entwicklungsteils nach, mit genau einer Registerzeile."""
+    testset, manifest = prepared_testset(tmp_path, "holdout")
+    local, before = counted_holdout_manifests(tmp_path, testset, manifest)
+    gold = testset / "holdout-plain" / "holdout-gold.jsonl"
+    old = gold.read_bytes()
+    (testset / "holdout-plain" / "holdout-gold.v1.jsonl").write_bytes(old)
+    register = tmp_path / "openings.jsonl"
+    argv = ["--part", "holdout", "--testset", str(testset), "--out", str(gold), "--write-manifest"]
+
+    code = regold().main(
+        [*argv, "--reason", "Test Plan 04-26"],
+        manifest=manifest,
+        draft_of=by_ci_draft,
+        register=register,
+        archive_sha256="0" * 64,
+        local=local,
+    )
+
+    said = capsys.readouterr()
+    assert code == 0, said.err[-400:]
+    assert len(register.read_text(encoding="utf-8").splitlines()) == 1
+    assert (testset / "holdout-plain" / "holdout-gold.v1.jsonl").read_bytes() == old
+    raw = gold.read_bytes()
+    assert b"\r\n" not in raw
+    lines = [json.loads(line) for line in raw.decode("utf-8").splitlines()]
+    assert {line["form"] for line in lines} == {2}
+    after = json.loads(manifest.read_text(encoding="utf-8"))
+    spans = {
+        doc_id: sum(1 for line in lines if line["type"] == "gold" and line["doc_id"] == doc_id)
+        for doc_id in GERMAN_DOCS[:3]
+    }
+    for was, now in zip(before["files"], after["files"], strict=True):
+        if was["part"] == "development":
+            assert now == was
+            continue
+        assert {k: v for k, v in was.items() if k not in RENEWED} == {k: v for k, v in now.items() if k not in RENEWED}
+        assert now["gold_spans"] == spans[now["doc_id"]] == sum(now["gold_counts"].values())
+    assert after["gold_spans"] == sum(row["gold_spans"] for row in after["files"])
+    beside = json.loads(local.read_text(encoding="utf-8"))
+    assert beside["holdout_gold_file"]["sha256"] == hashlib.sha256(raw).hexdigest()
+    assert beside["holdout_gold_file"]["bytes"] == len(raw)
+    assert beside["holdout_gold_file"]["path"] == "holdout-plain/holdout-gold.jsonl"
+    # Der Entwicklungsteil wurde nicht gelesen, auch nicht zum Hashen: sein Eintrag bleibt.
+    assert beside["gold_file"] == {"path": "gold.jsonl", "sha256": "0" * 64, "bytes": 2}
+    assert [row["gold_spans"] for row in beside["files"]] == [row["gold_spans"] for row in after["files"]]
+    # Ein zweiter Lauf haelt die alte Form gegen holdout-gold.v1.jsonl, nicht gegen die neue Datei.
+    again = ["--part", "holdout", "--testset", str(testset), "--count-only", "--reason", "Test zweiter Lauf"]
+    assert regold().main(again, manifest=manifest, draft_of=by_ci_draft, register=register, archive_sha256="0" * 64) == 0
+    assert len(register.read_text(encoding="utf-8").splitlines()) == 2
+
+
+@pytest.mark.parametrize("case", ["ohne_v1", "out_daneben", "ohne_out"])
+def test_regold_renews_a_holdout_only_beside_its_archived_old_gold_and_before_any_opening(
+    case: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Abgewiesen wird vor der Registerzeile: ein falscher Aufruf ist keine Oeffnung."""
+    testset, manifest = prepared_testset(tmp_path, "holdout")
+    local, _ = counted_holdout_manifests(tmp_path, testset, manifest)
+    plain = testset / "holdout-plain"
+    held = manifest.read_bytes()
+    beside = local.read_bytes()
+    gold = (plain / "holdout-gold.jsonl").read_bytes()
+    if case != "ohne_v1":
+        (plain / "holdout-gold.v1.jsonl").write_bytes(gold)
+    out = plain / ("anderswo.jsonl" if case == "out_daneben" else "holdout-gold.jsonl")
+    argv = ["--part", "holdout", "--testset", str(testset), "--write-manifest", "--reason", "Test"]
+    if case != "ohne_out":
+        argv += ["--out", str(out)]
+    register = tmp_path / "openings.jsonl"
+
+    code = regold().main(
+        argv, manifest=manifest, draft_of=by_ci_draft, register=register, archive_sha256="0" * 64, local=local
+    )
+
+    assert code == 2
+    assert "--write-manifest" in capsys.readouterr().err
+    assert not register.exists()
+    assert manifest.read_bytes() == held
+    assert local.read_bytes() == beside
+    assert (plain / "holdout-gold.jsonl").read_bytes() == gold
+    assert not (plain / "anderswo.jsonl").exists()
+
+
 def test_regold_of_a_holdout_needs_a_reason_and_writes_one_register_line_first(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

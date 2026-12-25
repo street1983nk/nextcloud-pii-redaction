@@ -828,3 +828,397 @@ def test_an_archive_that_is_not_the_pinned_one_is_refused_against_the_real_pin(
     with pytest.raises(holdout.SealBroken):
         holdout.open_sealed(foreign, os.urandom(32), holdout.digest(foreign), PREPARED_REASON, openings_path=register)
     assert lines_of(register) == []
+
+
+# -- the reseal of plan 04-26 on a prepared vault --------------------------------------------------
+
+SEAL_TOOL = REPO_ROOT / "ci" / "eval" / "seal_holdout.py"
+BUILDER = REPO_ROOT / "ci" / "corpus" / "build_testset.py"
+#: The values of the prepared holdout; no real holdout text, no real key, no real digest.
+RESEAL_VALUES = ("Anna Beispiel", "Omer Yilmaz")
+RESEAL_COMMIT = "2" * 40
+#: The probe of the reseal and the two prior lines of the prepared register.
+PRIOR_LINES = 2
+
+
+def seal_tool() -> ModuleType:
+    """ci/eval/seal_holdout.py, loaded fresh for every test, so no cache of one test reaches the next."""
+    spec = importlib.util.spec_from_file_location("ci_eval_seal_holdout_test", SEAL_TOOL)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _form_two(doc_id: str, kind: str, start: int, value: str) -> str:
+    """One line of gold of form 2 in the shape of build_testset._gold_lines_v2, prepared values."""
+    line: dict[str, Any] = {
+        "type": kind,
+        "doc_id": doc_id,
+        "form": 2,
+        "coords": "reader",
+        "placed": True,
+        "start": start,
+        "end": start + len(value),
+        "read": value,
+        "read_deviations": 0,
+        "occurrence": 0,
+        "source_start": start,
+        "source_end": start + len(value),
+    }
+    if kind == "gold":
+        line.update({"text": value, "category": "PERSON", "origin": "de", "rule": "einsetzung"})
+    else:
+        line.update({"target": "PERSON", "trap": "aktenzeichen"})
+    return json.dumps(line, ensure_ascii=False)
+
+
+class PreparedVault:
+    """A test set, a manifest, a sampling plan, an old archive, its pin, a register and a key file.
+
+    Every path of the vault module and of the seal tool is bent into tmp_path, and the real
+    pin, the real register and the real split are weighed before and after the test.
+    """
+
+    def __init__(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, key: bytes) -> None:
+        self.tool = seal_tool()
+        self.vault = self.tool.vault()
+        self.key = key
+        self.testset = tmp_path / "testset"
+        plain = self.testset / self.tool.PLAIN
+        plain.mkdir(parents=True)
+        (self.testset / self.tool.DOCUMENTS).mkdir()
+        rows: list[dict[str, Any]] = []
+        gold: list[str] = []
+        for at in (1, 2):
+            doc_id = f"de-hol-pdf_text-bescheid-0{at}"
+            body = f"Bescheid fuer {RESEAL_VALUES[0]}, Az. 7/2026. Sachbearbeiter {RESEAL_VALUES[1]}."
+            data = f"prepared holdout document {at}, not real: {body}".encode()
+            name = f"{doc_id}.pdf"
+            (plain / name).write_bytes(data)
+            text = data.decode()
+            gold.append(_form_two(doc_id, "gold", text.index(RESEAL_VALUES[0]), RESEAL_VALUES[0]))
+            gold.append(_form_two(doc_id, "zone", text.index("7/2026"), "7/2026"))
+            rows.append(
+                {
+                    "name": name,
+                    "doc_id": doc_id,
+                    "part": "holdout",
+                    "language": "de",
+                    "format": "pdf_text",
+                    "doctype": "bescheid",
+                    "sha256": holdout_module().digest(data),
+                    "bytes": len(data),
+                    "gold_spans": 1,
+                    "gold_counts": {"PERSON": 1},
+                    "origin_counts": {"de": 1},
+                    "trap_counts": {"aktenzeichen": 1},
+                }
+            )
+        development = {**rows[0], "doc_id": "de-dev-pdf_text-bescheid-01", "name": "dev.pdf", "part": "development"}
+        rows.append(development)
+        self.gold = plain / self.tool.PLAIN_GOLD
+        self.gold.write_text("".join(f"{line}\n" for line in gold), encoding="utf-8", newline="\n")
+        self.gold_lines = gold
+        self.development_gold = self.testset / self.tool.GOLD
+        dev_line = _form_two(development["doc_id"], "gold", 0, "Erika Muster")
+        self.development_gold.write_text(f"{dev_line}\n", encoding="utf-8", newline="\n")
+        self.manifest = {"files": rows}
+        self.sampling = {
+            "seed": 7,
+            "languages": ["de"],
+            "formats": ["pdf_text"],
+            "holdout": {"total": 2, "cells": {"documents_per_cell": {"de": 2}}},
+        }
+        monkeypatch.setattr(self.tool, "manifest", lambda: self.manifest)
+        monkeypatch.setattr(self.tool, "sampling", lambda: self.sampling)
+        self.split = tmp_path / "holdout_split.json"
+        monkeypatch.setattr(self.tool, "SPLIT_FILE", self.split)
+        sealed_dir = tmp_path / "vault"
+        sealed_dir.mkdir()
+        self.archive = sealed_dir / "holdout.sealed"
+        self.old = self.vault.seal(b"prepared old archive of the test, not real", key)
+        self.archive.write_bytes(self.old)
+        self.old_pin = self.vault.digest(self.old)
+        self.pin = tmp_path / "holdout.sha256"
+        self.pin.write_text(f"{self.old_pin}\n", encoding="utf-8", newline="\n")
+        self.register = tmp_path / "openings.jsonl"
+        prior = [json.dumps({name: "" for name in RECORD_KEYS}) for _ in range(PRIOR_LINES)]
+        self.register.write_text("".join(f"{line}\n" for line in prior), encoding="utf-8", newline="\n")
+        monkeypatch.setattr(self.vault, "DIGEST_FILE", self.pin)
+        monkeypatch.setattr(self.vault, "OPENINGS_FILE", self.register)
+        monkeypatch.setattr(self.vault, "SEALED_DIR", sealed_dir)
+        monkeypatch.setattr(self.vault, "SEALED_ARCHIVE", self.archive)
+        keys = tmp_path / "keys"
+        keys.mkdir()
+        self.key_file = keys / "prepared.holdoutkey"
+        self.key_file.write_text(f"{key.hex()}\n", encoding="utf-8", newline="\n")
+        self.keys = keys
+        monkeypatch.delenv(self.vault.KEY_VAR, raising=False)
+        monkeypatch.setenv(self.vault.KEY_FILE_VAR, str(self.key_file))
+        self.tmp = tmp_path
+
+    def kept(self) -> Path:
+        return self.archive.with_name(f"holdout.{self.old_pin[:12]}.sealed")
+
+    def argv(self, *more: str) -> list[str]:
+        return ["--reseal", "--testset", str(self.testset), "--commit", RESEAL_COMMIT, *more]
+
+    def snapshot(self) -> dict[str, str]:
+        """Every file of the prepared vault with its digest: what a refusal must leave as it was."""
+        return {
+            path.relative_to(self.tmp).as_posix(): holdout_module().digest(path.read_bytes())
+            for path in sorted(self.tmp.rglob("*"))
+            if path.is_file()
+        }
+
+
+REAL_FILES = (REPO_ROOT / "ci" / "eval" / "holdout.sha256", OPENINGS, REPO_ROOT / "ci" / "eval" / "holdout_split.json")
+
+
+@pytest.fixture
+def prepared(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, key: bytes) -> Iterable[PreparedVault]:
+    real = {path: path.read_bytes() for path in REAL_FILES}
+    vault = PreparedVault(tmp_path, monkeypatch, key)
+
+    def no_key_is_made(*_: object, **__: object) -> bytes:
+        raise AssertionError("the reseal made or read a key past the vault")
+
+    # The way that makes a key when none lies is barred for every reseal of this module.
+    monkeypatch.setattr(vault.tool, "key_material", no_key_is_made)
+    yield vault
+    # No test of the reseal ever moved the real pin, the real register or the real split.
+    assert {path: path.read_bytes() for path in REAL_FILES} == real
+
+
+def opened_tar(vault: PreparedVault) -> dict[str, bytes]:
+    """The new archive opened with the prepared key into a scratch register of its own."""
+    import io
+    import tarfile
+
+    blob = vault.archive.read_bytes()
+    scratch = vault.tmp / "scratch-openings.jsonl"
+    plain = vault.vault.open_sealed(blob, vault.key, vault.vault.digest(blob), PREPARED_REASON, openings_path=scratch)
+    with tarfile.open(fileobj=io.BytesIO(plain)) as archive:
+        return {
+            member.name: handle.read()
+            for member in archive.getmembers()
+            if (handle := archive.extractfile(member)) is not None
+        }
+
+
+def test_reseal_seals_the_same_documents_with_the_same_key_and_pins_before_the_probe(
+    prepared: PreparedVault, capsys: pytest.CaptureFixture[str]
+) -> None:
+    before = prepared.register.read_text(encoding="utf-8")
+    documents = {path.name: path.read_bytes() for path in (prepared.testset / prepared.tool.PLAIN).glob("*.pdf")}
+    development = prepared.development_gold.read_bytes()
+    gold = prepared.gold.read_bytes()
+    keys = prepared.snapshot()
+
+    code = prepared.tool.main(prepared.argv())
+
+    said = capsys.readouterr()
+    assert code == 0, said.out + said.err
+    new = prepared.archive.read_bytes()
+    pinned = holdout_module().digest(new)
+    assert pinned != prepared.old_pin
+    assert prepared.pin.read_text(encoding="utf-8") == f"{pinned}\n"
+    # The old archive is kept beside the new one, named after the first twelve signs of its digest.
+    assert prepared.kept().read_bytes() == prepared.old
+    # Same documents, gold of form 2, the same key: the new archive opens with the prepared key.
+    entries = opened_tar(prepared)
+    assert {name.split("/", 1)[1]: data for name, data in entries.items() if name.startswith("documents/")} == documents
+    assert entries["gold.jsonl"].decode("utf-8").splitlines() == prepared.gold_lines
+    assert json.loads(entries["manifest.json"])["plan"] == "04-26"
+    # Exactly one line out of the probe, appended, and it names the new archive and its commit.
+    after = prepared.register.read_text(encoding="utf-8")
+    assert holdout_module().has_only_grown(before, after)
+    records = lines_of(prepared.register)
+    assert len(records) == PRIOR_LINES + 1
+    assert records[-1]["archive_sha256"] == pinned
+    assert records[-1]["commit"] == RESEAL_COMMIT
+    assert "04-26" in records[-1]["reason"]
+    # The split: plan, day, gold lines of form 2, the new archive and the previous one.
+    split = json.loads(prepared.split.read_text(encoding="utf-8"))
+    assert split["plan"] == "04-26"
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", split["sealed_on"])
+    assert split["gold_lines"] == len(prepared.gold_lines)
+    assert split["archive"]["sha256"] == pinned
+    assert split["archive"]["bytes"] == len(new)
+    assert split["previous_archive"] == {
+        "sha256": prepared.old_pin,
+        "bytes": len(prepared.old),
+        "kept_as": prepared.kept().name,
+    }
+    assert free_text_findings(split) == []
+    # The separation of step 6 does not run again: the test set lies exactly as it lay.
+    assert prepared.gold.read_bytes() == gold
+    assert prepared.development_gold.read_bytes() == development
+    assert sorted(path.name for path in (prepared.testset / prepared.tool.DOCUMENTS).iterdir()) == []
+    assert "HOLDOUT-SEPARATE" not in said.out
+    assert "HOLDOUT-COUNTER-CONTROL result=ok" in said.out
+    # No key was made: the key folder holds the one prepared file and its bytes as they were.
+    assert {name: value for name, value in prepared.snapshot().items() if name.startswith("keys/")} == {
+        name: value for name, value in keys.items() if name.startswith("keys/")
+    }
+    # Nothing of a value or of the key reaches the log, the register or the split.
+    joined = said.out + said.err + after + prepared.split.read_text(encoding="utf-8")
+    assert plaintext_hits(joined, [*RESEAL_VALUES, prepared.key.hex()]) == 0
+    assert plaintext_hits(joined + RESEAL_VALUES[0], list(RESEAL_VALUES)) == 1
+
+
+def test_reseal_with_a_key_file_is_refused_before_anything_is_written(
+    prepared: PreparedVault, capsys: pytest.CaptureFixture[str]
+) -> None:
+    before = prepared.snapshot()
+
+    code = prepared.tool.main(prepared.argv("--key-file", str(prepared.key_file)))
+
+    said = capsys.readouterr()
+    assert code == 2
+    assert "--key-file" in said.err
+    assert prepared.snapshot() == before
+    assert not prepared.split.exists()
+
+
+def test_reseal_without_a_way_of_the_key_ends_in_exit_2_and_writes_nothing(
+    prepared: PreparedVault, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv(prepared.vault.KEY_FILE_VAR, raising=False)
+    monkeypatch.delenv(prepared.vault.KEY_VAR, raising=False)
+    before = prepared.snapshot()
+
+    code = prepared.tool.main(prepared.argv())
+
+    said = capsys.readouterr()
+    assert code == 2
+    # A message in plain words, which names the reseal and that nothing was written.
+    assert "Neuversiegelung" in said.err
+    assert "nichts geschrieben" in said.err
+    assert prepared.snapshot() == before
+    assert not prepared.split.exists()
+    assert not prepared.kept().exists()
+
+
+def test_reseal_takes_the_key_only_from_the_vault_and_never_makes_one(
+    prepared: PreparedVault, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Counter check of the barred way: a reseal that made a key would end in the fixture's error."""
+    asked: list[object] = []
+    taken = prepared.vault.key_from_environment
+
+    def counted(env: object = None) -> bytes:
+        asked.append(env)
+        return taken(env)
+
+    monkeypatch.setattr(prepared.vault, "key_from_environment", counted)
+
+    code = prepared.tool.main(prepared.argv())
+
+    assert code == 0, capsys.readouterr().err
+    # Asked exactly once, and without an environment of its own: the process environment counts.
+    assert asked == [None]
+    assert sorted(path.name for path in prepared.keys.iterdir()) == [prepared.key_file.name]
+    # Positive control of the barred way: the fixture really refuses a key made past the vault.
+    with pytest.raises(AssertionError, match="past the vault"):
+        prepared.tool.key_material(prepared.keys / "made.holdoutkey")
+
+
+def _changed_document(vault: PreparedVault) -> None:
+    victim = sorted((vault.testset / vault.tool.PLAIN).glob("*.pdf"))[0]
+    victim.write_bytes(victim.read_bytes() + b" ")
+
+
+def _gold_of_form_one(vault: PreparedVault) -> None:
+    lines = list(vault.gold_lines)
+    held = json.loads(lines[0])
+    held.pop("form")
+    lines[0] = json.dumps(held, ensure_ascii=False)
+    vault.gold.write_text("".join(f"{line}\n" for line in lines), encoding="utf-8", newline="\n")
+
+
+def _foreign_archive(vault: PreparedVault) -> None:
+    vault.archive.write_bytes(vault.vault.seal(b"another archive than the pinned one", vault.key))
+
+
+def _missing_archive(vault: PreparedVault) -> None:
+    vault.archive.unlink()
+
+
+def _kept_place_taken(vault: PreparedVault) -> None:
+    vault.kept().write_bytes(b"another file under the name of the kept archive")
+
+
+def _no_commit(vault: PreparedVault) -> None:
+    del vault
+
+
+REFUSALS = {
+    "document_changed": (_changed_document, "anderen Bau"),
+    "gold_not_form_two": (_gold_of_form_one, "Form 2"),
+    "archive_not_pinned": (_foreign_archive, "Pin"),
+    "archive_missing": (_missing_archive, "Archiv"),
+    "kept_place_taken": (_kept_place_taken, "andere Datei"),
+    "no_commit": (_no_commit, "--commit"),
+}
+
+
+@pytest.mark.parametrize("case", sorted(REFUSALS))
+def test_reseal_refuses_and_leaves_pin_archive_register_and_split_as_they_were(
+    case: str, prepared: PreparedVault, capsys: pytest.CaptureFixture[str]
+) -> None:
+    change, word = REFUSALS[case]
+    change(prepared)
+    before = prepared.snapshot()
+    argv = prepared.argv()
+    if case == "no_commit":
+        argv = ["--reseal", "--testset", str(prepared.testset)]
+
+    code = prepared.tool.main(argv)
+
+    said = capsys.readouterr()
+    assert code == 2, said.out
+    assert word in said.out + said.err
+    assert prepared.snapshot() == before
+    assert not prepared.split.exists()
+    assert len(lines_of(prepared.register)) == PRIOR_LINES
+    assert plaintext_hits(said.out + said.err, list(RESEAL_VALUES)) == 0
+
+
+def test_reseal_accepts_a_kept_copy_that_is_byte_for_byte_the_old_archive(
+    prepared: PreparedVault, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Counter check of the refusal above: the same bytes under the kept name are no other file."""
+    prepared.kept().write_bytes(prepared.old)
+
+    code = prepared.tool.main(prepared.argv())
+
+    assert code == 0, capsys.readouterr().err
+    assert prepared.kept().read_bytes() == prepared.old
+    assert len(lines_of(prepared.register)) == PRIOR_LINES + 1
+
+
+def test_the_first_seal_still_needs_its_key_file(prepared: PreparedVault, capsys: pytest.CaptureFixture[str]) -> None:
+    """Without --reseal the way of plan 04-19 stands as it was: no key file, no seal."""
+    before = prepared.snapshot()
+
+    code = prepared.tool.main(["--testset", str(prepared.testset)])
+
+    assert code == 2
+    assert "--key-file" in capsys.readouterr().err
+    assert prepared.snapshot() == before
+
+
+def test_the_seal_tool_knows_the_same_form_of_gold_as_the_builder() -> None:
+    """seal_holdout.py imports no builder (gate of plan 04-07), so the number is held here."""
+    held = [
+        node.value.value
+        for node in ast.walk(ast.parse(BUILDER.read_text(encoding="utf-8")))
+        if isinstance(node, ast.AnnAssign)
+        and isinstance(node.target, ast.Name)
+        and node.target.id == "GOLD_FORM"
+        and isinstance(node.value, ast.Constant)
+    ]
+    assert held == [seal_tool().GOLD_FORM]

@@ -919,6 +919,10 @@ HOLDOUT_SPANS_BEFORE_GOLD_V2: Final = 2160
 #: Dasselbe fuer die 280 Zeilen des Entwicklungsteils OHNE die drei Zaehlungen: sha256, Groesse,
 #: Quelle und Rechtslage jeder Datei bleiben beim Nachzug unberuehrt (T-04-68).
 DEVELOPMENT_ROWS_BEFORE_GOLD_V2: Final = "0a9739d036693c73e45b8cf3337261b977c56173781099addeeea30f1699b999"
+#: Dasselbe fuer die 120 Holdout-Zeilen OHNE die drei Zaehlungen, gemessen am 25.12.2026 auf
+#: 271bb90 (vor Plan 04-26, gleiche Rechnung wie oben; sie trifft dort HOLDOUT_ROWS_BEFORE_GOLD_V2).
+#: Der Nachzug des Holdouts in Plan 04-26 darf nur die Zaehlungen bewegen, nie sha256 oder Groesse.
+HOLDOUT_ROWS_WITHOUT_COUNTS: Final = "17d7b41c730e2f10685a6939ac73d7ca48394638eaa12eacb611f06d5bd234a1"
 #: So viele Einsetzungen trug das Gold des Entwicklungsteils in der alten Form.
 DEVELOPMENT_INSERTIONS: Final = 5040
 
@@ -937,6 +941,15 @@ def test_the_holdout_rows_of_the_manifest_stay_as_they_were_until_plan_04_26() -
     assert len(rows) == 120
     assert sum(int(row["gold_spans"]) for row in rows) == HOLDOUT_SPANS_BEFORE_GOLD_V2
     assert rows_digest(rows) == HOLDOUT_ROWS_BEFORE_GOLD_V2
+
+
+def test_the_holdout_rows_keep_every_field_but_their_counts() -> None:
+    """Haelt vor und nach dem Nachzug von Plan 04-26: sha256 und Groesse jeder Holdout-Datei bleiben."""
+    rows = [{key: value for key, value in row.items() if key not in RENEWED_COUNTS} for row in rows_of("holdout")]
+
+    assert len(rows) == 120
+    assert all({"sha256", "bytes"} <= set(row) for row in rows)
+    assert rows_digest(rows) == HOLDOUT_ROWS_WITHOUT_COUNTS
 
 
 def test_the_development_rows_changed_only_in_their_counts() -> None:
