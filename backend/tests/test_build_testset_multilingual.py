@@ -43,6 +43,7 @@ MANIFEST: Final = REPO_ROOT / "ci" / "corpus" / "testset_manifest.json"
 SAMPLING: Final = REPO_ROOT / "ci" / "corpus" / "sampling.json"
 SOURCES: Final = REPO_ROOT / "ci" / "corpus" / "sources.json"
 METRICS: Final = REPO_ROOT / "ci" / "eval" / "metrics.py"
+SEAL: Final = REPO_ROOT / "ci" / "eval" / "seal_holdout.py"
 
 #: The published ISO 13616 example of a British IBAN.
 PUBLISHED_IBAN_GB: Final = "GB82WEST12345698765432"
@@ -115,6 +116,44 @@ def gold_records() -> list[dict[str, Any]]:
         if where.is_file():
             records += [json.loads(line) for line in where.read_text(encoding="utf-8").splitlines() if line]
     return records
+
+
+def _tiny_testset(folder: Path) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """A test set in tmp_path: development gold of form 2, its old form, and gold of a holdout."""
+    sealed = load("ci_eval_seal_holdout_intl", SEAL)
+    development = {"type": "gold", "doc_id": "de-dev-pdf_text-bescheid-01", "language": "de", "form": 2}
+    old_form = {"type": "gold", "doc_id": "de-dev-pdf_text-bescheid-01", "language": "de"}
+    holdout = {"type": "gold", "doc_id": "de-hol-pdf_text-bescheid-01", "language": "de"}
+    (folder / "documents").mkdir()
+    (folder / "gold.jsonl").write_text(f"{json.dumps(development)}\n", encoding="utf-8", newline="\n")
+    (folder / "gold.v1.jsonl").write_text(f"{json.dumps(old_form)}\n", encoding="utf-8", newline="\n")
+    folder.joinpath(sealed.PLAIN).mkdir()
+    folder.joinpath(sealed.PLAIN, sealed.PLAIN_GOLD).write_text(
+        f"{json.dumps(holdout)}\n", encoding="utf-8", newline="\n"
+    )
+    return development, old_form, holdout
+
+
+def test_the_gold_records_are_those_of_the_development_part_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T-04-14 (plan 04-29): the gold of the sealed holdout beside it is never taken."""
+    development, _, _ = _tiny_testset(tmp_path)
+    monkeypatch.setenv("PII_TESTSET_DIR", str(tmp_path))
+
+    assert gold_records() == [development]
+
+
+def test_the_old_form_of_the_development_gold_is_read_where_it_lies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """gold.jsonl carries form 2 since plan 04-25; the regression of 04-09 means the old form."""
+    development, old_form, _ = _tiny_testset(tmp_path)
+    monkeypatch.setenv("PII_TESTSET_DIR", str(tmp_path))
+
+    assert old_form_records() == [old_form]
+    (tmp_path / "gold.v1.jsonl").unlink()
+    assert old_form_records() == [development]
 
 
 def public_corpus() -> Path:

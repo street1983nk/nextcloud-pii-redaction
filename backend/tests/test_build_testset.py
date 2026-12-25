@@ -866,6 +866,24 @@ def test_the_files_outside_the_tree_match_their_recorded_size_and_hash() -> None
     assert checked == len(manifest()["files"])
 
 
+def test_a_document_is_located_only_in_the_documents_of_the_development_part(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T-04-14 (plan 04-29): a row of the sealed holdout has no place a test may read."""
+    (tmp_path / "documents").mkdir()
+    monkeypatch.setenv("PII_TESTSET_DIR", str(tmp_path))
+    development = {"name": "de-dev-pdf_text-bescheid-01.pdf", "part": "development"}
+    holdout = {"name": "de-hol-pdf_text-bescheid-01.pdf", "part": "holdout"}
+
+    assert _located(development) == tmp_path / "documents" / "de-dev-pdf_text-bescheid-01.pdf"
+    with pytest.raises(AssertionError, match="development"):
+        _located(holdout)
+
+
+def test_the_gold_file_of_the_parts_names_only_the_development_part() -> None:
+    assert PART_GOLD == {"development": ("gold.jsonl",)}
+
+
 def _located(row: dict[str, Any]) -> Path:
     """Where a document lies: the development part in documents/, the holdout plaintext
     in holdout-plain/ since the separation of plan 04-19; before it, everything mixed."""
