@@ -1,0 +1,156 @@
+# Phase 4: Accepted Risks
+
+Stand: 25.12.2026, Plan 04-21 Task 2. Format nach `03-ACCEPTED-RISKS.md`: je Restwirkung ein Abschnitt mit Messwert, Belegen, Gegenmaßnahmen, Restwirkung, Bedingung für Neubewertung und wörtlichem Owner-Entscheid. Threat-IDs nur aus den Registern der Phase 4 (T-04-*). Offene Entscheide blockieren den Phasenabschluss.
+
+Messquellen, wenn nicht anders genannt: `04-MEASUREMENTS.json` (Containerbelege aus Lauf 51358712064 auf amd64 und arm64, Abschnitte `neuauswertung_lauf2` und `drittes_push_tor`), `04-BASELINE.json`, `04-ANNOTATION.md` und `04-GATE.md`. Kein Eintrag trägt einen Markerwert, einen Gold-Wert oder Wortlaut des Holdouts. Wo kein Messwert vorliegt, steht "Messwert: fehlt, Nachweis nötig".
+
+**Stand der Entscheide: alle offen.** Je Eintrag steht ein Vorschlag mit Begründung; entschieden hat der Owner noch nichts.
+
+Übersicht:
+
+| AR | Titel | Threat-IDs | Vorschlag | Status |
+|----|-------|------------|-----------|--------|
+| AR-04-01 | Z09 MRC nur ersatzweise geprüft, schwächster Nachweis der Phase | T-04-38, T-04-39 | annehmen, echter Scan vor Phase 12 | offen |
+| AR-04-02 | Acrobat-Verhalten außerhalb der Runde vom 22.12.2026 | T-04-40, T-04-41 | annehmen, drei Befunde an Phase 5 | offen |
+| AR-04-03 | Namensherkunft mit zwei Stärken (Studie und Wikidata) | T-04-09, T-04-10 | annehmen | offen |
+| AR-04-04 | Werkzeugannahmen A1 bis A3 der Recherche nur teilweise bestätigt | T-04-19, T-04-30, T-04-31 | annehmen, Z02-Lücke an Phase 5 | offen |
+| AR-04-05 | Vorschaumodell `gemini-3.1-pro-preview` kann verschwinden | T-04-46, T-04-55 | annehmen | offen |
+| AR-04-06 | Stufe C fehlt: keine echten Scans, keine echten Behördendateien im Maßstab | T-04-12, T-04-13, T-04-25 | annehmen bis Phase 12, Pflichtmessung vor dem Store-Release | offen |
+| AR-04-07 | Kosten der Fremdmodell-Messung | T-04-47 | annehmen | offen |
+| AR-04-08 | Z07 beschnittenes Bild ohne Manifest-Eintrag | T-04-05, T-04-56 | Eintrag in einem kleinen Folgeplan vor Phase 5 | offen |
+
+---
+
+## AR-04-01
+
+**Titel:** Die Leckklasse MRC ist ersatzweise geprüft, nicht an einem Scan (D-04-01)
+
+- **Threat-ID(s):** T-04-38 (Repudiation, die Ersatzklasse wird später als vollwertiger MRC-Nachweis gelesen), T-04-39 (Information Disclosure, ein Leck, das nur in einer Segmentierungsebene steckt, bleibt ungeprüft; im Register der Phase schon als accept bis zur Beschaffung geführt)
+- **Befund:** Es gibt kein Scangerät (Owner 17.12.2026, D-04-01). Z09 (`pdf_mrc_substitute`) wird deshalb aus dem Wirkprinzip gebaut: sichtbare Pixelebene und durchsuchbare Textebene einer Datei tragen verschiedene Kanarien, und ein Werkzeug, das nur eine der beiden liest, hält die Datei für sauber. Erzeuger `ci/zoo/build_mrc.py`, Rezept `ci/zoo/recipes/z09_mrc.md`, Entwurf dieses Eintrags in `04-14-SUMMARY.md`. Der Nachweis dieser einen Klasse ist schwächer als der aller anderen Klassen des Zoos; er ist der schwächste Nachweis der Phase.
+- **Messwert:** Im Container auf beiden Architekturen gleich (Lauf 51358712064, LibreOffice 26.8.3.1, Tesseract 5.5.0): 2 Dateien, 8 Lesungen, alle ok; Seitenbild 364 x 512 Bildpunkte, Ausschnitt 484 x 484; die Bildkanarie der Seite wird bei 300 und 600 Punkten je Zoll exakt gelesen, die feine Randnotiz (2,4 Bildpunkte Zeilenhöhe) auf dem Seitenbild nicht und im Ausschnitt (37,4 Bildpunkte) exakt; die Rohsuche findet keine Bildkanarie; die Bild-OCR findet die Kanarie der Textebene weder exakt noch unscharf; die Textebene (pdfminer 65 Zeichen, pypdf 62) trägt das Aktenzeichen und nicht die Randnotiz; Gegenstücke `mrc_neutral` und `neutral_pdf` sauber. Lokal am 19.12.2026 dasselbe mit Tesseract 5.4.0 (Abstand der unscharfen Gegenkontrolle 87,0 gegen Schwelle 88). **An einem echten Scan: Messwert: fehlt, Gerät nötig.**
+- **Belege (Tests):** `backend/tests/test_zoo_mrc.py` (27 Fälle, jedes Tor an einem vorbereiteten Fehler, beide gemessenen Grenzen als Test), `backend/tests/test_container_zoo_mrc.py` (Containerfälle mit eigenem Bildweg über pypdf statt `proof.images()`), `backend/tests/test_zoo_mrc_runs.py`; Bericht `zoo-build-mrc.json` je Lauf.
+- **Wirksame Gegenmaßnahmen:** Die Grenzen stehen wörtlich im Rezept und hier; der Erzeuger verweigert mit Exit 2, sobald eine seiner neun Behauptungen nicht mehr stimmt; jede Abwesenheit hat eine Positivkontrolle im selben Durchgang; die Zuordnung kommt nur aus der exakten Lesung, nie aus dem Fundort eines unscharfen Kanals.
+- **Restwirkung, fünf Grenzen wörtlich:**
+  1. Es gibt keine echte MRC-Segmentierung: ein Scanner zerlegt die Seite in Hintergrund (JPEG oder JPX), Maske (JBIG2) und Vordergrund mit unterschiedlichen Auflösungen je Ebene. Diese Zerlegung wird hier **nicht** erzeugt.
+  2. Es gibt keine Scannerstreuung, keinen Schräglauf, keine Kompressionsartefakte eines echten Geräts.
+  3. Es gibt keine Gerätemetadaten (Scannermodell, Auflösung, Farbprofil), die in der Wirklichkeit zusätzlich Personenbezug tragen können.
+  4. Folge: Ein Leck, das erst durch die Segmentierung entsteht (etwa ein Wert, der nur in der JBIG2-Maske steckt), kann die Phase nicht ausschließen. Der Nachweis von Z09 ist schwächer als der aller anderen Klassen.
+  5. Bedingung für Neubewertung: sobald ein Gerät vorhanden ist, wird ein Kanarienblatt gedruckt, gescannt und als echte Stufe-C-Datei aufgenommen (im Repo bleibt sie nicht).
+- **Restwirkung, zwei weitere Grenzen aus dem Bau (19.12.2026):**
+  6. Das Ausschnittsbild ist keine feinere Abtastung derselben Glyphen, sondern derselbe Satz in größerer Schrift (28pt statt 2pt). Im Testabbild fehlt ein Bild-Exportfilter, und das Vorschaubild eines ODF-Pakets ist auf 96 Punkt je Zoll und 512 Bildpunkte begrenzt (zugleich Eintrag 1 in `WINDOWS.md`).
+  7. Der Fundort eines Nachweiskanals ist bei dieser Klasse kein Beweis: die drei Kanarien liegen zwei und drei Editierschritte auseinander, und die Gegenkontrolle der Textebene hält mit einem Abstand von einem Punkt (87,0 gegen 88).
+- **Bedingung für Neubewertung:** Ein Scangerät ist vorhanden (Grenze 5), **oder** im Testabbild findet sich ein Bild-Exportfilter (dann trägt der Ausschnitt dieselbe Zeile in derselben Schriftgröße mit mehr Bildpunkten; lokal gemessen: 2pt bei 300 Punkten je Zoll nicht gelesen, bei 1200 exakt). Spätestens vor Phase 12 (Scans und OCR), weil Büro-Multifunktionsgeräte, mit denen Behörden scannen, ihre kompakten PDF genau so zerlegen.
+- **Vorschlag:** Annehmen für den Abschluss der Phase 4; die Ersatzprüfung gilt bis auf Weiteres. Der echte Nachweis wird vor Phase 12 nachgeholt. Dafür muss kein Gerät gekauft werden: ein Kanarienblatt, gescannt auf einem beliebigen Büro-Multifunktionsgerät mit der Einstellung "kompaktes" oder "hochkomprimiertes PDF" (Copyshop, Bibliothek, Büro), genügt; die Datei bleibt als Stufe C außerhalb des Repos. **Begründung:** Phase 5 bis 8 messen an Text-PDF und Office-Dateien, für die Z09 nicht der tragende Nachweis ist; erst Phase 12 schwärzt Scans, und dort ist ein echtes MRC-PDF Pflicht. Ein Kauf jetzt würde die Phase verzögern, ohne eine Messung der Phasen 5 bis 8 zu verbessern.
+- **Owner-Entscheid:** offen.
+
+---
+
+## AR-04-02
+
+**Titel:** Acrobat-Verhalten, das die Handrunde vom 22.12.2026 nicht abdeckt
+
+- **Threat-ID(s):** T-04-40 (Repudiation, Acrobat-Datei ohne nachvollziehbare Herstellung), T-04-41 (Repudiation, freie Nachbildung als Acrobat-Beleg)
+- **Befund:** Fünf Klassen stammen aus einer einzigen Acrobat-Fassung (Acrobat Pro 26.003.22210, Windows, Runden vom 22. und 23.12.2026, `ci/zoo/recipes/acrobat.md`, `04-15-SUMMARY.md` Nachtrag): Z04, Z05, Z19, Z20 und P2. Drei Befunde der Runde kannte vorher niemand: (1) Acrobat schreibt den Bearbeiternamen aus dem angemeldeten Konto in jede Annotation (`/T`), unabhängig von der Voreinstellung; (2) Acrobat hängt beim einfachen Speichern erst ab einer Dateigröße an (inkrementell), darunter schreibt es neu; (3) die Warnung beim Überdecken mit einem Rechteck lässt sich abschalten. Die Ausgangsdatei von Z19 nutzt eine referenzierte Standardschrift statt einer eingebetteten, was für echte Behördenexporte untypisch ist.
+- **Messwert:** 6136 Byte beim Speichern: neu geschrieben, 1 Revision; 347130 Byte: angehängt, 2 Revisionen, die erste ist das vollständige Original. Die Schwelle dazwischen: Messwert: fehlt, Nachweis nötig (je Versuch eine Handrunde). Z19 `pdf_acrobat_sanitize.pdf` 8099 Byte: `pdf_raw_stream` und `pdf_text_two` finden den Wert; die bereinigte Fassung `acrobat_sanitized.pdf` (4221 Byte): kein Kanal findet etwas. Z20 `pdf_acrobat_incremental.pdf` 352259 Byte: `pdf_revisions` findet den Wert in der ersten Revision (347808 Byte). Was die Bereinigung von Acrobat außer dem Wert entfernt oder stehen lässt: Messwert: fehlt, Nachweis nötig. Andere Acrobat-Fassungen, macOS, Acrobat Reader: Messwert: fehlt.
+- **Belege (Tests):** `backend/tests/test_zoo_acrobat.py` (Herkunft, Pins, Klassenbeleg, E2-Urteil auf P2 mit Revision `first`), `backend/tests/test_zoo_acrobat_base.py` (Ausgangsdateien byteweise), Dateigrenze mit benannter Ausnahme in `test_ci_corpus_budget.py` und `test_zoo_stage_b.py`.
+- **Wirksame Gegenmaßnahmen:** Herstellungsprotokoll je Handgriff mit Build-Nummer, sha256 und Byte-Zahl je Datei; Nachbauverbot mit freien Werkzeugen; beide eingefrorenen Dateien tragen nur noch `Sachbearbeitung Fachbereich 3` als Bearbeiter, über alle Revisionen geprüft; die Gegenkontrolle kommt aus derselben Sitzung.
+- **Restwirkung:** Eine andere Acrobat-Fassung oder ein anderer Bedienweg kann anders schreiben, und der Zoo würde das nicht zeigen. Der Prüfer der Phase 5 darf sich bei gezeichnetem Text nicht auf den Rohstromkanal verlassen (eingebettete Schriften), muss Annotationsfelder als eigene Quelle personenbezogener Daten behandeln und darf keine Dateigröße als Grenze für Altrevisionen annehmen.
+- **Bedingung für Neubewertung:** neue Hauptfassung von Acrobat bei einer Zielbehörde, ein Fund aus echtem Behördenmaterial, den der Zoo nicht kennt, oder eine weitere Handrunde (die Probelizenz läuft bis 29.12.2026; danach braucht jede Runde eine Lizenz).
+- **Vorschlag:** Annehmen. Die drei Befunde gehen als Pflichtpunkte in die Planung der Phase 5 (Annotationsfelder, keine Größenschwelle, Rohstrom nicht allein bei eingebetteten Schriften). Keine weitere Runde vor dem 29.12.2026. **Begründung:** Die Klassen sind mit dem Werkzeug der Behörden gebaut und eingefroren; die offene Schwelle zu messen ändert keinen Nachweis, weil Phase 5 ohnehin jede Größe prüfen muss.
+- **Owner-Entscheid:** offen.
+
+---
+
+## AR-04-03
+
+**Titel:** Die Namensherkunft trägt zwei verschiedene Stärken (Annahme A5, A-04-04-01)
+
+- **Threat-ID(s):** T-04-09 (Repudiation, selbst zusammengestellte Namensliste misst die eigenen Vorannahmen), T-04-10 (Tampering, Namensdaten unter unklarer Lizenz)
+- **Befund:** Die Lizenz der begutachteten Quelle trägt: der OSF-Hinterlegungsort der Perzeptionsstudie steht unter CC BY 4.0 (abgerufen 18.12.2026, `04-04-SUMMARY.md`); der Rückfall auf Wikidata war aus Lizenzgründen nicht nötig. Die Studie deckt aber nur vier der acht Gruppen ab (de, tr, ar_latin, fr). pl, ru_latin, vi und it und alle aufgefüllten Zeilen stehen auf Wikidata (CC0), und Wikidata trägt nur die Sprachzuordnung eines Namens (P407), keine gemessene Wahrnehmung.
+- **Messwert:** `ci/corpus/name_origins.csv` 845 Zeilen: 198 aus der Studie (CC-BY-4.0, in neun Ländern an 8240 Befragten validiert), 647 aus Wikidata (CC0-1.0), davon 12 zusammengesetzt. Recall nach Namensherkunft im Entwicklungsteil: 8 von 8 Gruppen besetzt und belastbar (`04-BASELINE.json`).
+- **Belege (Tests):** Lader `ci/corpus/names.py` mit Besetzungsregel und geschlossenen Listen für Quelle und Lizenz; Herkunft und Lizenz je Zeile.
+- **Wirksame Gegenmaßnahmen:** Quelle und Lizenz je Zeile statt je Tabelle; Mindestbesetzung je Gruppe; Namensnennung der Studie im Kopf der Tabelle.
+- **Restwirkung:** Ein Recall "nach Namensherkunft" sagt für pl, ru_latin, vi und it nur "Namen dieser Sprache", nicht "Namen, die als dieser Herkunft wahrgenommen werden". Ein späterer Fairness-Befund in diesen vier Gruppen ist schwächer begründet als in den anderen vier.
+- **Bedingung für Neubewertung:** eine validierte Quelle für die vier Gruppen, oder ein Befund, bei dem die Unterscheidung über einen Release-Entscheid mitbestimmt.
+- **Vorschlag:** Annehmen. **Begründung:** Die Messung bleibt möglich, die Herkunft ist je Zeile ehrlich ausgewiesen, und die Lizenzfrage ist belegt geklärt; eine bessere Quelle für die vier Gruppen ist nicht bekannt.
+- **Owner-Entscheid:** offen.
+
+---
+
+## AR-04-04
+
+**Titel:** Die Werkzeugannahmen A1 bis A3 der Recherche sind nur teilweise bestätigt
+
+- **Threat-ID(s):** T-04-19 (Repudiation, Klassennachweis nur über eine Bibliothek), T-04-30 (Repudiation, eingefrorene Datei ohne nachvollziehbare Herkunft), T-04-31 (Repudiation, Fixture bildet Word falsch ab)
+- **Befund:** RESEARCH.md Zeilen 620 bis 622. **A1** (Word legt die Marker von Z10 bis Z15 in genau den genannten ZIP-Teil): bestätigt, jeder Kanal findet jeden Slot an der Datei. **A2** (LibreOffice schreibt `/ActualText` für Z02 und ein geteiltes Kopfzeilen-XObject für Z06): nur in veränderter Form. LibreOffice 26.8 schreibt ActualText ausschließlich für den weichen Trennstrich, der Marker von Z02 steht daneben und nicht darin; geteilt wird ein Bild-XObject, keine Form (`04-10-SUMMARY.md`). **A3** (JSignPdf hängt eine Revision an): gefallen, durch D-04-02 ersetzt, Z05 und P2 kommen aus Acrobat. Dazu drei Umhängungen aus Messung: Word schreibt die Überschrift von Z01 nicht in den Strukturbaum (Kanal liest das Lesezeichen als Ziel `outlines`), Word schreibt kein `/PageLabels` (Z03 nach qpdf, Owner 18.12.2026), Word schreibt keinen Namensbaum (Z04 nach Acrobat, 23.12.2026; Katalogverzeichnis als eigene Klasse Z21).
+- **Messwert:** 29 von 30 Einträgen belegt, jeder Kanal jeden Slot (S1, P in `04-GATE.md`). Ein Marker **in** einem `/ActualText` eines echten Exports: Messwert: fehlt, Nachweis nötig.
+- **Belege (Tests):** `test_zoo_class_proof.py::test_every_delivered_entry_proves_its_class_through_its_own_channels`, `test_zoo_stage_b.py::test_every_frozen_class_proves_itself_through_its_own_channels`, `test_zoo_cross_phase3.py::test_both_halves_of_a_double_class_answer_the_same_channel`, Notizen je Eintrag in `ci/zoo/classes.json`.
+- **Wirksame Gegenmaßnahmen:** Jede Abweichung ist gemessen und in der Klassentabelle als Notiz mit Datum vermerkt; kein Kanal und kein Fundort wurde aus der Tabelle genommen, um eine Klasse grün zu bekommen.
+- **Restwirkung:** Z02 prüft einen Wert neben einer ActualText-Spanne, nicht in ihr. Ein Prüfer, der den Inhalt von `/ActualText` nicht liest, käme durch Z02. Die Mutation von Z02 (`pdf_stream_insert` mit qpdf, Slot `actual_text`) kann diese Lücke in Phase 5 schließen.
+- **Bedingung für Neubewertung:** eine LibreOffice- oder Word-Fassung, die ActualText für freien Text schreibt, oder der Mutationstest der Phase 5.
+- **Vorschlag:** Annehmen; in Phase 5 verlangt der Mutationstest für Z02 ausdrücklich einen Wert **im** `/ActualText`. **Begründung:** Die Umhängungen sind gemessen und machen die Klassen echter, nicht schwächer; die eine Lücke ist mit vorhandenen Mitteln in Phase 5 zu schließen.
+- **Owner-Entscheid:** offen.
+
+---
+
+## AR-04-05
+
+**Titel:** Das Vorschaumodell `gemini-3.1-pro-preview` kann zurückgezogen werden
+
+- **Threat-ID(s):** T-04-46 (Repudiation, zwei Modelle einig und zugleich falsch), T-04-55 (Tampering, Modellantworten nachträglich verändert)
+- **Befund:** Eines der beiden Fremdmodelle des Holdouts ist eine Vorschaufassung (`gemini-3.1-pro-preview`, Denkstufe LOW, Weg C vom 24.12.2026); das zweite ist `gpt-6.1-sol`. Ein Anbieter kann eine Vorschaufassung ohne Frist zurückziehen.
+- **Messwert:** Lauf 2 (Run 51590133236) ist eingefroren: `run.sealed` `db22d94a...57d0`, `SHA256SUMS` `74a04031...afcd` (242 Zeilen) in `ci/annotate/runs.sha256`. Die Neuauswertung gegen das Gold der Form 2 (04-27) lief ohne einen Modellaufruf über die eingefrorenen Antworten, Dokumentbindung 120 von 120, Kosten 0 $. Widersprüche: 392 nur `gpt-6.1-sol`, 31 nur `gemini-3.1-pro-preview`.
+- **Belege (Tests):** `backend/tests/test_remerge.py` (Wiedergabe ohne Netz, Bindung, Gewichte vor dem Schlüssel), `backend/tests/test_ci_annotate.py`, `backend/tests/test_holdout_seal.py`.
+- **Wirksame Gegenmaßnahmen:** Modell, Fassung und Prompt (`holdout.v1.txt`, sha256 `d342eb06...`) sind festgeschrieben; der eingefrorene Lauf ist ohne das Modell wieder auswertbar; jeder neue bezahlte Lauf braucht einen Owner-Checkpoint, eine vorher gemessene Kostenprobe und die harte Kostenbremse.
+- **Restwirkung:** Ein neuer Holdout oder ein geändertes Gold, das neue Antworten braucht, kann nicht mit demselben Modell gefahren werden, wenn die Vorschau weg ist; dann ist ein Modellwechsel ein eigener Entscheid, und die Übereinstimmungsraten sind nicht mehr direkt vergleichbar.
+- **Bedingung für Neubewertung:** Ankündigung oder Rückzug des Modells beim Anbieter, oder ein neuer Fremdmodell-Lauf wird nötig.
+- **Vorschlag:** Annehmen. **Begründung:** Der Maßstab ruht auf dem eingefrorenen Lauf, nicht auf der Verfügbarkeit des Modells; solange das Gold sich ändert, die Dokumente aber byte-gleich bleiben, genügt die kostenlose Neuauswertung.
+- **Owner-Entscheid:** offen.
+
+---
+
+## AR-04-06
+
+**Titel:** Stufe C fehlt: echte Scans und echtes Behördenmaterial sind nicht Teil des Maßstabs
+
+- **Threat-ID(s):** T-04-12 (Information Disclosure, bearbeitete Fassung eines ND-Dokuments verbreitet), T-04-13 (Information Disclosure, echte Personendaten aus einer Ratsvorlage), T-04-25 (Repudiation, unvollständiges Konstruktionsgold)
+- **Befund:** Der Testsatz trägt echte Struktur aus öffentlichen Dokumenten (Urteile, Bescheide, IFG-Antworten, Ratsvorlagen, Protokolle, Vermerke, Bürgerbriefe) mit Kunstpersonen; Scan-PDF entstehen durch Rendern und Texterkennung, nicht auf einem Gerät. Echte Behördenexporte mit echten Personen, echte Scans mit Schräglauf, Stempel, Unterschrift, Handschrift und Gerätemetadaten sind nicht darin (Herkunftsstufe C bleibt per Regel außerhalb des Repos und ist bisher gar nicht erhoben). Owner-Auflage aus 04-20 Task 1, wörtlich: "Ich möchte dass der Test möglichst mit echten oder realistischen Daten gemacht wird damit es nachher aussagekräftig ist". Owner-Regel vom 28.11.2026: Tests mit echten, öffentlich zugänglichen Behördenunterlagen, nie nur Happy Path.
+- **Messwert:** 400 Dokumente (280 Entwicklung, 120 Holdout), 3 Sprachen, 4 Formate, 7 Dokumenttypen, 8 Herkunftsgruppen, alle Zellen besetzt; Gold von zwei Fremdmodellen gegengeprüft (2231 von 2232 verorteten Gold-Stellen nennt mindestens ein Modell). An echten Scans und echtem Behördenmaterial: Messwert: fehlt, Nachweis nötig.
+- **Belege (Tests):** `test_ci_corpus_budget.py::test_no_file_of_stage_c_is_checked_in`, Herkunftsfelder `derivative_may_be_published`, `personal_data`, `public` je Zeile in `ci/corpus/local_manifest.json`.
+- **Wirksame Gegenmaßnahmen:** Echtstruktur statt erfundener Vorlagen, Fallen (Grundsatz A) gegen Überschwärzung, Kunstpersonen mit belegter Namensherkunft, Fremdmodell-Gegenprobe und Owner-Stichprobe.
+- **Restwirkung:** Eine Leckrate am Testsatz ist eine Aussage über diese Struktur mit Kunstpersonen. Fehler, die nur an echten Layouts, echten Scans oder echten Namen auftreten (Stempel über Text, Handschrift, Namen mit Adelsprädikat in echter Satzstellung), zeigt der Maßstab nicht.
+- **Bedingung für Neubewertung:** Beginn von Phase 12 (Scans) und spätestens der große Volltest vor dem Store-Release (Phase 15).
+- **Vorschlag:** Annehmen bis Phase 12; als Pflicht festschreiben, dass vor dem Store-Release eine Stufe-C-Messung läuft: echte öffentliche Behördendateien und echte Scans (zusammen mit dem Kanarienblatt aus AR-04-01), nur lokal, mit Leckrate und Recall je Kategorie, Ziel Leckrate 0. **Begründung:** Die Auflage des Owners verlangt Aussagekraft; für die Phasen 5 bis 8 trägt die Echtstruktur mit Kunstpersonen, für ein Release an Behörden nicht.
+- **Owner-Entscheid:** offen.
+
+---
+
+## AR-04-07
+
+**Titel:** Kosten der Fremdmodell-Messung
+
+- **Threat-ID(s):** T-04-47 (Repudiation, stilles Abschneiden als kurzes Ergebnis verwertet; der abgebrochene Lauf 1 war genau das und ist als Fehlschlag gezählt)
+- **Befund:** Geschätzt waren am 07.11.2026 rund 8 bis 11 $ je Durchlauf, im Plan rund 7,20 $, in der Task-1-Vorlage 5,82 $. Gemessen kostete der vollständige Lauf 2 aus der usage 6,043882 $, mit Aufschlag 6,346076 $ (gerundet 6,35 $). Mit Probe und abgebrochenem Lauf 1 zusammen 18,54 $ von 30 $ Obergrenze des Owners (24.12.2026). Statt drei Läufen gab es genau einen vollständigen (Weg C).
+- **Messwert:** 6,35 $ je vollständigem Durchlauf über 120 Dokumente und 240 Aufrufe; verbraucht 18,54 $, Rest 11,46 $; Neuauswertung 04-27: 0 $.
+- **Belege (Tests):** Kostenbremse `max_usd` in `ci/annotate/ask_models.py` mit Tests in `test_ci_annotate.py`; Kosten aus der usage in `test_remerge.py`.
+- **Wirksame Gegenmaßnahmen:** harte Kostenbremse im Lauf, Probe vor jedem bezahlten Lauf, Owner-Checkpoint, Obergrenze 30 $ für die ganze Messung.
+- **Restwirkung:** Ein weiterer vollständiger Lauf passt in den Rest (rund 6,35 $ plus Probe), ein zweiter nicht ohne neue Freigabe; Denk-Token der Ausgabeseite schwanken und machen jede Schätzung ohne Probe unsicher.
+- **Bedingung für Neubewertung:** jeder neue bezahlte Lauf, ein Preiswechsel eines Anbieters oder ein Modellwechsel (AR-04-05).
+- **Vorschlag:** Annehmen. **Begründung:** Gemessen billiger als geschätzt, und jede weitere Ausgabe hängt ohnehin an einem eigenen Owner-Entscheid.
+- **Owner-Entscheid:** offen.
+
+---
+
+## AR-04-08
+
+**Titel:** Z07 (beschnittenes Bild) ist gebaut und belegbar, steht aber in keinem Manifest-Bruchstück
+
+- **Threat-ID(s):** T-04-05 (Repudiation, stillschweigend fehlende Leckklasse), T-04-56 (Repudiation, Phase gilt als fertig, obwohl eine Leckklasse fehlt)
+- **Befund:** Der strenge Manifestlauf am 25.12.2026 auf `0a7c8e4` meldet `entries=29 findings=0 open=1`, offen allein `docx_cropped_image (Z07, stage B, plan 04-11)`. Die Datei ist mit Word gebaut (18.12.2026), eingefroren und gepinnt (24920 Byte, sha256 `d6f4fff5...39df`, `HELD_BACK_PINS`). Der Eintrag wurde zurückgehalten, weil der Nachweiskanal `embedded_image_ocr` mit `deu+eng` eine Leseengine braucht und die Zahlen eines Eintrags auf der gepinnten Engine des Testabbilds ruhen sollen (04-11, Kommentar zu `22f5357` in `python.yml`); der Plan 04-18, dem der Eintrag zugeordnet war, hat ihn nicht geschrieben. Folge für Phase 5: der Mutationstest liest seine Klassen aus den Bruchstücken, Z07 wäre dort unsichtbar.
+- **Messwert:** Im Runner mit Engine (Python gates 51741747545, Ubuntu-Tesseract mit deu und eng, ungepinnt): die volle Klassenzusicherung grün (jeder Slot gefunden, nichts fehlt, keine Verweigerung). Lokal am 25.12.2026 mit Tesseract 5.4.0 und deu/eng: derselbe Test grün, eigener `probe`-Aufruf `found 1 von 1`, `missing 0`, 0 Verweigerungen; ohne Engine im Suchpfad `found 0`, `missing 1`, 1 Verweigerung (Gegenprobe). Mit der gepinnten Engine (Tesseract 5.5.0 im Container): Messwert: fehlt, Nachweis nötig.
+- **Belege (Tests):** `test_zoo_stage_b.py::test_every_held_back_file_still_has_the_reason_that_holds_it_back` (verlangt je Umgebung entweder die benannte Verweigerung oder den vollen Beleg), `test_zoo_stage_b.py::test_every_held_back_file_is_pinned_here_too`, neu `test_zoo_manifest.py::test_the_strict_run_of_the_real_zoo_names_only_what_the_owner_holds_open` (rot bei jeder weiteren offenen Klasse) mit Positivkontrolle `test_a_gap_torn_open_again_turns_the_phase_gate_red`.
+- **Wirksame Gegenmaßnahmen:** Die Lücke ist benannt, gepinnt, je Lauf nachgemessen und im Phasentor als einzige erlaubte offene Klasse festgeschrieben; eine zweite offene Klasse wird rot.
+- **Restwirkung:** Solange der Eintrag fehlt, prüft ein Werkzeug, das aus dem Manifest liest (Phase 5), die Klasse "beschnittene Bilder" nicht. Der Klassenbeleg selbst ist vorhanden.
+- **Bedingung für Neubewertung:** Der Eintrag wird geschrieben (dann verlässt Z07 `OPEN_WITH_OWNER_DECISION` im selben Commit), oder Phase 5 beginnt.
+- **Vorschlag:** Kein dauerhaftes Annehmen, sondern ein kleiner Folgeplan vor Phase 5: Containerfall mit der gepinnten Engine messen, Eintrag in `manifest.stage_b.json` schreiben, die Eintragstests behandeln eine fehlende Engine wie den heutigen Haltefall (benannte Verweigerung statt rot), danach ist der strenge Lauf ohne offene Klasse (Exit 0). Phase 4 darf bis dahin mit diesem einen benannten Punkt schließen. **Begründung:** Der Beleg ist im Runner und lokal schon grün, es fehlt nur die Form; Phase 5 muss Recall 100 % je Leckklasse zeigen und braucht Z07 dafür im Manifest.
+- **Owner-Entscheid:** offen.
