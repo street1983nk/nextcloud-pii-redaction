@@ -348,7 +348,7 @@ def prepare(
             sha256=hashlib.sha256(data).hexdigest(),
             bytes=len(data),
             doc_id=name.rsplit(".", 1)[0],
-            format=DOCUMENTS[name][0],
+            format=DOCUMENTS.get(name, ("docx", prepared_docx))[0],
         )
         for name, data in held.documents.items()
     ]
