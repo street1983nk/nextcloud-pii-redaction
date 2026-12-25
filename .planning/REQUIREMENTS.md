@@ -77,7 +77,7 @@ Quellen: PROJECT.md, research/SUMMARY.md (mit Konfliktauflösung), Spike 06.11.2
 - [ ] **LEAK-01**: Jede Ausgabe wird von einem eigenständigen Prüfer kontrolliert, der keinen Code mit Erkennung oder Schwärzung teilt und kein PyMuPDF nutzt (Importgrenze per Test)
 - [ ] **LEAK-02**: Prüfer kombiniert zwei Text-Extraktoren mit unscharfem Abgleich, Rohsuche in allen Kodierungen (rekursiv in eingebetteten Containern), Revisionszählung, OCR mit unabhängigem Renderer, LibreOffice-Textexport und Positionsprüfung für kurze Werte
 - [ ] **LEAK-03**: Bei einem Fund entsteht keine Ausgabe (fail-closed, kein Abschaltschalter); das Ergebnis steht im Protokoll
-- [x] **LEAK-04**: Leck-Zoo mit Kanarienwerten je Leckklasse, erzeugt mit fremden Werkzeugen; Mutationstest mit Prüfer-Recall 100 % je Leckklasse ist Release-Gate
+- [ ] **LEAK-04**: Leck-Zoo mit Kanarienwerten je Leckklasse, erzeugt mit fremden Werkzeugen; Mutationstest mit Prüfer-Recall 100 % je Leckklasse ist Release-Gate (Zoo in Phase 4 fertig; Prüfer-Recall misst Phase 5; Owner 25.12.2026 "Ok" zum Zurücksetzen)
 
 ### Workflow und Ablage (FLOW)
 
@@ -219,7 +219,7 @@ Quellen: PROJECT.md, research/SUMMARY.md (mit Konfliktauflösung), Spike 06.11.2
 | LEAK-01 | Phase 5 | Pending |
 | LEAK-02 | Phase 5 | Pending |
 | LEAK-03 | Phase 5 | Pending |
-| LEAK-04 | Phase 4 | Complete |
+| LEAK-04 | Phase 4 (Zoo) + Phase 5 (Prüfer-Recall) | Partial |
 | FLOW-01 | Phase 10 | Pending |
 | FLOW-02 | Phase 10 | Pending |
 | FLOW-03 | Phase 10 | Pending |
