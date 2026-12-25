@@ -650,10 +650,14 @@ def test_regold_over_the_ci_corpus_holds_the_old_form_and_moves_no_file(capsys: 
     assert f"sha256_equal={len(ci_rows())}/{len(ci_rows())}" in total
     assert tree_digests() == before
     assert CI_MANIFEST.read_bytes() == manifest
-    # Nur Kennungen und Zahlen: kein Gold-Wert im Protokoll (T-04-65).
-    assert plaintext_hits(said.out + said.err, ci_values()) == 0
+    # Nur Kennungen und Zahlen: kein Gold-Wert im Protokoll (T-04-65). Gesucht wird nach den
+    # Werten ab sechs Zeichen; eine Hausnummer "33" stuende sonst in jeder Zaehlung.
+    values = [value for value in ci_values() if len(value) >= 6]
+    hits = plaintext_hits(said.out + said.err, values)
+    assert hits == 0
     # Positivkontrolle der Suche: sie sieht einen Wert, wo er steht.
-    assert plaintext_hits(ci_values()[0], ci_values()) >= 1
+    control = plaintext_hits("x " + values[0] + " y", values)
+    assert control >= 1
 
 
 def test_regold_stops_at_an_old_form_that_differs_and_names_only_a_fingerprint(
@@ -672,7 +676,8 @@ def test_regold_stops_at_an_old_form_that_differs_and_names_only_a_fingerprint(
     assert code == 2
     assert changed["doc_id"] in said.err
     assert "fingerprint=" in said.err
-    assert plaintext_hits(said.out + said.err, [secret, secret + "x"]) == 0
+    hits = plaintext_hits(said.out + said.err, [secret, secret + "x"])
+    assert hits == 0
 
 
 def test_regold_stops_at_a_file_from_another_build(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

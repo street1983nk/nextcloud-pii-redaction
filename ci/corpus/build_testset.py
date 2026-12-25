@@ -91,7 +91,7 @@ import tempfile
 import time
 import zipfile
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cache
 from io import BytesIO, StringIO
 from pathlib import Path
@@ -171,6 +171,9 @@ CATEGORIES: Final = (
 GOLD_FORM: Final = 2
 #: So viele Zeichen Vorlagentext je Seite bilden den Rahmen einer Einsetzung (Regel F1).
 FRAME_CHARS: Final = 24
+#: Ab so vielen normalisierten Zeichen gilt ein Wert an jeder weiteren Stelle (Regel F2); kuerzere
+#: Werte nur an Einsetzung und Rahmen-Folgestellen (F3, Owner-Grundsatz B).
+LONG_VALUE: Final = 8
 #: Wie viele Zeichen des Lesertexts je Seite hoechstens nach dem Rahmen abgesucht werden.
 #: Gemessen am CI-Korpus: office_text setzt zwischen zwei Laeufe bis zu rund 60 Leerzeichen.
 FRAME_REACH: Final = 400
@@ -739,6 +742,8 @@ class Draft:
     blocks: tuple[Block, ...]
     marks: tuple[Mark, ...] = field(default_factory=tuple)
     language: str = LANGUAGE
+    #: Die drei Kunstpersonen (synth.Person); reader_marks sucht ihren Nachnamen und ihre Initiale.
+    persons: tuple[Any, ...] = ()
 
     @property
     def text(self) -> str:
@@ -783,10 +788,7 @@ def _slots(seed: int, blocked: frozenset[str], language: str = LANGUAGE) -> dict
     Rufnummer, die vier Kennziffern und die sechs Fallen.
     """
     module = synth()
-    origins = module.GROUPS
-    first = module.person(seed, origins[seed % len(origins)], language)
-    second = module.person(seed + 1, origins[(seed + 3) % len(origins)], language)
-    third = module.person(seed + 2, origins[(seed + 5) % len(origins)], language)
+    first, second, third = _persons(seed, language)
     where = module.address(seed, blocked, language)
     card = module.id_card(seed)
     traps = {trap.kind: trap for trap in module.traps(seed, language)}
@@ -827,6 +829,17 @@ def _slots(seed: int, blocked: frozenset[str], language: str = LANGUAGE) -> dict
         "court": trap("court_file_number"),
         "authority": trap("authority_address"),
     }
+
+
+def _persons(seed: int, language: str = LANGUAGE) -> tuple[Any, Any, Any]:
+    """Die drei Kunstpersonen eines Dokuments; _slots setzt sie ein, reader_marks sucht ihre Formen."""
+    module = synth()
+    origins = module.GROUPS
+    return (
+        module.person(seed, origins[seed % len(origins)], language),
+        module.person(seed + 1, origins[(seed + 3) % len(origins)], language),
+        module.person(seed + 2, origins[(seed + 5) % len(origins)], language),
+    )
 
 
 def _identifiers(module: ModuleType, seed: int, language: str, first: Any, card: Any) -> dict[str, str]:
@@ -912,6 +925,7 @@ def draft(
         structure=structure,
         blocks=tuple(blocks),
         language=language,
+        persons=_persons(seed, language),
     )
     made.marks = _marks(made)
     return made
@@ -1505,7 +1519,7 @@ class ReaderMark:
     #: Im Lesertext, wenn placed; sonst die Stelle der Einsetzung im Erzeugertext.
     start: int
     end: int
-    #: Der eingesetzte Wert, nie die Lesart.
+    #: Der eingesetzte Wert, nie die Lesart; bei Regel N die Namensform.
     text: str
     #: Die Zeichenkette des Lesertexts an start:end; leer, wenn unverortet.
     read: str
@@ -1518,8 +1532,12 @@ class ReaderMark:
     target: str
     trap: str
     placed: bool
-    #: insert fuer die Einsetzung, F1 fuer eine Folgestelle mit demselben Rahmen.
+    #: insert, F1 (Rahmen), F2 (langer Wert) oder N (Namensform einer Person des Dokuments).
     rule: str
+    #: Wahr, wenn der Lesertext den Wert nur ueber einen Zeilenumbruch traegt (Regel U).
+    wrapped: bool = False
+    #: Warum ein Eintrag unverortet blieb: zeichen, vergeben oder fehlt; sonst leer.
+    cause: str = ""
 
     @property
     def coords(self) -> str:
@@ -1531,6 +1549,8 @@ class ReaderGold:
     """Was reader_marks ueber ein Dokument weiss: die Marken und was es nur gezaehlt hat."""
 
     marks: tuple[ReaderMark, ...]
+    #: Je weitere exakte Stelle eines kurzen Werts oder einer Hausnummer ihre Kategorie (F3).
+    short_unmarked: tuple[str, ...] = ()
 
     @property
     def gold(self) -> tuple[ReaderMark, ...]:
@@ -1600,6 +1620,14 @@ def _touches(first: tuple[int, int], second: tuple[int, int]) -> bool:
     return first[0] < second[1] and second[0] < first[1]
 
 
+def _at(text: str, spot: tuple[int, int], zone: tuple[int, int]) -> bool:
+    """Wahr, wenn spot in zone liegt oder nur durch Leerraum von ihr getrennt ist (Ausschluss A)."""
+    if _touches(spot, zone):
+        return True
+    gap = text[zone[1] : spot[0]] if spot[0] >= zone[1] else text[spot[1] : zone[0]]
+    return not gap.strip()
+
+
 @dataclass(frozen=True, slots=True)
 class _Spot:
     """Eine Stelle in der Form, die place_document von find erwartet."""
@@ -1608,30 +1636,104 @@ class _Spot:
     end: int
 
 
-def _exact_spots(text: str, value: str) -> list[tuple[int, int]]:
-    """Jede allein stehende exakte Stelle eines Werts im Lesertext (find_spans, max_deviations=0)."""
+#: Ein Zeilenumbruch zwischen zwei Zeichen eines Werts: Trennstrich davor, Einrueckung danach.
+_BREAK: Final = r"-?[ ]*\n[ \n]*"
+
+
+@cache
+def _wrap_pattern(needle: str) -> re.Pattern[str]:
+    """Der normalisierte Wert mit einem moeglichen Zeilenumbruch an jeder Fuge (Regel U).
+
+    Ein Leerzeichen des Werts darf ein Umbruch mit Leerraum davor und danach sein, zwischen
+    zwei anderen Zeichen darf ein Umbruch stehen. Ein schlichtes Leerzeichen an einer Fuge
+    ohne Leerzeichen ist KEIN Umbruch: dort laege ein anderer Wert.
+    """
+    parts: list[str] = []
+    for index, char in enumerate(needle):
+        if char == " ":
+            parts.append(r"(?: |[ ]*\n[ \n]*)")
+            continue
+        if index and needle[index - 1] != " ":
+            parts.append(rf"(?:{_BREAK})?")
+        parts.append(re.escape(char))
+    return re.compile("".join(parts))
+
+
+def _wrapped_spots(text: str, value: str) -> list[tuple[int, int]]:
+    """Jede Stelle, an der der Lesertext den Wert nur ueber einen Zeilenumbruch traegt (Regel U).
+
+    Gesucht wird im normalisierten Text (match.normalise), in dem nur die Zeichen, die im
+    Lesertext ein Zeilenumbruch sind, als Umbruch markiert bleiben. Eine Fundstelle gilt nur,
+    wenn find_spans mit max_deviations=0 ihre Zeichenkette genau dort wiederfindet: so steht
+    sie als read im Gold und der exakte Abgleich findet sie spaeter auch.
+    """
+    module = match()
+    needle = module.normalise(value).text
+    hay = module.normalise(text)
+    if not needle or "\n" not in text:
+        return []
+    marked = "".join(
+        "\n" if text[origin] in "\r\n" else char for char, origin in zip(hay.text, hay.offsets, strict=True)
+    )
+    found: list[tuple[int, int]] = []
+    for hit in _wrap_pattern(needle).finditer(marked):
+        if "\n" not in hit.group(0):
+            continue
+        start, end = hay.origin(hit.start(), hit.end())
+        read = text[start:end]
+        if any(
+            (int(spot.start), int(spot.end)) == (start, end) for spot in module.find_spans(text, read, max_deviations=0)
+        ):
+            found.append((start, end))
+    return found
+
+
+def _reader_spots(text: str, value: str) -> list[tuple[int, int]]:
+    """Jede allein stehende Stelle eines Werts: exakt (max_deviations=0) oder ueber einen Umbruch."""
     standalone = merging()._standalone
-    return [
-        (int(found.start), int(found.end))
-        for found in match().find_spans(text, value, max_deviations=0)
-        if standalone(text, int(found.start), int(found.end))
-    ]
+    exact = [(int(found.start), int(found.end)) for found in match().find_spans(text, value, max_deviations=0)]
+    wrapped = _wrapped_spots(text, value)
+    spots = exact + [spot for spot in wrapped if not any(_touches(spot, other) for other in exact)]
+    return sorted(spot for spot in spots if standalone(text, spot[0], spot[1]))
 
 
 def _exact_find(text: str, value: str) -> list[_Spot]:
     """Das find fuer place_document: dieselben Stellen, in der Form, die merge.py erwartet."""
-    return [_Spot(start, end) for start, end in _exact_spots(text, value)]
+    return [_Spot(start, end) for start, end in _reader_spots(text, value)]
+
+
+def _is_wrapped(text: str, value: str, spot: tuple[int, int]) -> bool:
+    """Wahr, wenn nur Regel U diese Stelle findet, der exakte Abgleich allein nicht."""
+    return all(
+        (int(found.start), int(found.end)) != spot for found in match().find_spans(text, value, max_deviations=0)
+    )
+
+
+def _cause(text: str, value: str, taken: Sequence[tuple[int, int]]) -> str:
+    """Warum ein Eintrag keine Stelle bekam: zeichen (nur tolerant lesbar), vergeben, fehlt."""
+    if _reader_spots(text, value):
+        return "vergeben"
+    standalone = merging()._standalone
+    tolerant = [
+        (int(found.start), int(found.end))
+        for found in match().find_spans(text, value)
+        if standalone(text, int(found.start), int(found.end))
+    ]
+    if any(not any(_touches(spot, other) for other in taken) for spot in tolerant):
+        return "zeichen"
+    return "fehlt"
 
 
 def _inserted_mark(mark: Mark, spot: tuple[int, int] | None, text: str) -> ReaderMark:
     """Die Einsetzung selbst: im Lesertext, wenn place_document sie verortet hat."""
     start, end = spot if spot is not None else (mark.start, mark.end)
+    read = text[start:end] if spot is not None else ""
     return ReaderMark(
         kind=mark.kind,
         start=start,
         end=end,
         text=mark.text,
-        read=text[start:end] if spot is not None else "",
+        read=read,
         occurrence=0,
         source_start=mark.start,
         source_end=mark.end,
@@ -1641,51 +1743,103 @@ def _inserted_mark(mark: Mark, spot: tuple[int, int] | None, text: str) -> Reade
         trap=mark.trap,
         placed=spot is not None,
         rule="insert",
+        wrapped=spot is not None and _is_wrapped(text, mark.text, spot),
     )
+
+
+def _is_long(value: str) -> bool:
+    """Regel F2: ab LONG_VALUE normalisierten Zeichen gilt ein Wert an jeder weiteren Stelle."""
+    return len(match().normalise(value).text) >= LONG_VALUE
+
+
+def _name_forms(made: Draft, values: Mapping[str, list[int]]) -> dict[str, int]:
+    """Regel N: Nachname allein und Initiale jeder Person, die nicht selbst eingesetzt sind.
+
+    Zurueck kommt je Namensform die Marke der Einsetzung, an der sie haengt: der volle Name
+    derselben Person. Eine Form, die schon als Wert eingesetzt ist (der Nachname der ersten
+    Person, die Initiale der zweiten), laeuft ueber ihre eigene Einsetzung.
+    """
+    found: dict[str, int] = {}
+    for person in made.persons:
+        owner = next(
+            (index for index, mark in enumerate(made.marks) if mark.kind == "gold" and mark.text == person.full), None
+        )
+        if owner is None:
+            continue
+        for form in (person.family, person.initial):
+            if form not in values and form not in found:
+                found[form] = owner
+    return found
 
 
 def reader_marks(made: Draft, text: str) -> ReaderGold:
     """Gold und Fallen eines Dokuments in den Koordinaten seines Lesertexts, mit Folgestellen.
 
     1. Jede Einsetzung (Gold und Falle) bekommt hoechstens eine Stelle, in Erzeugerreihenfolge
-       mit dem Nachbarprinzip aus ci/annotate/merge.py (place_document) und exaktem Abgleich.
-       Was keine Stelle findet, bleibt mit Erzeugerkoordinaten, placed False.
-    2. Regel F1 (Rahmen): jede weitere allein stehende exakte Stelle eines Gold-Werts, die im
-       Lesertext denselben Rahmen traegt wie die Einsetzung im Erzeugertext, ist eine eigene
-       Gold-Spanne. Sie beruehrt keine vergebene Stelle, auch keine Falle.
+       mit dem Nachbarprinzip aus ci/annotate/merge.py (place_document); Kandidaten sind die
+       allein stehenden exakten Stellen ihres Werts, auch ueber einen Zeilenumbruch (Regel U).
+       Was keine Stelle findet, bleibt mit Erzeugerkoordinaten, placed False, und nennt den Grund.
+    2. Jede weitere allein stehende Stelle eines Gold-Werts, die keine vergebene Stelle und
+       keine Falle beruehrt (Ausschluss A, Owner-Grundsatz A):
+       - F1: traegt sie denselben Rahmen wie eine Einsetzung des Werts, ist sie deren Folgestelle;
+       - F2: sonst ist sie Folgestelle, wenn der Wert mindestens LONG_VALUE Zeichen hat;
+       - F3: sonst, und fuer jede Hausnummer immer, wird sie nur gezaehlt (Owner-Grundsatz B).
+    3. Regel N: Nachname allein und Initiale jeder der drei Personen sind PERSON-Gold nach
+       denselben Regeln; der Nachname in einem vollen Namen beruehrt dessen Stelle und ist keine
+       eigene Spanne (Owner-Grundsatz C).
+
+    Laengere Werte gehen vor kuerzeren, damit ein voller Name seine Stelle bekommt, bevor sein
+    Nachname sie fuer sich beanspruchen kann.
     """
     marks = list(made.marks)
     entries = [{"start": mark.start, "end": mark.end, "text": mark.text} for mark in marks]
     spots = merging().place_document(text, entries, _exact_find)
     located = [_inserted_mark(mark, spots.get(index), text) for index, mark in enumerate(marks)]
-    taken = [(mark.start, mark.end) for mark in located if mark.placed]
+    taken = [(mark.start, mark.end) for mark in located if mark.placed and mark.kind == "gold"]
+    zones = [(mark.start, mark.end) for mark in located if mark.placed and mark.kind == "trap"]
+    zones += _unplaced_zones(text, marks, located, taken)
     frames = _frames(made)
-    copies: dict[int, list[tuple[int, int, str]]] = {}
-    by_value: dict[str, list[int]] = {}
+    values: dict[str, list[int]] = {}
     for index, mark in enumerate(marks):
         if mark.kind == "gold":
-            by_value.setdefault(mark.text, []).append(index)
-    for value, owners in by_value.items():
-        for spot in _exact_spots(text, value):
-            if any(_touches(spot, other) for other in taken):
+            values.setdefault(mark.text, []).append(index)
+    forms = _name_forms(made, values)
+    copies: dict[int, list[tuple[int, int, str, str]]] = {}
+    short: list[str] = []
+    everything = [(value, owners, "") for value, owners in values.items()]
+    everything += [(form, [owner], "N") for form, owner in forms.items()]
+    for value, owners, rule in sorted(everything, key=lambda item: (-len(item[0]), item[0])):
+        for spot in _reader_spots(text, value):
+            if any(_touches(spot, other) for other in taken) or any(_at(text, spot, zone) for zone in zones):
                 continue
-            owner = next((index for index in owners if _in_frame(text, spot, frames[marks[index].start])), None)
-            if owner is None or marks[owner].category == "HOUSE_NUMBER":
+            category = marks[owners[0]].category
+            framed = next((index for index in owners if _in_frame(text, spot, frames[marks[index].start])), None)
+            if category == "HOUSE_NUMBER":
+                short.append(category)
                 continue
-            copies.setdefault(owner, []).append((spot[0], spot[1], "F1"))
+            if not rule and framed is not None:
+                copies.setdefault(framed, []).append((spot[0], spot[1], "F1", value))
+            elif _is_long(value):
+                copies.setdefault(owners[0], []).append((spot[0], spot[1], rule or "F2", value))
+            else:
+                short.append(category)
+                continue
             taken.append(spot)
     gold: list[ReaderMark] = []
     for index, mark in enumerate(marks):
         if mark.kind != "gold":
             continue
-        gold.append(located[index])
-        for number, (start, end, rule) in enumerate(sorted(copies.get(index, [])), start=1):
+        held = located[index]
+        if not held.placed:
+            held = replace(held, cause=_cause(text, mark.text, taken + zones))
+        gold.append(held)
+        for number, (start, end, rule, value) in enumerate(sorted(copies.get(index, [])), start=1):
             gold.append(
                 ReaderMark(
                     kind="gold",
                     start=start,
                     end=end,
-                    text=mark.text,
+                    text=value,
                     read=text[start:end],
                     occurrence=number,
                     source_start=mark.start,
@@ -1696,10 +1850,30 @@ def reader_marks(made: Draft, text: str) -> ReaderGold:
                     trap="",
                     placed=True,
                     rule=rule,
+                    wrapped=_is_wrapped(text, value, (start, end)),
                 )
             )
-    zones = [located[index] for index, mark in enumerate(marks) if mark.kind == "trap"]
-    return ReaderGold(marks=(*gold, *zones))
+    traps = [located[index] for index, mark in enumerate(marks) if mark.kind == "trap"]
+    return ReaderGold(marks=(*gold, *traps), short_unmarked=tuple(sorted(short)))
+
+
+def _unplaced_zones(
+    text: str, marks: Sequence[Mark], located: Sequence[ReaderMark], taken: Sequence[tuple[int, int]]
+) -> list[tuple[int, int]]:
+    """Die Stellen einer Falle, die keine exakte Stelle fand, nach dem toleranten Abgleich.
+
+    Sie werden nur fuer den Ausschluss A gebraucht und nie als verortet geschrieben: eine
+    Falle, die die Texterkennung zerliest, soll trotzdem keine Folgestelle in sich tragen.
+    """
+    found: list[tuple[int, int]] = []
+    for mark, held in zip(marks, located, strict=True):
+        if mark.kind != "trap" or held.placed:
+            continue
+        for spot in match().find_spans(text, mark.text):
+            place = (int(spot.start), int(spot.end))
+            if not any(_touches(place, other) for other in taken):
+                found.append(place)
+    return found
 
 
 def _gold_lines_v2(made: Draft, located: ReaderGold) -> list[str]:
@@ -1827,14 +2001,18 @@ def _one(
         return None
     target = folder / name
     target.write_bytes(data)
-    ok, found, missing = control(made, extracted_text(target, job.fmt))
+    read = extracted_text(target, job.fmt)
+    ok, found, missing = control(made, read)
     if not ok:
         target.unlink(missing_ok=True)
         reason = "control_failed:" + "+".join(missing)
         _say(made, found, reason, int((time.monotonic() - started) * 1000))
         return None
-    gold_lines += _gold_lines(made)
-    _say(made, len(made.gold), "ok", int((time.monotonic() - started) * 1000), len(data))
+    # Seit Plan 04-24 schreibt der Bau Goldzeilen der Form 2: jede Stelle im Lesertext der
+    # Datei, auch die Kopfzeile auf Seite 2. Manifest und Zaehlungen folgen diesen Zeilen.
+    located = reader_marks(made, read)
+    gold_lines += _gold_lines_v2(made, located)
+    _say(made, len(located.gold), "ok", int((time.monotonic() - started) * 1000), len(data))
     return Built(
         name=name,
         doc_id=job.doc_id,
@@ -1850,10 +2028,10 @@ def _one(
         verbatim_share=share,
         personal_data=personal,
         public=_public(personal, share, _flag_of(structure.source_id)),
-        gold_spans=len(made.gold),
-        gold_counts=_counts(mark.category for mark in made.gold),
-        origin_counts=_counts(mark.origin for mark in made.gold),
-        trap_counts=_counts(mark.trap for mark in made.zones),
+        gold_spans=len(located.gold),
+        gold_counts=_counts(mark.category for mark in located.gold),
+        origin_counts=_counts(mark.origin for mark in located.gold),
+        trap_counts=_counts(mark.trap for mark in located.zones),
         attempts=salt + 1,
     )
 
