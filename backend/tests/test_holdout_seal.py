@@ -702,8 +702,12 @@ def gate_module() -> ModuleType:
     return module
 
 
-def _prepared_gate_archive(key: bytes) -> tuple[bytes, list[str]]:
-    """A sealed mini holdout of three languages: real tar, real gold shape, prepared values."""
+def _prepared_gate_archive(key: bytes, absent: str | None = None) -> tuple[bytes, list[str]]:
+    """A sealed mini holdout of three languages: real tar, real gold shape, prepared values.
+
+    With ``absent`` the first document carries one more gold line whose value stands nowhere
+    in it, so the positive control of the gate run has to fail on purpose (plan 04-30).
+    """
     import io
     import tarfile
 
@@ -745,6 +749,23 @@ def _prepared_gate_archive(key: bytes) -> tuple[bytes, list[str]]:
                     ensure_ascii=False,
                 )
             )
+    if absent is not None:
+        first = rows[0]
+        first["gold_spans"] = int(first["gold_spans"]) + 1
+        gold.append(
+            json.dumps(
+                {
+                    "type": "gold",
+                    "doc_id": first["doc_id"],
+                    "start": 0,
+                    "end": len(absent),
+                    "text": absent,
+                    "category": "PERSON",
+                    "origin": "de",
+                },
+                ensure_ascii=False,
+            )
+        )
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w") as archive:
         entries = [
@@ -757,6 +778,62 @@ def _prepared_gate_archive(key: bytes) -> tuple[bytes, list[str]]:
             info.size = len(data)
             archive.addfile(info, io.BytesIO(data))
     return (module.seal(buffer.getvalue(), key), values)
+
+
+def test_a_failed_control_of_the_gate_run_names_a_count_and_no_value_or_fingerprint(
+    holdout: ModuleType,
+    key: bytes,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """T-04-83, end to end: the gold of the holdout carries a value that stands in no document.
+
+    The gate run ends with exit 2, and neither the value nor its fingerprint (reckoned here
+    with match.fingerprint itself) reaches stdout or stderr; the line names document,
+    category and count.
+    """
+    gate = gate_module()
+    absent = "Unauffindbarix Nirgendwo"
+    sealed, values = _prepared_gate_archive(key, absent=absent)
+    archive = tmp_path / "prepared.sealed"
+    archive.write_bytes(sealed)
+    pinned = tmp_path / "holdout.sha256"
+    pinned.write_text(f"{holdout.digest(sealed)}\n", encoding="utf-8")
+    register = tmp_path / "openings.jsonl"
+    register.write_text("", encoding="utf-8")
+    vault_of_gate = gate.vault()
+    monkeypatch.setattr(vault_of_gate, "DIGEST_FILE", pinned)
+    monkeypatch.setattr(vault_of_gate, "OPENINGS_FILE", register)
+    monkeypatch.setenv(holdout.KEY_VAR, key.hex())
+    monkeypatch.setattr(gate.baseline().builder(), "extracted_text", lambda path, fmt: path.read_text("utf-8"))
+
+    code = gate.main(
+        [
+            "--archive",
+            str(archive),
+            "--json",
+            str(tmp_path / "gate-report.json"),
+            "--register-line",
+            str(tmp_path / "opening-line.jsonl"),
+            "--reason",
+            "prepared gate run of the test, no measurement of the real holdout",
+            "--commit",
+            "1" * 40,
+        ]
+    )
+
+    said = capsys.readouterr()
+    log = said.out + said.err
+    assert code == 2, log
+    fingerprint = gate.baseline().matching().fingerprint(absent)
+    assert absent not in log
+    assert fingerprint not in log
+    assert "print=" not in log
+    expected = "BASELINE-CONTROL-MISSING part=holdout doc=de-hol-pdf_text-bescheid-01 category=PERSON missing=1"
+    assert expected in log.splitlines()
+    assert plaintext_hits(log, values) == 0
+    assert not (tmp_path / "gate-report.json").exists()
 
 
 def test_the_gate_run_opens_measures_and_registers_a_prepared_holdout(

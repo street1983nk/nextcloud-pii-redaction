@@ -272,6 +272,102 @@ def test_the_same_run_with_a_findable_value_ends_with_exit_zero(tmp_path: Path) 
     assert (tmp_path / "out.txt").is_file()
 
 
+# -- the part holdout counts and never fingerprints (plan 04-30, T-04-83) ------------------------
+#
+# The log of the gate run is public, and the names of the gold come from the public table
+# ci/corpus/name_origins.csv: a fingerprint without salt is one dictionary lookup away from
+# the value and its document. So a failed positive control over the part holdout names only
+# document, category and count; the parts ci and development keep their fingerprints.
+
+#: The line of the count, as run_over writes it for the part holdout.
+MISSING_COUNT = "BASELINE-CONTROL-MISSING part=holdout doc={doc} category={category} missing={count}"
+
+
+def control_run(folder: Path, *, gold: list[tuple[str, str]], inside: str, part: str) -> int:
+    """run_over over one document with these (value, category) gold lines; the code of the run."""
+    name = f"{TINY_DOC}.docx"
+    with zipfile.ZipFile(folder / name, "w") as archive:
+        archive.writestr("word/document.xml", f"<w:document><w:t>{inside}</w:t></w:document>")
+    marks = [
+        {"start": 0, "end": len(value), "text": value, "category": category, "origin": "de"} for value, category in gold
+    ]
+    held = {
+        "documents": 1,
+        "gold_spans": len(marks),
+        "blocked_cells": {},
+        "files": [
+            {
+                "name": name,
+                "doc_id": TINY_DOC,
+                "language": "de",
+                "format": "docx",
+                "doctype": "bescheid",
+                "gold": marks,
+                "traps": [],
+            }
+        ],
+    }
+    _, _, code = baseline().run_over(
+        manifest=held, folder=folder, created=MOMENT, commit="", inputs={}, part=part, with_e2=False
+    )
+    return code
+
+
+def test_a_failed_control_over_the_holdout_prints_a_count_and_no_fingerprint(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    absent = "Unauffindbarix"
+
+    code = control_run(tmp_path, gold=[(absent, "PERSON")], inside="hier steht etwas anderes", part="holdout")
+
+    printed = capsys.readouterr()
+    log = printed.out + printed.err
+    assert code == 2
+    assert MISSING_COUNT.format(doc=TINY_DOC, category="PERSON", count=1) in log.splitlines()
+    assert "print=" not in log
+    assert print_of(absent) not in log
+    assert absent not in log
+
+
+def test_the_same_failed_control_over_the_development_part_keeps_the_fingerprint(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Counter control: only the part holdout counts; development and ci name the fingerprint."""
+    absent = "Unauffindbarix"
+
+    code = control_run(tmp_path, gold=[(absent, "PERSON")], inside="hier steht etwas anderes", part="development")
+
+    log = capsys.readouterr().out
+    assert code == 2
+    assert f"BASELINE-CONTROL-MISSING part=development doc={TINY_DOC} print={print_of(absent)}" in log.splitlines()
+    assert absent not in log
+
+
+def test_the_count_per_document_and_category_is_the_number_of_missing_spans(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Two places of one absent value, one more absent person, one absent IBAN, one found value."""
+    present = "Auffindbarix"
+    gold = [
+        ("Unauffindbarix", "PERSON"),
+        ("Unauffindbarix", "PERSON"),
+        ("Nirgendwoerin", "PERSON"),
+        ("DE00999999999999999999", "IBAN"),
+        (present, "PERSON"),
+    ]
+
+    code = control_run(tmp_path, gold=gold, inside=f"Sehr geehrter Herr {present}", part="holdout")
+
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith("BASELINE-CONTROL-MISSING")]
+    assert code == 2
+    assert sorted(lines) == sorted(
+        [
+            MISSING_COUNT.format(doc=TINY_DOC, category="IBAN", count=1),
+            MISSING_COUNT.format(doc=TINY_DOC, category="PERSON", count=3),
+        ]
+    )
+
+
 # -- D-04-06 way a: the original value and its reading (plan 04-25) -------------------------------
 #
 # The owner decided on 25.12.2026 that a value the text recognition reads otherwise carries both:
