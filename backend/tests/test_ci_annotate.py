@@ -284,17 +284,14 @@ def model_record(model: Any) -> bytes:
     """Die Antwort des Modellabrufs, in der Form des jeweiligen Anbieters (04-API-FORM.md)."""
     if model.kind == "gemini":
         held = {"name": f"models/{model.name}", "displayName": "Kunstbeleg", "supportedGenerationMethods": []}
-    elif model.kind == "chat":
-        # whoami-v2 der Hugging-Face-API: ein Konto mit Namen.
-        held = {"type": "user", "name": "kunstkonto"}
     else:
         held = {"id": model.name, "object": "model", "owned_by": "kunstbeleg"}
     return json.dumps(held).encode("utf-8")
 
 
 def known_models() -> tuple[Any, ...]:
-    """Die zwei Modelle des Holdout-Laufs und Mistral, das nur die Probe fragt."""
-    return (*ask().MODELS, ask().MISTRAL)
+    """Die zwei Modelle des Holdout-Laufs; seit Plan 04-34 fragt auch die Probe keine anderen."""
+    return tuple(ask().MODELS)
 
 
 def model_records() -> dict[str, bytes]:
@@ -2787,13 +2784,15 @@ def test_a_repeated_rendering_of_a_gold_value_is_confirmed_and_no_new_candidate(
     assert len(module.merge(two_models(other, [dict(other[0])]), placed).candidates) == 1
 
 
-# -- die lokale Probe (Owner 24.12.2026): vier Arme, drei Entwicklungsdokumente ---------------
+# -- die lokale Probe (Owner 24.12.2026): seit Plan 04-34 drei Arme, drei Entwicklungsdokumente ---
 
 PROBE: Final = ANNOTATE / "probe_local.py"
 SPLIT: Final = CI_ROOT / "eval" / "holdout_split.json"
 #: Billig zuerst, der teuerste Arm zuletzt: reisst die Bremse, fehlt nur er (Lauf 1: rund 13.000
 #: Ausgabe-Token je Aufruf bei hoher Denkstufe), und die drei anderen sind vollstaendig gemessen.
-ARMS: Final = ("mistral", "gpt", "gemini-low", "gemini-high")
+#: Der Arm ueber den Hugging-Face-Router ist seit Plan 04-34 entfernt (Owner 25.12.2026, Weg A).
+ARMS: Final = ("gpt", "gemini-low", "gemini-high")
+REMOVED_ARM: Final = "mistral"
 
 
 @functools.cache
@@ -2888,11 +2887,10 @@ PER_CALL: Final = {
     "gemini-high": (212 / 1e6 * 2 + 118 / 1e6 * 12) * 1.05,
     "gemini-low": (212 / 1e6 * 2 + 118 / 1e6 * 12) * 1.05,
     "gpt": (212 / 1e6 * 2 + 118 / 1e6 * 10) * 1.05,
-    "mistral": (212 / 1e6 * 0.7 + 118 / 1e6 * 2.1) * 1.05,
 }
 
 
-def test_the_probe_asks_four_arms_and_projects_each_onto_the_holdout(
+def test_the_probe_asks_three_arms_and_projects_each_onto_the_holdout(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     prepared = prepare_probe(monkeypatch, tmp_path)
@@ -2903,12 +2901,12 @@ def test_the_probe_asks_four_arms_and_projects_each_onto_the_holdout(
     said = capsys.readouterr()
     assert code == 0, said.err
     # Je Anbieter ein Gueltigkeitsabruf, vor jedem bezahlten Aufruf.
-    assert len(opener.checked) == 3
-    assert opener.sent == 12
+    assert len(opener.checked) == 2
+    assert opener.sent == 9
     assert not prepared.register.exists()
     summary = json.loads((prepared.out / "probe.json").read_text(encoding="utf-8"))
     assert list(summary["arms"]) == list(ARMS)
-    assert len(summary["calls"]) == 12
+    assert len(summary["calls"]) == 9
     assert {tuple(sorted(call)) for call in summary["calls"]} == {
         tuple(
             sorted(
@@ -2942,11 +2940,11 @@ def test_the_probe_asks_four_arms_and_projects_each_onto_the_holdout(
         assert held["quality"]["PLZ"]["extra"] == 3
     assert summary["total_usd"] == pytest.approx(3 * sum(PER_CALL.values()), abs=1e-6)
     lines = said.out.splitlines()
-    assert len([line for line in lines if CALL_LINE.match(line)]) == 12
-    assert len([line for line in lines if line.startswith("PROBE-PROJECTION ")]) == 5
+    assert len([line for line in lines if CALL_LINE.match(line)]) == 9
+    assert len([line for line in lines if line.startswith("PROBE-PROJECTION ")]) == 4
     assert [line for line in lines if line.startswith("PROBE-QUALITY ")] != []
     # Nur Zahlen und Kategorienamen: kein Fundtext, kein Gold-Wert, kein Schluessel.
-    assert plaintext_hits(said.out + said.err, ["Anna Beispiel", "Musterweg", "kunstkonto"]) == 0
+    assert plaintext_hits(said.out + said.err, ["Anna Beispiel", "Musterweg"]) == 0
     outside = said.out + said.err
     for path in prepared.out.rglob("*"):
         if path.is_file():
@@ -2964,11 +2962,10 @@ def test_the_gemini_arms_differ_only_in_their_thinking_level(monkeypatch: pytest
     assert len(gemini) == 6
     assert ["thinkingConfig" in body["generationConfig"] for body in gemini] == [True] * 3 + [False] * 3
     assert {body["generationConfig"]["thinkingConfig"]["thinkingLevel"] for body in gemini[:3]} == {"LOW"}
-    mistral = [json.loads(req.data) for req in opener.asked if "router.huggingface.co" in req.get_full_url()]  # type: ignore[arg-type]
-    assert len(mistral) == 3
-    assert {body["model"] for body in mistral} == {"mistralai/Mistral-Large-4-1T-A52B:mistral"}
-    assert {body["response_format"]["type"] for body in mistral} == {"json_schema"}
-    assert {body["max_tokens"] for body in mistral} == {ask().MAX_OUTPUT_TOKENS}
+    # Neben den sechs Gemini-Aufrufen nur die drei an OpenAI: kein dritter Anbieter (Plan 04-34).
+    hosts = {urllib.parse.urlsplit(req.get_full_url()).hostname for req in opener.asked}
+    assert hosts == {model.host for model in ask().MODELS}
+    assert len(opener.asked) == 9
 
 
 def test_the_probe_reads_each_key_from_its_file_and_sends_it_in_the_header_only(
@@ -2982,8 +2979,8 @@ def test_the_probe_reads_each_key_from_its_file_and_sends_it_in_the_header_only(
         assert plaintext_hits(req.get_full_url(), prepared.keys) == 0
         headers = " ".join(str(value) for _, value in req.header_items())
         assert plaintext_hits(headers, prepared.keys) == 1
-    whoami = [req for req in opener.checked if "huggingface.co/api/whoami-v2" in req.get_full_url()]
-    assert len(whoami) == 1
+    # Je Anbieter genau ein Gueltigkeitsabruf, an genau dessen check_url.
+    assert sorted(req.get_full_url() for req in opener.checked) == sorted(model.check_url for model in ask().MODELS)
 
 
 @pytest.mark.parametrize("existing", [False, True])
@@ -2997,7 +2994,7 @@ def test_the_probe_refuses_a_key_file_inside_the_tree(
         assert inside.is_file()
     else:
         inside = probe().REPO_ROOT / "ci" / "out" / f"probe-never-written-{os.urandom(4).hex()}.key"
-    variable = f"{ask().MISTRAL.key_var}_FILE"
+    variable = f"{model_of('openai').key_var}_FILE"
     monkeypatch.setenv(variable, str(inside))
     opener = FakeOpener()
 
@@ -3010,7 +3007,7 @@ def test_the_probe_refuses_a_key_file_inside_the_tree(
     assert existing or not inside.exists()
 
 
-@pytest.mark.parametrize("kind", ["gemini", "openai", "chat"])
+@pytest.mark.parametrize("kind", ["gemini", "openai"])
 @pytest.mark.parametrize("problem", ["missing", "empty", "unset"])
 def test_the_probe_names_a_missing_key_file_by_its_variable_and_never_shows_a_key(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], problem: str, kind: str
@@ -3075,8 +3072,8 @@ def test_the_probe_brake_stops_every_arm_once_the_cap_is_near(monkeypatch: pytes
     assert start_probe(prepared, opener, max_usd="0.01") == 2
     assert opener.sent == 0
     summary = json.loads((prepared.out / "probe.json").read_text(encoding="utf-8"))
-    assert summary["arms"]["mistral"]["failed"] == "CostCap"
-    assert list(summary["arms"]) == ["mistral"]
+    assert summary["arms"]["gpt"]["failed"] == "CostCap"
+    assert list(summary["arms"]) == ["gpt"]
 
 
 def test_a_failed_arm_does_not_hide_the_others(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -3088,7 +3085,7 @@ def test_a_failed_arm_does_not_hide_the_others(monkeypatch: pytest.MonkeyPatch, 
     assert start_probe(prepared, opener) == 2
     summary = json.loads((prepared.out / "probe.json").read_text(encoding="utf-8"))
     assert summary["arms"]["gemini-low"]["failed"] == "RunFailed"
-    assert [summary["arms"][arm]["failed"] for arm in ARMS if arm != "gemini-low"] == [None, None, None]
+    assert [summary["arms"][arm]["failed"] for arm in ARMS if arm != "gemini-low"] == [None, None]
 
 
 def test_the_probe_keeps_the_truncated_rule(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -3097,12 +3094,12 @@ def test_the_probe_keeps_the_truncated_rule(monkeypatch: pytest.MonkeyPatch, tmp
     opener = SequenceOpener({gemini.host: [answer_with(gemini, findings=[], truncated=True)]})
 
     assert start_probe(prepared, opener) == 0
-    assert opener.sent == 13
+    assert opener.sent == 10
     summary = json.loads((prepared.out / "probe.json").read_text(encoding="utf-8"))
     assert [call["retry"] for call in summary["calls"]].count(True) == 1
 
 
-@pytest.mark.parametrize("host_of_kind", ["gemini", "openai", "chat"])
+@pytest.mark.parametrize("host_of_kind", ["gemini", "openai"])
 def test_the_probe_stops_when_a_key_is_refused(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, host_of_kind: str
 ) -> None:
@@ -3268,17 +3265,17 @@ def test_a_broken_arm_leaves_a_short_diagnosis_and_the_other_arms_run(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     prepared = prepare_probe(monkeypatch, tmp_path)
-    opener = ProbeBrokenOpener(ask().MISTRAL.host)
+    opener = ProbeBrokenOpener(model_of("openai").host)
 
     assert start_probe(prepared, opener) == 2
     said = capsys.readouterr()
     assert "Traceback" not in said.out + said.err
     summary = json.loads((prepared.out / "probe.json").read_text(encoding="utf-8"))
-    assert summary["arms"]["mistral"]["failed"] == "IncompleteRead"
-    assert [summary["arms"][arm]["failed"] for arm in ARMS if arm != "mistral"] == [None, None, None]
-    assert opener.sent == 1 + 9
+    assert summary["arms"]["gpt"]["failed"] == "IncompleteRead"
+    assert [summary["arms"][arm]["failed"] for arm in ARMS if arm != "gpt"] == [None, None]
+    assert opener.sent == 1 + 6
     diagnoses = sorted((prepared.out / "diagnosis").iterdir())
-    assert [path.name for path in diagnoses] == ["mistral.call01.partial.bin"]
+    assert [path.name for path in diagnoses] == ["gpt.call01.partial.bin"]
     assert diagnoses[0].read_bytes() == PARTIAL[:200]
     # Auf stdout steht nur, dass es sie gibt, und wie lang sie ist; nie ihr Inhalt.
     assert "upstream closed the stream" not in said.out + said.err
@@ -3288,7 +3285,6 @@ def test_the_probe_runs_only_the_named_arms_and_reads_only_their_keys(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     prepared = prepare_probe(monkeypatch, tmp_path)
-    (tmp_path / "keys" / "chat.key").unlink()
     (tmp_path / "keys" / "gemini.key").unlink()
     opener = FakeOpener()
 
@@ -3315,7 +3311,7 @@ def test_the_cap_holds_over_every_arm_of_one_start(monkeypatch: pytest.MonkeyPat
     assert summary["total_usd"] == pytest.approx(3 * 2_000 / 1e6 * 12 * 1.05, abs=1e-6)
 
 
-@pytest.mark.parametrize("arms", ["gpt,gpt", "claude", "", "gpt,,mistral"])
+@pytest.mark.parametrize("arms", ["gpt,gpt", "claude", "", "gpt,,gemini-low", REMOVED_ARM, f"gpt,{REMOVED_ARM}"])
 def test_an_unknown_or_repeated_arm_is_refused_before_any_check(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, arms: str
 ) -> None:
@@ -3336,7 +3332,7 @@ def test_ask_once_turns_a_broken_transfer_into_a_failed_run_that_keeps_its_rest(
             assert timeout > 0
             return BrokenAnswer(PARTIAL[:143], req.get_full_url())
 
-    model = module.MISTRAL
+    model = module.MODELS[0]
     with pytest.raises(module.TransferFailed) as caught:
         module.ask_once(model, "not-a-real-key", b"{}", Broken())
 
@@ -3344,3 +3340,37 @@ def test_ask_once_turns_a_broken_transfer_into_a_failed_run_that_keeps_its_rest(
     assert caught.value.cause == "IncompleteRead"
     assert caught.value.partial == PARTIAL[:143]
     assert "upstream" not in str(caught.value)
+
+
+# -- der dritte Anbieter ist entfernt (Plan 04-34, Owner 25.12.2026, Weg A) ------------------------
+
+
+def test_the_probe_knows_only_the_three_arms_of_the_two_providers() -> None:
+    assert [name for name, _ in probe().arms()] == list(ARMS)
+    assert not hasattr(ask(), "MISTRAL")
+    assert {model.kind for model in ask().MODELS} == {"gemini", "openai"}
+
+
+def test_every_host_the_probe_can_reach_is_one_of_the_holdout_run() -> None:
+    """Jeder Host eines Arms und jeder Gueltigkeitsabruf liegt bei den zwei Anbietern aus D-04-05."""
+    allowed = ask().ALLOWED_HOSTS
+    for _, model in probe().arms():
+        assert model.host in allowed, model.name
+        assert urllib.parse.urlsplit(model.url).hostname in allowed, model.name
+        assert urllib.parse.urlsplit(model.check_url).hostname in allowed, model.name
+    # Positivkontrolle: ein fremder Host faellt aus der Menge.
+    assert "router.example.invalid" not in allowed
+
+
+#: Der Name des entfernten Routers, zusammengesetzt, damit auch dieses Modul ihn nicht ausschreibt.
+ROUTER_WORD: Final = "hugging" + "face"
+
+
+def test_no_source_of_the_probe_names_the_removed_router() -> None:
+    for path in (ANNOTATE / "ask_models.py", ANNOTATE / "probe_local.py"):
+        source = path.read_text(encoding="utf-8")
+        assert ROUTER_WORD not in source, path.name
+        assert "HF_KEY" not in source, path.name
+    assert not (FIXTURES / "response.mistral-large-4-1t-a52b.json").exists()
+    # Positivkontrolle: die Suche sieht das Wort, wo es steht.
+    assert ROUTER_WORD in "https://router." + ROUTER_WORD + ".co"
