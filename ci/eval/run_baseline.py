@@ -43,6 +43,11 @@ What makes a run red:
 
     exit 2   the positive control did not pass. The log names the document and
              the FINGERPRINT of the missing value, never the value (T-04-08).
+             The part holdout only counts: document, category and the number of
+             missing spans, no fingerprint (plan 04-30, T-04-83). Its log is the
+             public log of the gate run, and a fingerprint without salt of a name
+             out of the public ci/corpus/name_origins.csv is one dictionary
+             lookup away from the value and its document.
     exit 3   a corpus number of a baseline or of the ceiling does not hold, a
              document of the E2 baseline does not judge "leaks", a cell under
              thirty gold spans carries a percentage all the same, the two
@@ -101,6 +106,8 @@ READER: Final = "reader"
 PART: Final = "ci"
 #: The part of the test set a measurement may run over; the holdout stays sealed (plan 04-19).
 DEVELOPMENT: Final = "development"
+#: The part the gate run measures (ci/eval/gate_run.py); its missing spans are only counted.
+HOLDOUT: Final = "holdout"
 #: The measuring level of the two E1 runs; E2 is the second half and never mixed with it.
 LEVEL: Final = "E1"
 LEVEL_E2: Final = "E2"
@@ -266,15 +273,16 @@ def texts_of(manifest: Mapping[str, Any], folder: Path | None = None) -> dict[st
     return {row["doc_id"]: read(where.joinpath(row["name"]), row["format"]) for row in manifest["files"]}
 
 
-def missing_of(manifest: Mapping[str, Any], texts: Mapping[str, str]) -> tuple[tuple[str, str], ...]:
-    """Every gold line that cannot be found in its own document, as document and fingerprint.
+def missing_of(manifest: Mapping[str, Any], texts: Mapping[str, str]) -> tuple[tuple[str, str, str], ...]:
+    """Every gold line that cannot be found in its own document, as document, fingerprint and category.
 
     Every value has to be findable in its document with the tolerance of match.py, and a line
     with a reading (D-04-06) has to carry that reading letter for letter at start:end besides:
     a reading that stands nowhere or somewhere else is a broken gold line, not a measurement.
+    One entry per missing span, so a value missing at two places counts twice (plan 04-30).
     """
     module = matching()
-    missed: set[tuple[str, str]] = set()
+    missed: list[tuple[str, str, str]] = []
     for row in manifest["files"]:
         text = texts.get(row["doc_id"], "")
         for mark in row["gold"]:
@@ -283,17 +291,25 @@ def missing_of(manifest: Mapping[str, Any], texts: Mapping[str, str]) -> tuple[t
             if mark.get("read"):
                 found = found and text[int(mark["start"]) : int(mark["end"])] == mark["read"]
             if not found:
-                missed.add((str(row["doc_id"]), module.fingerprint(value)))
+                missed.append((str(row["doc_id"]), module.fingerprint(value), str(mark["category"])))
     return tuple(sorted(missed))
 
 
-def control_from(spans: Sequence[Any], missed: Sequence[tuple[str, str]]) -> Any:
+def missing_counts(missed: Sequence[tuple[str, str, str]]) -> dict[tuple[str, str], int]:
+    """The missing spans per document and category: what the log of the part holdout may say."""
+    counted: dict[tuple[str, str], int] = {}
+    for doc_id, _, category in missed:
+        counted[(doc_id, category)] = counted.get((doc_id, category), 0) + 1
+    return dict(sorted(counted.items()))
+
+
+def control_from(spans: Sequence[Any], missed: Sequence[tuple[str, str, str]]) -> Any:
     """The positive control as the harness takes it: counts and fingerprints, never a value."""
     return matching().Control(
         ok=not missed,
         found=len(spans) - len(missed),
         wanted=len(spans),
-        missing=tuple(print_ for _, print_ in missed),
+        missing=tuple(entry[1] for entry in missed),
     )
 
 
@@ -685,8 +701,12 @@ def run_over(
         f"BASELINE-CONTROL part={part} documents={len(manifest['files'])} spans={len(spans)} "
         f"found={control.found} missing={len(missed)} ms={control_ms}"
     )
-    for doc_id, print_ in missed:
-        say(f"BASELINE-CONTROL-MISSING part={part} doc={doc_id} print={print_}")
+    if part == HOLDOUT:
+        for (doc_id, category), count in missing_counts(missed).items():
+            say(f"BASELINE-CONTROL-MISSING part={part} doc={doc_id} category={category} missing={count}")
+    else:
+        for doc_id, print_, _ in missed:
+            say(f"BASELINE-CONTROL-MISSING part={part} doc={doc_id} print={print_}")
     if not control.ok:
         return ({}, [f"control: {control.found} of {control.wanted} gold spans were found"], 2)
 
