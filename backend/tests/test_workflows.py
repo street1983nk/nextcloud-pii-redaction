@@ -23,6 +23,8 @@ import re
 from pathlib import Path
 from types import ModuleType
 
+import pytest
+
 from pii_redaction_backend import APP_ID
 from tests.conftest import REPO_ROOT
 
@@ -2093,3 +2095,71 @@ def test_self_the_cost_cap_rules_fire() -> None:
     no_env = source.replace(f"          {ANNOTATE_CAP_ENV}\n", "")
     assert no_env != source
     assert annotate_findings(no_env, keys) == ["annotate.yml: the run is started without the cost cap of the dispatch"]
+
+
+# -- gate.yml weighs the archive before it is opened (plan 04-30, hint 3 of 04-SECURITY.md) ----------
+#
+# open_sealed weighs the archive itself, so this is the second line; the first one is the
+# order of the steps: sha256sum against the pin of the tree, then the measurement, and the
+# measurement opens exactly the file that was weighed. The weighed file is read out of the
+# weighing step (the path behind curl -o that is handed to sha256sum), never written here.
+
+#: The selftests of the rule below, each a mutation of the real gate.yml (never of the file).
+GATE_ORDER_CASES = ("swapped", "no_sha256sum", "no_pin", "other_archive", "no_weighing")
+
+
+def _gate_step_block(source: str, name: str) -> str:
+    """The text of one step of gate.yml, from its name line to the next step or comment."""
+    found = re.search(rf"(?ms)^ {{6}}- name: {re.escape(name)}\n.*?(?=^ {{6}}- name: |^ {{6}}#|\Z)", source)
+    assert found is not None, name
+    return found.group(0)
+
+
+def gate_order_mutation(source: str, case: str) -> str:
+    """The real gate.yml with one defect of the given case built in."""
+    weigh = _gate_step_block(source, GATE_WEIGH_STEP)
+    measure = _gate_step_block(source, GATE_MEASURE_STEP)
+    if case == "swapped":
+        mutated = source.replace(weigh, "\x00").replace(measure, weigh).replace("\x00", measure)
+    elif case == "no_sha256sum":
+        mutated = source.replace(weigh, weigh.replace(GATE_WEIGH, "cat"))
+    elif case == "no_pin":
+        mutated = source.replace(weigh, weigh.replace(GATE_PIN, "ci/eval/other.sha256"))
+    elif case == "other_archive":
+        mutated = source.replace(measure, measure.replace("fetched.sealed", "unweighed.sealed"))
+    elif case == "no_weighing":
+        mutated = source.replace(weigh, "")
+    else:
+        raise AssertionError(case)
+    assert mutated != source, case
+    return mutated
+
+
+def test_gate_yml_weighs_the_archive_against_the_pin_before_it_is_opened() -> None:
+    assert gate_order_findings(GATE.read_text(encoding="utf-8")) == []
+
+
+def test_self_the_gate_order_rule_fires_on_swapped_steps() -> None:
+    source = gate_order_mutation(GATE.read_text(encoding="utf-8"), "swapped")
+    assert "gate.yml: the archive is weighed after it was opened" in gate_order_findings(source)
+
+
+@pytest.mark.parametrize("case", ["no_sha256sum", "no_pin"])
+def test_self_the_gate_order_rule_fires_on_a_weighing_without_sha256sum_or_pin(case: str) -> None:
+    source = gate_order_mutation(GATE.read_text(encoding="utf-8"), case)
+    assert "gate.yml: the archive is not weighed with sha256sum against the pin" in gate_order_findings(source)
+
+
+def test_self_the_gate_order_rule_fires_on_a_measurement_of_another_file() -> None:
+    source = gate_order_mutation(GATE.read_text(encoding="utf-8"), "other_archive")
+    assert "gate.yml: the measurement opens another file than the weighed one" in gate_order_findings(source)
+
+
+def test_self_the_gate_order_rule_fires_without_a_weighing_step() -> None:
+    source = gate_order_mutation(GATE.read_text(encoding="utf-8"), "no_weighing")
+    assert "gate.yml: the archive is never weighed" in gate_order_findings(source)
+
+
+def test_self_every_case_of_the_gate_order_rule_is_tested() -> None:
+    source = GATE.read_text(encoding="utf-8")
+    assert all(gate_order_findings(gate_order_mutation(source, case)) for case in GATE_ORDER_CASES)
