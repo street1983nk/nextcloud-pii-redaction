@@ -1354,5 +1354,301 @@
    "register_quelle": "wc -l .planning/holdout-openings.jsonl vor dem Dispatch und nach dem Abschluss des Laufs (24.12.2026); gleich=ja, die Oeffnung fand nicht statt",
    "protokoll_pruefung": "383 Logzeilen in Datei gezogen; 0 Treffer auf Inhaltsmuster (aesgcm, nonce, plain, gold, Dokumentnamen des Korpus); kein Schluesselwert im Protokoll, die Variable war nicht gesetzt. Befund: der NAME PII_HOLDOUT_KEY steht zweimal im Protokoll, im env-Block des Schritts (den der Runner immer druckt) und in der Verweigerungsmeldung, die beide Schluesselwege nennt; der Name ist oeffentlicher Repo-Inhalt (gate.yml Zeile 81), Schluesselmaterial und Holdout-Inhalt treten nicht auf, T-04-62 ist der Sache nach gewahrt"
   }
+ },
+ "gold_v2_messung": {
+  "plan": "04-24",
+  "gemessen_am": "2026-12-25",
+  "commit": "8b1da31ccc66e92f881def649f1ff20d9154b4cc",
+  "befehl": "python -I ci/corpus/regold.py --part development|ci --count-only (aus backend/, uv run)",
+  "exit": {
+   "development": 0,
+   "ci": 0
+  },
+  "protokoll_sha256": {
+   "development": "d7e7ce09ddcd7fe9fd44ef6536d094b09d01caf56cc2d2e1decb0da739c54aa9",
+   "ci": "a2e4ab36b9f262231573e4eb8aa92dcca873cbf59af0ca74def5e2abc7bac438"
+  },
+  "hinweis": "Nur Zahlen und Kategorienamen; die Protokolle liegen lokal ausserhalb des Baums und tragen je Dokument nur Kennung und Zahlen. Gemessen am Entwicklungsteil (280 Dateien, lokal) und am CI-Korpus (11 Dateien im Baum); der Holdout wurde nicht gelesen, auch nicht zum Hashen. old_lines zaehlt Gold- und Fallenzeilen der alten Form (Entwicklungsteil 5040 Gold plus 2240 Fallen, CI 198 Gold plus 88 Fallen), alle Byte-gleich beziehungsweise feldgleich mit ci_corpus.json. by_rule zaehlt verortete Zeilen der Form 2 je Regel: insert die Einsetzung, F1 Rahmen-Folgestelle, F2 Folgestelle eines Werts ab 8 Zeichen, N Namensform (hier 0). short_unmarked sind weitere exakte Stellen kurzer Werte und jeder Hausnummer, nur gezaehlt (F3). wrapped sind Stellen, die nur ueber einen Zeilenumbruch exakt zu finden sind (Regel U, G-2). unplaced sind Einsetzungen ohne exakte Stelle, nach Ursache: zeichen heisst, nur der tolerante Abgleich findet eine freie allein stehende Stelle (Lesart der Texterkennung weicht ab, G-3); fehlt heisst, auch der tolerante Abgleich findet keine freie allein stehende Stelle.",
+  "development": {
+   "by_rule": {
+    "F1": {
+     "docx": {
+      "PERSON": 70
+     },
+     "pdf_scan": {
+      "PERSON": 106
+     }
+    },
+    "F2": {
+     "pdf_scan": {
+      "PERSON": 3
+     }
+    },
+    "insert": {
+     "docx": {
+      "CITY": 70,
+      "DATE_OF_BIRTH": 70,
+      "EMAIL": 70,
+      "HOUSE_NUMBER": 70,
+      "IBAN": 70,
+      "ID_CARD": 70,
+      "PERSON": 490,
+      "PHONE": 70,
+      "PLZ": 70,
+      "SOCIAL_NUMBER": 70,
+      "STREET": 70,
+      "TAX_ID": 70
+     },
+     "odt": {
+      "CITY": 70,
+      "DATE_OF_BIRTH": 70,
+      "EMAIL": 70,
+      "HOUSE_NUMBER": 70,
+      "IBAN": 70,
+      "ID_CARD": 70,
+      "PERSON": 490,
+      "PHONE": 70,
+      "PLZ": 70,
+      "SOCIAL_NUMBER": 70,
+      "STREET": 70,
+      "TAX_ID": 70
+     },
+     "pdf_scan": {
+      "CITY": 70,
+      "DATE_OF_BIRTH": 66,
+      "EMAIL": 67,
+      "HOUSE_NUMBER": 69,
+      "IBAN": 60,
+      "ID_CARD": 64,
+      "PERSON": 470,
+      "PHONE": 70,
+      "PLZ": 70,
+      "SOCIAL_NUMBER": 59,
+      "STREET": 70,
+      "TAX_ID": 70
+     },
+     "pdf_text": {
+      "CITY": 70,
+      "DATE_OF_BIRTH": 70,
+      "EMAIL": 70,
+      "HOUSE_NUMBER": 70,
+      "IBAN": 70,
+      "ID_CARD": 70,
+      "PERSON": 490,
+      "PHONE": 70,
+      "PLZ": 70,
+      "SOCIAL_NUMBER": 70,
+      "STREET": 70,
+      "TAX_ID": 70
+     }
+    }
+   },
+   "documents": 280,
+   "insertions_placed": 4985,
+   "insertions_unplaced": 55,
+   "lines_v2": 5219,
+   "old_equal": 280,
+   "old_lines": 7280,
+   "sha256_equal": 280,
+   "short_unmarked": {
+    "docx": {
+     "HOUSE_NUMBER": 10
+    },
+    "odt": {
+     "HOUSE_NUMBER": 9
+    },
+    "pdf_scan": {
+     "HOUSE_NUMBER": 8,
+     "PERSON": 3
+    },
+    "pdf_text": {
+     "HOUSE_NUMBER": 2
+    }
+   },
+   "unplaced": {
+    "fehlt": {
+     "pdf_scan": {
+      "HOUSE_NUMBER": 1,
+      "IBAN": 2,
+      "PERSON": 6
+     }
+    },
+    "zeichen": {
+     "pdf_scan": {
+      "DATE_OF_BIRTH": 4,
+      "EMAIL": 3,
+      "IBAN": 8,
+      "ID_CARD": 6,
+      "PERSON": 14,
+      "SOCIAL_NUMBER": 11
+     }
+    }
+   },
+   "wrapped": {
+    "pdf_scan": {
+     "PERSON": 47,
+     "SOCIAL_NUMBER": 28
+    },
+    "pdf_text": {
+     "PERSON": 42,
+     "SOCIAL_NUMBER": 28
+    }
+   },
+   "zones_placed": 2198,
+   "zones_unplaced": 42,
+   "folgestellen": 179,
+   "wrapped_je_kategorie": {
+    "PERSON": 89,
+    "SOCIAL_NUMBER": 56
+   },
+   "unplaced_zeichen_je_kategorie": {
+    "DATE_OF_BIRTH": 4,
+    "EMAIL": 3,
+    "IBAN": 8,
+    "ID_CARD": 6,
+    "PERSON": 14,
+    "SOCIAL_NUMBER": 11
+   },
+   "unplaced_fehlt_je_kategorie": {
+    "HOUSE_NUMBER": 1,
+    "IBAN": 2,
+    "PERSON": 6
+   }
+  },
+  "ci": {
+   "by_rule": {
+    "F1": {
+     "docx": {
+      "PERSON": 3
+     },
+     "pdf_scan": {
+      "PERSON": 2
+     }
+    },
+    "insert": {
+     "docx": {
+      "CITY": 3,
+      "DATE_OF_BIRTH": 3,
+      "EMAIL": 3,
+      "HOUSE_NUMBER": 3,
+      "IBAN": 3,
+      "ID_CARD": 3,
+      "PERSON": 21,
+      "PHONE": 3,
+      "PLZ": 3,
+      "SOCIAL_NUMBER": 3,
+      "STREET": 3,
+      "TAX_ID": 3
+     },
+     "odt": {
+      "CITY": 3,
+      "DATE_OF_BIRTH": 3,
+      "EMAIL": 3,
+      "HOUSE_NUMBER": 3,
+      "IBAN": 3,
+      "ID_CARD": 3,
+      "PERSON": 21,
+      "PHONE": 3,
+      "PLZ": 3,
+      "SOCIAL_NUMBER": 3,
+      "STREET": 3,
+      "TAX_ID": 3
+     },
+     "pdf_scan": {
+      "CITY": 2,
+      "DATE_OF_BIRTH": 2,
+      "EMAIL": 2,
+      "HOUSE_NUMBER": 2,
+      "IBAN": 2,
+      "ID_CARD": 2,
+      "PERSON": 14,
+      "PHONE": 2,
+      "PLZ": 2,
+      "SOCIAL_NUMBER": 2,
+      "STREET": 2,
+      "TAX_ID": 2
+     },
+     "pdf_text": {
+      "CITY": 3,
+      "DATE_OF_BIRTH": 3,
+      "EMAIL": 3,
+      "HOUSE_NUMBER": 3,
+      "IBAN": 3,
+      "ID_CARD": 3,
+      "PERSON": 21,
+      "PHONE": 3,
+      "PLZ": 3,
+      "SOCIAL_NUMBER": 3,
+      "STREET": 3,
+      "TAX_ID": 3
+     }
+    }
+   },
+   "documents": 11,
+   "insertions_placed": 198,
+   "insertions_unplaced": 0,
+   "lines_v2": 203,
+   "old_equal": 11,
+   "old_lines": 286,
+   "sha256_equal": 11,
+   "short_unmarked": {},
+   "unplaced": {},
+   "wrapped": {
+    "pdf_scan": {
+     "PERSON": 2,
+     "SOCIAL_NUMBER": 1
+    },
+    "pdf_text": {
+     "PERSON": 1,
+     "SOCIAL_NUMBER": 2
+    }
+   },
+   "zones_placed": 88,
+   "zones_unplaced": 0,
+   "folgestellen": 5
+  },
+  "gegen_planer_messung": {
+   "weitere_person_stellen": {
+    "planer": 182,
+    "gemessen_markiert": 179,
+    "gemessen_nur_gezaehlt": 3
+   },
+   "weitere_hausnummern": {
+    "planer": 50,
+    "gemessen_nur_gezaehlt": 29,
+    "hinweis": "ohne Stellen in oder an einer Falle und in vergebenen Gold-Stellen"
+   },
+   "weitere_city_stellen": {
+    "planer": 18,
+    "gemessen": 0,
+    "hinweis": "alle 18 in Fallen, Ausschluss A"
+   },
+   "umbruch": {
+    "planer": 145,
+    "gemessen_wrapped": 145
+   },
+   "nur_tolerant": {
+    "planer": 54,
+    "gemessen_zeichen": 46,
+    "gemessen_fehlt": 9,
+    "hinweis": "zeichen plus fehlt ohne die eine Hausnummer aus 04-20 (OCR las 40 als AO) ergibt 54, dieselben Kategorien wie beim Planer; alle 55 in pdf_scan"
+   },
+   "ci_weitere_person_stellen": {
+    "planer": 5,
+    "gemessen": 5
+   }
+  },
+  "mutationsproben": {
+   "hinweis": "je Mutation an der Arbeitskopie, nicht committet, danach git checkout der Datei; Zahl der roten Tests in backend/tests/test_gold_occurrences.py (40 Tests)",
+   "F1_aus": 7,
+   "F2_aus": 3,
+   "F3_aufgehoben": 2,
+   "A_aus": 2,
+   "Gold_Stelle_frei": 13,
+   "N_aus": 2,
+   "U_aus": 3,
+   "Hausnummer_wiederholt": 1,
+   "Altform_aus": 1
+  }
  }
 }
