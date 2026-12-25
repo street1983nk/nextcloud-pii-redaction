@@ -108,14 +108,27 @@ def set_folder() -> Path:
     return folder
 
 
+def _records_of(where: Path) -> list[dict[str, Any]]:
+    if not where.is_file():
+        return []
+    return [json.loads(line) for line in where.read_text(encoding="utf-8").splitlines() if line]
+
+
 def gold_records() -> list[dict[str, Any]]:
-    """Every line of the gold standard: the development file and, once the holdout is
-    separated (plan 04-19), its own file holdout-plain/holdout-gold.jsonl beside it."""
-    records: list[dict[str, Any]] = []
-    for where in (set_folder() / "gold.jsonl", set_folder() / "holdout-plain" / "holdout-gold.jsonl"):
-        if where.is_file():
-            records += [json.loads(line) for line in where.read_text(encoding="utf-8").splitlines() if line]
-    return records
+    """Every line of the gold standard of the development part, and nothing of the sealed holdout.
+
+    Since plan 04-29 (T-04-14) no test reads the plaintext or the gold of the holdout. It is
+    checked when it is sealed (ci/eval/seal_holdout.py, sha256 of 120 of 120 files and gold of
+    form 2), in the restore probe (plans 04-32 and 04-33) and in the gate run.
+    """
+    return _records_of(set_folder() / "gold.jsonl")
+
+
+def old_form_records() -> list[dict[str, Any]]:
+    """The development gold in the old form: gold.v1.jsonl where it lies (since plan 04-25
+    gold.jsonl carries form 2), else gold.jsonl of a freshly built, unseparated set."""
+    archived = set_folder() / "gold.v1.jsonl"
+    return _records_of(archived if archived.is_file() else set_folder() / "gold.jsonl")
 
 
 def _tiny_testset(folder: Path) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
@@ -867,9 +880,13 @@ def test_the_german_path_reproduces_the_gold_of_plan_04_09_span_by_span() -> Non
     impossible (finding 2 of 04-09). What has to stay the same is the gold: the
     same document identifier, the same places, the same values, the same
     categories and the same name origins out of the same seed.
+
+    The gold is the old form of the development part (old_form_records), and every German
+    document of the development part is compared, no fewer: the count is the count of its
+    rows in the manifest (plan 04-29; the sealed holdout is not read).
     """
     module = builder()
-    records = gold_records()
+    records = old_form_records()
     if not records:
         pytest.skip("the gold standard of plan 04-09 lies beside the documents and is not here")
     wanted: dict[str, list[dict[str, Any]]] = {}
@@ -901,7 +918,8 @@ def test_the_german_path_reproduces_the_gold_of_plan_04_09_span_by_span() -> Non
         ]
         assert found == expected, job.doc_id
         checked += 1
-    assert checked >= 200, checked
+    german = [row for row in manifest()["files"] if row["language"] == "de" and row["part"] == "development"]
+    assert checked == len(german), (checked, len(german))
 
 
 # -- the manifest over three languages ----------------------------------------------------------------
@@ -1012,8 +1030,10 @@ def test_the_gold_standard_carries_the_language_of_every_span() -> None:
         assert held["language"] in sampling()["languages"], held["doc_id"]
         languages[held["language"]] = languages.get(held["language"], 0) + 1
     assert sorted(languages) == sorted(sampling()["languages"])
-    wanted = {row["language"]: 0 for row in manifest()["files"]}
-    for row in manifest()["files"]:
+    # The development part alone (plan 04-29): the gold of the sealed holdout is not read.
+    rows = [row for row in manifest()["files"] if row["part"] == "development"]
+    wanted = {row["language"]: 0 for row in rows}
+    for row in rows:
         wanted[row["language"]] += row["gold_spans"]
     assert languages == wanted
 

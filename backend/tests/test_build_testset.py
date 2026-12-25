@@ -854,16 +854,21 @@ def test_the_files_outside_the_tree_match_their_recorded_size_and_hash() -> None
     came out byte equal while every counted field of the manifest came out the same).
     A rebuild therefore rewrites the manifest, and a failure here means exactly that:
     the folder and the manifest come from two different builds.
+
+    Only the rows of the development part are read (plan 04-29, T-04-14); the files of the
+    sealed holdout are weighed when they are sealed (ci/eval/seal_holdout.py, sha256 of 120
+    of 120), in the restore probe (plans 04-32 and 04-33) and in the gate run.
     """
+    rows = rows_of("development")
     checked = 0
-    for row in manifest()["files"]:
+    for row in rows:
         path = _located(row)
         assert path.is_file(), row["name"]
         data = path.read_bytes()
         same = len(data) == row["bytes"] and hashlib.sha256(data).hexdigest() == row["sha256"]
         assert same, f"{row['name']} comes from another build; run ci/corpus/build_testset.py again"
         checked += 1
-    assert checked == len(manifest()["files"])
+    assert checked == len(rows)
 
 
 def test_a_document_is_located_only_in_the_documents_of_the_development_part(
@@ -884,15 +889,13 @@ def test_the_gold_file_of_the_parts_names_only_the_development_part() -> None:
     assert PART_GOLD == {"development": ("gold.jsonl",)}
 
 
-def _located(row: dict[str, Any]) -> Path:
-    """Where a document lies: the development part in documents/, the holdout plaintext
-    in holdout-plain/ since the separation of plan 04-19; before it, everything mixed."""
-    folder = _testset_dir()
-    separated = folder / "holdout-plain" / str(row["name"])
-    if str(row["part"]) == "holdout" and separated.is_file():
-        assert not (folder / "documents" / str(row["name"])).exists(), f"{row['name']} lies in both folders"
-        return separated
-    return folder / "documents" / str(row["name"])
+def _located(row: Mapping[str, Any]) -> Path:
+    """Where a document of the development part lies: in documents/ of the test set.
+
+    A row of the sealed holdout has no place here (plan 04-29, T-04-14).
+    """
+    assert str(row["part"]) == "development", f"{row['name']} is not of the development part"
+    return _testset_dir() / "documents" / str(row["name"])
 
 
 def _gold_lines() -> list[dict[str, Any]]:
@@ -1031,16 +1034,19 @@ def test_the_development_part_carries_gold_of_form_two_with_every_insertion() ->
     assert int(manifest()["gold_spans"]) == sum(int(row["gold_spans"]) for row in manifest()["files"])
 
 
-#: Die Golddatei je Teil neben den Dokumenten; der Holdout liegt seit Plan 04-19 getrennt.
-PART_GOLD: Final = {"development": ("gold.jsonl",), "holdout": ("holdout-plain", "holdout-gold.jsonl")}
+#: Die Golddatei je Teil neben den Dokumenten, die ein Test lesen darf: nur der Entwicklungsteil.
+#: Der versiegelte Holdout entfiel mit Plan 04-29 (T-04-14); geprueft wird er beim Siegeln
+#: (ci/eval/seal_holdout.py, sha256 120 von 120 und Form 2), in der Wiederherstellungsprobe
+#: (Plaene 04-32 und 04-33) und im Gate-Lauf.
+PART_GOLD: Final = {"development": ("gold.jsonl",)}
 
 
 @pytest.mark.parametrize("part", sorted(PART_GOLD))
 def test_the_gold_file_of_each_part_fits_its_rows_of_the_manifest(part: str) -> None:
     """Je Teil: Zahl, Kategorien und Herkunft der Goldzeilen je Dokument gleich der Manifestzeile.
 
-    Liest nur die Golddatei DIESES Teils, damit ein Lauf ueber den Entwicklungsteil den
-    Holdout nicht beruehrt (Auswahl mit -k development).
+    Liest nur die Golddatei des Entwicklungsteils; den versiegelten Holdout liest kein Test
+    (Plan 04-29, T-04-14, siehe PART_GOLD).
     """
     path = _testset_dir().joinpath(*PART_GOLD[part])
     if not path.is_file():
