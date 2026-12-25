@@ -2507,5 +2507,89 @@
    "nicht_gesagt": "Der Owner hat das Wort genuegt nicht benutzt; er hat die Abschnitte einzeln bestaetigt",
    "bezahlter_lauf": false
   }
+ },
+ "drittes_push_tor": {
+  "beschreibung": "Das dritte Push-Tor der Phase (Plan 04-28): neuer Pin des Holdouts mit Gold der Form 2 und die Werkzeuge aus 04-24 bis 04-27 auf f977376, das neue Archiv als Release-Asset holdout-seal-2 und der erste Gate-Lauf gegen den neuen Pin. Push, Ablage und Dispatch hat die Hauptsitzung nach der Owner-Freigabe vom 25.12.2026 ausgefuehrt; dieser Abschnitt belegt sie lesend mit eigenen Messungen.",
+  "sha": "f9773764006b384d2d7aa0a8d9b4d7303187ce87",
+  "branch": "main",
+  "push": "origin/main 271bb90..f977376, 13 Commits (git rev-list 271bb90..f977376), alle Autor und Committer street1983nk <k.cherif@outlook.de>, keine Trailer, kein closes",
+  "freigabe": {
+   "datum": "2026-12-25",
+   "frage": "Darf ich genau den Commit f977376 auf den PII-Hauptzweig pushen und das neue Siegel als Release holdout-seal-2 auf GitHub ablegen?",
+   "antwort_woertlich": "Ja"
+  },
+  "lokale_pruefung_vor_dem_push": {
+   "stand": "f977376 im eigenen Worktree, Baum sauber",
+   "vollsuite": "4860 passed, 84 skipped, 296 deselected (Containermarker), Exit 0, 384 s, PII_TESTSET_DIR auf leerem Ordner",
+   "gates": "ruff check Exit 0, ruff format --check Exit 0, ruff ueber scripts und ci Exit 0/0, pyright latest basic 0 Fehler Exit 0, vulture Exit 0",
+   "geheimnis_text_tor": "test_public_artifacts, test_public_texts, test_holdout_seal, test_workflows: 148 passed, Exit 0",
+   "diff_dateinamen": "git diff --name-only 271bb90..f977376 gegen .env, *.pem, *.holdoutkey, *.sealed, holdout-plain, *gold*.jsonl: 0 Treffer; Positivkontrolle mit 6 gepflanzten Pfaden 6/6",
+   "register": "14 Zeilen lokal, 10 auf origin/main",
+   "laufende_workflows_auf_main": 0,
+   "archiv_lokal": "15308828 Bytes, sha256 f0e9f00b80f3215853c78124c88bc05402c552ac219968d83cede3a51a546ab8 = ci/eval/holdout.sha256"
+  },
+  "workflows_auf_diesem_sha_gruen": {
+   "liste": [
+    "Python gates (51741747545)",
+    "Sandbox and network proof (51741747554)",
+    "Deploy through HaRP (51741747542)",
+    "Multi-arch image (51741747740)",
+    "Security scans (51741747553)",
+    "OpenSSF Scorecard (51741747677)"
+   ],
+   "run_url_muster": "https://github.com/street1983nk/nextcloud-pii-redaction/actions/runs/<run>",
+   "gestartet": "2026-12-25T06:44:08Z",
+   "letzter_fertig": "2026-12-25T08:15:50Z (Deploy through HaRP)",
+   "quelle": "gh run list --commit f9773764006b384d2d7aa0a8d9b4d7303187ce87 am 25.12.2026, alle completed success; php.yml laeuft nicht, der Diff aendert nichts unter php/"
+  },
+  "release_asset": {
+   "release": "holdout-seal-2",
+   "vorabversion": true,
+   "tag_auf": "f9773764006b384d2d7aa0a8d9b4d7303187ce87",
+   "asset": "holdout.sealed, 15308828 Bytes",
+   "angelegt": "2026-12-25T06:20:54Z",
+   "veroeffentlicht": "2026-12-25T08:16:52Z, nach dem Ende aller Workflows des SHA",
+   "url": "https://github.com/street1983nk/nextcloud-pii-redaction/releases/download/holdout-seal-2/holdout.sealed",
+   "anonymer_download_selbst_gemessen": "curl ohne Anmeldung: HTTP 200, Exit 0, 15308828 Bytes, sha256 f0e9f00b80f3215853c78124c88bc05402c552ac219968d83cede3a51a546ab8 = ci/eval/holdout.sha256",
+   "holdout_seal_1": "unveraendert: Tag a13607f, Asset holdout.sealed 14745628 Bytes"
+  },
+  "gate_lauf": {
+   "run": "51753899970",
+   "run_url": "https://github.com/street1983nk/nextcloud-pii-redaction/actions/runs/51753899970",
+   "dispatch": "workflow_dispatch auf f977376, erstellt 2026-12-25T08:17:18Z, archive_url = Release-URL holdout-seal-2, reason 'Plan 04-28: erster Gate-Lauf gegen den neuen Pin und das Gold der Form 2'; Pflichtfreigabe der Umgebung release-gate durch den Owner",
+   "ergebnis": "completed success, fertig 2026-12-25T08:21:24Z, alle Schritte success",
+   "hash_schritt": "Schritt 5 'Fetch the sealed archive and weigh it against the pinned digest' success; sha256sum -c meldet 'ci/eval/out/gate/fetched.sealed: OK' um 08:21:11.1186Z, vor dem Beginn von Schritt 6 um 08:21:11.1253Z",
+   "oeffnen_schritt": "Schritt 6 success: 'GATE-ARCHIVE bytes=15308828 sha256=f0e9f00b... pinned=ok', danach 'GATE-REGISTER grown=1 lines=15', danach erst die Messung",
+   "positivkontrolle": "BASELINE-CONTROL part=holdout documents=120 spans=2235 found=2235 missing=0; Bericht control ok, found=2235 wanted=2235",
+   "basislinie_e1": {
+    "leckrate": "1.0 (k=24756 n=24756 Zeichen), Wilson low=0.99984",
+    "dokumentanteil": "1.0 (k=120 n=120), Wilson low=0.96898",
+    "recall_exact": "0.0 (k=0 n=2235)"
+   },
+   "obergrenze_e1": {
+    "leckrate": "0.0 (k=0 n=24756 Zeichen), Wilson high=0.00016",
+    "dokumentanteil": "0.0 (k=0 n=120), Wilson high=0.03102",
+    "recall_exact": "1.0 (k=2235 n=2235), Wilson low=0.99828"
+   },
+   "korpus": "120 Dokumente, 2235 Spans, 960 Zonen, 0 leere Zellen",
+   "pruefungen_im_bericht": "positive_control, baseline_corpus_level, ceiling_corpus_level, thin_cells_carry_no_percentage, e2_every_document_leaks, levels_stay_apart, only_aggregates, text_gate: alle ok",
+   "artefakt": {
+    "name": "gate-report (Artefakt-ID 17835832373, 1963 Bytes gepackt)",
+    "gate_report_json_sha256": "85bfdc9bb7c611636c2e500ad8b771e08f6593a19dbcc441fec141b876bc5c56",
+    "opening_line_jsonl_sha256": "89e7321b72d1270913fe0bb9cc4e95ef680e9cec5d7177c1420eb2572a7d066e",
+    "bericht_commit": "f9773764006b384d2d7aa0a8d9b4d7303187ce87",
+    "bericht_holdout_archive_sealed": "f0e9f00b80f3215853c78124c88bc05402c552ac219968d83cede3a51a546ab8"
+   },
+   "registerzeile": {
+    "zeile": 15,
+    "quelle": "opening-line.jsonl aus dem Artefakt, byte-gleich angehaengt (cmp ohne Unterschied), Commit 149bd7c",
+    "run_url": "https://github.com/street1983nk/nextcloud-pii-redaction/actions/runs/51753899970",
+    "archive_sha256": "f0e9f00b80f3215853c78124c88bc05402c552ac219968d83cede3a51a546ab8",
+    "report_sha256": "leer, wie in allen Zeilen: die Zeile entsteht vor dem Bericht (ci/eval/holdout.py)",
+    "nur_gewachsen": "Zeilen 1 bis 14 byte-gleich zu f977376 (sha256 der ersten 14 Zeilen gleich), 0 entfernte Zeilen im Diff",
+    "registertest": "test_holdout_seal, test_workflows, test_public_artifacts, test_public_texts, test_remerge: 186 passed, Exit 0; Mutationsprobe mit gepflanzter Zeile ohne archive_sha256: 2 failed, danach Datei zurueckgesetzt"
+   },
+   "protokoll_pruefung": "398 Logzeilen in Datei gezogen (gh run view --log); eigenes Muster: 0 der 120 Holdout-Dokumentkennungen aus ci/eval/holdout_split.json (Positivkontrolle gegen die Split-Datei selbst 120/120), 0 Zeilen auf aesgcm, nonce, plaintext, holdout-plain, gold.jsonl, gold.vN, -----BEGIN (Positivkontrolle 4/4), 0 IBAN-foermige Folgen (Positivkontrolle 1/1); 64-Hex-Folgen nur Pin, Artefakt-Digest und uv-Cache-Schluessel. Schluessel: einzige Zeile 'PII_HOLDOUT_KEY: ***' im env-Block, vom Runner maskiert, kein Schluesselwert im Protokoll. Artefakt: 0 Dokumentkennungen in beiden Dateien"
+  }
  }
 }
