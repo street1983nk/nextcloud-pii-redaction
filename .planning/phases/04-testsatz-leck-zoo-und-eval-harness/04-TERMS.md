@@ -82,6 +82,43 @@ Lesart: Eine Firma verlangt keiner der beiden. Beide richten sich aber an Entwic
 3. **Dauerhafte lokale Kopie der Gemini-Antworten** trotz G3 5e, auf Grundlage der Lesart in Abschnitt 3. Das ist der einzige Punkt ohne eindeutigen Wortlaut.
 4. **Holdout-Gold bleibt dauerhaft Messmaterial.** Es wird nie Trainingsmaterial, auch nicht mittelbar (Abschnitt 1, letzter Satz aus O3).
 
+## 7. Dritter Anbieter der lokalen Probe vom 24.12.2026
+
+Nachtrag vom 25.12.2026 (Plan 04-34, Owner-Freigabe vom 25.12.2026, Weg A). Der Mistral-Arm von `ci/annotate/probe_local.py` hat am 24.12.2026 Dokumenttext an `router.huggingface.co` geschickt; der Router gab die Anfrage an den Anbieter Mistral weiter (Anbieter im Modellnamen gepinnt: `mistralai/Mistral-Large-4-1T-A52B:mistral`). Hinausgegangen sind 3 Anfragen mit 2 verschiedenen Dokumenten des Entwicklungsteils (`de-dev-docx-bescheid-01` zweimal, `de-dev-pdf_scan-bescheid-01` einmal), öffentlich, mit Kunstpersonen, jedes durch das Tor je Datei (public, personal_data, sha256), dazu je Probe ein Schlüsselabruf bei `huggingface.co/api/whoami-v2`. Kosten laut `probe.json` 0,121766 $ aus dem Hugging-Face-Guthaben. Die Bedingungen unten wurden **erst nachträglich gelesen**, am 25.12.2026, nach beiden Proben. Der Arm ist seit Plan 04-34 entfernt; dieser Abschnitt belegt, unter welchen Bedingungen die Anfragen hinausgingen, und keine künftige Nutzung.
+
+Zitierweise wie oben. Jede Seite wurde am 25.12.2026 abgerufen; das Fassungsdatum steht auf der Seite selbst.
+
+| Nr | Dokument | Fassung laut Seite | Adresse |
+|----|----------|--------------------|---------|
+| H1 | Hugging Face Terms of Service | Effective Date: September 15, 2022 | https://huggingface.co/terms-of-service |
+| H2 | Hugging Face Privacy Policy | Effective Date: March 28, 2023 | https://huggingface.co/privacy |
+| H3 | Inference Providers, Security & Compliance | ohne Datum | https://huggingface.co/docs/inference-providers/security |
+| H4 | Inference Providers, Pricing and Billing | ohne Datum | https://huggingface.co/docs/inference-providers/pricing |
+| H5 | Inference Providers, Liste der Anbieter | ohne Datum | https://huggingface.co/docs/inference-providers/providers |
+| M1 | Mistral AI Commercial Terms of Service | Effective: September 25, 2026 | https://legal.mistral.ai/terms/commercial-terms-of-service |
+| M2 | Mistral AI Privacy Policy | Effective: September 3, 2026 | https://legal.mistral.ai/terms/privacy-policy |
+| M3 | Mistral AI Partner-served deployment terms | Effective: May 28, 2026 | https://legal.mistral.ai/terms/partner-served-deployment-terms |
+| M4 | Mistral AI Usage Policy | Effective: June 11, 2026 | https://legal.mistral.ai/terms/usage-policy |
+
+**Welcher Vertrag galt.** H4: "Hugging Face charges you the same rates as the provider, with no additional fees. We just pass through the provider costs directly." H5 führt Mistral als Anbieter mit dem Kürzel ":mistral" und verlinkt dessen Datenschutzerklärung. M3 regelt Modelle "provided by Mistral AI [...] through: Our cloud provider partners [...] on the Cloud Provider's infrastructure [...] or your infrastructure", also fremde Infrastruktur. Lesart: Unser Konto und unser Schlüssel liegen bei Hugging Face (H1), abgerechnet wurde über Hugging Face (H4), gerechnet hat Mistral auf eigener Infrastruktur (`:mistral`). M3 trifft diesen Weg nach seinem Wortlaut nicht, weil keine Partner-Infrastruktur beteiligt war. Ob M1 uns unmittelbar bindet oder nur Hugging Face als Kunden von Mistral, sagt keine der gelesenen Seiten; das bleibt offen.
+
+**Auszeichnungen als Gegenprobe.** M1 3.3: "To the extent permitted by applicable law, Customer may not use image Outputs to develop or train any image generation product that competes with a Mistral AI Product." Eine weitere Beschränkung der Ausgaben fand sich in M1 nicht. H1 schweigt zu Evaluation und Benchmark. Lesart: Für Textausgaben als Gegenprobe einer Messung steht in M1 und H1 kein Verbot; die Hausregel "nie Trainingsdaten" aus Abschnitt 1 bleibt ohnehin.
+
+**Aufbewahrung und Training.**
+
+- H3: "Hugging Face does not store any user data for training purposes. We do not store the request body or response when routing requests through Hugging Face. Logs are kept for debugging purposes for up to 30 days, but no user data or tokens are stored." Und: "For more information on how your data is handled, please refer to the Data Security Policies of each provider."
+- M1 4.1: Lizenz an Customer Data und Outputs "for the purposes of (a) providing, maintaining, and optimizing the Mistral AI Products, which includes debugging, assessing, reviewing, and correcting the performance of the Mistral AI Products but excludes model training".
+- M1 4.2: "Mistral AI will not use Customer Data or Outputs to train its artificial intelligence models except (a) when you (i) opted-in to training on a Mistral AI Product set to opt-out by default or (ii) have not opted-out of training on a Mistral AI Product set to opt-in by default, (b) when Customer or an End User provides Feedback to Mistral AI, (c) as otherwise may be provided in an Order Form or (d) when Customer uses Labs or Preview Models."
+- M2: "Except for specific APIs, we keep your Input and Output for the period necessary to generate the Output and then for thirty (30) rolling days to monitor abuse (unless zero data retention is activated)."
+
+Lesart: Bei Hugging Face bleibt nach H3 vom Anfragekörper nichts liegen. Bei Mistral liegen Eingabe und Ausgabe nach M2 bis 30 Tage zur Missbrauchsprüfung, für unsere Anfragen also längstens bis zum 23.01.2027. Ob für den Weg über den Router eine der Ausnahmen aus M1 4.2 greift (Opt-in, Vorschaumodell), lässt sich aus den Seiten nicht ablesen; ein Opt-in wurde von uns nicht erklärt, und das Modell ist kein als "labs" gekennzeichnetes.
+
+**Personenbezug.** M1 3.2: Customer "represents and warrants that Customer has and will maintain all rights, licenses, and permissions required to provide such Customer Data to the Mistral AI Products." M4: "Generating content that invades or violates the privacy of others is prohibited." M1 12.3: "If Customer uses the Mistral AI Products on Mistral Infrastructure, Mistral AI may Process Personal Data on behalf of Customer as a Data Processor." H2: "If you decide to share your information or content publicly, and if you decide to include Personal Information, you understand that anyone may view this information." Lesart: Hinausgegangen sind nur öffentliche Dokumente mit Kunstpersonen; die Zusicherung aus M1 3.2 hängt wie G3 5b an der Rechtslage je Quelle aus Plan 04-05.
+
+**Kontoart.** H1: "'User' refers to the individual person, company or organization that accesses, receives, or uses the Services." M1: "If you are an individual consumer, please reference the Terms of Service (EU Consumer) or Terms of Service (Consumers Outside of the EU) [...] for the general terms applicable to your personal use of the Mistral AI Products." Lesart: Hugging Face verlangt keine Firma; für den Weg über Hugging Face war das Konto bei Hugging Face maßgeblich, nicht ein eigenes Konto bei Mistral.
+
+**Nicht gelesen.** Die Seite des Anbieters Mistral in der Dokumentation der Inference Providers (`/docs/inference-providers/providers/mistral` antwortete am 25.12.2026 mit 404), Mistral Data Processing Addendum, Mistral Additional Product Terms, die Verbraucherbedingungen von Mistral, Hugging Face Content Policy. Eine Seite, die sagt, welche Bedingungen von Mistral für Anfragen über den Router gelten, wurde nicht gefunden.
+
 ## Nicht gelesen, obwohl verwiesen
 
 Google Data Processing Addendum for Products Where Google is a Data Processor, Google Controller-Controller Data Protection Terms, Google API Services User Data Policy, OpenAI Data Processing Addendum, OpenAI Terms of Use, "Troubleshoot Google AI Studio". Die angekündigte Neufassung von G4 zum 5. Januar 2027 wurde nur in der Vorschau angesehen; liegt der Lauf nach diesem Datum, G4 neu lesen.

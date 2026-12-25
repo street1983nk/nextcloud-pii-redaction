@@ -232,3 +232,21 @@ Keine.
 - FOUND: .planning/phases/04-testsatz-leck-zoo-und-eval-harness/04-ANNOTATION.md, ci/annotate/runs.sha256, .github/workflows/annotate.yml, ci/annotate/holdout_run.py
 - FOUND: alle 19 Commits von f66387c bis a8430b7 als Vorfahren von HEAD
 - Vollsuite 4745 passed, 369 skipped, Exit 0
+
+## Nachtrag 25.12.2026: welche Arme der lokalen Probe liefen
+
+Anlass: Befund "Dritter Fremdanbieter in der lokalen Probe" aus 04-SECURITY.md, Plan 04-34. Gegengeprüft am 25.12.2026 nur an `probe.json` und den beiden `failure.json` (Kennungen und Zahlen); keine Antwort, kein Anfragekörper und keine Diagnosedatei gelesen.
+
+| Probe | Ordner | Arm | Aufrufe | Dokument | Ende | Kosten |
+|-------|--------|-----|---------|----------|------|--------|
+| 1 | `C:\Users\Student\pii-probe-2026-12-24` | mistral | 1 | `de-dev-docx-bescheid-01`, Stück 1 | IncompleteRead, kein HTTP-Status | 0,0 $ |
+| 2 | `C:\Users\Student\pii-probe-2026-12-24-b` | mistral | 1 | `de-dev-docx-bescheid-01` | finish stop (1125 Eingabe-, 21688 Ausgabe-Token, davon 20688 Denk-Token) | 0,048649 $ |
+| 2 | ebenda | mistral | 1 | `de-dev-pdf_scan-bescheid-01` | finish length (32768 Ausgabe-Token, davon 32767 Denk-Token), Arm danach RunFailed | 0,073117 $ |
+| 2 | ebenda | gpt | 3 | alle drei Probedokumente | completed | 0,08404 $ |
+| 2 | ebenda | gemini-low | 3 | alle drei Probedokumente | STOP | 0,073099 $ |
+| 2 | ebenda | gemini-high | 3 | alle drei Probedokumente | STOP | 0,691217 $ |
+
+- Probe 1 hat nur den Arm mistral begonnen und kein `probe.json` geschrieben; `failure.json` nennt call 1, usd_spent 0.0, usd_cap 1.2.
+- Probe 2: Gesamt 0,970122 $ bei Deckel 1,20 $; `de-dev-pdf_text-bescheid-01` ging nicht an Mistral, weil der Arm nach dem zweiten Aufruf scheiterte.
+- Zusammen gingen an den Hugging-Face-Router 3 Anfragen mit 2 verschiedenen Dokumenten des Entwicklungsteils (öffentlich, Kunstpersonen, Tor je Datei), für zusammen 0,121766 $ aus dem Hugging-Face-Guthaben laut `probe.json`; die genaue Abrechnung sieht nur der Owner in seinem Konto. Dazu je Probe ein Schlüsselabruf bei `huggingface.co/api/whoami-v2`. Die frühere Angabe "lief einmal, 3 Dokumente" ist damit berichtigt.
+- Die Bedingungen von Hugging Face und Mistral, unter denen diese Anfragen hinausgingen, stehen nachträglich gelesen in 04-TERMS.md Abschnitt 7. Der Arm ist seit Plan 04-34 aus `ci/annotate/probe_local.py` und `ci/annotate/ask_models.py` entfernt (Owner-Freigabe vom 25.12.2026, Weg A).
