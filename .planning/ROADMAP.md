@@ -234,7 +234,7 @@ Plans:
   3. Der Harness berichtet Leckrate (Zeichen), Anteil Dokumente mit Leck, Recall je Kategorie, Format und Dokumenttyp sowie Recall nach Namensherkunft; ein Holdout-Teil stammt von anderer Hand und wird nur zum Gate geöffnet.
   4. Ein kleines lizenzfreies CI-Korpus liegt im Repo, große Korpora nur lokal mit sha256-Manifest.
 
-**Plans**: 22/28 plans executed in 16 Wellen (04-24 bis 04-28 korrigieren das Konstruktionsgold nach 04-ANNOTATION.md, Befunde G-1 bis G-5; 04-21 schließt danach in Welle 16)
+**Plans**: 23/28 plans executed in 16 Wellen (04-24 bis 04-28 korrigieren das Konstruktionsgold nach 04-ANNOTATION.md, Befunde G-1 bis G-5; 04-21 schließt danach in Welle 16)
 
 Plans:
 - [x] 04-11-PLAN.md
@@ -262,7 +262,7 @@ Plans:
 - [x] 04-22-PLAN.md: Erfolgskriterium 3: Grundlauf des Harness ueber ein echtes Korpus
 - [x] 04-23-PLAN.md: Zweites Push-Tor: Gate-Workflow, Holdout-Festlegung, Grundlauf (Checkpoint)
 - [x] 04-24-PLAN.md: Erzeugerregeln des Golds: jedes Vorkommen, Umbruchform, G-3-Entscheid (Welle 11, nach 04-20, Checkpoint)
-- [ ] 04-25-PLAN.md: Leseform nach D-04-06, Gold der Form 2 für CI-Korpus und Entwicklungsteil (Welle 12, nach 04-24)
+- [x] 04-25-PLAN.md: Leseform nach D-04-06, Gold der Form 2 für CI-Korpus und Entwicklungsteil (Welle 12, nach 04-24)
 - [ ] 04-26-PLAN.md: Holdout: Gold der Form 2, neues Siegel, neuer Pin statt ea207833 (Welle 13, nach 04-25, Checkpoint)
 - [ ] 04-27-PLAN.md: Neuauswertung von Lauf 2 ohne neuen Aufruf, G-4 und G-5 (Welle 14, nach 04-26, Checkpoint)
 - [ ] 04-28-PLAN.md: CI-Beleg des neuen Pins: Push-Tor, holdout-seal-2, Gate-Lauf (Welle 15, nach 04-27, Checkpoint)
@@ -455,7 +455,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 →
 | 1. Zwei-App-Gerüst und Integrationsbeweis | 21/21 | Complete | 2026-11-15 |
 | 2. Sicherer Dateieingang und Kindprozess-Sandbox | 41/41 | In Progress|  |
 | 3. Positionsindex und Dokumentmodell | 17/18 | In Progress|  |
-| 4. Testsatz, Leck-Zoo und Eval-Harness | 22/28 | In Progress | - |
+| 4. Testsatz, Leck-Zoo und Eval-Harness | 23/28 | In Progress | - |
 | 5. Unabhängiger Leck-Prüfer | 0/TBD | Not started | - |
 | 6. Echte Schwärzung Text-PDF | 0/TBD | Not started | - |
 | 7. Echte Schwärzung DOCX/ODT und Ausgabe-PDF | 0/TBD | Not started | - |
