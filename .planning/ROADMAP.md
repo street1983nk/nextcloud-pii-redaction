@@ -6,6 +6,8 @@ Zuerst werden die Grundlagen gelegt, die sich später nicht mehr billig ändern 
 
 Projektmodus: standard, Owner-Entscheid "Schichten mit Sicherheit zuerst". 15 Phasen bei Granularität standard; begründet durch den Umfang (79 Anforderungen, zwei Apps, drei Formate plus Scans, zwei Ausgabemodi) und durch harte Reihenfolge-Regeln aus der Recherche (Sandbox vor Formaten, Index vor Markieren, Prüfer vor Schwärzung). Gegenüber dem 14-Phasen-Vorschlag der Recherche ist "Workflow, Ablage, Rechtsgrundlagen, Protokoll" in zwei Phasen geteilt (Freigabe und Ablage, dann Rechtsgrundlagen und Protokoll), weil beide eigenständig prüfbar sind und zusammen 13 Anforderungen tragen würden. Testsatz und `logic/` laufen ab Phase 1 begleitend.
 
+## v1.0 Erstes Release (Phasen 1 bis 15)
+
 ## Phases
 
 **Phase Numbering:**
@@ -237,7 +239,6 @@ Plans:
 **Plans**: 33/36 plans executed (04-24 bis 04-28 korrigieren das Konstruktionsgold nach 04-ANNOTATION.md, Befunde G-1 bis G-5; 04-21 schloss in Welle 16; 04-29 bis 04-36 entsperren den Abschluss nach 04-SECURITY.md vom 25.12.2026, Owner-Entscheid 25.12.2026, sechs Wellen)
 
 Plans:
-- [x] 04-11-PLAN.md
 - [x] 04-01-PLAN.md: Werkzeuge und Pakete beschaffen (qpdf, JRE, vier Messpakete, Checkpoint)
 - [x] 04-02-PLAN.md: Vertrag des Leck-Zoos: Klassen, Kanarienwerte, Nachweiskanaele, Manifest
 - [x] 04-03-PLAN.md: Kennzahlen des Harness: Leckrate, Dokumentanteil, Recall
@@ -248,9 +249,9 @@ Plans:
 - [x] 04-08-PLAN.md: Schichtung und Bericht je Zelle
 - [x] 04-09-PLAN.md: Deutscher Teil des Testsatzes: Echtstruktur mit Kunstpersonen
 - [x] 04-10-PLAN.md: Leckklassen aus LibreOffice und qpdf
-- [~] 04-11-PLAN.md: Leckklassen, die kein freies Werkzeug schreibt (SmartArt, Datenbindung) - TEILWEISE: 2 von 9 Klassen geliefert, 7 warten auf einen Neustart des Rechners
+- [x] 04-11-PLAN.md: Leckklassen, die kein freies Werkzeug schreibt (SmartArt, Datenbindung) (geliefert: 9 von 11 Klassen; Z03 nach qpdf umgehängt, Owner 18.12.2026; Z07 docx_cropped_image offen mit AR-04-08 und FP-2)
 - [x] 04-12-PLAN.md: Englischer und franzoesischer Teil des Testsatzes (D-04-04)
-- [x] 04-13-PLAN.md: Erfolgskriterium 2: die beiden Positivkontrollen des Spikes (Checkpoint) (TEILWEISE: Messseite E2 fertig, Task 1 und 2 warten auf Acrobat)
+- [x] 04-13-PLAN.md: Erfolgskriterium 2: die beiden Positivkontrollen des Spikes (Checkpoint) (geliefert: Messseite E2, Z05 und P2 im Acrobat-Bruchstück eingefroren, Nachträge 22. und 23.12.2026; Containerbeleg Sandbox and network proof 51358712064)
 - [x] 04-14-PLAN.md: MRC-Klasse ersatzweise pruefbar machen (kein Scanner, AR-04-01)
 - [x] 04-15-PLAN.md: Leckklassen aus Acrobat, dem Werkzeug der Behoerden (Checkpoint) (Handrunde am 22.12.2026 gelaufen, Z19 und Z20 eingefroren, drei Befunde fuer Phase 5)
 - [x] 04-16-PLAN.md: Erfolgskriterium 4: kleines Korpus im Repo, grosse nur lokal
