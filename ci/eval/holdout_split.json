@@ -1,12 +1,12 @@
 {
- "about": "Welche Dokumentkennungen im versiegelten Holdout liegen (Plan 04-19), gezogen mit dem Seed aus ci/corpus/sampling.json beim Bau des Testsatzes. Nur Kennungen, Besetzung und Verteilung: kein Text, kein Gold-Wert, keine Datei. Dokumenttyp und Namensherkunft sind blosse Ausgleichsmerkmale der Ziehung (strata.holdout_balance_only) und tragen deshalb keine Sollpruefung. Der sha256 unter archive ist der des VERSIEGELTEN Archivs und steht zugleich in ci/eval/holdout.sha256; vor jeder Messung wird er verglichen.",
- "plan": "04-19",
+ "about": "Welche Dokumentkennungen im versiegelten Holdout liegen (Plan 04-19), gezogen mit dem Seed aus ci/corpus/sampling.json beim Bau des Testsatzes. Nur Kennungen, Besetzung und Verteilung: kein Text, kein Gold-Wert, keine Datei. Dokumenttyp und Namensherkunft sind blosse Ausgleichsmerkmale der Ziehung (strata.holdout_balance_only) und tragen deshalb keine Sollpruefung. Der sha256 unter archive ist der des VERSIEGELTEN Archivs und steht zugleich in ci/eval/holdout.sha256; vor jeder Messung wird er verglichen. Neu versiegelt in Plan 04-26 mit Gold der Form 2 aus denselben Dokumenten (sha256 je Datei gegen das Manifest) und mit demselben Schluessel. Das vorige Archiv steht unter previous_archive und liegt unter kept_as neben dem neuen; sein Pin ist der, an den die Antworten von Lauf 2 gebunden sind.",
+ "plan": "04-26",
  "part": "holdout",
  "seed": 20261218,
- "sealed_on": "2026-12-23",
+ "sealed_on": "2026-12-25",
  "drawn_from": "ci/corpus/testset_manifest.json",
  "documents": 120,
- "gold_lines": 3120,
+ "gold_lines": 3195,
  "development_documents": 280,
  "cells": {
   "holdout/de/docx": {
@@ -232,41 +232,46 @@
   },
   "name_origin": {
    "de": {
-    "ar_latin": 141,
-    "de": 167,
-    "fr": 171,
-    "it": 163,
-    "pl": 175,
-    "ru_latin": 161,
-    "tr": 149,
-    "vi": 169
+    "ar_latin": 145,
+    "de": 174,
+    "fr": 175,
+    "it": 171,
+    "pl": 187,
+    "ru_latin": 168,
+    "tr": 153,
+    "vi": 173
    },
    "en": {
     "ar_latin": 38,
-    "de": 84,
-    "fr": 79,
-    "it": 32,
-    "pl": 45,
-    "ru_latin": 62,
+    "de": 89,
+    "fr": 81,
+    "it": 33,
+    "pl": 46,
+    "ru_latin": 63,
     "tr": 14,
-    "vi": 78
+    "vi": 81
    },
    "fr": {
-    "ar_latin": 56,
+    "ar_latin": 58,
     "de": 28,
-    "fr": 57,
+    "fr": 59,
     "it": 39,
-    "pl": 106,
-    "ru_latin": 61,
-    "tr": 24,
-    "vi": 61
+    "pl": 108,
+    "ru_latin": 65,
+    "tr": 25,
+    "vi": 62
    }
   }
  },
  "archive": {
-  "sha256": "ea207833a430b8ddc5d7c0e79cabe0691ffbc75b4fe6b6f8fd12e688bf67eea7",
-  "bytes": 14745628,
+  "sha256": "f0e9f00b80f3215853c78124c88bc05402c552ac219968d83cede3a51a546ab8",
+  "bytes": 15308828,
   "entries": 122,
   "digest_file": "ci/eval/holdout.sha256"
+ },
+ "previous_archive": {
+  "sha256": "ea207833a430b8ddc5d7c0e79cabe0691ffbc75b4fe6b6f8fd12e688bf67eea7",
+  "bytes": 14745628,
+  "kept_as": "holdout.ea207833a430.sealed"
  }
 }
