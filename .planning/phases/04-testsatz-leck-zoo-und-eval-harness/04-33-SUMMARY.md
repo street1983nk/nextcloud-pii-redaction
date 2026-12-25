@@ -53,6 +53,25 @@ Der zweite, unverschlüsselte Zugang zum Holdout besteht nicht mehr: Der Owner h
 
 Vor der Freigabe wurde nichts geöffnet und nichts gelöscht: die Registerzeilen 16 und 17 tragen 13:06:18Z, der Zustand davor (15 Zeilen, sha256 der ersten 15 Zeilen 8275877520273e11a3754147f8a626a91d21b2aaf756d6ed9efce58200d0a09f) ist unverändert erhalten.
 
+### Nachtrag 25.12.2026: Protokoll des Owners (Hinweis 3 des Prüfberichts, Hinweis 14 in 04-SECURITY.md)
+
+Der Owner hat sein PowerShell-Protokoll in die Hauptsitzung eingefügt; es belegt die Fragen (1) und (2)
+durch sein eigenes Handeln. Ende der Probe: `$LASTEXITCODE` ergab `0`, danach
+`Remove-Item Env:PII_HOLDOUT_KEY_FILE`. Löschung, wörtlich:
+
+```
+True
+PS C:\Users\Student> Remove-Item -LiteralPath C:\Users\Student\pii-testset\holdout-plain -Recurse -Force
+PS C:\Users\Student> Remove-Item -LiteralPath C:\Users\Student\pii-merge-lauf2 -Recurse -Force
+PS C:\Users\Student> Test-Path C:\Users\Student\pii-testset\holdout-plain
+False
+PS C:\Users\Student> Test-Path C:\Users\Student\pii-merge-lauf2
+False
+```
+
+Die erste Zeile `True` ist die Ausgabe von `Test-Path C:\Users\Student\pii-holdout-key\lauf2-artefakt\run.sealed`:
+die Sicherung von Lauf 2 lag vor, bevor `pii-merge-lauf2` gelöscht wurde.
+
 ## Task 2: Probe (Owner) und Nachprüfung (730c800)
 
 Befehl des Owners aus `backend/`: `uv run python -I ..\ci\eval\seal_holdout.py --restore-probe --commit f29aa66e572b5386591888bec5bbc6b4fcae2be9`, Ausgabe nach `C:\Users\Student\pii-restore-probe-04-33.log`, `$LASTEXITCODE` 0, Variable danach entfernt.
