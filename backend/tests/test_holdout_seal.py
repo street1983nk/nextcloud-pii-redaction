@@ -1327,3 +1327,138 @@ def test_the_seal_tool_knows_the_same_form_of_gold_as_the_builder() -> None:
         and isinstance(node.value, ast.Constant)
     ]
     assert held == [seal_tool().GOLD_FORM]
+
+
+# -- the plaintext folder of the holdout, behind the vault (T-04-14, plan 04-31) ------------------
+#
+# Three lines guard the folder the holdout files moved into in plan 04-19: no other module
+# names it (the static gate below), no other caller gets its path (plain_folder checks the
+# frame above its own against PLAIN_READERS) and no test session opens the real place, not
+# even through a child process (PLAIN_LOCK_VAR, set by conftest.py and read by the vault at
+# the time of the call). Every case below works on a prepared test set in tmp_path.
+
+#: The three readers, relative to the repository and in this order (owner decision of 25.12.2026).
+PLAIN_READERS = ("ci/eval/seal_holdout.py", "ci/corpus/regold.py", "ci/corpus/local_manifest.py")
+PREPARED_PLAIN_NAME = "de-hol-pdf_text-bescheid-01.pdf"
+
+
+def prepared_plain_testset(root: Path, vault: ModuleType) -> tuple[Path, Path]:
+    """A test set with a plaintext folder of the holdout and one prepared file in it."""
+    testset = root / "testset"
+    folder = testset / vault.PLAIN_DIRNAME
+    folder.mkdir(parents=True)
+    (testset / "documents").mkdir()
+    (folder / PREPARED_PLAIN_NAME).write_bytes(b"prepared holdout document, not real")
+    return testset, folder
+
+
+def test_the_readers_of_the_plaintext_folder_are_exactly_the_three_named_tools(holdout: ModuleType) -> None:
+    assert holdout.PLAIN_READERS == PLAIN_READERS
+    assert all((REPO_ROOT / reader).is_file() for reader in holdout.PLAIN_READERS)
+    # The folder and both gold files carry a guarded word; the gold files share its prefix.
+    assert holdout.PLAIN_DIRNAME in holdout.PLAIN_GUARDED
+    assert len(holdout.PLAIN_GUARDED) == 2
+    stem = next(word for word in holdout.PLAIN_GUARDED if word != holdout.PLAIN_DIRNAME)
+    assert holdout.PLAIN_GOLD.startswith(stem)
+    assert holdout.PLAIN_GOLD_V1.startswith(stem)
+    assert holdout.PLAIN_GOLD != holdout.PLAIN_GOLD_V1
+    assert holdout.PLAIN_LOCK_VAR == "PII_HOLDOUT_PLAIN_LOCK"
+    assert issubclass(holdout.PlainReaderRefused, holdout.HoldoutError)
+    assert issubclass(holdout.PlainLocked, holdout.HoldoutError)
+
+
+def test_the_seal_tool_reaches_the_plaintext_folder_through_the_vault(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tool = seal_tool()
+    vault = tool.vault()
+    monkeypatch.delenv(vault.PLAIN_LOCK_VAR, raising=False)
+    testset, folder = prepared_plain_testset(tmp_path, vault)
+
+    assert tool.locate(testset, PREPARED_PLAIN_NAME) == folder / PREPARED_PLAIN_NAME
+    # Before the separation the file still lies in documents/, and locate says so.
+    assert tool.locate(testset, "dev.pdf") == testset / "documents" / "dev.pdf"
+
+
+def test_the_vault_refuses_a_caller_that_is_no_named_reader(
+    holdout: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv(holdout.PLAIN_LOCK_VAR, raising=False)
+    testset = tmp_path / "testset"
+
+    with pytest.raises(holdout.PlainReaderRefused) as caught:
+        holdout.plain_folder(testset)
+    said = str(caught.value)
+    assert "test_holdout_seal.py" in said
+    assert "T-04-14" in said
+    # The refusal comes before a path is made: the test set is not named, nor the folder.
+    assert str(testset) not in said
+    assert holdout.PLAIN_DIRNAME not in said
+
+    # A module with the very name of a reader, but outside the tree, is no reader either.
+    impostor = tmp_path / "ci" / "eval" / "seal_holdout.py"
+    impostor.parent.mkdir(parents=True)
+    impostor.write_text("def ask(vault, testset):\n    return vault.plain_folder(testset)\n", encoding="utf-8")
+    spec = importlib.util.spec_from_file_location("impostor_seal_holdout", impostor)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    with pytest.raises(holdout.PlainReaderRefused) as caught:
+        module.ask(holdout, testset)
+    assert "seal_holdout.py" in str(caught.value)
+    assert "T-04-14" in str(caught.value)
+
+
+def test_the_lock_variable_refuses_a_named_reader_and_lets_another_folder_through(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tool = seal_tool()
+    vault = tool.vault()
+    testset, folder = prepared_plain_testset(tmp_path, vault)
+    other = tmp_path / "other" / vault.PLAIN_DIRNAME
+    monkeypatch.setenv(vault.PLAIN_LOCK_VAR, os.pathsep.join([str(other), str(folder)]))
+
+    with pytest.raises(vault.PlainLocked) as caught:
+        tool.locate(testset, PREPARED_PLAIN_NAME)
+    assert "T-04-14" in str(caught.value)
+    assert vault.PLAIN_LOCK_VAR in str(caught.value)
+
+    # Counter control: the variable is read at the time of the call, and another folder passes.
+    monkeypatch.setenv(vault.PLAIN_LOCK_VAR, str(other))
+    assert tool.locate(testset, PREPARED_PLAIN_NAME) == folder / PREPARED_PLAIN_NAME
+
+
+def test_the_lock_compares_real_and_case_folded_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    tool = seal_tool()
+    vault = tool.vault()
+    testset, folder = prepared_plain_testset(tmp_path, vault)
+
+    # A test set named with a detour through ".." is the same test set.
+    detour = tmp_path / "elsewhere" / ".." / testset.name
+    monkeypatch.setenv(vault.PLAIN_LOCK_VAR, str(folder))
+    with pytest.raises(vault.PlainLocked):
+        tool.locate(detour, PREPARED_PLAIN_NAME)
+    # The same detour in the variable locks the same folder.
+    monkeypatch.setenv(vault.PLAIN_LOCK_VAR, str(tmp_path / "elsewhere" / ".." / testset.name / vault.PLAIN_DIRNAME))
+    with pytest.raises(vault.PlainLocked):
+        tool.locate(testset, PREPARED_PLAIN_NAME)
+    if os.path.normcase("A") == "a":
+        # Where the file system folds case, a folder named in other case is the same folder.
+        monkeypatch.setenv(vault.PLAIN_LOCK_VAR, str(folder).swapcase())
+        with pytest.raises(vault.PlainLocked):
+            tool.locate(testset, PREPARED_PLAIN_NAME)
+    # Counter control: a sibling whose name only begins like the folder is not locked.
+    monkeypatch.setenv(vault.PLAIN_LOCK_VAR, str(folder) + "x")
+    assert tool.locate(testset, PREPARED_PLAIN_NAME) == folder / PREPARED_PLAIN_NAME
+
+
+def test_a_refused_caller_is_refused_even_when_the_folder_is_locked(
+    holdout: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The caller is checked first: a stranger learns nothing, not even that the folder is locked."""
+    testset = tmp_path / "testset"
+    monkeypatch.setenv(holdout.PLAIN_LOCK_VAR, str(testset / holdout.PLAIN_DIRNAME))
+
+    with pytest.raises(holdout.PlainReaderRefused):
+        holdout.plain_folder(testset)
