@@ -679,6 +679,22 @@ def test_d0406_without_a_frame_only_the_place_the_neighbours_expect_counts() -> 
     assert [(mark.placed, mark.cause) for mark in far.gold] == [(False, "zeichen")]
 
 
+def test_d0406_two_candidates_equally_near_leave_the_value_open() -> None:
+    """Ein Gleichstand ist keine Stelle: lieber eine offene Zaehlung als eine geratene."""
+    made = small_draft(("Bitte beachten Sie die Frist", {}), ("{city}", {"city": gold(LONG_CITY, "CITY")}))
+    expected = made.gold[0].start
+    prefix = "Bitte beachten Sie "
+    tie = prefix + MISREAD_CITY + " un " + OTHER_MISREAD
+    # Beide Kandidaten liegen gleich weit neben der Erwartung der Nachbarn (ohne Rahmen).
+    assert expected - tie.index(MISREAD_CITY) == tie.index(OTHER_MISREAD) - expected
+
+    open_ = builder().reader_marks(made, tie)
+    nearer = builder().reader_marks(made, prefix + MISREAD_CITY + " und " + OTHER_MISREAD)
+
+    assert [mark.placed for mark in open_.gold] == [False]
+    assert [(mark.placed, mark.start) for mark in nearer.gold] == [(True, len(prefix))]
+
+
 def test_d0406_a_reading_the_exact_search_does_not_find_there_is_never_stored(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
