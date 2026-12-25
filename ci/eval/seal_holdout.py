@@ -3,6 +3,7 @@
 usage: python -I ci/eval/seal_holdout.py --key-file PATH [--testset PATH] [--commit SHA]
        python -I ci/eval/seal_holdout.py --reseal --commit SHA [--testset PATH]
        python -I ci/eval/seal_holdout.py --restore-probe --commit SHA [--testset PATH]
+       python -I ci/eval/seal_holdout.py --restore --into DIR --reason "Plan NN-NN: ..." --commit SHA
 
 Der Holdout wurde mit dem Seed aus ci/corpus/sampling.json beim Bau des Testsatzes
 gezogen (Plaene 04-09 und 04-12): jede Kennung traegt ihren Teil, und das
@@ -85,6 +86,31 @@ der Platte. Der Schluessel kommt wie bei --reseal nur ueber key_from_environment
                         in jedem Fall, auch nach einem Abbruch. Zeilen: HOLDOUT-RESTORE
                         je Archiv, HOLDOUT-RESTORE-COMPARE, HOLDOUT-RESTORE-TOTAL; nur
                         Kennungen und Zahlen. Zwei Registerzeilen, Grund RESTORE_REASON.
+    --restore --into    stellt in einen NEUEN Ordner ausserhalb des Baums her (DIR darf
+                        noch nicht bestehen), prueft jede Datei gegen den festgehaltenen
+                        sha256 und raeumt DIR bei jeder Abweichung wieder ab. --reason
+                        muss eine Plankennung "Plan NN-NN" tragen, und dieser Plan braucht
+                        einen eigenen Eintrag in LOCAL_OPENING_PLANS des Registertests
+                        (backend/tests/test_holdout_seal.py), sonst wird der Registertest
+                        rot: lokale Oeffnungen gibt es nur fuer benannte Plaene. Zwei
+                        Registerzeilen. DIR traegt danach Klartext ausserhalb des Siegels
+                        und ist nach Gebrauch zu loeschen.
+
+**Nach dem Loeschen des Klartext-Ordners.** Werkzeuge, die ihn brauchen, brechen ohne
+ihn ab, bevor ein Schluessel gelesen oder eine Registerzeile geschrieben wird, und
+nennen diesen Weg:
+
+    Gold-Nachzug und Neuversiegelung (vier Registerzeilen: zwei fuer die Herstellung,
+    eine fuer regold.py, eine fuer die Probeoeffnung der Neuversiegelung):
+        1. seal_holdout.py --restore --into DIR --reason "Plan NN-NN: ..." --commit SHA
+        2. regold.py --part holdout --testset DIR --reason "Plan NN-NN: ..." --commit SHA
+           (mit --out auf die Golddatei unter DIR und --write-manifest, wie in Plan 04-26)
+        3. seal_holdout.py --reseal --testset DIR --commit SHA
+        4. DIR loeschen
+    Neuschreiben von local_manifest.json (zwei Registerzeilen, beide fuer die Herstellung):
+        1. seal_holdout.py --restore --into DIR --reason "Plan NN-NN: ..." --commit SHA
+        2. local_manifest.py <testsatz> --holdout-from DIR
+        3. DIR loeschen
 
 Importe: die Standardbibliothek und der Tresor; kein Produktcode, kein
 PDF-Werkzeug (das Tor aus Plan 04-07 deckt auch dieses Modul).
@@ -101,6 +127,7 @@ import io
 import json
 import os
 import re
+import shutil
 import sys
 import tarfile
 import tempfile
@@ -144,6 +171,8 @@ GOLD_FORM: Final = 2
 #: So viele Zeichen des sha256 traegt der Name des aufgehobenen Archivs.
 KEPT_DIGITS: Final = 12
 COMMIT_SHAPE: Final = re.compile(r"\A[0-9a-f]{40}\Z")
+#: Ein Grund einer lokalen Oeffnung nennt seinen Plan (Registertest LOCAL_OPENING_PLANS).
+PLAN_TAG: Final = re.compile(r"\bPlan \d{2}-\d{2}\b")
 
 
 class Refused(Exception):
@@ -535,6 +564,13 @@ def arguments(argv: Sequence[str]) -> argparse.Namespace:
         action="store_true",
         help="aus beiden Siegeln in einen Temporaerordner herstellen und vergleichen (Plan 04-32), nie mit --key-file",
     )
+    parser.add_argument(
+        "--restore",
+        action="store_true",
+        help="aus beiden Siegeln in einen neuen Ordner ausserhalb des Baums herstellen (Plan 04-32), mit --into",
+    )
+    parser.add_argument("--into", type=Path, default=None, help="der neue Ordner der Herstellung, ausserhalb des Baums")
+    parser.add_argument("--reason", default="", help="Grund der Oeffnung mit Plankennung, Pflicht bei --restore")
     parser.add_argument("--testset", type=Path, default=None, help="das Testsatzverzeichnis ausserhalb des Baums")
     parser.add_argument("--commit", default="", help="der Stand des Baums zur Probeoeffnung, 40 Hexzeichen")
     return parser.parse_args(list(argv))
@@ -602,6 +638,13 @@ def reseal(options: argparse.Namespace, testset: Path) -> int:
         raise Refused("--reseal nimmt nie --key-file: der Schluessel kommt nur ueber die Umgebung des Tresors")
     if not COMMIT_SHAPE.match(options.commit):
         raise Refused("--reseal verlangt --commit mit dem Stand des Baums in 40 Hexzeichen")
+    # Nur die Existenz, kein Lesen: ohne Klartext-Ordner wird weder ein Schluessel gelesen noch etwas geschrieben.
+    if not vault().plain_folder(testset).is_dir():
+        raise Refused(
+            "der Klartext-Ordner des Holdouts liegt in diesem Testsatz nicht vor; erst aus den Siegeln herstellen "
+            "mit seal_holdout.py --restore --into DIR --reason 'Plan NN-NN: ...' --commit SHA, dann "
+            "seal_holdout.py --reseal --testset DIR --commit SHA und DIR danach loeschen"
+        )
     key = reseal_key()
     rows = holdout_rows()
     found = draw_findings(rows)
@@ -815,6 +858,35 @@ def restore_probe(options: argparse.Namespace, testset: Path) -> int:
     return 0 if clean else 2
 
 
+def restore_into(options: argparse.Namespace) -> int:
+    """In einen neuen Ordner ausserhalb des Baums herstellen; bei jeder Abweichung wieder abraeumen."""
+    if options.key_file is not None:
+        raise Refused("--restore nimmt nie --key-file: der Schluessel kommt nur ueber die Umgebung des Tresors")
+    if options.into is None:
+        raise Refused("--restore verlangt --into DIR, einen neuen Ordner ausserhalb des Baums")
+    if not COMMIT_SHAPE.match(options.commit):
+        raise Refused("--restore verlangt --commit mit dem Stand des Baums in 40 Hexzeichen")
+    reason = options.reason.strip()
+    if not PLAN_TAG.search(reason):
+        raise Refused("--restore verlangt --reason mit einer Plankennung der Form Plan NN-NN")
+    into = options.into.expanduser().resolve()
+    if into == REPO_ROOT or REPO_ROOT in into.parents:
+        raise Refused("--into muss ausserhalb des Baums liegen; Klartext des Holdouts kommt nie in den Baum")
+    if into.exists() or into.is_symlink():
+        raise Refused("--into besteht schon; die Herstellung verlangt einen neuen Ordner")
+    key = reseal_key()
+    done = False
+    try:
+        report = restore_plain(into, key=key, commit=options.commit, reason=reason)
+        done = True
+    finally:
+        if not done:
+            shutil.rmtree(into, ignore_errors=True)
+    say(f"HOLDOUT-RESTORE-INTO files={report['files']} documents={report['documents']} dir={into}")
+    say("HOLDOUT-RESTORE-INTO-NOTE der Ordner traegt Klartext ausserhalb des Siegels: nach Gebrauch loeschen")
+    return 0
+
+
 def main(argv: Sequence[str]) -> int:
     options = arguments(argv)
     started = time.monotonic()
@@ -823,6 +895,8 @@ def main(argv: Sequence[str]) -> int:
     try:
         if options.restore_probe:
             return restore_probe(options, testset)
+        if options.restore:
+            return restore_into(options)
         if options.reseal:
             code = reseal(options, testset)
             if code:

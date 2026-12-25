@@ -31,9 +31,10 @@ als gold.v1.jsonl daneben) die Zaehlungen gold_spans, gold_counts und origin_cou
 Zeilen in ci/corpus/testset_manifest.json und ci/corpus/local_manifest.json, dazu dort den
 gemessenen sha256 von gold.jsonl; die Holdout-Zeilen und holdout_gold_file bleiben unberuehrt.
 
-**Der Holdout.** --part holdout verlangt --reason und haengt VOR dem ersten Lesen einer
-Holdout-Datei genau eine Zeile an das Oeffnungsregister (ci/eval/holdout.py,
-append_opening_record). Seit Plan 04-26 gilt --write-manifest auch hier, nach dem Muster des
+**Der Holdout.** --part holdout verlangt --reason und --commit (40 Hexzeichen, Hinweis 8 aus
+04-SECURITY.md, Owner-Freigabe 25.12.2026; der Stand steht danach in der Registerzeile) und
+haengt VOR dem ersten Lesen einer Holdout-Datei genau eine Zeile an das Oeffnungsregister
+(ci/eval/holdout.py, append_opening_record). Seit Plan 04-26 gilt --write-manifest auch hier, nach dem Muster des
 Entwicklungsteils: --out zeigt auf die Golddatei im Klartext-Ordner des Holdouts, die alte
 Golddatei des Holdouts liegt schon daneben, und gegen sie wird die alte Form gehalten.
 Geschrieben werden dann die neue Golddatei, in testset_manifest.json die Zaehlungen der
@@ -61,6 +62,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -78,6 +80,8 @@ CI_MANIFEST: Final = HERE / "ci_corpus.json"
 LOCAL_MANIFEST: Final = HERE / "local_manifest.json"
 CI_FOLDER: Final = HERE / "ci_corpus"
 PARTS: Final = ("development", "ci", "holdout")
+#: Der Stand des Baums, den eine Oeffnung des Holdouts ins Register schreibt (Hinweis 8 aus 04-SECURITY.md).
+COMMIT_SHAPE: Final = re.compile(r"\A[0-9a-f]{40}\Z")
 CHUNK: Final = 1 << 20
 #: Die Felder der alten Form, die ci_corpus.json je Gold-Eintrag und je Falle traegt.
 CI_GOLD_FIELDS: Final = ("start", "end", "text", "category", "origin")
@@ -458,6 +462,9 @@ def arguments(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument("--count-only", action="store_true", help="nur zaehlen, nichts schreiben")
     parser.add_argument("--reason", default="", help="Grund der Oeffnung, Pflicht beim Teil holdout")
     parser.add_argument(
+        "--commit", default="", help="Stand des Baums in 40 Hexzeichen, Pflicht beim Teil holdout (Registerzeile)"
+    )
+    parser.add_argument(
         "--write-manifest",
         action="store_true",
         help="Teil ci: Gold-Arrays in ci_corpus.json; Entwicklungsteil und Holdout: Zaehlungen in beiden Manifesten",
@@ -534,6 +541,8 @@ def main(
             module.outside_repository(held.out.resolve().parent)
         if held.part == "holdout" and not held.reason.strip():
             raise Refused("der Holdout wird nur mit --reason geoeffnet")
+        if held.part == "holdout" and not COMMIT_SHAPE.match(held.commit):
+            raise Refused("der Holdout wird nur mit --commit geoeffnet, dem Stand des Baums in 40 Hexzeichen")
         if held.part == "ci":
             _write_check(held, None)
             folder = held.testset if held.testset is not None else CI_FOLDER
@@ -548,6 +557,7 @@ def main(
                     register,
                     reason=held.reason.strip(),
                     archive_sha256=archive_sha256 if archive_sha256 is not None else _pinned_digest(),
+                    commit=held.commit,
                 )
             source = testset_source(held.part, testset, manifest or module.MANIFEST)
             make = draft_of or testset_drafts(_default_corpus())
