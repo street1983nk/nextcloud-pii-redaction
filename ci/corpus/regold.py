@@ -34,12 +34,17 @@ gemessenen sha256 von gold.jsonl; die Holdout-Zeilen und holdout_gold_file bleib
 **Der Holdout.** --part holdout verlangt --reason und haengt VOR dem ersten Lesen einer
 Holdout-Datei genau eine Zeile an das Oeffnungsregister (ci/eval/holdout.py,
 append_opening_record). Seit Plan 04-26 gilt --write-manifest auch hier, nach dem Muster des
-Entwicklungsteils: --out zeigt auf holdout-plain/holdout-gold.jsonl, die alte Golddatei liegt
-schon als holdout-plain/holdout-gold.v1.jsonl daneben, und gegen sie wird die alte Form
-gehalten. Geschrieben werden dann die neue holdout-gold.jsonl, in testset_manifest.json die
-Zaehlungen der Holdout-Zeilen und in local_manifest.json dieselben Zaehlungen mit dem
-gemessenen sha256 von holdout_gold_file; gold_file und die Zeilen des Entwicklungsteils bleiben
-unberuehrt. Ein falscher Aufruf wird vor der Registerzeile abgewiesen und ist keine Oeffnung.
+Entwicklungsteils: --out zeigt auf die Golddatei im Klartext-Ordner des Holdouts, die alte
+Golddatei des Holdouts liegt schon daneben, und gegen sie wird die alte Form gehalten.
+Geschrieben werden dann die neue Golddatei, in testset_manifest.json die Zaehlungen der
+Holdout-Zeilen und in local_manifest.json dieselben Zaehlungen mit dem gemessenen sha256 von
+holdout_gold_file; gold_file und die Zeilen des Entwicklungsteils bleiben unberuehrt. Ein
+falscher Aufruf wird vor der Registerzeile abgewiesen und ist keine Oeffnung.
+
+**Der Klartext-Ordner des Holdouts (T-04-14, Plan 04-31).** Seinen Namen und die Namen seiner
+beiden Golddateien kennt nur der Tresor (ci/eval/holdout.py); dieses Werkzeug kommt nur ueber
+plain_folder() des Tresors dorthin, das den Pfad allein den drei benannten Lesern gibt und
+jeden Ordner abweist, den die Sperrvariable des Tresors nennt.
 
 Zeilen im Lauf-Log, nur Kennungen und Zahlen (T-04-65):
 
@@ -79,8 +84,6 @@ CI_GOLD_FIELDS: Final = ("start", "end", "text", "category", "origin")
 CI_TRAP_FIELDS: Final = ("start", "end", "target", "trap")
 #: Die alte Golddatei des Entwicklungsteils nach dem Nachzug (Plan 04-25).
 GOLD_V1: Final = "gold.v1.jsonl"
-#: Die alte Golddatei des Holdouts nach dem Nachzug (Plan 04-26), in holdout-plain.
-HOLDOUT_GOLD_V1: Final = "holdout-gold.v1.jsonl"
 #: Welcher Eintrag von local_manifest.json die Golddatei eines Teils misst.
 LOCAL_GOLD_KEY: Final = {"development": "gold_file", "holdout": "holdout_gold_file"}
 
@@ -278,9 +281,9 @@ def testset_source(part: str, testset: Path, manifest: Path) -> Source:
     wanted = {str(row["doc_id"]) for row in rows}
     module = builder()
     if part == "holdout":
-        # Nach dem Nachzug liegt die alte Golddatei als holdout-gold.v1.jsonl in holdout-plain
+        # Nach dem Nachzug liegt die alte Golddatei des Holdouts in seinem Klartext-Ordner
         # (Plan 04-26); gegen sie wird die alte Form gehalten, solange es sie gibt.
-        archived_holdout = testset / seal().PLAIN / HOLDOUT_GOLD_V1
+        archived_holdout = vault().plain_folder(testset) / vault().PLAIN_GOLD_V1
         if archived_holdout.is_file():
             lines = archived_holdout.read_text(encoding="utf-8").splitlines()
         else:
@@ -489,7 +492,7 @@ def _write_check(held: argparse.Namespace, testset: Path | None) -> None:
     """Wann --write-manifest gilt: Teil ci, oder ein Teil des Testsatzes mit --out auf seine Golddatei.
 
     Beim Entwicklungsteil muss die alte Golddatei schon als gold.v1.jsonl daneben liegen, beim
-    Holdout als holdout-gold.v1.jsonl in holdout-plain (Plan 04-26); dann haelt der Lauf die alte
+    Holdout als alte Golddatei im Klartext-Ordner des Holdouts (Plan 04-26); dann haelt der Lauf die alte
     Form gegen sie, schreibt die neue Golddatei und danach die Zaehlungen in testset_manifest.json
     und local_manifest.json. Geprueft wird hier nur, ob Dateien liegen, nie ihr Inhalt, und beim
     Holdout vor der Registerzeile.
@@ -499,11 +502,11 @@ def _write_check(held: argparse.Namespace, testset: Path | None) -> None:
     if held.count_only:
         raise Refused("--write-manifest gilt nie mit --count-only")
     if held.part == "holdout":
-        plain = None if testset is None else testset / seal().PLAIN
-        if plain is None or held.out is None or held.out.resolve() != (plain / seal().PLAIN_GOLD).resolve():
-            raise Refused("--write-manifest beim Holdout verlangt --out auf seine holdout-gold.jsonl")
-        if not (plain / HOLDOUT_GOLD_V1).is_file():
-            raise Refused("--write-manifest beim Holdout verlangt die alte Golddatei als holdout-gold.v1.jsonl")
+        plain = None if testset is None else vault().plain_folder(testset)
+        if plain is None or held.out is None or held.out.resolve() != (plain / vault().PLAIN_GOLD).resolve():
+            raise Refused("--write-manifest beim Holdout verlangt --out auf seine Golddatei im Klartext-Ordner")
+        if not (plain / vault().PLAIN_GOLD_V1).is_file():
+            raise Refused("--write-manifest beim Holdout verlangt die alte Golddatei des Holdouts daneben")
     if held.part == "development":
         if testset is None or held.out is None or held.out.resolve() != (testset / builder().GOLD).resolve():
             raise Refused("--write-manifest beim Entwicklungsteil verlangt --out auf seine gold.jsonl")
@@ -570,6 +573,11 @@ def main(
         return 2
     except Refused as refusal:
         sys.stderr.write(f"abgewiesen ({refusal})\n")
+        return 2
+    except RuntimeError as error:
+        # HoldoutError des Tresors erbt von RuntimeError (auch PlainReaderRefused und PlainLocked
+        # aus plain_folder); seine Meldungen tragen nie Material, nur Ort und Grund.
+        sys.stderr.write(f"abgewiesen ({type(error).__name__}: {error})\n")
         return 2
     except OSError as error:
         sys.stderr.write(f"der Lauf brach ab ({type(error).__name__})\n")

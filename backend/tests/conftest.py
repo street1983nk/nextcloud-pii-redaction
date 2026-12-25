@@ -134,11 +134,14 @@ def pytest_sessionstart(session: pytest.Session) -> None:
 # session began, before the operating system sees the path. An audit hook cannot be
 # removed (see no_server_network_guard above), so it is installed once per session and
 # looks at the name of the event first, which keeps it cheap for every other open. The
-# name of the folder comes from ci/eval/seal_holdout.py, read here at the start of the
-# session and never at import (tests/test_collection_reads_no_files.py). Without ci/
-# (the test stage of the image) the lock stays off and says why;
+# name of the folder comes from the vault, ci/eval/holdout.py (PLAIN_DIRNAME), read here at
+# the start of the session and never at import (tests/test_collection_reads_no_files.py).
+# Without ci/ (the test stage of the image) the lock stays off and says why;
 # tests/test_holdout_lock.py turns red when that happens outside the image.
-# A child process of a test has no hook of its own: the readers stay the first line.
+# A child process of a test has no hook of its own. Since plan 04-31 it inherits the lock
+# all the same: the session writes the locked folders into the lock variable of the vault
+# (PLAIN_LOCK_VAR in os.environ, separated by os.pathsep), and plain_folder() of the vault
+# refuses them at the time of the call, even to one of its three named readers.
 
 
 class HoldoutLocked(PermissionError):
@@ -197,18 +200,22 @@ def install_holdout_lock(env: Mapping[str, str]) -> None:
     """Lock the plaintext folder of the holdout for the rest of this process; once per session."""
     if _HOLDOUT_LOCK["active"]:
         return
-    seal_tool = CI_ROOT / "eval" / "seal_holdout.py"
-    if not seal_tool.is_file():
-        _HOLDOUT_LOCK["reason"] = f"{seal_tool} is missing, so the lock has no folder name"
+    vault_file = CI_ROOT / "eval" / "holdout.py"
+    if not vault_file.is_file():
+        _HOLDOUT_LOCK["reason"] = f"{vault_file} is missing, so the lock has no folder name"
         return
-    plain = str(ci_module("eval/seal_holdout").PLAIN)
+    vault = ci_module("eval/holdout")
+    plain = str(vault.PLAIN_DIRNAME)
     places = [REPO_ROOT.parent / "pii-testset"]
     named = env.get("PII_TESTSET_DIR")
     if named:
         places.append(Path(named))
         _HOLDOUT_LOCK["testset"] = Path(named)
     _HOLDOUT_LOCK["plain"] = plain
-    _HOLDOUT_LOCK["folders"] = tuple(dict.fromkeys(_normal(str(place / plain)) for place in places))
+    folders = tuple(dict.fromkeys(_normal(str(place / plain)) for place in places))
+    _HOLDOUT_LOCK["folders"] = folders
+    # Every child process of this session inherits the lock through the environment.
+    os.environ[str(vault.PLAIN_LOCK_VAR)] = os.pathsep.join(folders)
     _HOLDOUT_LOCK["active"] = True
     _HOLDOUT_LOCK["reason"] = "active"
     sys.addaudithook(_holdout_hook)

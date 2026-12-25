@@ -31,6 +31,13 @@ aus den Dateien gelesene Erzeugungsdatum. Wer den Satz nachbaut, prueft beides
 gegeneinander; als Beleg, dass genau diese Versionen die Dateien geschrieben
 haben, taugt es nicht und behauptet es auch nicht.
 
+**Der Klartext-Ordner des Holdouts (T-04-14, Plan 04-31).** Seinen Namen und die Namen
+seiner Golddateien kennt nur der Tresor (ci/eval/holdout.py). Dieses Werkzeug holt den Ordner
+einmal je Lauf ueber plain_folder() des Tresors, bevor eine Datei gehasht wird; der Tresor gibt
+ihn nur den drei benannten Lesern und weist jeden Ordner ab, den seine Sperrvariable nennt. Die
+Pfade in local_manifest.json behalten ihre Schreibweise: der Pfad der Datei unter diesem Ordner,
+relativ zum Testsatzverzeichnis und in POSIX-Form.
+
 Zeilen im Lauf-Log:
 
     LOCAL-MANIFEST-FILE path=<pfad> bytes=<n> result=<w>
@@ -40,16 +47,20 @@ Exit 2 fuer falsche Argumente, ein fehlendes Verzeichnis, eine fehlende Datei od
 eine Abweichung zwischen Datei und Manifest des Erzeugers. Sonst 0.
 """
 
+import functools
 import hashlib
+import importlib.util
 import json
 import os
 import sys
 import time
 from datetime import UTC, datetime
 from pathlib import Path
+from types import ModuleType
 from typing import Any, Final
 
 HERE: Final = Path(__file__).resolve().parent
+VAULT: Final = HERE.parent / "eval" / "holdout.py"
 TESTSET_MANIFEST: Final = HERE / "testset_manifest.json"
 SAMPLING: Final = HERE / "sampling.json"
 TARGET: Final = HERE / "local_manifest.json"
@@ -57,10 +68,6 @@ TARGET: Final = HERE / "local_manifest.json"
 OUTDIR_ENV: Final = "PII_TESTSET_DIR"
 DOCUMENTS: Final = "documents"
 GOLD: Final = "gold.jsonl"
-#: Seit Plan 04-19 liegt der Holdout-Klartext getrennt vom Entwicklungsteil: eigener
-#: Ordner, eigene Golddatei, damit kein Werkzeug die Teile verwechselt (T-04-52).
-PLAIN: Final = "holdout-plain"
-PLAIN_GOLD: Final = "holdout-gold.jsonl"
 HOLDOUT: Final = "holdout"
 CHUNK: Final = 1 << 20
 
@@ -86,6 +93,22 @@ CARRIED: Final = (
 
 class Refused(Exception):
     """Ein Grund, dieses Manifest nicht zu schreiben."""
+
+
+@functools.cache
+def vault() -> ModuleType:
+    """ci/eval/holdout.py als Modul: der einzige Ort, der den Klartext-Ordner des Holdouts kennt."""
+    spec = importlib.util.spec_from_file_location("local_manifest_holdout", VAULT)
+    if spec is None or spec.loader is None:
+        raise Refused(f"{VAULT.name} laesst sich nicht laden")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def written(outdir: Path, path: Path) -> str:
+    """Wie eine Datei in der Zeile heisst: relativ zum Testsatzverzeichnis, in POSIX-Form."""
+    return path.relative_to(outdir).as_posix()
 
 
 def digest_of(path: Path) -> tuple[str, int]:
@@ -118,27 +141,33 @@ def built_on(paths: list[Path]) -> dict[str, str]:
     }
 
 
-def located(outdir: Path, entry: dict[str, Any]) -> tuple[Path, str]:
+def located(outdir: Path, plain: Path, entry: dict[str, Any]) -> tuple[Path, str]:
     """Wo eine Datei liegt und wie ihr Pfad in der Zeile heisst.
 
-    Der Entwicklungsteil liegt in documents/, der Holdout-Klartext seit Plan 04-19
-    in holdout-plain/. Vor der Trennung (ein frisch gebauter Satz) liegt auch der
-    Holdout noch in documents/; liegt eine Datei in beiden Ordnern, ist das ein
-    Fehler und keine Wahl.
+    Der Entwicklungsteil liegt in documents/, der Holdout-Klartext seit Plan 04-19 im
+    Klartext-Ordner des Holdouts (plain, aus plain_folder() des Tresors). Vor der Trennung
+    (ein frisch gebauter Satz) liegt auch der Holdout noch in documents/; liegt eine Datei in
+    beiden Ordnern, ist das ein Fehler und keine Wahl.
     """
     name = str(entry["name"])
     mixed = outdir / DOCUMENTS / name
-    separated = outdir / PLAIN / name
+    separated = plain / name
     if str(entry["part"]) == HOLDOUT and separated.is_file():
         if mixed.is_file():
-            raise Refused(f"{name} liegt in {DOCUMENTS} UND in {PLAIN}; die Trennung verlangt genau einen Ort")
-        return (separated, f"{PLAIN}/{name}")
+            raise Refused(
+                f"{name} liegt in {DOCUMENTS} UND im Klartext-Ordner des Holdouts; "
+                "die Trennung verlangt genau einen Ort"
+            )
+        return (separated, written(outdir, separated))
     if not mixed.is_file():
-        raise Refused(f"{name} steht im Manifest des Erzeugers, liegt aber weder in {DOCUMENTS} noch in {PLAIN}")
-    return (mixed, f"{DOCUMENTS}/{name}")
+        raise Refused(
+            f"{name} steht im Manifest des Erzeugers, liegt aber weder in {DOCUMENTS} "
+            "noch im Klartext-Ordner des Holdouts"
+        )
+    return (mixed, written(outdir, mixed))
 
 
-def rows(outdir: Path, held: dict[str, Any]) -> tuple[list[dict[str, Any]], list[str]]:
+def rows(outdir: Path, plain: Path, held: dict[str, Any]) -> tuple[list[dict[str, Any]], list[str]]:
     """Je Dokument eine Zeile, gemessen; dazu jede Datei, die vom Erzeugermanifest abweicht."""
     folder = outdir / DOCUMENTS
     if not folder.is_dir():
@@ -147,13 +176,13 @@ def rows(outdir: Path, held: dict[str, Any]) -> tuple[list[dict[str, Any]], list
     different: list[str] = []
     for entry in held["files"]:
         name = str(entry["name"])
-        path, written = located(outdir, entry)
+        path, line_path = located(outdir, plain, entry)
         sha256, size = digest_of(path)
         same = sha256 == str(entry["sha256"]) and size == int(entry["bytes"])
         if not same:
             different.append(name)
-        print(f"LOCAL-MANIFEST-FILE path={written} bytes={size} result={'ok' if same else 'differs'}")
-        row: dict[str, Any] = {"path": written, "sha256": sha256, "bytes": size}
+        print(f"LOCAL-MANIFEST-FILE path={line_path} bytes={size} result={'ok' if same else 'differs'}")
+        row: dict[str, Any] = {"path": line_path, "sha256": sha256, "bytes": size}
         for field in CARRIED:
             if field not in entry:
                 raise Refused(f"{name} traegt im Manifest des Erzeugers kein {field}")
@@ -174,13 +203,15 @@ def occupancy(made: list[dict[str, Any]]) -> dict[str, int]:
 
 def write(outdir: Path, target: Path = TARGET) -> tuple[list[dict[str, Any]], list[str]]:
     """Das Manifest schreiben und die gemessenen Zeilen zurueckgeben."""
+    # Der Klartext-Ordner des Holdouts kommt nur ueber den Tresor, einmal und vor jedem Hashen.
+    plain = vault().plain_folder(outdir)
     held = json.loads(TESTSET_MANIFEST.read_text(encoding="utf-8"))
     plan = json.loads(SAMPLING.read_text(encoding="utf-8"))
-    made, different = rows(outdir, held)
+    made, different = rows(outdir, plain, held)
     paths = [outdir / str(row["path"]) for row in made]
     gold = outdir / GOLD
     gold_sha, gold_bytes = digest_of(gold) if gold.is_file() else ("", 0)
-    plain_gold = outdir / PLAIN / PLAIN_GOLD
+    plain_gold = plain / vault().PLAIN_GOLD
     plain_sha, plain_bytes = digest_of(plain_gold) if plain_gold.is_file() else ("", 0)
     document = {
         "about": (
@@ -208,7 +239,7 @@ def write(outdir: Path, target: Path = TARGET) -> tuple[list[dict[str, Any]], li
         "gold_file": {"path": GOLD, "sha256": gold_sha, "bytes": gold_bytes},
         # Seit Plan 04-19 liegt das Gold des Holdouts getrennt; fehlt die Datei (ein frisch
         # gebauter, noch ungetrennter Satz), steht hier ein leerer Fingerabdruck.
-        "holdout_gold_file": {"path": f"{PLAIN}/{PLAIN_GOLD}", "sha256": plain_sha, "bytes": plain_bytes},
+        "holdout_gold_file": {"path": written(outdir, plain_gold), "sha256": plain_sha, "bytes": plain_bytes},
         "blocked_cells": dict(sorted(dict(held.get("blocked_cells") or {}).items())),
         "occupancy": occupancy(made),
         "files": made,
@@ -245,6 +276,11 @@ def main(argv: list[str]) -> int:
         made, different = write(Path(named).resolve())
     except Refused as refusal:
         sys.stderr.write(f"abgewiesen ({refusal})\n")
+        return 2
+    except RuntimeError as error:
+        # HoldoutError des Tresors erbt von RuntimeError (PlainReaderRefused, PlainLocked);
+        # seine Meldungen tragen nie Material, nur Ort und Grund.
+        sys.stderr.write(f"abgewiesen ({type(error).__name__}: {error})\n")
         return 2
     except OSError as error:
         sys.stderr.write(f"der Lauf brach ab ({type(error).__name__})\n")
