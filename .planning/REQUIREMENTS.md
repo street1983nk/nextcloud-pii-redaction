@@ -77,7 +77,7 @@ Quellen: PROJECT.md, research/SUMMARY.md (mit Konfliktauflösung), Spike 06.11.2
 - [ ] **LEAK-01**: Jede Ausgabe wird von einem eigenständigen Prüfer kontrolliert, der keinen Code mit Erkennung oder Schwärzung teilt und kein PyMuPDF nutzt (Importgrenze per Test)
 - [ ] **LEAK-02**: Prüfer kombiniert zwei Text-Extraktoren mit unscharfem Abgleich, Rohsuche in allen Kodierungen (rekursiv in eingebetteten Containern), Revisionszählung, OCR mit unabhängigem Renderer, LibreOffice-Textexport und Positionsprüfung für kurze Werte
 - [ ] **LEAK-03**: Bei einem Fund entsteht keine Ausgabe (fail-closed, kein Abschaltschalter); das Ergebnis steht im Protokoll
-- [ ] **LEAK-04**: Leck-Zoo mit Kanarienwerten je Leckklasse, erzeugt mit fremden Werkzeugen; Mutationstest mit Prüfer-Recall 100 % je Leckklasse ist Release-Gate
+- [x] **LEAK-04**: Leck-Zoo mit Kanarienwerten je Leckklasse, erzeugt mit fremden Werkzeugen; Mutationstest mit Prüfer-Recall 100 % je Leckklasse ist Release-Gate
 
 ### Workflow und Ablage (FLOW)
 
@@ -124,7 +124,7 @@ Quellen: PROJECT.md, research/SUMMARY.md (mit Konfliktauflösung), Spike 06.11.2
 
 ### Qualität und Release (REL)
 
-- [ ] **REL-01**: Eigener Testsatz mit Leckrate (Zeichen) und Anteil Dokumente mit Leck als Hauptkennzahlen, je Kategorie, Format und Dokumenttyp; Recall nach Namensherkunft; Holdout von anderer Hand
+- [x] **REL-01**: Eigener Testsatz mit Leckrate (Zeichen) und Anteil Dokumente mit Leck als Hauptkennzahlen, je Kategorie, Format und Dokumenttyp; Recall nach Namensherkunft; Holdout von anderer Hand
 - [ ] **REL-02**: Ende-zu-Ende-Lecktest in CI über alle Formate; Release-Gate vor jedem Store-Release
 - [ ] **REL-03**: Gemessen im Container: Image-Größe, RAM, Laufzeit je Seite auf amd64 und arm64
 - [ ] **REL-04**: Sicherheitsaudit mit Negativtests (Rechteentzug, Etag-Wechsel, Download-Sperre, Zweitprüfer ohne Zugriff) und Integrationstest mit Versionen-App und Findling
@@ -219,7 +219,7 @@ Quellen: PROJECT.md, research/SUMMARY.md (mit Konfliktauflösung), Spike 06.11.2
 | LEAK-01 | Phase 5 | Pending |
 | LEAK-02 | Phase 5 | Pending |
 | LEAK-03 | Phase 5 | Pending |
-| LEAK-04 | Phase 4 | Pending |
+| LEAK-04 | Phase 4 | Complete |
 | FLOW-01 | Phase 10 | Pending |
 | FLOW-02 | Phase 10 | Pending |
 | FLOW-03 | Phase 10 | Pending |
@@ -245,7 +245,7 @@ Quellen: PROJECT.md, research/SUMMARY.md (mit Konfliktauflösung), Spike 06.11.2
 | RES-03 | Phase 8 | Pending |
 | ADM-01 | Phase 15 | Pending |
 | ADM-02 | Phase 10 | Pending |
-| REL-01 | Phase 4 | Pending |
+| REL-01 | Phase 4 | Complete |
 | REL-02 | Phase 7 | Pending |
 | REL-03 | Phase 15 | Pending |
 | REL-04 | Phase 15 | Pending |
