@@ -40,6 +40,7 @@ MANIFEST = REPO_ROOT / "ci" / "corpus" / "testset_manifest.json"
 SAMPLING = REPO_ROOT / "ci" / "corpus" / "sampling.json"
 SOURCES = REPO_ROOT / "ci" / "corpus" / "sources.json"
 METRICS = REPO_ROOT / "ci" / "eval" / "metrics.py"
+SEAL = REPO_ROOT / "ci" / "eval" / "seal_holdout.py"
 
 #: The published German identity card number of the ICAO example: T22000129 with its check digit 3.
 PUBLISHED_ID_CARD = "T220001293"
@@ -64,6 +65,11 @@ def load(name: str, path: Path) -> ModuleType:
 @functools.cache
 def synth() -> ModuleType:
     return load("ci_corpus_synth", SYNTH)
+
+
+@functools.cache
+def seal() -> ModuleType:
+    return load("ci_eval_seal_holdout_of_testset", SEAL)
 
 
 @functools.cache
@@ -879,6 +885,25 @@ def _gold_lines() -> list[dict[str, Any]]:
         if where.is_file():
             lines += [json.loads(line) for line in where.read_text(encoding="utf-8").splitlines() if line]
     return lines
+
+
+def test_the_gold_reader_takes_only_the_gold_of_the_development_part(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T-04-14 (plan 04-29): beside the development gold lies the gold of the sealed holdout,
+    and the reader of this module never takes it, not even when it is there."""
+    sealed = seal()
+    development = {"type": "gold", "doc_id": "de-dev-pdf_text-bescheid-01", "category": "PERSON"}
+    holdout = {"type": "gold", "doc_id": "de-hol-pdf_text-bescheid-01", "category": "PERSON"}
+    (tmp_path / "documents").mkdir()
+    (tmp_path / "gold.jsonl").write_text(f"{json.dumps(development)}\n", encoding="utf-8", newline="\n")
+    tmp_path.joinpath(sealed.PLAIN).mkdir()
+    tmp_path.joinpath(sealed.PLAIN, sealed.PLAIN_GOLD).write_text(
+        f"{json.dumps(holdout)}\n", encoding="utf-8", newline="\n"
+    )
+    monkeypatch.setenv("PII_TESTSET_DIR", str(tmp_path))
+
+    assert _gold_lines() == [development]
 
 
 def test_the_gold_standard_beside_the_documents_names_every_document_of_the_manifest() -> None:
