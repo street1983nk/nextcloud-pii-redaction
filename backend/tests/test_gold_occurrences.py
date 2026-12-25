@@ -1353,3 +1353,40 @@ def test_regold_of_a_holdout_needs_a_commit_of_40_hex_before_any_opening(
     assert code == 2
     assert "--commit" in capsys.readouterr().err
     assert not register.exists()
+
+
+def test_regold_of_a_holdout_without_its_plaintext_folder_refuses_before_any_register_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Plan 04-32: nach dem Loeschen nennt der Abbruch den Weg ueber das Siegel, und das Register bleibt leer.
+
+    Gegenkontrolle: test_regold_writes_the_register_line_before_it_reads_a_holdout_file, dort liegt der
+    Ordner (ohne Dokumente), und die Zeile entsteht.
+    """
+    testset, manifest = prepared_testset(tmp_path, "holdout")
+    for path in sorted((testset / vault().PLAIN_DIRNAME).iterdir()):
+        path.unlink()
+    (testset / vault().PLAIN_DIRNAME).rmdir()
+    register = tmp_path / "openings.jsonl"
+
+    code = regold().main(
+        [
+            "--part",
+            "holdout",
+            "--testset",
+            str(testset),
+            "--count-only",
+            "--reason",
+            "Test",
+            "--commit",
+            HOLDOUT_COMMIT,
+        ],
+        manifest=manifest,
+        draft_of=by_ci_draft,
+        register=register,
+        archive_sha256="0" * 64,
+    )
+
+    assert code == 2
+    assert "--restore --into" in capsys.readouterr().err
+    assert not register.exists()
