@@ -234,7 +234,7 @@ Plans:
   3. Der Harness berichtet Leckrate (Zeichen), Anteil Dokumente mit Leck, Recall je Kategorie, Format und Dokumenttyp sowie Recall nach Namensherkunft; ein Holdout-Teil stammt von anderer Hand und wird nur zum Gate geöffnet.
   4. Ein kleines lizenzfreies CI-Korpus liegt im Repo, große Korpora nur lokal mit sha256-Manifest.
 
-**Plans**: 26/28 plans executed in 16 Wellen (04-24 bis 04-28 korrigieren das Konstruktionsgold nach 04-ANNOTATION.md, Befunde G-1 bis G-5; 04-21 schließt danach in Welle 16)
+**Plans**: 28/36 plans executed (04-24 bis 04-28 korrigieren das Konstruktionsgold nach 04-ANNOTATION.md, Befunde G-1 bis G-5; 04-21 schloss in Welle 16; 04-29 bis 04-36 entsperren den Abschluss nach 04-SECURITY.md vom 25.12.2026, Owner-Entscheid 25.12.2026, sechs Wellen)
 
 Plans:
 - [x] 04-11-PLAN.md
@@ -266,6 +266,14 @@ Plans:
 - [x] 04-26-PLAN.md: Holdout: Gold der Form 2, neues Siegel, neuer Pin statt ea207833 (Welle 13, nach 04-25, Checkpoint)
 - [x] 04-27-PLAN.md: Neuauswertung von Lauf 2 ohne neuen Aufruf, G-4 und G-5 (Welle 14, nach 04-26, Checkpoint)
 - [x] 04-28-PLAN.md: CI-Beleg des neuen Pins: Push-Tor, holdout-seal-2, Gate-Lauf (Welle 15, nach 04-27, Checkpoint)
+- [ ] 04-29-PLAN.md: Kein Test liest den Holdout: Entwicklungsteil-Leser, Laufzeitsperre mit Positivkontrolle, Beweislauf mit Köder (T-04-14 Abhilfe 1; Welle 1 der Entsperrung)
+- [ ] 04-30-PLAN.md: Drei Hinweise aus 04-SECURITY.md: Gate-Protokoll ohne Fingerabdruck, gate.yml wiegt vor dem Öffnen, canary.sh über die Schrittausgaben (Welle 1)
+- [ ] 04-31-PLAN.md: Pfad-Tor für den Klartext-Ordner des Holdouts mit Erlaubnisliste und Sperrvariable, Mutationsproben (T-04-14 Abhilfe 2; Welle 2, nach 04-29 und 04-30)
+- [ ] 04-32-PLAN.md: Wiederherstellung aus den Siegeln f0e9f00b und ea207833, Probemodus, Werkzeuge ohne Klartext-Ordner (Welle 3, nach 04-31)
+- [ ] 04-33-PLAN.md: Owner fährt die Wiederherstellungsprobe, Löschung des Klartext-Ordners, Nachprüfung (T-04-14 Abhilfe 3; Welle 4, nach 04-32, Checkpoint)
+- [ ] 04-34-PLAN.md: Mistral-Arm der lokalen Probe: Bedingungen in 04-TERMS.md, Entfernen nach Owner-Entscheid (Welle 3, nach 04-31, Checkpoint)
+- [ ] 04-35-PLAN.md: Buchführung FP-4: STATE, ROADMAP, Meilenstein v1.0, Frontmatter 04-13 und 04-15, WINDOWS.md (Welle 5)
+- [ ] 04-36-PLAN.md: Erneuter secure-phase-Durchgang mit threats_open 0, Push des Abschluss-SHA mit Owner-Freigabe (Welle 6, Checkpoint)
 
 **Research flag**: Keiner in der Recherche; Herkunft und Lizenz der Zoo-Dateien und des Holdouts (FAU/ALeKS-Goldstandard am 07.11. abgelehnt). OWNER 07.11.: EIGENER GOLDSTANDARD aus öffentlichen Dokumenten (Urteile, Ratsvorlagen; Lizenz je Quelle prüfen, amtliche Werke § 5 UrhG). Holdout "von anderer Hand" = ZWEI fremde Modelle (Owner 07.11.: Gemini 3.1 Pro und GPT-6.1-sol über API, NICHT Claude, weil der Erkenner mit Claude gebaut wird), unabhängig, ohne Erkenner-Ergebnisse; Übereinstimmung gilt, Widersprüche entscheidet der Owner; nur zum Gate geöffnet. Modell, Version und Prompt werden festgeschrieben (reproduzierbar). Zusätzlich Stichprobe je Kategorie und Namensherkunft und Abgleich gegen die Kanarienwerte des Leck-Zoos. Nur öffentliche Dokumente an die APIs. Kosten ca. 8 bis 11 $ je Durchlauf (Stand 07.11.). Nutzungsbedingungen GEPRÜFT 07.11.: Gemini API Terms ("You may not use the Services to develop models that compete with the Services") und OpenAI Services Agreement ("use Output to develop artificial intelligence models that compete with OpenAI's products and services" verboten; Output gehört uns; keine Nutzung der API-Daten zum Training). Im EWR gelten bei Gemini die Paid-Regeln auch für die kostenlose Quote (keine Produktverbesserung mit unseren Daten). Folge: Auszeichnungen NUR zur Messung (Holdout/Gate). Für V2-01 (eigenes Modell) keine Modell-Auszeichnungen als Trainingsdaten, sondern eigene/menschliche Auszeichnung oder vorher rechtliche Klärung.
 
@@ -456,7 +464,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 →
 | 1. Zwei-App-Gerüst und Integrationsbeweis | 21/21 | Complete | 2026-11-15 |
 | 2. Sicherer Dateieingang und Kindprozess-Sandbox | 41/41 | In Progress|  |
 | 3. Positionsindex und Dokumentmodell | 17/18 | In Progress|  |
-| 4. Testsatz, Leck-Zoo und Eval-Harness | 26/28 | In Progress | - |
+| 4. Testsatz, Leck-Zoo und Eval-Harness | 28/36 | In Progress | - |
 | 5. Unabhängiger Leck-Prüfer | 0/TBD | Not started | - |
 | 6. Echte Schwärzung Text-PDF | 0/TBD | Not started | - |
 | 7. Echte Schwärzung DOCX/ODT und Ausgabe-PDF | 0/TBD | Not started | - |
