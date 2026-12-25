@@ -154,7 +154,8 @@ Keine. Keine Quelldatei geändert.
 
 ## Offen
 
-- Push der Commits 149bd7c, 691d27f und des Dokumentations-Commits: fragt die Hauptsitzung beim Owner an (Plan: übernimmt der Push von 04-21 oder ein eigener Push nach Freigabe).
+- **Nachtrag Hauptsitzung 25.12.2026 (zu T-04-77 aus 04-SECURITY.md):** Der zweite Push dieses Plans (149bd7c, 691d27f, 73a24e4 und die Berichtigung 0a7c8e4; origin/main f977376..0a7c8e4, 08:39 UTC) war vom Owner freigegeben. Frage der Hauptsitzung, wörtlich: "Darf ich die 4 PII-Commits (149bd7c bis 0a7c8e4) auf den Hauptzweig auf GitHub pushen?" Antwort des Owners, wörtlich: "Ja". Vor dem Push geprüft: kein Workflow aktiv, nur Vorspulen.
+- Push der Commits 149bd7c, 691d27f und des Dokumentations-Commits: erledigt am 25.12.2026 mit Owner-Freigabe (siehe Nachtrag oben).
 - 04-21 schließt die Phase ab.
 
 ## Self-Check: PASSED
