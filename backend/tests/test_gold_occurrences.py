@@ -202,6 +202,24 @@ def test_an_unplaced_line_keeps_the_generator_place_and_says_so() -> None:
 
 # -- Test 3: der Entwurf ist derselbe wie der der eingecheckten Dateien ------------------------
 
+GOLD_KEYS: Final = ("start", "end", "text", "category", "origin")
+
+
+def old_form(entries: list[dict[str, Any]], keys: tuple[str, ...]) -> list[dict[str, Any]]:
+    """Die alte Form aus dem Manifest: seit Plan 04-25 die Einsetzungen der Form 2 an ihrer Erzeugerstelle.
+
+    Bewusst hier nachgerechnet und nicht ueber regold._ci_lines: die Gegenprobe nimmt nie das
+    Muster der Umsetzung.
+    """
+    made: list[dict[str, Any]] = []
+    for entry in entries:
+        if entry.get("form") == 2:
+            if int(entry["occurrence"]):
+                continue
+            entry = {**entry, "start": entry["source_start"], "end": entry["source_end"]}
+        made.append({key: entry[key] for key in keys})
+    return made
+
 
 def test_the_old_form_of_every_ci_draft_equals_its_manifest_entry_field_by_field() -> None:
     module = builder()
@@ -216,9 +234,9 @@ def test_the_old_form_of_every_ci_draft_equals_its_manifest_entry_field_by_field
         keys = ("start", "end", "target", "trap")
         zones = [{key: line[key] for key in keys} for line in lines if line["type"] == "zone"]
         assert [fingerprint(json.dumps(entry, sort_keys=True)) for entry in gold] == [
-            fingerprint(json.dumps(entry, sort_keys=True)) for entry in row["gold"]
+            fingerprint(json.dumps(entry, sort_keys=True)) for entry in old_form(row["gold"], GOLD_KEYS)
         ], doc_id
-        assert zones == row["traps"], doc_id
+        assert zones == old_form(row["traps"], keys), doc_id
 
 
 def test_the_form_two_lines_carry_reader_coordinates_and_the_context_fields() -> None:
@@ -876,6 +894,59 @@ def test_regold_writes_form_two_only_outside_the_tree(tmp_path: Path, capsys: py
     assert {line["form"] for line in lines} == {2}
     wanted = sum(len(ci_located(doc_id).marks) for doc_id in ci_rows())
     assert len(lines) == wanted
+
+
+#: Was --write-manifest je Datei neu schreibt (Plan 04-25); jedes andere Feld bleibt, wie es ist.
+RENEWED: Final = ("gold", "traps", "gold_spans", "gold_counts", "origin_counts")
+
+
+def test_regold_writes_the_ci_manifest_of_form_two_and_keeps_every_other_field(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    manifest = tmp_path / "ci_corpus.json"
+    manifest.write_bytes(CI_MANIFEST.read_bytes())
+    before = tree_digests()
+
+    code = regold().main(["--part", "ci", "--write-manifest"], manifest=manifest)
+
+    said = capsys.readouterr()
+    assert code == 0, said.err[-400:]
+    assert tree_digests() == before
+    raw = manifest.read_bytes()
+    assert raw.endswith(b"\n")
+    assert b"\r\n" not in raw
+    old = json.loads(CI_MANIFEST.read_text(encoding="utf-8"))
+    new = json.loads(raw.decode("utf-8"))
+    assert {key: value for key, value in old.items() if key not in ("files", "gold_spans")} == {
+        key: value for key, value in new.items() if key not in ("files", "gold_spans")
+    }
+    assert new["gold_spans"] == sum(row["gold_spans"] for row in new["files"]) >= 198
+    assert [row["doc_id"] for row in new["files"]] == [row["doc_id"] for row in old["files"]]
+    for was, now in zip(old["files"], new["files"], strict=True):
+        assert {key: value for key, value in was.items() if key not in RENEWED} == {
+            key: value for key, value in now.items() if key not in RENEWED
+        }, now["doc_id"]
+        assert {entry["form"] for entry in [*now["gold"], *now["traps"]]} == {2}
+        assert now["gold_spans"] == len(now["gold"]) == sum(now["gold_counts"].values())
+        assert len(now["traps"]) == len(was["traps"])
+        assert not any(key in entry for entry in now["gold"] for key in builder().DOCUMENT_FIELDS)
+    # Der Abgleich der alten Form haelt auch ueber das geschriebene Manifest: ein zweiter Lauf.
+    assert regold().main(["--part", "ci", "--count-only"], manifest=manifest) == 0
+    assert manifest.read_bytes() == raw
+
+
+@pytest.mark.parametrize("argv", [["--part", "development"], ["--part", "ci", "--count-only"]])
+def test_regold_writes_the_manifest_only_for_the_ci_part_and_never_while_counting(
+    argv: list[str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    manifest = tmp_path / "ci_corpus.json"
+    manifest.write_bytes(CI_MANIFEST.read_bytes())
+
+    code = regold().main([*argv, "--write-manifest", "--testset", str(tmp_path)], manifest=manifest)
+
+    assert code == 2
+    assert "--write-manifest" in capsys.readouterr().err
+    assert manifest.read_bytes() == CI_MANIFEST.read_bytes()
 
 
 def prepared_testset(tmp_path: Path, part: str) -> tuple[Path, Path]:

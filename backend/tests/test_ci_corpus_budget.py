@@ -26,6 +26,7 @@ carries fingerprints and categories instead (T-04-21), because a test log is
 read in places a manifest never goes.
 """
 
+import hashlib
 import importlib.util
 import itertools
 import json
@@ -78,6 +79,23 @@ LICENCE: Final = "AGPL-3.0-or-later"
 #: value: pinning 11 would pin the version of Tesseract, and a document whose
 #: characters are broken in more than half of its spans is a finding and not noise.
 MIN_LITERAL_SHARE: Final = 0.5
+#: Der sha256 jeder der elf CI-Dateien VOR dem Gold-Nachzug von Plan 04-25, gemessen am
+#: 25.12.2026 auf 1a1d529. Der Nachzug schreibt nur das Gold neu, nie eine Datei (T-04-68).
+CI_DIGESTS_BEFORE_GOLD_V2: Final = {
+    "ci-de-docx-ifg_antwort.docx": "07d7b98e8b4cd1b6f08581c3a9751423168290be2986020a36c5aa022de54317",
+    "ci-de-odt-buergerbrief.odt": "427c891613f9052c6a3e63f0cec5692a9b1c401d6a884a62828ab44770cbfd4b",
+    "ci-de-pdf_scan-urteil.pdf": "f0c4f0a1936a596e8064f554fefc713e29f2c829c5ac1265d675bfac87931f69",
+    "ci-de-pdf_text-bescheid.pdf": "24f9447607e418dface007b499756c031c30977af570bbc97c178ce9bb4dcf1b",
+    "ci-en-docx-buergerbrief.docx": "99e9f443ef8b94831270fe6c1883c22c0c57afc88810afbdd5422b223b7a20b7",
+    "ci-en-odt-bescheid.odt": "0e9ba9fc556f3e67f527e07c7b16177fdda319e32606abb903f60f48d0ac3956",
+    "ci-en-pdf_scan-ifg_antwort.pdf": "fe8951ccb84c51267c56fdfdd946603110dd9574987d0afd5673702587a9ca85",
+    "ci-en-pdf_text-urteil.pdf": "fe1d2d39bb7eb1ad1d050675536ffaf9cc57f5b77f1ce60da61447282fc12ed7",
+    "ci-fr-docx-bescheid.docx": "272459c066e00ad01990b8156eff7679aeee1a35fa9f1fc48087c4cde9239fb3",
+    "ci-fr-odt-urteil.odt": "8fe5707242a726070590c23e4938abf61e0bdf1e5629f1c738ec83f0ee2a7c91",
+    "ci-fr-pdf_text-ifg_antwort.pdf": "baaa7e29e9d823165439e4ca97dd8c674bdc42de16976cdfa2113a4456ac4d10",
+}
+#: So viele Einsetzungen trug das Gold der alten Form; Form 2 fuehrt sie alle und dazu Folgestellen.
+OLD_GOLD_SPANS: Final = 198
 
 CI_CORPUS: Final = REPO_ROOT / "ci" / "corpus" / "ci_corpus"
 CI_MANIFEST: Final = REPO_ROOT / "ci" / "corpus" / "ci_corpus.json"
@@ -109,6 +127,16 @@ def manifest() -> dict[str, Any]:
     held = json.loads(CI_MANIFEST.read_text(encoding="utf-8"))
     assert isinstance(held, dict)
     return held
+
+
+def builder() -> ModuleType:
+    """The generator, for the reader whose text the gold of form 2 is placed in (plan 04-24)."""
+    return load("budget_build_testset", REPO_ROOT / "ci" / "corpus" / "build_testset.py")
+
+
+def sha256_of(path: Path) -> str:
+    """The sha256 of one file of the corpus; each one lies under the limit of 200 kB."""
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 # -- what is in the tree -------------------------------------------------------------------
@@ -325,14 +353,23 @@ def spans_of(entry: Mapping[str, Any]) -> list[Span]:
     return [Span(str(mark["text"])) for mark in entry["gold"]]
 
 
+def literal_form(mark: Mapping[str, Any]) -> str:
+    """What a gold line says stands in the text: its reading for a line of form 2 with a place."""
+    return str(mark.get("read") or mark["text"])
+
+
 def literal_hits(text: str, entry: Mapping[str, Any]) -> int:
-    """How many gold spans stand in the text letter by letter, without any tolerance."""
+    """How many gold spans stand in the text letter by letter, without any tolerance.
+
+    A line of form 2 is searched by its reading (plan 04-25, D-04-06): that is the string the
+    reader of the builder saw at its place, so it is what has to stand there literally.
+    """
     flat = unicodedata.normalize("NFKC", text)
-    return sum(1 for mark in entry["gold"] if unicodedata.normalize("NFKC", str(mark["text"])) in flat)
+    return sum(1 for mark in entry["gold"] if unicodedata.normalize("NFKC", literal_form(mark)) in flat)
 
 
 def test_every_gold_span_is_found_in_its_document(manifest: dict[str, Any], match: ModuleType) -> None:
-    """The positive control of the whole corpus: 198 spans over eleven documents."""
+    """The positive control of the whole corpus: every span over eleven documents, counted by the manifest."""
     wanted = sum(int(entry["gold_spans"]) for entry in manifest["files"])
     found = 0
     for name, entry in entries_by_name(manifest).items():
@@ -344,6 +381,39 @@ def test_every_gold_span_is_found_in_its_document(manifest: dict[str, Any], matc
         found += int(control.found)
     assert found == wanted
     assert found > 0, "a positive control over zero spans is no control"
+
+
+def test_the_gold_renewal_moved_no_file_of_the_ci_corpus(manifest: dict[str, Any]) -> None:
+    """T-04-68: the gold of form 2 is new, every file and every sha256 in the manifest is the old one."""
+    measured = {path.name: sha256_of(path) for path in sorted(CI_CORPUS.iterdir()) if path.is_file()}
+    listed = {str(entry["name"]): str(entry["sha256"]) for entry in manifest["files"]}
+
+    assert measured == CI_DIGESTS_BEFORE_GOLD_V2
+    assert listed == CI_DIGESTS_BEFORE_GOLD_V2
+
+
+def test_the_ci_corpus_carries_gold_of_form_two(manifest: dict[str, Any]) -> None:
+    files = list(manifest["files"])
+
+    assert all(int(mark.get("form", 1)) == 2 for entry in files for mark in [*entry["gold"], *entry["traps"]])
+    assert all(int(entry["gold_spans"]) == len(entry["gold"]) for entry in files)
+    insertions = sum(1 for entry in files for mark in entry["gold"] if int(mark["occurrence"]) == 0)
+    assert insertions == OLD_GOLD_SPANS
+    assert int(manifest["gold_spans"]) == sum(len(entry["gold"]) for entry in files) >= OLD_GOLD_SPANS
+
+
+def test_a_placed_line_of_the_ci_corpus_reads_exactly_where_it_stands(manifest: dict[str, Any]) -> None:
+    """The reading of a placed line stands letter for letter at start:end of the reader text."""
+    module = builder()
+    checked = 0
+    for entry in manifest["files"]:
+        text = str(module.extracted_text(CI_CORPUS / str(entry["name"]), str(entry["format"])))
+        for mark in [*entry["gold"], *entry["traps"]]:
+            if not mark["placed"]:
+                continue
+            assert text[int(mark["start"]) : int(mark["end"])] == mark["read"], (entry["name"], mark["start"])
+            checked += 1
+    assert checked >= OLD_GOLD_SPANS
 
 
 def test_the_literal_search_agrees_with_the_tolerant_one(manifest: dict[str, Any]) -> None:
