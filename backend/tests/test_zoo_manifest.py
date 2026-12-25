@@ -765,6 +765,75 @@ def test_the_usage_line_answers_a_wrong_call() -> None:
     assert "usage" in streams.getvalue()
 
 
+# -- the phase gate (plan 04-21) ---------------------------------------------------------------
+
+# The entries of the REAL zoo the strict run may name as open, each with the register entry where
+# the owner decides about it. Measured on 25.12.2026 in plan 04-21: exactly one. Z07 has its file
+# built, frozen and pinned (HELD_BACK_PINS in tests/test_zoo_stage_b.py), and no fragment entry.
+# A key leaves this table in the same commit that writes its entry; any other open entry, and a
+# finding of any kind, turns the gate red, so a gap torn open later cannot pass unnoticed (T-04-56).
+OPEN_WITH_OWNER_DECISION = {"docx_cropped_image": "AR-04-08"}
+GATE_REPORT = REPO_ROOT / ".planning" / "phases" / "04-testsatz-leck-zoo-und-eval-harness" / "04-GATE.md"
+OPEN_LINE = re.compile(r"^open: (?P<key>[a-z0-9_]+) \(")
+
+
+def strict_report(target: Path, *flags: str) -> tuple[int, str, list[str], list[str]]:
+    """The strict run on a zoo: the code, the count line, the open keys and every other line."""
+    code, out, err = run(target, "--strict", *flags)
+    lines = err.splitlines()
+    named = [found["key"] for line in lines if (found := OPEN_LINE.match(line))]
+    other = [line for line in lines if not OPEN_LINE.match(line)]
+    return code, out, named, other
+
+
+def copy_of_the_real_zoo(tmp_path: Path) -> Path:
+    """The table, the fragments and the list of findings of the repository, without the files."""
+    target = tmp_path / "zoo"
+    target.mkdir()
+    for path in [CLASSES_JSON, ZOO / "open_findings.json", *sorted(ZOO.glob("manifest.*.json"))]:
+        shutil.copyfile(path, target / path.name)
+    return target
+
+
+def test_the_strict_run_of_the_real_zoo_names_only_what_the_owner_holds_open() -> None:
+    code, out, named, other = strict_report(ZOO)
+
+    assert other == [], other
+    assert "findings=0" in out
+    assert sorted(named) == sorted(OPEN_WITH_OWNER_DECISION)
+    assert f"entries={ENTRIES - len(OPEN_WITH_OWNER_DECISION)}" in out
+    assert code == (1 if OPEN_WITH_OWNER_DECISION else 0)
+
+
+def test_every_entry_the_gate_holds_open_is_named_in_the_gate_report_with_its_register_entry() -> None:
+    text = repo_text(GATE_REPORT)
+
+    for key, risk in OPEN_WITH_OWNER_DECISION.items():
+        assert key in text, f"04-GATE.md does not name the open entry {key}"
+        assert risk in text, f"04-GATE.md does not name {risk} for {key}"
+    assert set(OPEN_WITH_OWNER_DECISION) <= set(classes())
+
+
+def test_a_gap_torn_open_again_turns_the_phase_gate_red(tmp_path: Path) -> None:
+    """Positive control: the copy answers like the real zoo, and one dropped entry is named."""
+    target = copy_of_the_real_zoo(tmp_path)
+    same = strict_report(target, "--files", str(ZOO))
+    assert same == strict_report(ZOO)
+
+    fragment = target / "manifest.stage_b.json"
+    content = json.loads(fragment.read_text(encoding="utf-8"))
+    dropped = content["entries"].pop(0)["key"]
+    fragment.write_text(json.dumps(content, indent=1, ensure_ascii=False), encoding="utf-8", newline="\n")
+
+    code, _, named, other = strict_report(target, "--files", str(ZOO))
+
+    assert code == 1
+    assert other == []
+    assert dropped in named
+    assert dropped not in OPEN_WITH_OWNER_DECISION
+    assert sorted(named) != sorted(OPEN_WITH_OWNER_DECISION)
+
+
 # -- the binary rules ------------------------------------------------------------------------
 
 
