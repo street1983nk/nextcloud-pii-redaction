@@ -260,7 +260,8 @@ def test_merge_takes_reader_lines_as_they_stand_and_misses_none() -> None:
         (entry["start"], entry["end"]) for entry in entries
     )
     # Mehr Stellen als Einsetzungen: die Kopfzeile auf Seite 2 ist dabei.
-    assert len(placed) > len(ci_draft(SCAN_DOC).gold)
+    insertions = sum(1 for entry in entries if entry["occurrence"] == 0)
+    assert len(placed) > insertions
 
 
 def test_merge_counts_a_reader_line_whose_read_does_not_stand_there_and_never_moves_it() -> None:

@@ -206,7 +206,7 @@ def _touches(first: tuple[int, int], second: tuple[int, int]) -> bool:
     return first[0] < second[1] and second[0] < first[1]
 
 
-def _place_document(
+def place_document(
     text: str, entries: Sequence[Mapping[str, Any]], find: Callable[[str, str], Sequence[Any]]
 ) -> dict[int, tuple[int, int]]:
     """Je Gold-Eintrag eines Dokuments hoechstens EINE Stelle im Lesertext (Index -> Stelle).
@@ -222,6 +222,10 @@ def _place_document(
        Ist noch nichts verortet, gilt der Textanfang beider Texte als Nachbar.
     3. Liegen zwei freie Stellen gleich nah, oder ist keine mehr frei, bleibt der Eintrag
        unverortet: lieber eine offene Zaehlung als eine geratene Stelle.
+
+    Seit Plan 04-24 verortet auch der Erzeuger (ci/corpus/build_testset.py, reader_marks)
+    seine Einsetzungen mit genau dieser Funktion, damit es ein Nachbarprinzip gibt und keine
+    Kopie, die daneben altert.
     """
     order = sorted(range(len(entries)), key=lambda index: (int(entries[index]["start"]), int(entries[index]["end"])))
     candidates = {
@@ -284,7 +288,7 @@ def gold_in_text(
     **Ein Eintrag, eine Stelle** (Plan 04-20, Owner 24.12.2026). Bis dahin zaehlte jedes
     Vorkommen eines Werts als Gold-Stelle, und Lauf 2 machte aus 2.160 Eintraegen 2.695
     Stellen: eine Hausnummer "3" traf jede 3 im Text, ein Familienname jede Stelle in seinem
-    vollen Namen. Jetzt bekommt jeder Eintrag hoechstens eine Stelle (_place_document). Die
+    vollen Namen. Jetzt bekommt jeder Eintrag hoechstens eine Stelle (place_document). Die
     Offsets des Erzeugers sind dabei nicht als Stelle gebraucht, sondern als Abstand: wie weit
     ein Eintrag von seinen Nachbarn steht, bleibt im Lesertext fast gleich, auch wenn der
     Leser ganze Bloecke verschiebt. Das gilt fuer jede Kategorie gleich und braucht kein Feld,
@@ -299,6 +303,14 @@ def gold_in_text(
     vergeben sind, wird gezaehlt (Dokument, Kategorie) und nie an eine erfundene Stelle
     gelegt. Weitere Vorkommen eines Gold-Werts, etwa eine Kopfzeile auf jeder Seite, sind
     damit keine Gold-STELLEN mehr; merge() erkennt sie trotzdem als bekannten Wert.
+
+    **Zeilen der Form 2** (Plan 04-24). Eine Goldzeile mit coords "reader" hat der Erzeuger
+    schon im Lesertext verortet, samt jeder Folgestelle (Kopfzeile je Seite). Sie wird hier
+    nicht neu verortet, sondern nur exakt nachgeprueft: steht ihr read nicht Zeichen fuer
+    Zeichen an start:end des Lesertexts, wird sie als unverortet gezaehlt und nie an eine
+    andere Stelle geschoben. Eine Zeile mit coords "source" hat schon der Erzeuger nicht
+    verortet und wird ebenso gezaehlt. Zeilen ohne coords (Form 1) gehen den Weg von oben,
+    damit die eingefrorenen Zahlen aus 04-20 reproduzierbar bleiben.
     """
     by_doc: dict[str, list[Mapping[str, Any]]] = {}
     for entry in gold:
@@ -306,8 +318,10 @@ def gold_in_text(
     placed: list[dict[str, Any]] = []
     unlocatable: list[tuple[str, str]] = []
     for doc_id, entries in by_doc.items():
-        spots = _place_document(texts[doc_id], entries, find) if doc_id in texts else {}
-        for index, entry in enumerate(entries):
+        text = texts.get(doc_id)
+        legacy = [entry for entry in entries if "coords" not in entry]
+        spots = place_document(text, legacy, find) if text is not None and legacy else {}
+        for index, entry in enumerate(legacy):
             category = str(entry["category"])
             if index not in spots:
                 unlocatable.append((doc_id, category))
@@ -315,6 +329,25 @@ def gold_in_text(
             start, end = spots[index]
             placed.append(
                 {"doc_id": doc_id, "start": start, "end": end, "text": str(entry["text"]), "category": category}
+            )
+        for entry in entries:
+            if "coords" not in entry:
+                continue
+            category = str(entry["category"])
+            start, end = int(entry["start"]), int(entry["end"])
+            read = str(entry.get("read", ""))
+            if entry["coords"] != "reader" or text is None or not read or text[start:end] != read:
+                unlocatable.append((doc_id, category))
+                continue
+            placed.append(
+                {
+                    "doc_id": doc_id,
+                    "start": start,
+                    "end": end,
+                    "text": str(entry["text"]),
+                    "read": read,
+                    "category": category,
+                }
             )
     placed.sort(key=lambda entry: (entry["doc_id"], entry["start"], entry["end"], entry["category"]))
     return (placed, sorted(unlocatable))

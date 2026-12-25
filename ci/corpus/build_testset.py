@@ -167,6 +167,14 @@ CATEGORIES: Final = (
     "DATE_OF_BIRTH",
 )
 
+#: Die Form der Goldzeilen aus reader_marks (Plan 04-24); Form 1 schreibt _gold_lines.
+GOLD_FORM: Final = 2
+#: So viele Zeichen Vorlagentext je Seite bilden den Rahmen einer Einsetzung (Regel F1).
+FRAME_CHARS: Final = 24
+#: Wie viele Zeichen des Lesertexts je Seite hoechstens nach dem Rahmen abgesucht werden.
+#: Gemessen am CI-Korpus: office_text setzt zwischen zwei Laeufe bis zu rund 60 Leerzeichen.
+FRAME_REACH: Final = 400
+
 # -- die Vorlagen: der ganze Wortschatz dieses Erzeugers ----------------------------------------
 
 HEADER_TEMPLATE: Final = "Vorgang {file_number} · Sachbearbeitung {officer} · Betrifft {family_header}"
@@ -529,6 +537,12 @@ def match() -> ModuleType:
 @cache
 def metrics() -> ModuleType:
     return _load("ci_eval_metrics", REPO_ROOT / "ci" / "eval" / "metrics.py")
+
+
+@cache
+def merging() -> ModuleType:
+    """ci/annotate/merge.py: das Nachbarprinzip, mit dem auch die Zusammenfuehrung verortet."""
+    return _load("ci_annotate_merge", REPO_ROOT / "ci" / "annotate" / "merge.py")
 
 
 @cache
@@ -1473,6 +1487,273 @@ def spans_of(made: Draft, language: str = "") -> tuple[Any, ...]:
         )
         for mark in made.gold
     )
+
+
+# -- das Gold in den Koordinaten des Lesertexts (Plan 04-24) ------------------------------------
+#
+# Die Offsets der Marken gehoeren zum Text des Erzeugers. Gemessen wird aber am Text, den ein
+# Leser aus der Datei holt, und dort steht ein Wert oft mehr als einmal: die Kopfzeile auf jeder
+# Seite einer Scan-PDF, in jedem Kopfteil eines docx. Jede dieser Stellen muss geschwaerzt
+# werden, also ist jede eine eigene Gold-Spanne (04-ANNOTATION.md G-1, Owner-Grundsatz B).
+
+
+@dataclass(frozen=True, slots=True)
+class ReaderMark:
+    """Eine Gold-Spanne oder ein Fehlalarmziel im Lesertext, oder unverortet im Erzeugertext."""
+
+    kind: str
+    #: Im Lesertext, wenn placed; sonst die Stelle der Einsetzung im Erzeugertext.
+    start: int
+    end: int
+    #: Der eingesetzte Wert, nie die Lesart.
+    text: str
+    #: Die Zeichenkette des Lesertexts an start:end; leer, wenn unverortet.
+    read: str
+    #: 0 fuer die Einsetzung, 1 bis n fuer ihre Folgestellen.
+    occurrence: int
+    source_start: int
+    source_end: int
+    category: str
+    origin: str
+    target: str
+    trap: str
+    placed: bool
+    #: insert fuer die Einsetzung, F1 fuer eine Folgestelle mit demselben Rahmen.
+    rule: str
+
+    @property
+    def coords(self) -> str:
+        return "reader" if self.placed else "source"
+
+
+@dataclass(frozen=True, slots=True)
+class ReaderGold:
+    """Was reader_marks ueber ein Dokument weiss: die Marken und was es nur gezaehlt hat."""
+
+    marks: tuple[ReaderMark, ...]
+
+    @property
+    def gold(self) -> tuple[ReaderMark, ...]:
+        return tuple(mark for mark in self.marks if mark.kind == "gold")
+
+    @property
+    def zones(self) -> tuple[ReaderMark, ...]:
+        return tuple(mark for mark in self.marks if mark.kind == "trap")
+
+
+def _frame_key(text: str) -> str:
+    """Ein Rahmen ohne alles, was ein Leser anders setzt: nur Buchstaben und Ziffern, normalisiert.
+
+    Gemessen am 25.12.2026 an ci-de-pdf_scan-urteil: die Texterkennung liest den Mittelpunkt
+    der Kopfzeile als Bindestrich, und office_text setzt zwischen zwei Laeufe beliebig viel
+    Leerraum. Ein Vergleich mit Satzzeichen und Leerraum faende die Kopfzeile auf Seite 2 nie.
+    """
+    return "".join(char for char in match().normalise(text).text if char.isalnum())
+
+
+def _frames(made: Draft) -> dict[int, tuple[str, str]]:
+    """Je Einsetzung (Erzeugerstelle) ihr Rahmen: Vorlagentext links und rechts, je bis FRAME_CHARS.
+
+    Der Rahmen reicht bis zur naechsten Einsetzung oder zum Blockrand. Auch ein schlichter
+    Fuellwert (Anrede, Aktenzeichen) ist eine Einsetzung und begrenzt ihn.
+    """
+    found: dict[int, tuple[str, str]] = {}
+    offset = 0
+    for block in made.blocks:
+        at = offset
+        pieces = block.pieces
+        for index, piece in enumerate(pieces):
+            if piece.insert is not None and piece.insert.kind in ("gold", "trap"):
+                before = pieces[index - 1] if index > 0 else None
+                after = pieces[index + 1] if index + 1 < len(pieces) else None
+                left = before.text if before is not None and before.insert is None else ""
+                right = after.text if after is not None and after.insert is None else ""
+                found[at] = (_frame_key(left[-FRAME_CHARS:]), _frame_key(right[:FRAME_CHARS]))
+            at += len(piece.text)
+        offset = at + 1
+    return found
+
+
+def _key_before(text: str, start: int, length: int) -> str:
+    """Die letzten length Buchstaben und Ziffern des Lesertexts vor start, normalisiert."""
+    taken = text[max(0, start - FRAME_REACH) : start]
+    return _frame_key(taken)[-length:] if length else ""
+
+
+def _key_after(text: str, end: int, length: int) -> str:
+    """Die ersten length Buchstaben und Ziffern des Lesertexts nach end, normalisiert."""
+    taken = text[end : end + FRAME_REACH]
+    return _frame_key(taken)[:length] if length else ""
+
+
+def _in_frame(text: str, spot: tuple[int, int], frame: tuple[str, str]) -> bool:
+    """Wahr, wenn der Lesertext um spot denselben Rahmen traegt; ein leerer Rahmen sagt nichts."""
+    left, right = frame
+    if not left and not right:
+        return False
+    if left and _key_before(text, spot[0], len(left)) != left:
+        return False
+    return not right or _key_after(text, spot[1], len(right)) == right
+
+
+def _touches(first: tuple[int, int], second: tuple[int, int]) -> bool:
+    return first[0] < second[1] and second[0] < first[1]
+
+
+@dataclass(frozen=True, slots=True)
+class _Spot:
+    """Eine Stelle in der Form, die place_document von find erwartet."""
+
+    start: int
+    end: int
+
+
+def _exact_spots(text: str, value: str) -> list[tuple[int, int]]:
+    """Jede allein stehende exakte Stelle eines Werts im Lesertext (find_spans, max_deviations=0)."""
+    standalone = merging()._standalone
+    return [
+        (int(found.start), int(found.end))
+        for found in match().find_spans(text, value, max_deviations=0)
+        if standalone(text, int(found.start), int(found.end))
+    ]
+
+
+def _exact_find(text: str, value: str) -> list[_Spot]:
+    """Das find fuer place_document: dieselben Stellen, in der Form, die merge.py erwartet."""
+    return [_Spot(start, end) for start, end in _exact_spots(text, value)]
+
+
+def _inserted_mark(mark: Mark, spot: tuple[int, int] | None, text: str) -> ReaderMark:
+    """Die Einsetzung selbst: im Lesertext, wenn place_document sie verortet hat."""
+    start, end = spot if spot is not None else (mark.start, mark.end)
+    return ReaderMark(
+        kind=mark.kind,
+        start=start,
+        end=end,
+        text=mark.text,
+        read=text[start:end] if spot is not None else "",
+        occurrence=0,
+        source_start=mark.start,
+        source_end=mark.end,
+        category=mark.category,
+        origin=mark.origin,
+        target=mark.target,
+        trap=mark.trap,
+        placed=spot is not None,
+        rule="insert",
+    )
+
+
+def reader_marks(made: Draft, text: str) -> ReaderGold:
+    """Gold und Fallen eines Dokuments in den Koordinaten seines Lesertexts, mit Folgestellen.
+
+    1. Jede Einsetzung (Gold und Falle) bekommt hoechstens eine Stelle, in Erzeugerreihenfolge
+       mit dem Nachbarprinzip aus ci/annotate/merge.py (place_document) und exaktem Abgleich.
+       Was keine Stelle findet, bleibt mit Erzeugerkoordinaten, placed False.
+    2. Regel F1 (Rahmen): jede weitere allein stehende exakte Stelle eines Gold-Werts, die im
+       Lesertext denselben Rahmen traegt wie die Einsetzung im Erzeugertext, ist eine eigene
+       Gold-Spanne. Sie beruehrt keine vergebene Stelle, auch keine Falle.
+    """
+    marks = list(made.marks)
+    entries = [{"start": mark.start, "end": mark.end, "text": mark.text} for mark in marks]
+    spots = merging().place_document(text, entries, _exact_find)
+    located = [_inserted_mark(mark, spots.get(index), text) for index, mark in enumerate(marks)]
+    taken = [(mark.start, mark.end) for mark in located if mark.placed]
+    frames = _frames(made)
+    copies: dict[int, list[tuple[int, int, str]]] = {}
+    by_value: dict[str, list[int]] = {}
+    for index, mark in enumerate(marks):
+        if mark.kind == "gold":
+            by_value.setdefault(mark.text, []).append(index)
+    for value, owners in by_value.items():
+        for spot in _exact_spots(text, value):
+            if any(_touches(spot, other) for other in taken):
+                continue
+            owner = next((index for index in owners if _in_frame(text, spot, frames[marks[index].start])), None)
+            if owner is None or marks[owner].category == "HOUSE_NUMBER":
+                continue
+            copies.setdefault(owner, []).append((spot[0], spot[1], "F1"))
+            taken.append(spot)
+    gold: list[ReaderMark] = []
+    for index, mark in enumerate(marks):
+        if mark.kind != "gold":
+            continue
+        gold.append(located[index])
+        for number, (start, end, rule) in enumerate(sorted(copies.get(index, [])), start=1):
+            gold.append(
+                ReaderMark(
+                    kind="gold",
+                    start=start,
+                    end=end,
+                    text=mark.text,
+                    read=text[start:end],
+                    occurrence=number,
+                    source_start=mark.start,
+                    source_end=mark.end,
+                    category=mark.category,
+                    origin=mark.origin,
+                    target="",
+                    trap="",
+                    placed=True,
+                    rule=rule,
+                )
+            )
+    zones = [located[index] for index, mark in enumerate(marks) if mark.kind == "trap"]
+    return ReaderGold(marks=(*gold, *zones))
+
+
+def _gold_lines_v2(made: Draft, located: ReaderGold) -> list[str]:
+    """Der Goldstandard der Form 2: Lesertext-Koordinaten, Lesart, Folgestellen, Erzeugerstelle."""
+    lines = []
+    for mark in located.gold:
+        lines.append(
+            json.dumps(
+                {
+                    "type": "gold",
+                    "doc_id": made.doc_id,
+                    "form": GOLD_FORM,
+                    "coords": mark.coords,
+                    "placed": mark.placed,
+                    "start": mark.start,
+                    "end": mark.end,
+                    "text": mark.text,
+                    "read": mark.read,
+                    "occurrence": mark.occurrence,
+                    "source_start": mark.source_start,
+                    "source_end": mark.source_end,
+                    "category": mark.category,
+                    "origin": mark.origin,
+                    "rule": mark.rule,
+                    "doctype": made.doctype,
+                    "format": made.fmt,
+                    "language": made.language,
+                    "level": "E1",
+                },
+                ensure_ascii=False,
+            )
+        )
+    for mark in located.zones:
+        lines.append(
+            json.dumps(
+                {
+                    "type": "zone",
+                    "doc_id": made.doc_id,
+                    "form": GOLD_FORM,
+                    "coords": mark.coords,
+                    "placed": mark.placed,
+                    "start": mark.start,
+                    "end": mark.end,
+                    "read": mark.read,
+                    "occurrence": mark.occurrence,
+                    "source_start": mark.source_start,
+                    "source_end": mark.source_end,
+                    "target": mark.target,
+                    "trap": mark.trap,
+                },
+                ensure_ascii=False,
+            )
+        )
+    return lines
 
 
 def digest(data: bytes) -> str:
