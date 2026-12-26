@@ -620,15 +620,20 @@ function apply(data: Record<string, unknown>): void {
 	}
 }
 
+/**
+ * confirm and review wait for the user, nothing changes on the server. But a
+ * failed look at the state is repeated in every state: the page says so.
+ */
+function changesOrRetry(): boolean {
+	return pollFailed.value || (isOpen.value && job.status !== 'confirm')
+}
+
 function schedule(delay: number): void {
 	if (timer !== null) {
 		clearTimeout(timer)
 	}
 	timer = null
-	// confirm waits for the user's answer, nothing changes on the server. In
-	// review nothing does either, but a failed look at the state is repeated:
-	// the page says so.
-	if (stopped || !(isOpen.value || pollFailed.value) || job.status === 'confirm' || document.visibilityState === 'hidden') {
+	if (stopped || !changesOrRetry() || document.visibilityState === 'hidden') {
 		return
 	}
 	timer = setTimeout(() => {
@@ -672,7 +677,7 @@ function onVisibility(): void {
 		}
 		return
 	}
-	if ((isOpen.value || pollFailed.value) && job.status !== 'confirm' && !stopped) {
+	if (changesOrRetry() && !stopped) {
 		void poll()
 	}
 }
