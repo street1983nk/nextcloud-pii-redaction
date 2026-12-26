@@ -16,7 +16,9 @@ use OCA\PiiRedaction\Model\Status;
 use OCA\PiiRedaction\Model\Task;
 use OCA\PiiRedaction\Service\JobService;
 use OCA\PiiRedaction\Service\NotificationSender;
+use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\QueryBuilder\IQueryBuilder;
+use OCP\IDBConnection;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -1025,6 +1027,54 @@ final class JobServiceTest extends TestCase {
 		self::assertSame($apply['token'], $this->reload($late)->getClaimToken());
 		$this->mapper->enqueue(43, 'alice', 'etag-1', Mode::Redact, Lang::En);
 		self::assertNull($this->mapper->claimNext(), 'the slot was taken from the running task');
+	}
+
+	/** @return iterable<string, array{0: int}> */
+	public static function momentsOfAClaim(): iterable {
+		yield 'before the claim reads its job back' => [1];
+		yield 'before the claim writes its job into the slot' => [2];
+	}
+
+	/**
+	 * A user deletes the file while the container claims the job: the end gives
+	 * the slot back, so the same claim may not go on to the next job with it.
+	 */
+	#[DataProvider('momentsOfAClaim')]
+	public function testAJobThatEndsWhileItIsClaimedLeavesNoOtherWithoutASlot(int $moment): void {
+		$first = $this->mapper->enqueue(42, 'alice', 'etag-1', Mode::Redact, Lang::En);
+		$second = $this->mapper->enqueue(43, 'alice', 'etag-1', Mode::Redact, Lang::En);
+		$this->mapper->ensureSlot();
+		$db = $this->createMock(IDBConnection::class);
+		$db->method('getQueryBuilder')->willReturnCallback(function () use ($first, &$moment) {
+			if ($moment > 0 && $this->mapper->find($first->getId())->getStatusEnum() === Status::Analyzing && --$moment === 0) {
+				self::assertTrue($this->service->toCancelled($this->mapper->find($first->getId()), Reason::OriginalDeleted));
+			}
+			return $this->db->getQueryBuilder();
+		});
+		$time = $this->createMock(ITimeFactory::class);
+		$time->method('getTime')->willReturn($this->clock);
+
+		self::assertNull((new JobMapper($db, $time))->claimNext());
+
+		self::assertSame(0, $moment);
+		self::assertSame([Status::Cancelled, Status::Queued], [$this->reload($first)->getStatusEnum(), $this->reload($second)->getStatusEnum()]);
+		self::assertSame(0, $this->reload($second)->getAttempts());
+		// The purge first, then the second job with a slot of its own.
+		$purge = $this->mapper->claimNext();
+		self::assertSame([$first->getId(), Task::Purge], [$purge['job']->getId(), $purge['job']->getTaskEnum()]);
+		self::assertSame($second->getId(), $this->mapper->claimNext()['job']->getId());
+	}
+
+	/** The caller knows the claim that is running: a refused end takes nothing from it. */
+	public function testARefusedExpiryLeavesTheRunningClaimAlone(): void {
+		$claim = $this->claimed();
+		$row = $this->row($claim->getId());
+		$token = (string)$claim->getClaimToken();
+
+		self::assertFalse($this->service->toExpired($claim));
+
+		self::assertSame($row, $this->row($claim->getId()));
+		self::assertTrue($this->mapper->extendLease($this->reload($claim), $token));
 	}
 
 	/** What a waiting job gets from the next claims: first the purge, then the slot. */

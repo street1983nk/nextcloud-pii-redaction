@@ -13,6 +13,8 @@ use OCA\PiiRedaction\Service\JobService;
 use OCA\PiiRedaction\Service\NotificationSender;
 use OCA\PiiRedaction\Service\ReaderContext;
 use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\Files\Cache\ICacheEntry;
+use OCP\Files\Cache\IFileAccess;
 use OCP\Files\File;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
@@ -53,6 +55,12 @@ trait JobServiceFactory {
 	private JobService $service;
 	private NotificationSender $sender;
 	private FileAccess $access;
+
+	/** @var array<int, array{0: int, 1: string}> the file cache: storage and path of an id */
+	private array $cached = [];
+	private ?\Throwable $cacheFails = null;
+	/** How often the file cache was asked. */
+	private int $cacheReads = 0;
 
 	private bool $backendReady = true;
 	private string $etag = 'etag-1';
@@ -117,6 +125,7 @@ trait JobServiceFactory {
 			$this->rootFolder(),
 			new ReaderContext($this->createMock(IUserSession::class), $this->createMock(IUserManager::class)),
 			$this->createMock(LoggerInterface::class),
+			$this->fileCache(),
 		);
 
 		$exApp = $this->createMock(ExAppService::class);
@@ -164,6 +173,24 @@ trait JobServiceFactory {
 			);
 			$this->db->getQueryBuilder()->delete($table)->executeStatement();
 		}
+	}
+
+	private function fileCache(): IFileAccess {
+		$cache = $this->createMock(IFileAccess::class);
+		$cache->method('getByFileIds')->willReturnCallback(function (array $ids): array {
+			$this->cacheReads++;
+			if ($this->cacheFails !== null) {
+				throw $this->cacheFails;
+			}
+			self::assertLessThanOrEqual(1000, count($ids), 'Oracle and SQLite take no longer list');
+			return array_map(function (array $known): ICacheEntry {
+				$entry = $this->createMock(ICacheEntry::class);
+				$entry->method('getStorageId')->willReturn($known[0]);
+				$entry->method('getPath')->willReturn($known[1]);
+				return $entry;
+			}, array_intersect_key($this->cached, array_flip($ids)));
+		});
+		return $cache;
 	}
 
 	private function rootFolder(): IRootFolder {

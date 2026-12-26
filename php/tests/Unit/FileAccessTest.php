@@ -7,6 +7,7 @@ namespace OCA\PiiRedaction\Tests\Unit;
 use OCA\PiiRedaction\Model\Recheck;
 use OCA\PiiRedaction\Service\FileAccess;
 use OCA\PiiRedaction\Service\ReaderContext;
+use OCP\Files\Cache\IFileAccess;
 use OCP\Files\File;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
@@ -42,7 +43,7 @@ final class FileAccessTest extends TestCase {
 			$this->createMock(IUserSession::class),
 			$this->createMock(IUserManager::class),
 		);
-		$this->access = new FileAccess($this->rootFolder, $readerContext, $this->createMock(LoggerInterface::class));
+		$this->access = new FileAccess($this->rootFolder, $readerContext, $this->createMock(LoggerInterface::class), $this->createMock(IFileAccess::class));
 	}
 
 	private function file(?IStorage $storage = null, string $etag = 'etag-1', bool $readable = true): File&MockObject {
@@ -124,6 +125,7 @@ final class FileAccessTest extends TestCase {
 			$root,
 			new ReaderContext($this->createMock(IUserSession::class), $this->createMock(IUserManager::class)),
 			$this->createMock(LoggerInterface::class),
+			$this->createMock(IFileAccess::class),
 		);
 		self::assertSame(Recheck::Missing, $access->recheck('alice', 42, 'etag-1'));
 		self::assertNull($access->resolve('alice', 42));
@@ -201,6 +203,7 @@ final class FileAccessTest extends TestCase {
 			$this->rootFolder,
 			new ReaderContext($this->createMock(IUserSession::class), $this->createMock(IUserManager::class)),
 			$logger,
+			$this->createMock(IFileAccess::class),
 		);
 		$doc = $this->createMock(File::class);
 		$doc->method('getParent')->willThrowException(new \OCP\Files\NotFoundException('gone'));

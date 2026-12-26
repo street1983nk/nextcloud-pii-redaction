@@ -7,6 +7,7 @@ namespace OCA\PiiRedaction\Tests\Unit;
 use OC\Files\Node\HookConnector;
 use OC\Files\View;
 use OCA\DAV\Connector\Sabre\Directory;
+use OCA\DAV\Connector\Sabre\Exception\FileLocked;
 use OCA\Files_Trashbin\Trash\ITrashManager;
 use OCA\PiiRedaction\Db\Job;
 use OCA\PiiRedaction\Db\JobEventMapper;
@@ -28,16 +29,21 @@ use OCP\App\IAppManager;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Constants;
 use OCP\EventDispatcher\IEventDispatcher;
+use OCP\Exceptions\AbortedEventException;
 use OCP\Files\Events\Node\BeforeNodeDeletedEvent;
+use OCP\Files\Events\Node\NodeDeletedEvent;
 use OCP\Files\Events\Node\NodeWrittenEvent;
 use OCP\Files\File;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
 use OCP\Files\ISetupManager;
+use OCP\Files\Node;
+use OCP\Files\NotPermittedException;
 use OCP\IDBConnection;
 use OCP\IUserManager;
 use OCP\IUserSession;
 use OCP\L10N\IFactory as IL10NFactory;
+use OCP\Lock\LockedException;
 use OCP\Notification\IManager as INotificationManager;
 use OCP\Notification\INotification;
 use OCP\Server;
@@ -65,6 +71,8 @@ final class OriginalGoneTest extends TestCase {
 	private string $bob;
 	/** @var list<string> every deletion the server announced: kind and path below the files of the user */
 	private array $announced = [];
+	/** @var list<string> the path of every deletion the server reported as done */
+	private array $done = [];
 	/** @var list<array{0: string, 1: \Closure}> */
 	private array $listeners = [];
 	/** @var list<array{0: string, 1: array<string, mixed>}> */
@@ -89,7 +97,10 @@ final class OriginalGoneTest extends TestCase {
 		}
 		$this->listen(BeforeNodeDeletedEvent::class, function (BeforeNodeDeletedEvent $event): void {
 			$node = $event->getNode();
-			$this->announced[] = ($node instanceof Folder ? 'folder ' : 'file ') . implode('/', array_slice(explode('/', $node->getPath()), 3));
+			$this->announced[] = ($node instanceof Folder ? 'folder ' : 'file ') . self::below($node);
+		});
+		$this->listen(NodeDeletedEvent::class, function (NodeDeletedEvent $event): void {
+			$this->done[] = self::below($event->getNode());
 		});
 	}
 
@@ -136,7 +147,7 @@ final class OriginalGoneTest extends TestCase {
 			$this->files($this->alice)->get('Akten')->delete();
 		}
 
-		self::assertSame(['folder Akten'], $this->announced);
+		self::assertSame([['folder Akten'], ['Akten']], [$this->announced, $this->done]);
 		self::assertFalse($this->files($this->alice)->nodeExists('Akten'));
 		self::assertSame($trash ? 1 : 0, $this->inTheTrash($this->alice));
 		foreach ([$confirm, $queued, $review] as $id) {
@@ -144,14 +155,24 @@ final class OriginalGoneTest extends TestCase {
 		}
 	}
 
-	public function testADeletedFileIsAnnouncedOnceAndEndsItsJob(): void {
+	/** @return iterable<string, array{0: bool}> */
+	public static function trashBin(): iterable {
+		yield 'with the trash bin' => [true];
+		yield 'without the trash bin' => [false];
+	}
+
+	#[DataProvider('trashBin')]
+	public function testADeletedFileIsAnnouncedOnceAndEndsItsJob(bool $trash): void {
 		$files = $this->akten();
+		if (!$trash) {
+			Server::get(IAppManager::class)->disableApp('files_trashbin');
+		}
 		$job = $this->job($files[0], $this->alice, Status::Review);
 		$other = $this->job($files[1], $this->alice, Status::Review);
 
 		$this->files($this->alice)->get('Akten/Bescheid.pdf')->delete();
 
-		self::assertSame(['file Akten/Bescheid.pdf'], $this->announced);
+		self::assertSame([['file Akten/Bescheid.pdf'], ['Akten/Bescheid.pdf']], [$this->announced, $this->done]);
 		$this->assertEndedAsDeleted($job);
 		self::assertSame(Status::Review, $this->statusOf($other));
 	}
@@ -162,7 +183,7 @@ final class OriginalGoneTest extends TestCase {
 		$job = $this->job($files[0], $this->alice, Status::Review);
 		$this->files($this->alice)->get('Akten')->delete();
 		$row = $this->row($job);
-		$this->announced = [];
+		$this->announced = $this->done = [];
 
 		$user = Server::get(IUserManager::class)->get($this->alice);
 		self::assertNotNull($user);
@@ -172,7 +193,7 @@ final class OriginalGoneTest extends TestCase {
 		}
 
 		self::assertSame(0, $this->inTheTrash($this->alice));
-		self::assertSame([], $this->announced);
+		self::assertSame([[], []], [$this->announced, $this->done]);
 		self::assertSame($row, $this->row($job));
 	}
 
@@ -195,7 +216,7 @@ final class OriginalGoneTest extends TestCase {
 
 		$moved = $this->files($this->alice)->get($place . '/2026/Antrag.pdf');
 		self::assertSame([$files[1]->getId(), $etag], [$moved->getId(), $moved->getEtag()]);
-		self::assertSame([], $this->announced);
+		self::assertSame([[], []], [$this->announced, $this->done]);
 		self::assertSame(Status::Review, $this->statusOf($job));
 		self::assertSame(Recheck::Ok, Server::get(FileAccess::class)->recheck($this->alice, $files[1]->getId(), $etag));
 	}
@@ -208,7 +229,7 @@ final class OriginalGoneTest extends TestCase {
 		$this->files($this->bob)->get('Akten')->delete();
 
 		self::assertFalse($this->files($this->bob)->nodeExists('Akten'));
-		self::assertSame([], $this->announced);
+		self::assertSame([[], []], [$this->announced, $this->done]);
 		self::assertSame(Status::Review, $this->statusOf($job));
 		self::assertTrue($this->files($this->alice)->nodeExists('Akten/2026/Antrag.pdf'));
 	}
@@ -221,7 +242,7 @@ final class OriginalGoneTest extends TestCase {
 		Server::get(IShareManager::class)->deleteShare($share);
 
 		self::assertFalse($this->files($this->bob)->nodeExists('Akten'));
-		self::assertSame([], $this->announced);
+		self::assertSame([[], []], [$this->announced, $this->done]);
 		self::assertSame(Status::Review, $this->statusOf($job));
 		self::assertSame(Recheck::Missing, Server::get(FileAccess::class)->recheck($this->bob, $file->getId(), $file->getEtag()));
 	}
@@ -232,8 +253,84 @@ final class OriginalGoneTest extends TestCase {
 
 		self::assertTrue(Server::get(IUserManager::class)->get($this->alice)?->delete());
 
-		self::assertSame([], $this->announced);
+		self::assertSame([[], []], [$this->announced, $this->done]);
 		self::assertSame(Status::Review, $this->statusOf($job));
+	}
+
+	// -- a deletion that fails (04-43-REVIEW, WR-01) --------------------------------
+
+	/** @return iterable<string, array{0: bool, 1: string}> */
+	public static function refused(): iterable {
+		yield 'a folder in the browser' => [true, 'Akten'];
+		yield 'a folder by an app' => [false, 'Akten'];
+		yield 'the file itself' => [false, 'Akten/2026/Antrag.pdf'];
+	}
+
+	/** Somebody downloads a file of the folder, and the server refuses the deletion. */
+	#[DataProvider('refused')]
+	public function testARefusedDeletionEndsNoJob(bool $browser, string $path): void {
+		$files = $this->akten();
+		$jobs = [$this->job($files[1], $this->alice, Status::Review), $this->job($files[1], $this->bob, Status::Queued)];
+		$rows = array_map($this->row(...), $jobs);
+		$home = $this->files($this->alice);
+		$download = $home->get('Akten/2026/Antrag.pdf')->fopen('r');
+		self::assertIsResource($download);
+
+		try {
+			if ($browser) {
+				$view = new View('/' . $this->alice . '/files');
+				$info = $view->getFileInfo($path);
+				self::assertNotFalse($info);
+				(new Directory($view, $info))->delete();
+			} else {
+				$home->get($path)->delete();
+			}
+			self::fail('the server deleted a file somebody reads');
+		} catch (LockedException|FileLocked) {
+		} finally {
+			fclose($download);
+		}
+
+		self::assertCount(1, $this->announced);
+		self::assertSame([], $this->done);
+		self::assertTrue($this->files($this->alice)->nodeExists('Akten/2026/Antrag.pdf'));
+		self::assertSame($rows, array_map($this->row(...), $jobs));
+
+		// Once the download is through, the deletion works and ends them.
+		$this->files($this->alice)->get($path)->delete();
+		array_map($this->assertEndedAsDeleted(...), $jobs);
+	}
+
+	public function testADeletionAnotherAppAbortsEndsNoJob(): void {
+		$files = $this->akten();
+		$job = $this->job($files[0], $this->alice, Status::Review);
+		$this->listen(BeforeNodeDeletedEvent::class, static fn (BeforeNodeDeletedEvent $event) => throw new AbortedEventException('kept'));
+
+		try {
+			$this->files($this->alice)->get('Akten')->delete();
+		} catch (NotPermittedException) {
+		}
+
+		self::assertSame([['folder Akten'], []], [$this->announced, $this->done]);
+		self::assertTrue($this->files($this->alice)->nodeExists('Akten/Bescheid.pdf'));
+		self::assertSame(Status::Review, $this->statusOf($job));
+	}
+
+	/** An app that deletes a folder inside while the outer one is announced. */
+	public function testADeletionInsideADeletionIsReportedFirst(): void {
+		$files = $this->akten();
+		$jobs = array_map(fn (File $file): int => $this->job($file, $this->alice, Status::Review), $files);
+		$inner = $this->files($this->alice)->get('Akten/2026');
+		$this->listen(BeforeNodeDeletedEvent::class, static function (BeforeNodeDeletedEvent $event) use ($inner): void {
+			if (self::below($event->getNode()) === 'Akten') {
+				$inner->delete();
+			}
+		});
+
+		$inner->getParent()->delete();
+
+		self::assertSame([['folder Akten', 'folder Akten/2026'], ['Akten/2026', 'Akten']], [$this->announced, $this->done]);
+		array_map($this->assertEndedAsDeleted(...), $jobs);
 	}
 
 	// -- whose jobs end ----------------------------------------------------------
@@ -246,7 +343,7 @@ final class OriginalGoneTest extends TestCase {
 
 		$this->files($this->bob)->get('Akten/2026')->delete();
 
-		self::assertSame(['folder Akten/2026'], $this->announced);
+		self::assertSame([['folder Akten/2026'], ['Akten/2026']], [$this->announced, $this->done]);
 		self::assertFalse($this->files($this->alice)->nodeExists('Akten/2026'));
 		$this->assertEndedAsDeleted($owners);
 		$this->assertEndedAsDeleted($recipients);
@@ -266,7 +363,7 @@ final class OriginalGoneTest extends TestCase {
 
 		$this->files($this->bob)->get('Eingang')->delete();
 
-		self::assertSame(['folder Eingang'], $this->announced);
+		self::assertSame([['folder Eingang'], ['Eingang']], [$this->announced, $this->done]);
 		self::assertSame([Status::Review, Status::Review], [$this->statusOf($recipients), $this->statusOf($owners)]);
 		self::assertTrue($this->files($this->alice)->nodeExists('Akten/2026/Antrag.pdf'));
 		$this->assertEndedAsDeleted($gone);
@@ -457,7 +554,12 @@ final class OriginalGoneTest extends TestCase {
 			Server::get(IL10NFactory::class),
 			Server::get(IUserManager::class),
 			$logger,
-		), $logger);
+		), Server::get(FileAccess::class), $logger);
+	}
+
+	/** The path below the files of the user. */
+	private static function below(Node $node): string {
+		return implode('/', array_slice(explode('/', $node->getPath()), 3));
 	}
 
 	private function listen(string $event, \Closure $listener): void {

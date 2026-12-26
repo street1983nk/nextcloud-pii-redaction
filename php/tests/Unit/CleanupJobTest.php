@@ -277,6 +277,16 @@ final class CleanupJobTest extends TestCase {
 		self::assertSame(Status::Expired, $this->mapper->find($id)->getStatusEnum());
 	}
 
+	/** Two runs that both read the job before either moved the end. */
+	public function testTheExtraDayIsGivenOnce(): void {
+		$read = $this->mapper->find($this->verified());
+
+		self::assertTrue($this->mapper->postpone($read, $this->clock + self::ONE_DAY));
+		self::assertFalse($this->mapper->postpone($read, $this->clock + 2 * self::ONE_DAY));
+
+		self::assertSame($this->clock + self::ONE_DAY, $this->mapper->find($read->getId())->getExpiresAt());
+	}
+
 	/** The copy was placed after the page was read: no extra day for an ended job. */
 	public function testTheExtraDayIsOnlyForAVerifiedJob(): void {
 		$id = $this->verified();
