@@ -16,6 +16,7 @@ import logging
 import os
 import shutil
 import sys
+import threading
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -99,6 +100,11 @@ def _is_file(path: Path) -> bool:
 
 def _is_dir(path: Path) -> bool:
     return path.is_dir()
+
+
+def _with_index(fake: "Fake") -> None:
+    """The least an apply of job 7 needs from the analysis before it: the index in the job folder."""
+    (fake.work_dir(7) / "index").mkdir(parents=True)
 
 
 def _names(folder: Path) -> set[str]:
@@ -192,6 +198,8 @@ class Fake:
         # What probe.current() answers for this run: a healthy host, so every
         # test that says nothing about it measures a normal server (L-02-02).
         self.sandbox: probe.SandboxState | None = _state()
+        # The queue route gives no usable answer (a 5xx, no connection, no JSON).
+        self.claim_unanswered = False
         self.sleeps: list[float] = []
         self.beats = asyncio.Event()
 
@@ -204,11 +212,13 @@ class Fake:
     def state_db(self) -> Path:
         return self.root / "state.db"
 
-    async def claim(self, _client: object) -> nc.Claim | None:
+    async def claim(self, _client: object) -> Any:
         self.claim_calls += 1
         if self.claim_gone is not None:
             raise nc.CompanionGone(self.claim_gone)
-        return self.claims.pop(0) if self.claims else None
+        if self.claim_unanswered:
+            return None
+        return self.claims.pop(0) if self.claims else nc.Queue.EMPTY
 
     async def claim_purge(self, _client: object) -> nc.Claim | None:
         self.purge_claim_calls += 1
@@ -1138,6 +1148,7 @@ async def test_a_soffice_failure_logs_its_cpu_seconds_and_word(fake: Fake, caplo
 
 
 async def test_exit_71_of_the_placeholder_is_protection_broken_and_marks_the_jail_once(fake: Fake) -> None:
+    _with_index(fake)
     fake.child_errors = {"placeholder": child.ChildFailed(71)}
     fake.claims = [_claim(Task.APPLY)]
     await fake.runner().run_once()
@@ -1451,6 +1462,7 @@ async def test_positive_control_an_ack_without_a_heartbeat_keeps_the_files(fake:
 
 
 async def test_the_heartbeat_goes_on_while_the_ack_waits(fake: Fake) -> None:
+    _with_index(fake)
     # It keeps extending the lease, a refusal in between included.
     fake.claims = [_claim(Task.APPLY)]
     fake.ack_gate = asyncio.Event()
@@ -1468,6 +1480,8 @@ async def test_the_heartbeat_goes_on_while_the_ack_waits(fake: Fake) -> None:
 @pytest.mark.parametrize("task", [Task.ANALYZE, Task.APPLY])
 async def test_a_refused_heartbeat_does_not_stop_the_repetition_of_a_failed_ack(fake: Fake, task: Task) -> None:
     # The first failed ack finds no answer; the 409 of the heartbeat in between must not swallow the second.
+    if task is Task.APPLY:
+        _with_index(fake)
     fake.child_errors = {"precheck": child.ChildFailed(1), "placeholder": child.ChildFailed(1)}
     fake.ack_outcomes = [nc.Outcome.UNREACHABLE, nc.Outcome.OK]
     fake.claims = [_claim(task)]
@@ -1480,6 +1494,82 @@ async def test_a_refused_heartbeat_does_not_stop_the_repetition_of_a_failed_ack(
     fake.ack_gate.set()
     assert await asyncio.wait_for(round_, timeout=5) is True
     assert [ack[1] for ack in fake.acks()] == ["failed", "failed"]
+
+
+@pytest.mark.parametrize("task", [Task.ANALYZE, Task.APPLY])
+async def test_a_refused_heartbeat_between_two_acks_keeps_the_files(fake: Fake, task: Task) -> None:
+    # The PHP app took the first ack and its answer got lost: the heartbeat in
+    # the pause before the second one gets 409, and so does the second ack.
+    await _reviewed(fake)
+    paused, resume = asyncio.Event(), asyncio.Event()
+
+    async def sleep(seconds: float) -> None:
+        if seconds == runner.ACK_RETRY_SECONDS:
+            paused.set()
+            await resume.wait()
+        await fake.sleep(seconds)
+
+    fake.ack_outcomes = [nc.Outcome.UNREACHABLE, nc.Outcome.REFUSED]
+    fake.claims = [_claim(task)]
+    round_ = asyncio.ensure_future(fake.runner(sleep=sleep).run_once())
+    await asyncio.wait_for(paused.wait(), timeout=5)
+    fake.progress_outcome = nc.Outcome.REFUSED
+    await _one_beat(fake)
+    await _settle()
+    resume.set()
+    assert await asyncio.wait_for(round_, timeout=5) is True
+
+    assert [ack[1] for ack in fake.acks()] == [ACK_OF[task]] * 2
+    assert _names(fake.work_dir(7)) == fake.at_ack[0]
+    assert fake.at_ack[0] >= REVIEW_STATE
+    assert _row(fake) is not None
+
+
+@pytest.mark.parametrize("status", [302, 408, 429, 503])
+async def test_a_source_nobody_answered_for_is_fetched_with_the_next_hand_out(fake: Fake, status: int) -> None:
+    # The same rule as for every report (WR-01): a throttle or a proxy decided
+    # nothing about the file. No ack, so the PHP app hands the job out again
+    # once the lease ran out, three times at most, and then ends it as
+    # repeatedly_stuck, never as "not readable". The real nc.py on every way.
+    down = [True]
+    acks: list[dict[str, Any]] = []
+
+    def php(request: httpx.Request) -> httpx.Response:
+        if down[0]:
+            return httpx.Response(status, headers={"Location": "http://elsewhere.invalid/x"})
+        if "/files/" in request.url.path:
+            return httpx.Response(200, content=fake.source, headers={"X-Pii-Etag": ETAG})
+        if request.url.path.endswith("/ack"):
+            acks.append(json.loads(request.content))
+        return httpx.Response(200, json={"ocs": {"meta": {}, "data": {"ok": True}}})
+
+    worker = fake.runner(
+        progress=nc.progress_outcome,
+        fetch_source=nc.fetch_source,
+        ack=nc.ack_outcome,
+        client_factory=lambda: httpx.AsyncClient(transport=httpx.MockTransport(php), follow_redirects=False),
+    )
+    fake.claims = [_claim()]
+    await worker.run_once()
+    down[0] = False
+    assert acks == []
+    assert not fake.work_dir(7).exists()
+
+    fake.claims = [_claim()]
+    await worker.run_once()
+    assert [ack["result"] for ack in acks] == ["review"]
+
+
+@pytest.mark.parametrize("status", [200, 400, 403, 404, 423])
+async def test_a_source_refused_or_sent_broken_is_not_readable(fake: Fake, status: int) -> None:
+    # 200 without a usable file: too large, cut short or without its etag.
+    async def refused(_client: object, _job: nc.Claim, _target: Path, *, max_bytes: int) -> nc.FetchResult:
+        assert max_bytes > 0
+        return nc.FetchResult(ok=False, stale=False, sha256=None, size=0, etag=None, http_status=status)
+
+    fake.claims = [_claim()]
+    await fake.runner(fetch_source=refused).run_once()
+    assert fake.acks() == [("ack", "failed", {"reason": Reason.NOT_READABLE})]
 
 
 async def _lose_the_apply(fake: Fake, worker: runner.Runner, by: str) -> None:
@@ -1569,6 +1659,7 @@ async def test_a_failed_analysis_still_deletes_before_the_ack(fake: Fake) -> Non
 
 
 async def test_an_ack_answered_with_503_is_repeated_and_taken(fake: Fake) -> None:
+    _with_index(fake)
     # The real ack of nc.py against a PHP app in maintenance mode for one request.
     answers = [503, 200]
     sent: list[dict[str, Any]] = []
@@ -1595,6 +1686,8 @@ async def test_an_ack_answered_with_503_is_repeated_and_taken(fake: Fake) -> Non
 NOW = 1_800_000_000
 # Written out by hand, not taken from the runner: 45 days.
 LIMIT = 45 * 24 * 60 * 60
+# As well: 6 hours without an answer from the queue.
+SILENCE = 6 * 60 * 60.0
 
 
 def _old_job(fake: Fake, job_id: int, age: int, *, row: bool = True) -> Path:
@@ -1622,6 +1715,16 @@ def _rows(fake: Fake) -> set[int]:
         db.close()
 
 
+class Clock:
+    """The monotonic clock of the runner, moved by hand."""
+
+    def __init__(self) -> None:
+        self.now = 5000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
 async def _idle_rounds(fake: Fake, worker: runner.Runner, monkeypatch: pytest.MonkeyPatch, rounds: int) -> None:
     """The real loop for this many rounds, without its pauses, then stopped."""
     monkeypatch.setattr(runner, "IDLE_MAX_SECONDS", 0.001)
@@ -1640,12 +1743,10 @@ async def _idle_rounds(fake: Fake, worker: runner.Runner, monkeypatch: pytest.Mo
     await asyncio.wait_for(worker.run(stop), timeout=20)
 
 
-@pytest.mark.parametrize("companion", [True, False])
 @pytest.mark.parametrize("row", [True, False])
-async def test_an_idle_round_deletes_folders_over_the_limit(
-    fake: Fake, monkeypatch: pytest.MonkeyPatch, companion: bool, row: bool, caplog: pytest.LogCaptureFixture
+async def test_an_empty_queue_deletes_folders_over_the_limit_at_once(
+    fake: Fake, monkeypatch: pytest.MonkeyPatch, row: bool, caplog: pytest.LogCaptureFixture
 ) -> None:
-    fake.companion = companion
     old = [_old_job(fake, 7, LIMIT, row=row), _old_job(fake, 8, LIMIT * 3, row=row)]
     young = _old_job(fake, 9, LIMIT - 1, row=row)
     with caplog.at_level(logging.INFO, logger="pii_redaction_backend"):
@@ -1663,12 +1764,83 @@ async def test_an_idle_round_deletes_folders_over_the_limit(
     }
 
 
-def test_the_running_job_is_never_swept(fake: Fake) -> None:
-    running, other = _old_job(fake, 7, LIMIT * 2), _old_job(fake, 8, LIMIT * 2)
-    assert fake.runner()._sweep_work(NOW, 7) == 1
-    assert _is_dir(running)
-    assert not _is_dir(other)
-    assert _rows(fake) == {7}
+OBSTACLES = ["unknown", "gone", "memory", "no answer"]
+
+
+def _obstruct(fake: Fake, obstacle: str, there: bool) -> None:
+    """Put one reason in the way of an answered claim, or take it away again."""
+    fake.companion = not (there and obstacle == "unknown")
+    fake.memory = not (there and obstacle == "memory")
+    fake.claim_unanswered = there and obstacle == "no answer"
+    # The first round hears 404; its recheck then keeps the next rounds from asking.
+    fake.claim_gone = 404 if there and obstacle == "gone" else None
+
+
+@pytest.mark.parametrize("obstacle", OBSTACLES)
+async def test_a_job_that_only_waits_to_be_claimed_keeps_its_folder(
+    fake: Fake, monkeypatch: pytest.MonkeyPatch, obstacle: str
+) -> None:
+    # Everything was off for longer than the limit (WR-02). The first rounds
+    # cannot ask or hear nothing usable; only then the approved job is claimed.
+    folder = _old_job(fake, 7, LIMIT * 2)
+    fake.claims = [_claim(Task.APPLY)]
+    clock, rounds = Clock(), [0]
+    _obstruct(fake, obstacle, there=True)
+
+    def may_work() -> bool:
+        rounds[0] += 1
+        clock.now += 5000.0
+        if rounds[0] == 4:
+            _obstruct(fake, obstacle, there=False)
+        return fake.companion
+
+    worker = fake.runner(may_work=may_work, clock=clock, claim_purge=fake.claim_purge)
+    await _idle_rounds(fake, worker, monkeypatch, 5)
+
+    assert [ack[1] for ack in fake.acks()] == ["verified"]
+    assert fake.at_ack == [{"index", "page-1.png", "output.pdf"}]
+    assert (folder / "index" / "units.bin").is_file()
+
+
+@pytest.mark.parametrize("obstacle", OBSTACLES)
+async def test_without_any_answer_the_limit_holds_after_six_hours(
+    fake: Fake, monkeypatch: pytest.MonkeyPatch, obstacle: str
+) -> None:
+    # The PHP app is gone for good (E5): only time tells that from a slow start.
+    old, young = _old_job(fake, 7, LIMIT), _old_job(fake, 8, LIMIT - 1)
+    clock, rounds = Clock(), [0]
+    start = clock.now
+    _obstruct(fake, obstacle, there=True)
+    seen: list[bool] = []
+
+    def may_work() -> bool:
+        rounds[0] += 1
+        seen.append(_is_dir(old))
+        clock.now = start + {1: 0.0, 2: SILENCE - 1.0, 3: SILENCE, 4: SILENCE + 1.0}[rounds[0]]
+        return fake.companion
+
+    worker = fake.runner(may_work=may_work, clock=clock, claim_purge=fake.claim_purge)
+    await _idle_rounds(fake, worker, monkeypatch, 4)
+
+    assert seen == [True, True, True, False]
+    assert _is_dir(young)
+
+
+async def test_the_six_hours_start_after_the_last_task(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
+    # One very long task, then no answer while an old job still waits.
+    folder = _old_job(fake, 8, LIMIT * 2)
+    fake.claims = [_claim()]
+    clock = Clock()
+
+    async def slow_ack(client: object, job: nc.Claim, result: AckResult, **fields: Any) -> nc.Outcome:
+        clock.now += 2 * SILENCE
+        fake.claim_unanswered = True
+        return await fake.ack(client, job, result, **fields)
+
+    await _idle_rounds(fake, fake.runner(clock=clock, ack=slow_ack), monkeypatch, 3)
+    assert [ack[1] for ack in fake.acks()] == ["review"]
+    assert fake.claim_calls == 3
+    assert _is_dir(folder)
 
 
 def test_the_sweep_takes_only_folders_named_like_a_job(fake: Fake, tmp_path: Path) -> None:
@@ -1691,7 +1863,7 @@ def test_the_sweep_takes_only_folders_named_like_a_job(fake: Fake, tmp_path: Pat
         repo.upsert_job(db, job_id, task=Task.ANALYZE, stage=Stage.DONE, now=NOW - 2 * LIMIT)
     db.close()
 
-    fake.runner()._sweep_work(NOW, None)
+    fake.runner()._sweep_work(NOW)
 
     assert not _is_dir(old)
     assert _names(root) == others | {"12", "13"}
@@ -1702,20 +1874,20 @@ def test_the_sweep_takes_only_folders_named_like_a_job(fake: Fake, tmp_path: Pat
 def test_a_folder_that_cannot_go_keeps_its_row(fake: Fake, caplog: pytest.LogCaptureFixture) -> None:
     held, other = _old_job(fake, 7, LIMIT), _old_job(fake, 8, LIMIT)
     with undeletable(held), caplog.at_level(logging.INFO, logger="pii_redaction_backend"):
-        assert fake.runner()._sweep_work(NOW, None) == 1
+        assert fake.runner()._sweep_work(NOW) == 1
         assert _is_dir(held)
     assert not _is_dir(other)
     assert _rows(fake) == {7}
     (record,) = [record for record in caplog.records if record.getMessage() == "old work folders not deleted"]
     assert record.__dict__["count"] == 1
 
-    assert fake.runner()._sweep_work(NOW, None) == 1
+    assert fake.runner()._sweep_work(NOW) == 1
     assert not _is_dir(held)
     assert _rows(fake) == set()
 
 
 def test_without_any_work_folder_the_sweep_does_nothing(fake: Fake) -> None:
-    assert fake.runner()._sweep_work(NOW, None) == 0
+    assert fake.runner()._sweep_work(NOW) == 0
     assert not fake.state_db().exists()
 
 
@@ -1735,7 +1907,7 @@ async def test_the_sweep_runs_once_an_hour_and_takes_profiles_too(fake: Fake, mo
         if not _is_dir(profile):
             _leave_profile(7)
         clock[0] = {1: 1000.0, 2: 1001.0, 3: 1000.0 + 3599.0, 4: 1000.0 + 3600.0, 5: 1000.0 + 3601.0}[rounds[0]]
-        return False
+        return True  # and the queue is empty in every round
 
     await _idle_rounds(fake, fake.runner(may_work=may_work, clock=lambda: clock[0]), monkeypatch, 5)
 
@@ -1769,10 +1941,29 @@ async def test_a_failing_sweep_does_not_end_the_loop(
     assert record.__dict__["exc_type"] == "DatabaseError"
 
 
+def test_only_a_missing_name_is_gone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    there, link = tmp_path / "there", tmp_path / "link"
+    there.mkdir()
+    assert runner._is_gone(tmp_path / "missing") is True
+    assert runner._is_gone(there) is False
+    # A link whose target is gone is still a name in this place.
+    link_folder(link, there)
+    there.rmdir()
+    assert not link.exists()
+    assert runner._is_gone(link) is False
+
+    def denied(_path: Path) -> None:
+        raise PermissionError(13, "denied")
+
+    monkeypatch.setattr(Path, "lstat", denied)
+    assert runner._is_gone(tmp_path / "missing") is False, "without a look there is no proof"
+
+
 # -- apply and purge ----------------------------------------------------------------
 
 
 async def test_apply_acks_verified_with_hash_and_size_of_the_output(fake: Fake) -> None:
+    _with_index(fake)
     fake.claims = [_claim(Task.APPLY)]
     await fake.runner().run_once()
 
@@ -1787,7 +1978,108 @@ async def test_apply_acks_verified_with_hash_and_size_of_the_output(fake: Fake) 
     assert row["output_sha256"] == hashlib.sha256(data).hexdigest()
 
 
+@pytest.mark.parametrize("left", ["nothing", "folder"])
+async def test_an_apply_without_its_index_fails_and_is_never_verified(fake: Fake, left: str) -> None:
+    # The volume was reset or the second line took the folder: nothing to apply on (IN-05).
+    if left == "folder":
+        fake.work_dir(7).mkdir(parents=True)
+        (fake.work_dir(7) / "page-1.png").write_bytes(b"x")
+        (fake.work_dir(7) / "output.pdf").write_bytes(b"%PDF- of an earlier run")
+    fake.claims = [_claim(Task.APPLY)]
+    await fake.runner().run_once()
+
+    assert fake.acks() == [("ack", "failed", {"reason": Reason.BACKEND_STATE_LOST})]
+    assert fake.children() == []
+    assert _names(fake.work_dir(7)) == set()
+
+
+async def test_an_apply_starts_without_the_output_of_an_earlier_run(fake: Fake) -> None:
+    await _reviewed(fake)
+    fake.claims = [_claim(Task.APPLY)]
+    fake.ack_outcomes = [nc.Outcome.UNREACHABLE] * 3
+    await fake.runner().run_once()
+    output = fake.work_dir(7) / "output.pdf"
+    before = _row(fake)
+    assert before is not None
+    assert (before["output_sha256"] is not None, _is_file(output)) == (True, True)
+    fake.events.clear()
+
+    # Handed out again: while the child writes, the output route must find neither the file nor its hash.
+    fake.gated_child = "placeholder"
+    fake.child_gate = asyncio.Event()
+    fake.claims = [_claim(Task.APPLY)]
+    round_ = asyncio.ensure_future(fake.runner().run_once())
+    await _until(lambda: "placeholder" in fake.children())
+    during = _row(fake)
+    assert during is not None
+    assert (during["output_sha256"], during["output_bytes"], _is_file(output)) == (None, None, False)
+    fake.child_gate.set()
+    await asyncio.wait_for(round_, timeout=5)
+    assert [ack[1] for ack in fake.acks()] == ["verified"]
+
+
+def test_a_failed_job_leaves_no_output(tmp_path: Path) -> None:
+    (tmp_path / "output.pdf").write_bytes(b"%PDF- half written")
+    runner._remove_document(tmp_path)
+    assert _names(tmp_path) == set()
+
+
+async def test_a_long_purge_reports_in_its_own_round(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
+    # The PHP app refuses every heartbeat of a purge, because the job has ended. That stops nothing (IN-01).
+    await _reviewed(fake)
+    started, go_on = threading.Event(), threading.Event()
+    real = runner._remove
+
+    def slow(folder: Path) -> None:
+        started.set()
+        assert go_on.wait(10)
+        real(folder)
+
+    monkeypatch.setattr(runner, "_remove", slow)
+    fake.progress_outcome = nc.Outcome.REFUSED
+    fake.claims = [_claim(Task.PURGE)]
+    round_ = asyncio.ensure_future(fake.runner().run_once())
+    await _until(started.is_set)
+    await _one_beat(fake)
+    await _settle()
+    go_on.set()
+    await asyncio.wait_for(round_, timeout=10)
+
+    assert [ack[1] for ack in fake.acks()] == ["purged"]
+    assert not fake.work_dir(7).exists()
+
+
+async def test_a_purge_that_stays_incomplete_is_logged_once(fake: Fake, caplog: pytest.LogCaptureFixture) -> None:
+    # The PHP app hands such a purge out again every minute, without end (IN-04).
+    worker = fake.runner()
+
+    async def purge(job_id: int) -> None:
+        fake.claims = [_claim(Task.PURGE, job_id)]
+        await worker.run_once()
+
+    def lines() -> list[tuple[int, str]]:
+        found = [record.__dict__ for record in caplog.records if record.getMessage() == "purge incomplete"]
+        return [(fields["job_id"], fields["reason"]) for fields in found]
+
+    with caplog.at_level(logging.INFO, logger="pii_redaction_backend"):
+        with undeletable(_leave_profile(7)):
+            for _ in range(4):
+                await purge(7)
+        assert lines() == [(7, "profile")]
+        assert fake.acks() == []
+        # Another job is news, and so is the same one after it went through.
+        with undeletable(_leave_profile(9)):
+            await purge(9)
+        assert lines() == [(7, "profile"), (9, "profile")]
+        await purge(7)
+        assert [ack[1] for ack in fake.acks()] == ["purged"]
+        with undeletable(_leave_profile(7)):
+            await purge(7)
+        assert lines() == [(7, "profile"), (9, "profile"), (7, "profile")]
+
+
 async def test_purge_removes_folder_and_row(fake: Fake) -> None:
+    _with_index(fake)
     fake.claims = [_claim(Task.APPLY), _claim(Task.PURGE)]
     worker = fake.runner()
     await worker.run_once()

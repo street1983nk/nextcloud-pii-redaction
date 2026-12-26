@@ -289,6 +289,19 @@ def test_a_profile_that_cannot_go_does_not_keep_the_others(profiles: Path) -> No
     assert list(profiles.iterdir()) == []
 
 
+def test_one_entry_that_cannot_go_does_not_keep_the_rest_of_its_profile(profiles: Path) -> None:
+    folder = profiles / "lo-4"
+    for name in ("a", "m", "z"):
+        (folder / name).mkdir(parents=True)
+        (folder / name / "copy.docx").write_bytes(b"part of a document")
+    (folder / "zz.docx").write_bytes(b"part of a document")
+
+    with undeletable(folder / "m"):
+        soffice.remove_profile(folder)
+        left = {path.relative_to(folder).as_posix() for path in folder.rglob("*") if path.is_file()}
+        assert {"m/keep"} <= left <= {"m/keep", "m/copy.docx"}
+
+
 def test_the_sweep_of_a_missing_root_is_quiet(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(soffice, "PROFILE_ROOT", str(tmp_path / "missing"))
     soffice.sweep_profiles()
