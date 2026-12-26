@@ -51,8 +51,12 @@ final class JobMapper extends QBMapper {
 	public const MAX_ATTEMPTS = 3;
 	/**
 	 * How long an unfinished job may stand without a change, in seconds: 14
-	 * days (owner decision 26.12.2026). The container keeps its files longer
-	 * than the longest chain of such changes, so a new value changes that too.
+	 * days (owner decision 26.12.2026). The container keeps its files for 45
+	 * days, longer than three such stretches in a row (review, hints confirmed,
+	 * approved), so a new value changes that too. The attempts to place a
+	 * verified copy are not covered: each begins a stretch of its own, and with
+	 * a cron that runs only every two weeks the container may have deleted the
+	 * copy before the last one. The job then ends as repeatedly_stuck.
 	 */
 	public const RETENTION = 14 * 86400;
 
