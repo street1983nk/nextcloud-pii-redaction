@@ -291,6 +291,7 @@ final class PublishWithdrawalTest extends TestCase {
 
 		$job = $this->place($this->crashed($this->verifiedJob($this->uid, $this->folder)));
 
+		self::assertSame(['Bescheid.pdf', 'Bescheid_redacted (2).pdf', self::COPY], $this->names());
 		self::assertSame($this->folder->get('Bescheid_redacted (2).pdf')->getId(), $job->getOutputFileId());
 	}
 
@@ -300,6 +301,7 @@ final class PublishWithdrawalTest extends TestCase {
 
 		$job = $this->place($this->verifiedJob($this->uid, $this->folder));
 
+		self::assertSame(['Bescheid.pdf', 'Bescheid_redacted (2).pdf', self::COPY], $this->names());
 		self::assertSame($this->folder->get('Bescheid_redacted (2).pdf')->getId(), $job->getOutputFileId());
 	}
 
@@ -333,9 +335,9 @@ final class PublishWithdrawalTest extends TestCase {
 		self::assertSame($this->clockFails, $caught);
 		self::assertSame($fails ? Status::Verified : Status::Stale, $job->getStatusEnum());
 		self::assertNull($job->getOutputFileId());
+		self::assertSame(['Bescheid.pdf', self::COPY], $this->names());
 		self::assertSame($before, [$this->copy()->getId(), $this->copy()->getPath(), $this->copy()->getEtag()]);
 		self::assertSame(self::BYTES, $this->copy()->getContent());
-		self::assertSame(['Bescheid.pdf', self::COPY], $this->names());
 		self::assertSame([], $this->trashOf($this->uid));
 		self::assertSame(['PII Redaction: copy stays, its job was not published'], $this->saidOfTheCopy());
 	}
