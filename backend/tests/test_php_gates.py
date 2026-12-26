@@ -8,7 +8,9 @@ decided here, on every local test run. Taken over from Audio & Video Search
 1. Every method carrying ``ExAppRequired`` opens with
    ``$foreign = $this->rejectForeignCaller();`` and returns its answer. That
    method exists once, in the trait ``Controller/BackendOnly.php``: it lets
-   only the backend app id through and no request with a cookie.
+   only the backend app id through and no request with a cookie. A route the
+   gate cannot read (alias, annotation, attribute apart from its method) is a
+   finding too; ``BackendRoutesTest.php`` asks PHP itself.
 2. No ``PublicPage`` anywhere in ``php/lib``.
 3. ``exAppRequest(`` appears exactly once, in ``php/lib/Service/ExAppService.php``.
 4. ``->getById(`` and ``->getFirstNodeById(`` appear in ``FileAccess.php`` only.
@@ -61,7 +63,9 @@ SKIPPED_DIRECTORIES = {"vendor", "node_modules", ".phpunit.cache", "js"}
 GUARD_STATEMENT = "$foreign = $this->rejectForeignCaller();"
 GUARD_RETURN = ("if ($foreign !== null) {", "return $foreign;", "}")
 GUARD_HOME = "php/lib/Controller/BackendOnly.php"
-GUARD_DECLARATION = "function rejectForeignCaller("
+# PHP ignores the case of a method name, and a method of the class wins over the trait.
+GUARD_DECLARATION = re.compile(r"\bfunction\s+&?\s*rejectForeignCaller\s*\(", re.IGNORECASE)
+GUARD_REFUSAL = "return new DataResponse("
 # The one way through: this app id, and no cookie. A session with a mark of
 # AppAPI from an earlier request says nothing about who sent this one.
 GUARD_OPENING = (
@@ -72,6 +76,8 @@ GUARD_OPENING = (
     "}",
 )
 EXAPP_ATTRIBUTE = "ExAppRequired"
+_EXAPP_MENTION = re.compile(EXAPP_ATTRIBUTE, re.IGNORECASE)
+_EXAPP_ANNOTATION = re.compile(r"@\s*" + EXAPP_ATTRIBUTE, re.IGNORECASE)
 FORBIDDEN_ATTRIBUTE = "PublicPage"
 PROXY_CALL = "exAppRequest("
 PROXY_HOME = "php/lib/Service/ExAppService.php"
@@ -104,7 +110,11 @@ _TIME_CALL = re.compile(r"(?<![\w>:$])time\(\)")
 
 _CSS_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
 _HIDDEN_RULE = re.compile(r"([^{}]*\[hidden\])\s*\{")
-_FUNCTION = re.compile(r"^\s*(?:public|protected|private)\s+(?:static\s+)?function\s+(\w+)\s*\(")
+_FUNCTION = re.compile(
+    r"^\s*(?:(?:final|abstract|public|protected|private|static)\s+)*function\s+&?\s*(\w+)\s*\(", re.IGNORECASE
+)
+# A string is matched first, so nothing inside it passes for a comment; #[ opens an attribute.
+_PHP_COMMENT = re.compile(r"""('(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")|/\*.*?\*/|//[^\n]*|#(?!\[)[^\n]*""", re.DOTALL)
 _LOGGER_CALL = re.compile(r"->logger->(?:debug|info|notice|warning|error|critical|alert|emergency|log)\(")
 _CONTEXT_KEY = re.compile(r"""(['"])(\w+)\1\s*=>""")
 _NOT_A_STATEMENT = ("//", "/*", "*", "#")
@@ -179,6 +189,10 @@ def _method_body(lines: list[str], index: int) -> str:
     return "\n".join(body)
 
 
+def _without_comments(source: str) -> str:
+    return _PHP_COMMENT.sub(lambda match: match.group(1) or " ", source)
+
+
 def _methods_with(source: str, attribute: str) -> list[tuple[str, str]]:
     """(name, body) of every method that carries the attribute."""
     lines = source.splitlines()
@@ -238,17 +252,35 @@ def unguarded_exapp_methods(source: str) -> list[str]:
     return findings
 
 
+def unread_exapp_mentions(source: str) -> list[str]:
+    """What names ExAppRequired without being a route the gate read: another spelling hides a route."""
+    findings = []
+    if _EXAPP_ANNOTATION.search(source):
+        findings.append("the annotation @ExAppRequired, which the server reads like the attribute")
+    mentions = len(_EXAPP_MENTION.findall(_without_comments(source)))
+    routes = len(_methods_with(source, EXAPP_ATTRIBUTE))
+    if mentions != routes:
+        findings.append(f"ExAppRequired {mentions} times, but {routes} routes the gate can read")
+    return findings
+
+
 def guard_problems(sources: dict[str, str]) -> list[str]:
     """Rule 1: the guard is the one of the trait, everywhere, and lets nobody else through."""
-    home = sources.get(GUARD_HOME, "")
-    if home.count(GUARD_DECLARATION) != 1:
+    code = {name: _without_comments(text) for name, text in sources.items()}
+    home = code.get(GUARD_HOME, "")
+    if len(GUARD_DECLARATION.findall(home)) != 1:
         return [f"{GUARD_HOME} does not declare the guard exactly once"]
-    problems = [f"{name} declares a guard of its own" for name in misplaced(sources, GUARD_DECLARATION, GUARD_HOME)]
+    problems = [
+        f"{name} declares a guard of its own"
+        for name, text in code.items()
+        if name != GUARD_HOME and GUARD_DECLARATION.search(text)
+    ]
     lines = home.splitlines()
-    index = next(number for number, line in enumerate(lines) if GUARD_DECLARATION in line)
+    index = next(number for number, line in enumerate(lines) if GUARD_DECLARATION.search(line))
     if tuple(_statements(lines, index)[: len(GUARD_OPENING)]) != GUARD_OPENING:
         problems.append(f"{GUARD_HOME} does not open with the check of the app id and the cookie")
-    if home.count("return null") != 1:
+    returns = re.findall(r"\breturn\b[^\n]*", home, re.IGNORECASE)
+    if returns != ["return null;", GUARD_REFUSAL]:
         problems.append(f"{GUARD_HOME} has more than one way through")
     for name, text in sources.items():
         if _methods_with(text, EXAPP_ATTRIBUTE) and "\tuse BackendOnly;\n" not in text:
@@ -259,6 +291,7 @@ def guard_problems(sources: dict[str, str]) -> list[str]:
 def rule1_problems(sources: dict[str, str]) -> list[str]:
     """Rule 1 as a whole: every route is judged, every judged route is guarded, and the guard holds."""
     return [
+        *(f"{name}: {finding}" for name, text in sources.items() for finding in unread_exapp_mentions(text)),
         *(
             f"{name}: {method} is not guarded"
             for name, text in sources.items()
@@ -560,6 +593,8 @@ def test_self_the_tree_rule_fires_on_a_missing_file(tmp_path: Path) -> None:
 def test_rule1_every_exapp_route_opens_with_the_foreign_caller_guard() -> None:
     findings = {name: unguarded_exapp_methods(text) for name, text in _lib_sources().items()}
     assert {name: methods for name, methods in findings.items() if methods} == {}
+    unread = {name: unread_exapp_mentions(text) for name, text in _lib_sources().items()}
+    assert {name: found for name, found in unread.items() if found} == {}
     routes = [method for text in _lib_sources().values() for method, _ in _methods_with(text, EXAPP_ATTRIBUTE)]
     assert sorted(routes) == ["ack", "claim", "claimPurge", "file", "handshake", "progress"]
 
