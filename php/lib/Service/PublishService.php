@@ -8,7 +8,9 @@ use OCA\PiiRedaction\Db\Job;
 use OCA\PiiRedaction\Model\Reason;
 use OCA\PiiRedaction\Model\Status;
 use OCP\Files\File;
+use OCP\Files\Folder;
 use OCP\Files\NotPermittedException;
+use OCP\Lock\LockedException;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -22,13 +24,20 @@ use Psr\Log\LoggerInterface;
  * versions and quota answer as for an upload of that user. The original must
  * still be the version the job was started on, readable and not under a
  * download block, and its folder must allow creating files. The name comes
- * from Suffix and from the collision rule of the server, so an existing file
+ * from Suffix and from the collision rule of the server, and OverwriteGuard
+ * stops the write when a file of that name appeared since, so an existing file
  * is never overwritten.
+ *
+ * A process can die between the write and the publishing of the job. The next
+ * attempt looks for the copy in the folder first and takes a file that has the
+ * very bytes of the copy and belongs to no other job, instead of writing a
+ * second one.
  *
  * The job may end while the copy is being written, or refuse to be stored.
  * Then nobody would hear of the copy, so it is deleted again, but only as long
  * as it is provably the file of this call and untouched (withdraw()). In doubt
- * it stays: a copy too many is harmless, a deleted file of the user is not.
+ * it stays: a copy too many is harmless, a deleted file of the user is not. A
+ * copy that was only found again stays too: the user may have made it.
  *
  * backend/tests/test_php_gates.py (rule 18) holds file creation to this file.
  */
@@ -39,6 +48,8 @@ final class PublishService {
 	private const TEMP_IN_MEMORY = 'php://temp/maxmemory:8388608';
 	private const CHUNK_BYTES = 1048576;
 	private const MAX_IDLE_READS = 1000;
+	/** Free names tried when somebody else is faster every time. */
+	private const MAX_NAMES = 5;
 
 	public function __construct(
 		private JobService $jobs,
@@ -90,7 +101,6 @@ final class PublishService {
 				$this->fail($job, Reason::CheckError);
 				return;
 			}
-			rewind($temp);
 
 			$this->place($job, $uid, $temp, $sha256, $size);
 		} finally {
@@ -103,41 +113,26 @@ final class PublishService {
 	}
 
 	/**
-	 * The checks on the original and the write, as the initiator.
+	 * Puts the copy into the folder and publishes the job, or ends it.
 	 *
 	 * @param resource $temp
 	 */
 	private function place(Job $job, string $uid, $temp, string $sha256, int $size): void {
-		$original = $this->files->resolve($uid, $job->getFileId());
-		if ($original === null) {
-			$this->jobs->toCancelled($job, Reason::OriginalDeleted);
+		$outcome = $this->attempt($job, $uid, $temp, $sha256, $size);
+		if ($outcome === null && $this->guard->startOver()) {
+			$outcome = $this->attempt($job, $uid, $temp, $sha256, $size);
+		}
+		if ($outcome === null) {
+			// CleanupJob queues it again, for another process.
+			$this->logger->warning('PII Redaction: copy not written now, trying again later', ['jobId' => $job->getId()]);
 			return;
 		}
 
-		/** @var array{0: Reason, 1: null}|array{0: null, 1: array{id: int, path: string, etag: string}} $outcome */
-		$outcome = $this->readerContext->actAs($uid, function () use ($job, $original, $temp): array {
-			if ($original->getEtag() !== $job->getFileEtag()) {
-				return [Reason::OriginalChanged, null];
-			}
-			if ($this->files->downloadBlocked($original)) {
-				return [Reason::DownloadBlocked, null];
-			}
-			$folder = $original->getParent();
-			if (!$folder->isCreatable()) {
-				return [Reason::TargetNotWritable, null];
-			}
-			$name = $folder->getNonExistingName(
-				Suffix::outputName($original->getName(), $job->getModeEnum(), $job->getLangEnum()),
-			);
-			try {
-				$created = $folder->newFile($name, $temp);
-			} catch (NotPermittedException) {
-				return [Reason::TargetNotWritable, null];
-			}
-			return [null, ['id' => $created->getId(), 'path' => $created->getPath(), 'etag' => $created->getEtag()]];
-		});
-
-		[$reason, $copy] = $outcome;
+		[$reason, $copy, $written] = $outcome;
+		if ($reason === Reason::OriginalDeleted) {
+			$this->jobs->toCancelled($job, $reason);
+			return;
+		}
 		if ($reason === Reason::OriginalChanged) {
 			$this->jobs->toStale($job);
 			return;
@@ -147,16 +142,109 @@ final class PublishService {
 			return;
 		}
 
+		$published = false;
 		try {
 			$published = $this->jobs->toPublished($job, $copy['id']);
-		} catch (\Throwable $e) {
-			$this->withdraw($job->getId(), $uid, $copy, $sha256, $size);
-			// PublishJob ends the job.
-			throw $e;
+		} finally {
+			// Also when it throws; PublishJob ends the job then.
+			if (!$published) {
+				$this->withdraw($job->getId(), $uid, $copy, $written, $sha256, $size);
+			}
 		}
-		if (!$published) {
-			$this->withdraw($job->getId(), $uid, $copy, $sha256, $size);
+	}
+
+	/**
+	 * The checks on the original and the write, as the initiator. The file of
+	 * the copy comes with whether this very call wrote it. Null when nothing
+	 * was written and a later attempt may do better: the write would not have
+	 * been guarded, or somebody holds a lock on one of the files.
+	 *
+	 * @param resource $temp
+	 * @return array{0: Reason, 1: null, 2: false}|array{0: null, 1: array{id: int, path: string, etag: string}, 2: bool}|null
+	 */
+	private function attempt(Job $job, string $uid, $temp, string $sha256, int $size): ?array {
+		$original = $this->files->resolve($uid, $job->getFileId());
+		if ($original === null) {
+			return [Reason::OriginalDeleted, null, false];
 		}
+
+		try {
+			return $this->readerContext->actAs($uid, function () use ($job, $original, $temp, $sha256, $size): ?array {
+				if ($original->getEtag() !== $job->getFileEtag()) {
+					return [Reason::OriginalChanged, null, false];
+				}
+				if ($this->files->downloadBlocked($original)) {
+					return [Reason::DownloadBlocked, null, false];
+				}
+				$folder = $original->getParent();
+				if (!$folder->isCreatable()) {
+					return [Reason::TargetNotWritable, null, false];
+				}
+				$name = Suffix::outputName($original->getName(), $job->getModeEnum(), $job->getLangEnum());
+				if ($job->getAttempts() > 0) {
+					$found = $this->findAgain($folder, $name, $original->getId(), $sha256, $size);
+					if ($found !== null) {
+						return [null, self::describe($found), false];
+					}
+				}
+				return $this->guard->hears($original) ? $this->write($job->getId(), $folder, $name, $temp) : null;
+			});
+		} catch (LockedException) {
+			return null;
+		}
+	}
+
+	/**
+	 * @param resource $temp
+	 * @return array{0: Reason, 1: null, 2: false}|array{0: null, 1: array{id: int, path: string, etag: string}, 2: bool}
+	 */
+	private function write(int $jobId, Folder $folder, string $name, $temp): array {
+		try {
+			for ($names = 0; $names < self::MAX_NAMES; $names++) {
+				$free = $folder->getNonExistingName($name);
+				rewind($temp);
+				$created = $this->guard->create($folder->getPath() . '/' . $free, $temp, static fn (): File => $folder->newFile($free, $temp));
+				if ($created === null) {
+					continue;
+				}
+				[$file, $guarded] = $created;
+				if (!$guarded) {
+					// Then the file may have been there before.
+					$this->logger->warning('PII Redaction: copy written without protection', ['jobId' => $jobId]);
+				}
+				return [null, self::describe($file), $guarded];
+			}
+		} catch (NotPermittedException) {
+		}
+		return [Reason::TargetNotWritable, null, false];
+	}
+
+	/**
+	 * The copy an earlier attempt wrote before its process died, or null.
+	 * Nothing is written or deleted here.
+	 */
+	private function findAgain(Folder $folder, string $name, int $originalId, string $sha256, int $size): ?File {
+		// The process may have died before the server knew of its file. Asking
+		// for it by name lets the server look at the storage: the first name,
+		// and the one before the next free name.
+		$folder->nodeExists($name);
+		$folder->nodeExists((string)preg_replace_callback(
+			'/\((\d+)\)(?!.*\(\d+\))/s',
+			static fn (array $number): string => '(' . ((int)$number[1] - 1) . ')',
+			$folder->getNonExistingName($name),
+		));
+		foreach ($folder->getDirectoryListing() as $node) {
+			if ($node instanceof File && $node->getId() !== $originalId && $node->getSize() === $size
+				&& !$this->jobs->isOutput($node->getId()) && self::holds($node, $sha256, $size)) {
+				return $node;
+			}
+		}
+		return null;
+	}
+
+	/** @return array{id: int, path: string, etag: string} */
+	private static function describe(File $file): array {
+		return ['id' => $file->getId(), 'path' => $file->getPath(), 'etag' => $file->getEtag()];
 	}
 
 	/**
@@ -165,30 +253,42 @@ final class PublishService {
 	 * leaves the copy where it is and the job as it was.
 	 *
 	 * @param array{id: int, path: string, etag: string} $copy as it was right after the write
+	 * @param bool $written whether this very call wrote it, else it stays
 	 */
-	private function withdraw(int $jobId, string $uid, array $copy, string $sha256, int $size): void {
+	private function withdraw(int $jobId, string $uid, array $copy, bool $written, string $sha256, int $size): void {
 		try {
 			// toPublished() can fail after it stored the job, with the
-			// notification: then the copy belongs to a published job.
-			if ($this->jobs->hasPublished($jobId, $copy['id'])) {
+			// notification, and another job may have found the copy again:
+			// then it belongs to that job.
+			if ($this->jobs->isOutput($copy['id'])) {
 				return;
 			}
-			$deleted = $this->readerContext->actAs($uid, function () use ($uid, $copy, $sha256, $size): bool {
+			if (!$written) {
+				$this->logger->info('PII Redaction: copy stays, its job was not published', ['jobId' => $jobId]);
+				return;
+			}
+			$gone = $this->readerContext->actAs($uid, function () use ($uid, $copy, $sha256, $size): ?bool {
 				// The bytes first, they take the longest; id, path and etag
 				// are looked up again right before the deletion.
 				$file = $this->files->resolve($uid, $copy['id']);
 				if ($file === null || !self::holds($file, $sha256, $size)) {
-					return false;
+					return null;
 				}
 				$file = $this->files->resolve($uid, $copy['id']);
 				if ($file === null || $file->getPath() !== $copy['path'] || $file->getEtag() !== $copy['etag']) {
-					return false;
+					return null;
 				}
+				$folder = $file->getParent();
+				$name = $file->getName();
 				$file->delete();
-				return true;
+				// A listener can stop the deletion, and the server does not
+				// say so. A failing question ends in the catch below.
+				return !$folder->nodeExists($name);
 			});
-			if ($deleted) {
+			if ($gone === true) {
 				$this->logger->info('PII Redaction: copy of an ended job deleted', ['jobId' => $jobId]);
+			} elseif ($gone === false) {
+				$this->logger->warning('PII Redaction: copy of an ended job not deleted', ['jobId' => $jobId]);
 			} else {
 				$this->logger->warning('PII Redaction: copy of an ended job kept, it was changed', ['jobId' => $jobId]);
 			}

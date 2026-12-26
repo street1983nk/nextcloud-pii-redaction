@@ -539,10 +539,9 @@ final class JobService {
 		return $this->finish($job, $from, Status::Published, $job->getInitiatorUid(), Subject::CopyCreated);
 	}
 
-	/** Whether the job is stored as published with this very file. */
-	public function hasPublished(int $jobId, int $fileId): bool {
-		$job = $this->jobs->find($jobId);
-		return $job->getStatusEnum() === Status::Published && $job->getOutputFileId() === $fileId;
+	/** Whether this file is the copy of any job, in whatever state the job is. */
+	public function isOutput(int $fileId): bool {
+		return $this->jobs->isOutput($fileId);
 	}
 
 	/**

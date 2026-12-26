@@ -207,6 +207,15 @@ final class JobMapper extends QBMapper {
 		return $qb->executeStatement() === 1;
 	}
 
+	/** Whether any job has this file as its copy, whatever its state and user. */
+	public function isOutput(int $fileId): bool {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select($qb->func()->count('id'))
+			->from(self::TABLE_NAME)
+			->where($qb->expr()->eq('output_file_id', $qb->createNamedParameter($fileId, IQueryBuilder::PARAM_INT)));
+		return $this->countFrom($qb) > 0;
+	}
+
 	/**
 	 * When a job is due, the one definition for reading and for ending it:
 	 * RETENTION after its last change, or at expires_at when that is set. A
