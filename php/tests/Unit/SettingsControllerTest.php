@@ -104,6 +104,17 @@ final class SettingsControllerTest extends TestCase {
 		self::assertSame(['jail'], $controller->state()->getData()['sandboxDegraded']);
 	}
 
+	/** The container answers in this state, so its last child still comes along. */
+	public function testAMissingCompanionIsNoSilentContainer(): void {
+		$child = ['kind' => 'render', 'rssKb' => 51200, 'ms' => 840];
+		$exApp = $this->exApp(['state' => 'companion_missing', 'companion' => 'missing'], ['lastChild' => $child]);
+
+		$data = $this->controller($exApp)->state()->getData();
+
+		self::assertSame('companion_missing', $data['state']);
+		self::assertSame($child, $data['lastChild']);
+	}
+
 	public function testAnErrorStateAsksTheContainerNothingMore(): void {
 		$exApp = $this->exApp(['state' => 'backend_unreachable']);
 		$exApp->expects(self::never())->method('status');

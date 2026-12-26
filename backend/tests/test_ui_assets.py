@@ -219,7 +219,7 @@ def test_the_admin_section_keeps_its_contract() -> None:
     # One state area, announced politely and the focus target after a recheck.
     assert template.count('id="pii-backend-state"') == 1
     assert 'role="status" aria-live="polite" tabindex="-1"' in template
-    # The seven states and the recheck warning, rendered on the server.
+    # The eight states and the recheck warning, rendered on the server.
     for state in (
         "ok",
         "version_patch_differs",
@@ -227,6 +227,7 @@ def test_the_admin_section_keeps_its_contract() -> None:
         "backend_missing",
         "backend_disabled",
         "backend_unreachable",
+        "companion_missing",
         "no_app_api",
     ):
         assert f"'{state}' =>" in template, state
@@ -242,6 +243,21 @@ def test_the_admin_section_keeps_its_contract() -> None:
     assert "debug" not in template.lower()
     assert "#pii-admin [hidden]" in style
     assert "pointer: coarse" in style
+
+
+def test_service_template_and_script_know_the_same_states() -> None:
+    """A state one of them lacks shows as unreachable (template) or as a failed recheck (script)."""
+    service = (PHP_ROOT / "lib" / "Service" / "ExAppService.php").read_text(encoding="utf-8")
+    template = (TEMPLATES / "admin.php").read_text(encoding="utf-8")
+    script = (SOURCES / "admin.ts").read_text(encoding="utf-8")
+    known = re.findall(r"public const STATE_[A-Z_]+ = '([a-z_]+)';", service)
+    in_template = re.search(r"^\$states = \[([^\]]*)\];", template, re.MULTILINE)
+    in_script = re.search(r"^const STATES = \[([^\]]*)\]", script, re.MULTILINE)
+    assert in_template is not None
+    assert in_script is not None
+    assert len(known) == 8
+    assert sorted(re.findall(r"'([a-z_]+)'", in_template.group(1))) == sorted(known)
+    assert sorted(re.findall(r"'([a-z_]+)'", in_script.group(1))) == sorted(known)
 
 
 TOAST_MARKER = re.compile(r"TOAST_DOM_VERIFIED_WITH @nextcloud/dialogs (\S+)")

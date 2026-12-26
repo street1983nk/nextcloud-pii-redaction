@@ -10,7 +10,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
- * The seven states of the other half and the rule when a job may start.
+ * The eight states of the other half and the rule when a job may start.
  */
 #[CoversClass(ExAppService::class)]
 final class BackendStateTest extends TestCase {
@@ -67,6 +67,47 @@ final class BackendStateTest extends TestCase {
 		self::assertSame(ExAppService::STATE_OK, $state['state']);
 		self::assertSame('0.1.0', $state['backendVersion']);
 		self::assertSame('ok', $state['companion']);
+	}
+
+	/**
+	 * The container answers, but its own calls into this app are refused or
+	 * lost: no job starts, so the page must not say that both are connected.
+	 * Only the word missing counts. Right after its start the container says
+	 * unknown until AppAPI has enabled it, and that is no fault to report.
+	 *
+	 * @return iterable<string, array{array<string, mixed>, string}>
+	 */
+	public static function companionCases(): iterable {
+		yield 'same version, missing' => [['companion' => 'missing'], 'companion_missing'];
+		yield 'patch differs, missing' => [['version' => '0.1.1', 'companion' => 'missing'], 'companion_missing'];
+		yield 'drift, missing' => [['version' => '0.2.0', 'companion' => 'missing'], 'version_drift'];
+		yield 'the start of the container' => [['companion' => 'unknown'], 'ok'];
+		yield 'a word outside the contract' => [['companion' => 'perhaps'], 'ok'];
+		yield 'no word at all' => [['companion' => null], 'ok'];
+	}
+
+	/**
+	 * @param array<string, mixed> $status
+	 */
+	#[DataProvider('companionCases')]
+	public function testAMissingCompanionIsAStateOfItsOwn(array $status, string $expected): void {
+		$service = $this->service(self::ENABLED, fn () => $this->statusAnswer($status));
+		self::assertSame($expected, $service->backendState(true)['state']);
+		// The same out of the remembered verdict: the word is in STATES.
+		self::assertSame($expected, $service->backendState()['state']);
+		self::assertCount(1, $this->calls);
+	}
+
+	/** The recheck shows the end of it at once, nothing holds the old word. */
+	public function testTheStateLeavesAsSoonAsTheContainerIsThrough(): void {
+		$words = ['missing', 'ok'];
+		$service = $this->service(self::ENABLED, function () use (&$words): mixed {
+			return $this->statusAnswer(['companion' => array_shift($words)]);
+		});
+		self::assertSame('companion_missing', $service->backendState(true)['state']);
+		self::assertFalse($service->startAllowed());
+		self::assertSame('ok', $service->backendState(true)['state']);
+		self::assertTrue($service->startAllowed());
 	}
 
 	public function testAFreshVerdictIsReusedAndAnOldOneIsNot(): void {
