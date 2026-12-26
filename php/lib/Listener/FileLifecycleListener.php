@@ -37,8 +37,9 @@ use Psr\Log\LoggerInterface;
  *
  * A deleted folder is announced once, for itself and not for the files in it,
  * so the files with an open job are looked up below it. A share that is left
- * or withdrawn and a deleted user are not announced at all. Whatever is missed
- * ends with the retention (CleanupJob).
+ * or withdrawn, a deleted user and a whole team folder that is deleted are not
+ * announced at all. CleanupJob ends what is missed: within the hour when the
+ * file is gone, with the retention when it is only out of reach.
  *
  * A file operation of the user must never fail because of this app: every
  * exception is logged with its class and swallowed.

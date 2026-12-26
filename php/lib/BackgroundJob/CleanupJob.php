@@ -6,6 +6,7 @@ namespace OCA\PiiRedaction\BackgroundJob;
 
 use OCA\PiiRedaction\Db\Job;
 use OCA\PiiRedaction\Db\JobMapper;
+use OCA\PiiRedaction\Model\Reason;
 use OCA\PiiRedaction\Model\Status;
 use OCA\PiiRedaction\Service\FileAccess;
 use OCA\PiiRedaction\Service\JobService;
@@ -17,12 +18,18 @@ use Psr\Log\LoggerInterface;
 /**
  * Ends every unfinished job the retention has run out for (JobMapper::due), so
  * that its working files are deleted even when nobody comes back and no file
- * event was sent: a share was withdrawn, a user deleted, the container gone.
+ * event was sent: a share was withdrawn, the container gone.
+ *
+ * Before that it ends every open job whose original is gone from the file
+ * cache, without waiting for the retention. The server tells nobody when a
+ * user is deleted or groupfolders deletes a whole team folder (measured,
+ * OriginalGoneTest); FileLifecycleListener never hears of those. A file id is
+ * not given out twice, so such a job could not go on anyway.
  *
  * Registered in appinfo/info.xml. Every hour, and not only in the maintenance
  * window: files that contain personal data do not wait for the night.
  *
- * This only picks the jobs. Whether one really ends is decided by the UPDATE
+ * This only picks the jobs. Whether one really expires is decided by the UPDATE
  * of JobService::toExpired(), which asks for state and age again: a job that
  * was claimed or approved after the page was read stays.
  */
@@ -50,6 +57,36 @@ final class CleanupJob extends TimedJob {
 	 * @param mixed $argument
 	 */
 	protected function run($argument): void {
+		$this->endWithoutOriginal();
+		$this->endDue();
+	}
+
+	/** No answer ends nothing: only a complete one says that a file is gone. */
+	private function endWithoutOriginal(): void {
+		try {
+			$gone = $this->files->gone($this->jobs->openFileIds());
+		} catch (\Throwable $e) {
+			$this->logger->error('PII Redaction: missing originals not looked up', ['class' => $e::class]);
+			return;
+		}
+		foreach ($gone as $fileId) {
+			try {
+				$jobs = $this->jobs->findOpenByFile($fileId);
+			} catch (\Throwable $e) {
+				$this->logger->error('PII Redaction: jobs without original not read', ['fileId' => $fileId, 'class' => $e::class]);
+				continue;
+			}
+			foreach ($jobs as $job) {
+				try {
+					$this->service->toCancelled($job, Reason::OriginalDeleted);
+				} catch (\Throwable $e) {
+					$this->logger->error('PII Redaction: job without original not ended', ['jobId' => $job->getId(), 'class' => $e::class]);
+				}
+			}
+		}
+	}
+
+	private function endDue(): void {
 		$last = 0;
 		do {
 			try {
