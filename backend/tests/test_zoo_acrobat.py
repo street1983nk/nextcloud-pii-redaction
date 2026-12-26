@@ -162,6 +162,20 @@ HEX_STRING = re.compile(rb"<([0-9A-Fa-f\s]{8,})>")
 # what is allowed and not of who is forbidden: a test that names nobody cannot leak anybody,
 # and a text nobody thought of is red instead of unseen.
 ALLOWED_TEXTS = frozenset({"", "Sachbearbeitung Fachbereich 3", NEUTRAL_ADDRESS, "DE"})
+# Every file of the Acrobat rounds (T-04-123). A constant, so a parametrisation reads nothing
+# at import; a test below holds it against the fragment and the counter file of Z19.
+ROUND_FILES = (
+    "acrobat_sanitized.pdf",
+    "pdf_acrobat_incremental.pdf",
+    "pdf_acrobat_sanitize.pdf",
+    "pdf_incremental.pdf",
+    "pdf_named_dests.pdf",
+    "pdf_signature.pdf",
+)
+# The files whose annotations somebody drew, so the neutral author has to answer in them.
+ANNOTATED = ("pdf_acrobat_incremental.pdf", "pdf_acrobat_sanitize.pdf", "pdf_incremental.pdf")
+# What the web capture of Acrobat writes by itself: its two tools and the titles of the page.
+CAPTURE_TEXTS = frozenset({"Adobe Acrobat 26.0", "Acrobat Web Capture 15.0", "Lokale Festplatte", "Vermerk"})
 # A text that is on no list, for the positive control. A sentinel and no name.
 FOREIGN = "ZOOFREMDEZEICHENKETTE"
 
@@ -1187,6 +1201,55 @@ def test_a_foreign_text_planted_in_any_person_field_makes_the_list_red(how: str)
     assert clean == []
     assert planted == [f"{place}: an unlisted text of {length} characters"]
     assert FOREIGN not in " ".join(planted)
+
+
+def round_problems(name: str, blob: bytes) -> list[str]:
+    """What a file of the rounds says about persons that is on no list."""
+    values = {value for item in classes().values() for value in item["markers"].values()}
+    return unlisted(person_texts(blob), values | (CAPTURE_TEXTS if name == "pdf_named_dests.pdf" else frozenset()))
+
+
+def test_the_list_of_round_files_is_the_fragment_plus_the_counter_file() -> None:
+    assert sorted(ROUND_FILES) == sorted({Path(str(entry["file"])).name for entry in entries().values()} | {SANITIZED})
+
+
+@pytest.mark.parametrize("name", ROUND_FILES)
+def test_every_person_field_of_every_round_file_is_on_a_list(name: str) -> None:
+    """Annotations, info dictionary and XMP, in every revision: the reader walks all bytes of a file."""
+    blob = (ZOO / "files" / name).read_bytes()
+
+    texts = person_texts(blob)
+    authors = "Sachbearbeitung Fachbereich 3" in texts["field"]
+
+    assert round_problems(name, blob) == []
+    assert authors == (name in ANNOTATED)
+    assert b"/Encrypt" not in blob
+
+
+ROUND_PLANTS = {
+    "annotation": (b"\n993 0 obj\n<< /Subtype /Square /T (" + FOREIGN.encode() + b") >>\nendobj\n", "field"),
+    "info": (b"\n994 0 obj\n<< /Author (" + FOREIGN.encode() + b") >>\nendobj\n", "field"),
+    "xmp": (PLANTED["xmp"], "xmp"),
+    "stream": (
+        b"\n995 0 obj\n<< /Filter /FlateDecode >>\nstream\n"
+        + zlib.compress(b"<< /T (" + FOREIGN.encode() + b") >>")
+        + b"\nendstream\nendobj\n",
+        "field",
+    ),
+}
+
+
+@pytest.mark.parametrize("name", ROUND_FILES)
+@pytest.mark.parametrize("how", sorted(ROUND_PLANTS))
+def test_a_foreign_text_in_the_first_revision_of_any_round_file_is_red(name: str, how: str) -> None:
+    """The decoy stands in front of the first %%EOF, where only a reader of old revisions looks."""
+    blob = (ZOO / "files" / name).read_bytes()
+    decoy, place = ROUND_PLANTS[how]
+    first = blob.index(b"%%EOF")
+
+    problems = round_problems(name, blob[:first] + decoy + blob[first:])
+
+    assert problems == [f"{place}: an unlisted text of {len(FOREIGN)} characters"]
 
 
 def test_a_second_address_in_a_signature_file_is_seen() -> None:
