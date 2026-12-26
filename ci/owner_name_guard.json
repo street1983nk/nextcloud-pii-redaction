@@ -1,0 +1,34 @@
+{
+  "note": [
+    "Salted digests of the forms of the owner's name, for ci/owner_name_guard.py (plan 04-41).",
+    "No secret: the name stands in the history of this repository (AR-04-09, owner decision B1).",
+    "The digests only keep the name itself out of the file that guards the tree against it.",
+    "Written by: uv run python ../ci/owner_name_guard.py digests --out ../ci/owner_name_guard.json,",
+    "run in backend/ with PII_OWNER_NAME_FILE naming the name file outside this tree."
+  ],
+  "salt": "e9c6c01b093123dda316aaad4285f6de5a69f9687462bd48e66f193fdd0cfcae",
+  "forms": [
+    {
+      "kind": "full",
+      "words": 5,
+      "digest": "5a86c571678d9ab7987a7250f51d8bd009b2f1813773bc9a0d6e3f6b94ba8801"
+    },
+    {
+      "kind": "short",
+      "words": 2,
+      "digest": "1d9528dd405d85be06fd0570bb91f9ecac49e527d77c57469b3209f524850137"
+    },
+    {
+      "kind": "short_reversed",
+      "words": 2,
+      "digest": "fdd12f904f4750e51735b6b79e3cc59676073e6b856a22717533b87df6302b73"
+    }
+  ],
+  "word_prefixes": [
+    "0dd7",
+    "4070",
+    "620e",
+    "dc7d",
+    "f803"
+  ]
+}

@@ -158,7 +158,7 @@ DECOYS: dict[str, tuple[Callable[[], bytes], str]] = {
     ),
     "flate stream": (lambda: pdf(flate(b"<</T(" + short_text().encode("latin-1") + b")>>")), "short"),
     "base64": (lambda: base64.b64encode(f"{full_text()} und noch etwas mehr Text dahinter".encode()), "full"),
-    "base64 wrapped": (lambda: base64.encodebytes(b"x" * 40 + full_text().encode() + b"y" * 40), "full"),
+    "base64 wrapped": (lambda: base64.encodebytes(b"x" * 39 + b" " + full_text().encode() + b" " + b"y" * 40), "full"),
     "base64 of a package": (
         lambda: base64.b64encode(package({"docProps/core.xml": core_xml(full_text())})),
         "full",

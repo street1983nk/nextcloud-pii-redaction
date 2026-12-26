@@ -614,7 +614,7 @@ Adobe. Bis dahin ist diese Zeile leer, und sie bleibt lieber leer als falsch gef
 ## Drei Befunde der Runde, die keiner von uns vorher kannte
 
 **1. Acrobat schreibt den Bearbeiternamen in jede Annotation.** Die erste Fassung von
-Z19 trug `/T(Khaled Cherif)`, den Klarnamen des Owners, in der Redaktionsannotation.
+Z19 trug `/T([Klarname des Owners])`, den Klarnamen des Owners, in der Redaktionsannotation.
 Weder in den XMP-Metadaten noch sonstwo, aber dort. Fuer eine Behoerde heisst das: Wer
 eine Datei mit Schwaerzungsmarkierungen oder Kommentaren herausgibt, verraet damit,
 welcher Sachbearbeiter sie bearbeitet hat, auch wenn der Inhalt sauber ist. Die
@@ -623,6 +623,7 @@ angemeldeten Konto nimmt und eine geaenderte Einstellung ohnehin nur auf neue
 Anmerkungen wirkt; geaendert wurde er an der Annotation selbst, ueber
 `Eigenschaften > Allgemein > Verfasser`. Beide eingefrorenen Dateien tragen jetzt
 ausschliesslich `Sachbearbeitung Fachbereich 3`, ueber alle Revisionen geprueft.
+Name am 26.12.2026 durch den Platzhalter ersetzt (Plan 04-41, B1).
 
 **Pflicht fuer Phase 5:** Der Pruefer muss Annotationsfelder als eigene Quelle
 personenbezogener Daten behandeln, nicht nur Seitentext, Metadaten und Altrevisionen.
