@@ -421,8 +421,10 @@ final class CleanupJobTest extends TestCase {
 		);
 		$jobList = Server::get(IJobList::class);
 		self::assertTrue($jobList->has(PublishJob::class, ['jobId' => $id]), 'no copy waits for cron');
+		$waiting = [...$jobList->getJobsIterator(PublishJob::class, null, 0)];
+		self::assertCount(1, $waiting);
 		$publish = new PublishJob($this->time(), $publisher, $this->mapper, $this->service, $this->logger());
-		$publish->setId('');
+		$publish->setId($waiting[0]->getId());
 		$publish->setArgument(['jobId' => $id]);
 		$publish->start($jobList);
 		self::assertFalse($jobList->has(PublishJob::class, ['jobId' => $id]));
