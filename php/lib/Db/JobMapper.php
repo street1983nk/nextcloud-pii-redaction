@@ -272,6 +272,17 @@ final class JobMapper extends QBMapper {
 	}
 
 	/**
+	 * Hands out a purge or nothing: for a container that has no memory left
+	 * for any other task. A purge does not take the slot, and without one
+	 * waiting this only reads.
+	 *
+	 * @return array{job: Job, token: string, lease: int}|null
+	 */
+	public function claimPurgeOnly(): ?array {
+		return $this->claimPurge($this->time->getTime(), self::newToken());
+	}
+
+	/**
 	 * Extends the lease of a running task, only with the token of the claim
 	 * and only while the lease is still alive. An expired lease stays expired:
 	 * the job may already belong to the next claim.
