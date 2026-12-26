@@ -20,12 +20,16 @@ The invented forms carry an umlaut on purpose, so the normalisation is part of e
 """
 
 import base64
+import bz2
+import gzip
 import io
 import json
+import lzma
 import os
 import secrets
 import subprocess
 import sys
+import tarfile
 import warnings
 import zipfile
 import zlib
@@ -46,7 +50,7 @@ REQUIRED_VAR = "PII_OWNER_NAME_REQUIRED"
 # Words of the invented name; as many of them are taken as the real form has words.
 INVENTED = ("Lockvogel", "Häherfeld", "Musteramt", "Nordflur", "Ablage", "Zimmer", "Etage")
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
-COUNTED = ("full", "short", "short_reversed")
+COUNTED = ("full", "short", "short_reversed", "first_last", "last_first")
 
 
 def guard() -> ModuleType:
@@ -82,6 +86,27 @@ def package(members: dict[str, bytes]) -> bytes:
         for name, data in members.items():
             target.writestr(name, data)
     return out.getvalue()
+
+
+def tarball(members: dict[str, bytes]) -> bytes:
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w") as target:
+        for name, data in members.items():
+            entry = tarfile.TarInfo(name)
+            entry.size = len(data)
+            target.addfile(entry, io.BytesIO(data))
+    return out.getvalue()
+
+
+def ends_text() -> str:
+    """The first and the last word of the invented name."""
+    return f"{INVENTED[0]} {INVENTED[len(invented().full) - 1]}"
+
+
+def orphaned(member: bytes) -> bytes:
+    """A package in front of whose directory a packed member stands that the directory does not name."""
+    hidden = package({"weg.txt": member})
+    return hidden[: hidden.index(b"PK\x01\x02")] + package({"a.txt": b"nichts"})
 
 
 def core_xml(text: str) -> bytes:
@@ -163,6 +188,14 @@ DECOYS: dict[str, tuple[Callable[[], bytes], str]] = {
         lambda: base64.b64encode(package({"docProps/core.xml": core_xml(full_text())})),
         "full",
     ),
+    "first and last word": (lambda: f"von {ends_text()}\n".encode(), "first_last"),
+    "last and first word": (lambda: ", ".join(reversed(ends_text().split())).encode(), "last_first"),
+    "gzip": (lambda: gzip.compress(short_text().encode()), "short"),
+    "second member of a gzip": (lambda: gzip.compress(b"nichts") + gzip.compress(short_text().encode()), "short"),
+    "tar": (lambda: tarball({"a.docx": package({"docProps/core.xml": core_xml(full_text())})}), "full"),
+    "tar in a gzip": (lambda: gzip.compress(tarball({"a.txt": short_text().encode()})), "short"),
+    "member name of a tar": (lambda: gzip.compress(tarball({f"{short_text()}.txt": b""})), "short"),
+    "package behind other bytes": (lambda: b"#!/bin/sh\n" + package({"a.txt": short_text().encode()}), "short"),
     "png tEXt": (lambda: png(b"tEXt", b"Author\x00" + short_text().encode("latin-1")), "short"),
     "png zTXt": (lambda: png(b"zTXt", b"Author\x00\x00" + zlib.compress(short_text().encode("latin-1"))), "short"),
     "png iTXt": (
@@ -182,6 +215,12 @@ NEEDS_VIEW = {
     "base64": "base64",
     "base64 wrapped": "base64",
     "base64 of a package": "base64:member",
+    "gzip": "gzip",
+    "second member of a gzip": "gzip",
+    "tar": "member 0:member 0",
+    "tar in a gzip": "gzip:member 0",
+    "member name of a tar": "gzip:member name",
+    "package behind other bytes": "member 0",
     "png tEXt": "",
     "png zTXt": "zTXt",
     "png iTXt": "iTXt",
@@ -274,7 +313,8 @@ def test_a_planted_form_is_found_in_every_encoding_and_every_container(case: str
     views = [one.view for one in report.findings if one.kind == kind]
 
     assert kind in kinds
-    assert "unreadable" not in kinds
+    # Bytes in front of a package stand in no member of it, and that is a finding of its own.
+    assert ("unreadable" in kinds) == (case == "package behind other bytes")
     assert any(NEEDS_VIEW.get(case, "") in view for view in views)
     # The plain search of the comparison sees the same places through the same views.
     assert set(guard().plain_findings([("planted", build())], invented(), digests).findings) == set(report.findings)
@@ -304,6 +344,17 @@ UNOPENABLE: dict[str, tuple[str, Callable[[], bytes]]] = {
     "pdf without an end": ("a.pdf", lambda: b"%PDF-1.7\n1 0 obj\n"),
     "encrypted pdf": ("a.pdf", lambda: pdf(b"<</Encrypt 5 0 R>>")),
     "broken flate stream": ("a.pdf", lambda: pdf(b"<</Filter/FlateDecode>>\nstream\nkein zlib\nendstream")),
+    "torn gzip": ("a.gz", lambda: gzip.compress(b"y" * 5000)[:-12]),
+    "gzip with more behind it": ("a", lambda: gzip.compress(b"nichts") + b"mehr"),
+    "no gzip at all": ("a.tgz", lambda: b"kein Archiv"),
+    "torn tar": ("a.tar", lambda: tarball({"a.txt": b"y" * 5000})[:900]),
+    "bzip2": ("a", lambda: bz2.compress(b"nichts")),
+    "xz": ("a", lambda: lzma.compress(b"nichts")),
+    "7z by its suffix": ("a.7z", lambda: b"nichts"),
+    "member outside the directory": ("a.docx", lambda: orphaned(b"y" * 200)),
+    "bytes behind the end": ("a.docx", lambda: package({"a.txt": b"nichts"}) + zlib.compress(b"y" * 200)),
+    "bytes in front": ("a", lambda: b"davor" + package({"a.txt": b"nichts"})),
+    "package attached to a pdf": ("a.pdf", lambda: pdf(flate(package({"a.txt": b"nichts"})))),
     "torn png": ("a.png", lambda: png(b"tEXt", b"Author\x00abc")[:-9]),
 }
 
@@ -315,6 +366,17 @@ def test_a_container_that_does_not_open_is_a_finding_and_not_stepped_over(case: 
     report = guard().scan_files([(name, build())], decoy_digests())
 
     assert [(one.file, one.kind) for one in report.findings] == [(name, "unreadable")]
+
+
+def test_a_path_that_carries_a_form_is_found_and_not_repeated() -> None:
+    """The path is what a finding is named by, so here the finding names a number instead."""
+    files = [("sauber.txt", b"x"), (f"docs/{short_text().replace(' ', '-')}.md", f"von {short_text()}".encode())]
+
+    report = guard().scan_files(files, decoy_digests())
+
+    assert ("tracked file 2", "path", "short", 1) in report.findings
+    assert {one.file for one in report.findings} == {"tracked file 2"}
+    assert quiet([str(one) for one in report.findings], invented())
 
 
 def test_packages_nested_too_deeply_are_a_finding() -> None:
