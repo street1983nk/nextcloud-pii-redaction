@@ -227,3 +227,7 @@ Keine neue Fläche außerhalb des Bedrohungsmodells. Die neue Route ist T-04-144
 ## Self-Check: PASSED
 
 Alle genannten Dateien und die sieben Commits sind vorhanden, die drei vollen Läufe enden mit `EXIT 0`.
+
+## Nachbesserung nach dem Code-Review: nicht abgeschlossen
+
+Der Text oben beschreibt den Stand vor dem Review. WR-01, IN-01, IN-03, IN-04, IN-05 und IN-08 sind behoben (Commits 5a15495 bis 86bb349). Die volle Suite und 15 von 35 Mutanten sind nach dem Fix nicht gelaufen, IN-06 und IN-07 sind hier noch nicht eingearbeitet. Stand, Messwerte und nächste Schritte: `04-43-HANDOFF.md`.
