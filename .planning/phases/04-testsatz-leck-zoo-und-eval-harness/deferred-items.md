@@ -130,3 +130,7 @@ Alle standen schon vor 04-40 im Code. "Gemessen" heißt ausgeführt, "gelesen" h
 | IN-02 | `php/lib/Db/JobMapper.php` (`updateFrom`), `php/lib/Service/JobService.php` (`finish`) | Der Wechsel prüft den Zustand, nicht die Reservierung. Der Arbeitsplatz kann bis zum Ablauf belegt bleiben, heilt sich selbst | Gelesen |
 | IN-03 | `php/lib/Db/RetriedTransaction.php:46-61` | In einer fremden äußeren Transaktion könnte eine gescheiterte Meldung die Dateiaktion des Nutzers kippen | Vermutet, kein Aufrufer gefunden. Gelesen in 04-40: stable34 verschachtelt mit Savepoints (`Connection.php:191`), das spricht dagegen |
 | IN-04 | `php/lib/Service/JobService.php` (`finish`), `php/lib/Service/NotificationSender.php:52-68` | Stirbt der Prozess zwischen Speichern und Meldung, bleibt sie aus. Auf MariaDB kann ein Speichern des Nutzers im schlechtesten Fall rund fünf Minuten warten | Gelesen, die fünf Minuten sind gerechnet, nicht gemessen |
+
+## Aus 04-39 (26.12.2026)
+
+- **Vergleich pdf_actualtext schläft in python.yml.** `tests/test_zoo_cross_phase3.py:136` überspringt den Fall mit "plan 04-10 has not delivered the zoo half yet", obwohl 04-10 fertig ist: Die Datei der Stufe A wird nur in sandbox.yml gebaut und steht über `PII_ZOO`, der Test trägt aber keinen Containermarker. In den gelesenen Protokollen von python.yml und sandbox.yml läuft er damit nicht. Die Klasse Z02 selbst ist im Container belegt (04-GATE.md), es fehlt nur der Vergleich mit dem Fall aus Phase 3. Zu klären in der Re-Verifikation.

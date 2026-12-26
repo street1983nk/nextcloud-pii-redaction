@@ -2832,5 +2832,98 @@
    "probe_refused": 0,
    "stored_exact": true
   }
+ },
+ "z07_runner": {
+  "beschreibung": "Z07 am echten Runner auf beiden Architekturen (Plan 04-39), nach woertlicher Freigabe genau dieses SHA. Werte je Architektur nebeneinander, nicht gemittelt; marker ist ein Fingerabdruck.",
+  "plan": "04-39",
+  "sha": "a3228393a50a9366ea9df264be1d2ea562bfe401",
+  "freigabe": {
+   "datum": "2026-12-26",
+   "frage": "Darf ich genau den Commit `a3228393a50a9366ea9df264be1d2ea562bfe401` auf `main` von `street1983nk/nextcloud-pii-redaction` pushen?",
+   "antwort_woertlich": "Ja"
+  },
+  "push": {
+   "zeit": "2026-12-26T10:50:32Z",
+   "bereich": "9a7f871..a322839",
+   "commits": 37,
+   "origin_main_danach": "a3228393a50a9366ea9df264be1d2ea562bfe401"
+  },
+  "workflows": {
+   "Python gates": "51937114191",
+   "Sandbox and network proof": "51937114080",
+   "Deploy through HaRP": "51937114049",
+   "PHP gates": "51937114051",
+   "Multi-arch image": "51937114044",
+   "Security scans": "51937114043",
+   "OpenSSF Scorecard": "51937114003",
+   "ergebnis": "alle completed success, Versuch 1, kein Neustart"
+  },
+  "sandbox": {
+   "amd64": {
+    "job": "160579082522",
+    "container": "298 passed, 4981 deselected",
+    "step_logs": "controls=2 files=4 hits=0"
+   },
+   "arm64": {
+    "job": "160579082222",
+    "container": "297 passed, 1 skipped, 4981 deselected",
+    "uebersprungen": "test_container_soffice_risk.py:121, nur fuer amd64 bestimmt",
+    "step_logs": "controls=2 files=4 hits=0"
+   }
+  },
+  "python": {
+   "ergebnis": "5088 passed, 19 skipped, 301 deselected",
+   "ocr_required": "1",
+   "tesseract": "5.3.4 (Ubuntu), vor dem Testschritt installiert",
+   "engine_refusal": 0,
+   "step_logs": "controls=4 files=2 hits=0"
+  },
+  "php": {
+   "sqlite": "541 Tests, OK",
+   "mariadb": "541 Tests, 1 skipped (nur SQLite)"
+  },
+  "l_04_zoo_z07": {
+   "amd64": {
+    "arch": "x86_64",
+    "control_found": true,
+    "cropped_exact": false,
+    "cropped_fuzzy": false,
+    "cropped_refused": 0,
+    "cropped_top_text": true,
+    "cut_row": 231,
+    "engine_package": "5.5.0-1+b1",
+    "engine_version": "5.5.0",
+    "file_sha256_ok": true,
+    "languages_alone_ok": true,
+    "margin_rows": 79,
+    "marker": "912c0b0abddfa78b",
+    "marker_band_top": 310,
+    "probe_found": 1,
+    "probe_missing": 0,
+    "probe_refused": 0,
+    "stored_exact": true
+   },
+   "arm64": {
+    "arch": "aarch64",
+    "control_found": true,
+    "cropped_exact": false,
+    "cropped_fuzzy": false,
+    "cropped_refused": 0,
+    "cropped_top_text": true,
+    "cut_row": 231,
+    "engine_package": "5.5.0-1+b1",
+    "engine_version": "5.5.0",
+    "file_sha256_ok": true,
+    "languages_alone_ok": true,
+    "margin_rows": 79,
+    "marker": "912c0b0abddfa78b",
+    "marker_band_top": 310,
+    "probe_found": 1,
+    "probe_missing": 0,
+    "probe_refused": 0,
+    "stored_exact": true
+   }
+  },
+  "zweitlesung": "reading_z07.py lokal auf beiden Artefakten Exit 0; Gegenprobe amd64-Artefakt als arm64 gelesen Exit 1 (deviates: arch)"
  }
 }

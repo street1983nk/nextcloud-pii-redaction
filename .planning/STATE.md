@@ -5,7 +5,7 @@ milestone_name: Erstes Release (Phasen 1 bis 15)
 current_phase: 4
 current_phase_name: Testsatz, Leck-Zoo und Eval-Harness
 status: executing
-stopped_at: 04-40 abgeschlossen mit WR-01 (607f3f9) und MariaDB in php.yml (dfce72c), nicht gepusht; offen 04-39 und 04-41, danach Plan 04-42 (CR-01, WR-02, WR-03) nach dem Push und vor Phase 5; der erste MariaDB-Lauf auf GitHub steht aus
+stopped_at: 04-39 abgeschlossen (Push a322839 am 26.12.2026, sieben Workflows grün, Z07 auf amd64 und arm64 belegt); offen 04-41 auf main und 04-42 bis 04-45 auf dem lokalen Zweig phase04-sammel, danach Re-Verifikation und Phase 5
 last_updated: "2026-12-26T10:39:36.477Z"
 last_activity: "2026-12-25: 04-36 abgeschlossen (secure-phase 9e7924f, Weg A, Push 9e7924f mit wörtlicher Freigabe, sechs Workflows grün, Suchschritte am Runner hits=0, 04-SECURITY.md threats_closed 102); alle 36 Pläne der Phase 4 mit SUMMARY, Phasenverifikation offen"
 state_head: dfce72cdc2ea02669af543cf043bad625b214bc5
@@ -295,7 +295,7 @@ None yet.
 ## Session Continuity
 
 Last session: 2026-12-26T10:39:34.770Z
-Stopped at: 04-40 abgeschlossen mit WR-01 (607f3f9) und MariaDB in php.yml (dfce72c), nicht gepusht; offen 04-39 und 04-41, danach Plan 04-42 (CR-01, WR-02, WR-03) nach dem Push und vor Phase 5; der erste MariaDB-Lauf auf GitHub steht aus
+Stopped at: 04-39 abgeschlossen (Push a322839 am 26.12.2026, sieben Workflows grün, Z07 auf amd64 und arm64 belegt); offen 04-41 auf main und 04-42 bis 04-45 auf dem lokalen Zweig phase04-sammel, danach Re-Verifikation und Phase 5
 Resume file: None
 
 ## Quick Tasks Completed

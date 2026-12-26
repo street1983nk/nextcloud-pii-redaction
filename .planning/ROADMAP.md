@@ -236,7 +236,7 @@ Plans:
   3. Der Harness berichtet Leckrate (Zeichen), Anteil Dokumente mit Leck, Recall je Kategorie, Format und Dokumenttyp sowie Recall nach Namensherkunft; ein Holdout-Teil stammt von anderer Hand und wird nur zum Gate geöffnet.
   4. Ein kleines lizenzfreies CI-Korpus liegt im Repo, große Korpora nur lokal mit sha256-Manifest.
 
-**Plans**: 39/41 plans executed (04-24 bis 04-28 korrigieren das Konstruktionsgold nach 04-ANNOTATION.md, Befunde G-1 bis G-5; 04-21 schloss in Welle 16; 04-29 bis 04-36 entsperren den Abschluss nach 04-SECURITY.md vom 25.12.2026, Owner-Entscheid 25.12.2026, sechs Wellen; 04-37 bis 04-39 schließen die Lücke Z07 aus 04-VERIFICATION.md nach AR-04-08, drei Wellen; 04-40 klärt den Benachrichtigungs-Wettlauf aus Lauf 51801034504, außerhalb des Phasenziels; 04-41 entfernt nach Owner-Entscheid B1 vom 25.12.2026 den Klarnamen des Owners aus den Autorfeldern der eingefrorenen Word-Dateien, Welle 4)
+**Plans**: 40/41 plans executed (04-24 bis 04-28 korrigieren das Konstruktionsgold nach 04-ANNOTATION.md, Befunde G-1 bis G-5; 04-21 schloss in Welle 16; 04-29 bis 04-36 entsperren den Abschluss nach 04-SECURITY.md vom 25.12.2026, Owner-Entscheid 25.12.2026, sechs Wellen; 04-37 bis 04-39 schließen die Lücke Z07 aus 04-VERIFICATION.md nach AR-04-08, drei Wellen; 04-40 klärt den Benachrichtigungs-Wettlauf aus Lauf 51801034504, außerhalb des Phasenziels; 04-41 entfernt nach Owner-Entscheid B1 vom 25.12.2026 den Klarnamen des Owners aus den Autorfeldern der eingefrorenen Word-Dateien, Welle 4)
 
 Plans:
 - [x] 04-01-PLAN.md: Werkzeuge und Pakete beschaffen (qpdf, JRE, vier Messpakete, Checkpoint)
@@ -277,7 +277,7 @@ Plans:
 - [x] 04-36-PLAN.md: Erneuter secure-phase-Durchgang mit threats_open 0, Push des Abschluss-SHA mit Owner-Freigabe (Welle 6, Checkpoint)
 - [x] 04-37-PLAN.md: Z07 nachgemessen (Markerzeile sichtbar, Kontoname im Autorfeld), Owner-Entscheid, Neubau mit Word, Geometrietest ohne Engine, Containerfall mit Tesseract 5.5.0 und Leseschritt in sandbox.yml (Lückenschluss Welle 1, Checkpoint, Docker-Tor)
 - [x] 04-38-PLAN.md: Regel der benannten Verweigerung, Wächter in python.yml, Eintrag docx_cropped_image mit allen Eintragstests in einem Commit, strenger Lauf Exit 0, Buchführung AR-04-08 und FP-2 (Lückenschluss Welle 2)
-- [ ] 04-39-PLAN.md: secure-phase, Push-Freigabe für genau einen SHA, Z07-Beleg am Runner auf amd64 und arm64, Übergabe an die Re-Verifikation (Lückenschluss Welle 3, Checkpoint)
+- [x] 04-39-PLAN.md: secure-phase, Push-Freigabe für genau einen SHA, Z07-Beleg am Runner auf amd64 und arm64, Übergabe an die Re-Verifikation (Lückenschluss Welle 3, Checkpoint)
 - [x] 04-40-PLAN.md: Ursache des Benachrichtigungs-Wettlaufs (notification.spec.ts:62), Reproduktion in PHPUnit, Abhilfe nach Owner-Entscheid, Endzustand je Auftrag im Playwright-Fall (Lückenschluss Welle 1, Checkpoint, Docker-Tor)
 - [ ] 04-41-PLAN.md: Klarname des Owners aus den Autorfeldern (Owner-Entscheid B1): zehn Word-Dateien mit dem Rezept unter neutraler Identität neu gebaut, Klassen vorher und nachher gleich, Personenfeld-Positivliste, Namenswächter mit gesalzenen Digests, Push-Freigabe für genau einen SHA, Beleg auf amd64 und arm64 (Lückenschluss Welle 4, Checkpoints, kein Docker, kein Acrobat)
 - [ ] 04-42 (Plan noch nicht geschrieben): Arbeitsdateien bleiben weder liegen noch verschwinden sie zu früh (CR-01, WR-02, WR-03 aus 04-40-REVIEW.md, SR-01 bis SR-03 aus 04-SECURITY.md); nach dem Push von 04-39 und vor Phase 5, Owner 26.12.2026

@@ -17,7 +17,7 @@ Messquellen, wenn nicht anders genannt: `04-MEASUREMENTS.json` (Containerbelege 
 | AR-04-05 | Vorschaumodell `gemini-3.1-pro-preview` kann verschwinden | T-04-46, T-04-55 | annehmen | entschieden 25.12. |
 | AR-04-06 | Stufe C fehlt: keine echten Scans, keine echten Behördendateien im Maßstab | T-04-12, T-04-13, T-04-25 | annehmen nur bis zum harten Release-Tor (Phase 15) | entschieden 25.12. |
 | AR-04-07 | Kosten der Fremdmodell-Messung | T-04-47 | annehmen | entschieden 25.12. |
-| AR-04-08 | Z07 beschnittenes Bild ohne Manifest-Eintrag | T-04-05, T-04-56 | nicht angenommen: Folgeplan vor Phase 5 | entschieden 25.12.; erledigt durch 04-37 und 04-38, Runner-Beleg mit 04-39 |
+| AR-04-08 | Z07 beschnittenes Bild ohne Manifest-Eintrag | T-04-05, T-04-56 | nicht angenommen: Folgeplan vor Phase 5 | entschieden 25.12.; erledigt durch 04-37 und 04-38, Runner-Beleg 04-39 am 26.12. |
 
 ---
 
@@ -162,4 +162,5 @@ Messquellen, wenn nicht anders genannt: `04-MEASUREMENTS.json` (Containerbelege 
   - **Eintrag:** Commit `aab5461`, sha256 `ad4194ee6e2fbebe4dfea5a2dd34bb56dd005f66c482f3501d92b7e4cf2b4552`, 24924 Byte. Im selben Commit ist `OPEN_WITH_OWNER_DECISION` leer geworden und der Haltepin entfallen.
   - **Strenger Lauf:** `ZOO-MANIFEST entries=30 findings=0 open=0 strict=ja`, Exit 0.
   - **Eintragstests:** `backend/tests/zoo_engine.py` (Commit `f1d9944`). Ohne Engine im Suchpfad 389 Fälle grün mit der Warnung `EngineRefusal` an den drei Z07-Fällen, keiner davon übersprungen; mit `PII_OCR_REQUIRED=1` ohne Engine genau diese drei rot; mit lokaler Engine (Tesseract 5.4.0, deu und eng) alle grün ohne Warnung.
+  - **Runner-Beleg (04-39, SHA a322839, Lauf 51937114080):** amd64 (Job 160579082522) und arm64 (Job 160579082222) mit Tesseract 5.5.0 und gleichen Werten: stored_exact true, probe_found 1, probe_missing 0, probe_refused 0, cropped_exact false, cropped_fuzzy false, cropped_top_text true, control_found true. Damit ist auch arm64 gemessen.
   - **Restwirkung:** Auf einem Rechner ohne Engine ist Z07 nicht belegt, sondern benannt verweigert. Den Beleg tragen der Testschritt von `python.yml` und der Container, dort ist eine Verweigerung rot.

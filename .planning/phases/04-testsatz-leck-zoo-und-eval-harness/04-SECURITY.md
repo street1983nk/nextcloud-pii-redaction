@@ -3,15 +3,15 @@ phase: 04
 slug: testsatz-leck-zoo-und-eval-harness
 status: verified
 threats_total: 119
-threats_closed: 116
+threats_closed: 118
 threats_open: 0
-pending_push_gate: [T-04-111, T-04-112, T-04-113]
+pending_push_gate: [T-04-113]
 asvs_level: 1
 block_on: high
 register_authored_at_plan_time: true
 created: 2026-12-25
 audited_commit: f6dc4d1
-branch: main (dritter Durchgang f6dc4d1 mit 36 Commits vor 9a7f871, nicht gepusht; davor Prüfstand 27c9796 mit 45 Commits vor 0a7c8e4; gepusht als 9e7924f am 25.12.2026, Nachtrag lokal)
+branch: main (dritter Durchgang f6dc4d1 mit 36 Commits vor 9a7f871; gepusht als a322839 am 26.12.2026; davor Prüfstand 27c9796 mit 45 Commits vor 0a7c8e4; gepusht als 9e7924f am 25.12.2026, Nachtrag lokal)
 audited_by: gsd-security-auditor
 ---
 
@@ -326,8 +326,8 @@ Weg A zählt das nicht in `threats_open`. Zeilenangaben auf 27c9796 nachgezogen 
 | T-04-108 | Repudiation | high | mitigate | benannte Verweigerung schläft in einer Umgebung, in der die Engine stehen muss: Task 1: PII_OCR_REQUIRED=1 im Testschritt von python.yml, PII_IN_CONTAINER=1 im Container; dort ist eine Verweigerung rot; Regel über python.yml mit Selbsttest; Task 2 Lauf (b) als Gegenprobe | `wf/python.yml:118`, Regel und Selbsttest `tests/test_zoo_engine_rule.py:341 ff.` | CLOSED |
 | T-04-109 | Repudiation | high | mitigate | Eintrag mit übernommenen oder geschätzten statt gemessenen Angaben: Task 2: Vorbedingung z07_container_lokal mit allen Urteilen und gleichem Pin; sha256 und Byte-Zahl aus der Datei mit zwei Werkzeugen; Marker und proof gleich der Tabelle, sonst weist check_manifest ab | sha256 und 24924 Byte vom Prüfer nachgerechnet, gleich `zoo/manifest.stage_b.json:302-303` | CLOSED |
 | T-04-110 | Repudiation | medium | mitigate | Z07 verlässt die Liste offener Klassen nicht im selben Commit, oder eine Lücke reißt später unbemerkt wieder auf: Task 2: ein Commit mit allen fünf Dateien; strenger Lauf Exit 0 als Test; test_a_gap_torn_open_again_turns_the_phase_gate_red bleibt Positivkontrolle; keine leere Parametrisierung | `tests/test_zoo_manifest.py:776`, Positivkontrolle `:818`; strenger Lauf `entries=30 findings=0 open=0`, Exit 0 | CLOSED |
-| T-04-111 | Repudiation | high | mitigate | Push ohne Freigabe, eines anderen SHA oder mit einem roten Zwischenstand eines anderen Plans: Task 2 blocking-human mit genau einem SHA, Commit-Liste mit Autorzeilen gezeigt, jeder Plan der Liste mit Self-Check PASSED; Wortlaut im SUMMARY | Steht: Vorprüfung nach 04-39 Task 2; schließt mit dem Nachtrag nach dem Push | OFFEN BIS ZUM PUSH |
-| T-04-112 | Repudiation | high | mitigate | Rot am Runner durch Neustart grün gemacht oder als fremd abgetan: Task 3: kein Neustart, jedes Rot mit Lauf, Job und Zeile; Regel für deploy-harp im Kontext; Zweitlesung der Artefakte mit reading_z07.py | Steht: Regel in 04-39 Task 3; schließt mit dem Nachtrag nach dem Push | OFFEN BIS ZUM PUSH |
+| T-04-111 | Repudiation | high | mitigate | Push ohne Freigabe, eines anderen SHA oder mit einem roten Zwischenstand eines anderen Plans: Task 2 blocking-human mit genau einem SHA, Commit-Liste mit Autorzeilen gezeigt, jeder Plan der Liste mit Self-Check PASSED; Wortlaut im SUMMARY | Steht: Vorprüfung nach 04-39 Task 2; schließt mit dem Nachtrag nach dem Push | CLOSED (Nachtrag 26.12.2026) |
+| T-04-112 | Repudiation | high | mitigate | Rot am Runner durch Neustart grün gemacht oder als fremd abgetan: Task 3: kein Neustart, jedes Rot mit Lauf, Job und Zeile; Regel für deploy-harp im Kontext; Zweitlesung der Artefakte mit reading_z07.py | Steht: Regel in 04-39 Task 3; schließt mit dem Nachtrag nach dem Push | CLOSED (Nachtrag 26.12.2026) |
 | T-04-113 | Repudiation | high | mitigate | Phase 4 gilt als geschlossen ohne secure-phase-Durchgang oder ohne Re-Verifikation: Task 1 vor dem Push mit threats_open 0 als Bedingung; Übergabe an die Re-Verifikation nach Task 3; 04-VERIFICATION.md schreibt nur der Verifier | Steht: dieser Durchgang liegt vor dem Push; schließt erst mit der Re-Verifikation nach dem Push | OFFEN BIS ZUM PUSH |
 | T-04-114 | Tampering | medium | mitigate | Benachrichtigungszustand widerspricht dem Auftragszustand (späte review_ready nach job_stale, zwei Einträge eines Auftrags): Task 1 belegt und reproduziert ohne Zufall; Task 3 setzt die Abhilfe nach Owner-Entscheid um, mit grünem PHPUnit-Fall je Wirkung | `JobMapper.php:98,121`, `NotificationSender.php` (`replace`), `JobService.php:567-588`; `NotificationRaceTest:92`, `NotificationSenderTest:86`, `JobServiceTest:735,766,839` | CLOSED |
 | T-04-115 | Repudiation | medium | mitigate | Wettlauf durch Wiederholung oder gelockerte Zusicherung verdeckt: retries bleibt 0, kein Neustart; der Playwright-Fall prüft den Endzustand je Auftrag strenger als vorher | `retries: 0`; `ci/playwright/notification.spec.ts` verlangt genau eine Meldung je Auftrag mit dem Titel des Endzustands | CLOSED |
@@ -534,6 +534,7 @@ Die Hinweise 1 bis 7 des Prüfberichts zum zweiten Durchgang, hier als 12 bis 18
 | 2026-12-25 | 102 | 100 | 0 (+2 offen bis zum Push) | gsd-security-auditor (secure-phase 4, zweiter Durchgang, HEAD 27c9796, origin/main 0a7c8e4; Owner-Entscheid Weg A) |
 | 2026-12-25 | 102 | 102 | 0 | Nachtrag nach Weg A (04-36 Task 3): Push 9e7924f mit wörtlicher Freigabe, origin/main = 9e7924f, Läufe 51800647183, 51800647153, 51800647141, 51800647101, 51800647139, 51800647112 grün, Suchschritte am Runner hits=0 |
 | 2026-12-26 | 119 | 116 | 0 (+3 offen bis zum Push) | gsd-security-auditor (secure-phase 4, dritter Durchgang, HEAD f6dc4d1, origin/main 9a7f871; Weg A) |
+| 2026-12-26 | 119 | 118 | 0 (+1 bis zur Re-Verifikation) | Nachtrag nach Weg A (04-39 Task 3): Push a322839 mit wörtlicher Freigabe, sieben Workflows grün, Suchschritte hits=0 |
 
 ---
 
@@ -662,3 +663,17 @@ Pfad. Bei eingeschaltetem Papierkorb bleibt der Inhalt erhalten. Freigaben und K
 
 **Nicht geprüft:** PHP-Suite und Mutanten hat der Prüfer nicht selbst gefahren; externer Speicher, Team-Ordner und
 geteilte Ordner; Serverquelltext nur in stable34; MariaDB-Auftrag und Z07 auf arm64 erst am Runner.
+
+---
+
+## Nachtrag vom 26.12.2026: T-04-111 und T-04-112 sind geschlossen (Push-Tor von 04-39)
+
+**T-04-111 GESCHLOSSEN.** Frage wörtlich: "Darf ich genau den Commit `a3228393a50a9366ea9df264be1d2ea562bfe401` auf `main` von `street1983nk/nextcloud-pii-redaction` pushen?", Antwort wörtlich "Ja", 26.12.2026. Gezeigt wurden
+Anzahl, Identität und Inhalt der 37 Commits, nicht jede einzelne Zeile. Push 2026-12-26T10:50:32Z, `9a7f871..a322839`, nur
+Vorspulen; `git rev-parse origin/main` danach gleich dem freigegebenen SHA. 04-37, 04-38 und 04-40 hatten je ein SUMMARY
+mit Self-Check PASSED.
+
+**T-04-112 GESCHLOSSEN.** Alle sieben Workflows des SHA success im ersten Versuch, kein Neustart (Läufe in
+`04-MEASUREMENTS.json`, Abschnitt `z07_runner`). `reading_z07.py` lokal auf beiden Artefakten Exit 0, Gegenprobe Exit 1.
+
+**T-04-113 bleibt offen** bis zur Re-Verifikation der Phase.
