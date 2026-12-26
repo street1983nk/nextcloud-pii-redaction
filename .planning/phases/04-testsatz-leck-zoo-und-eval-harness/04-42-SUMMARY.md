@@ -23,16 +23,20 @@ key-files:
     - backend/src/pii_redaction_backend/nc.py
     - backend/src/pii_redaction_backend/workers/soffice.py
     - backend/src/pii_redaction_backend/logs.py
+    - backend/src/pii_redaction_backend/store/repo.py
     - backend/tests/conftest.py
     - backend/tests/test_runner.py
     - backend/tests/test_nc.py
     - backend/tests/test_render.py
     - backend/tests/test_logs.py
     - backend/tests/test_log_calls.py
+    - backend/tests/test_php_gates.py
+    - backend/tests/probes/server_guard_probe.py
     - .planning/phases/01-zwei-app-ger-st-und-integrationsbeweis/01-SKELETON.md
 decisions:
   - "Owner 26.12.2026: E1 bis E5 wie empfohlen, Antwort wörtlich 'Ja'"
   - "E5: 45 Tage, WORK_MAX_AGE_SECONDS"
+  - "Zweite Linie erst nach glaubhaft leerer Warteschlange, sonst nach 6 Stunden ohne Antwort (WR-02)"
   - "Neuer Protokollschlüssel count (nur eine Zahl) für das Aufräumen"
 metrics:
   duration: 55 min
@@ -43,6 +47,11 @@ actuals:
   commits: 8  # gemessen vor dem Abschluss-Commit
 plan_head_before: c9399033d90a1f0db9346945513e86231542682b
 plan_head_after: f419cf8d2a221ff4771506c98ee7bfdd2eb853fb
+rework:
+  reason: Code-Review 04-42-REVIEW.md
+  commits: 6  # gemessen vor dem Abschluss-Commit
+  head_before: 0e2ab5c
+  head_after: 3b745ba
 ---
 
 # Phase 4 Plan 42: Arbeitsdateien im Backend Summary
@@ -125,15 +134,70 @@ Alle 18 aus dem Plan sind am Ende rot, dazu 15 zusätzliche. Nach jedem Durchgan
 
 Geänderte bestehende Fälle: `test_without_memory_no_claim_is_asked` heißt jetzt `test_without_memory_only_purge_tasks_are_asked` (die Regel hat sich geändert), `test_without_the_companion_no_claim_is_asked` läuft mit und ohne Speicher. Das alte Löschen in der Anwendung hielt kein bestehender Fall fest.
 
+## Nachbesserung nach dem Code-Review (26.12.2026)
+
+Grundlage: `04-42-REVIEW.md`, 0 kritisch, 3 Warnungen, 9 Hinweise. Jeder Fund wurde zuerst am Code geprüft, keiner war falsch. Der Zweig stand dabei auf 0e2ab5c und enthält 04-43.
+
+| Fund | Ergebnis |
+|---|---|
+| WR-01 | Behoben. Der Abruf der Quelle nutzt `nc.is_refusal` wie jede Meldung. Ohne Entscheidung der PHP-App gibt es keine Rückmeldung, der Auftrag kommt nach Ablauf der Reservierung wieder. Die Begrenzung ist die vorhandene der PHP-App: drei Ausgaben, dann `repeatedly_stuck`, nie `not_readable`. Eine zweite Zählung im Container gibt es bewusst nicht. |
+| WR-02 | Behoben, siehe unten |
+| WR-03 | Fehlender Fall ergänzt, je für Analyse und Anwendung. Am Produkt war nichts zu ändern. |
+| IN-01 | Behoben. `closing` gilt für Löschaufträge von Anfang an. |
+| IN-02 | Alle vier Mutanten jetzt rot |
+| IN-03 | Restrisiko, siehe unten |
+| IN-04 | Behoben: eine Zeile je Auftrag und Grund, wieder neu nach einem Erfolg oder Neustart. Das Setzen von Rechten vor dem Löschen ist nicht gebaut, die Ursache ist im Review nur vermutet. |
+| IN-05 | Behoben, kleine Änderung: Ohne Index endet die Anwendung mit `backend_state_lost` (die Oberfläche hat dafür schon den Text "Zwischendaten fehlen"), ohne ein Kind zu starten. Alte `output.pdf` und ihre Prüfsumme gehen vor jedem Lauf, die Ausgaberoute liefert dazwischen nichts. `_remove_document` nimmt `output.pdf` mit. |
+| IN-06 | Parameter `running` und sein Test entfernt |
+| IN-07 | "purge claim refused" mit `http_status` für alles außer 200, 404 und 405. Der Text ist anders als "claim refused", das `deploy-harp.yml` zählt. |
+| IN-08 | Restrisiko, siehe unten |
+| IN-09 | Kommentare berichtigt. Zeilen ohne Ordner: Restrisiko, siehe unten |
+| 04-43 IN-02 | Gate-Regel 21 prüft jetzt `claimNext`, `claimPurge` samt Leseschritt, `claimPurgeOnly`, `claim`, `claimPurge` und `handOut`. Der Selbsttest baut in jede Stelle einen Schreibaufruf ein, zusätzlich an veränderten echten PHP-Dateien geprüft. `php/` ist unverändert. |
+
+### WR-02: Wann die zweite Linie aufräumen darf
+
+1. **Sofort nach einer leeren Warteschlange.** `nc.claim` unterscheidet jetzt "leer" (`Queue.EMPTY`) von "keine brauchbare Antwort". Nur "leer" beweist, dass kein Auftrag wartet. Es gilt nur für die eigene Runde.
+2. **"Leer" zählt erst 10 Minuten nach dem Start oder nach einem verlorenen Abruf.** Bei der Umsetzung gefunden, steht nicht im Review: Geht die Antwort auf einen Abruf verloren, hält die PHP-App den Auftrag bis zu 300 Sekunden reserviert und meldet solange "leer". Dasselbe nach einem Neustart direkt nach dem Abruf. Ein Gate vergleicht die 10 Minuten mit den Reservierungen im PHP-Code.
+3. **Ohne solche Antwort nach 6 Stunden.** Fällt die PHP-App ganz aus, kommt nie ein "leer", und nur Zeit unterscheidet das von einem langsamen Start. So greift E5 weiter. 6 Stunden sind länger als ein Update des Servers und kurz genug für Rechner, die nachts aus sind. Das ist eine Setzung, keine Messung.
+
+Eine reine Wartezeit ab dem Start hätte den Auftrag bei länger knappem Speicher oder langsamem Start weiter getroffen. Eine reine Bedingung ohne Rückfall hätte E5 gebrochen.
+
+### Belege
+
+| Lauf | Ergebnis | Exit |
+|---|---|---|
+| Nachbesserung rot, vier Module | 35 rot, 555 grün, 3 übersprungen | 1 |
+| Verlorener Abruf rot, `test_runner.py` | 4 rot, 344 grün, 3 übersprungen | 1 |
+| Ganze Suite, Teil 1 | 1715 bestanden, 37 übersprungen | 0 |
+| Ganze Suite, Teil 2 | 1735 bestanden, 17 übersprungen | 0 |
+| Ganze Suite, Teil 3 | 1723 bestanden, 28 übersprungen | 0 |
+| ruff, ruff format, pyright (`latest`), vulture | sauber | je 0 |
+
+Summe: 1752 + 1752 + 1751 = 5255, gleich der Zahl gesammelter Fälle (5255 von 5556 ohne Containermarker). Gemessen auf 3b745ba, Teil 1 und 2 gleichzeitig, Teil 3 danach, freier Speicher vorher 5,7 GB. Ein Teil der 35 roten Fälle war nur rot, weil `nc.Queue` noch fehlte oder sich ein Aufruf geändert hat. Ob sie die Regel prüfen, belegen die Mutanten.
+
+**Mutanten: 31, alle rot, danach `git diff --exit-code` 0.** WR-01 2, WR-02 9, WR-03 1, IN-01 1, IN-02 4, IN-04 2, IN-05 5, IN-07 2, Regel 21 5 (an echten PHP-Dateien). Zwei überlebten zuerst:
+
+- "Leer" bleibt für spätere Runden stehen: Es fehlte ein Fall, ergänzt in ea437b4, danach rot.
+- Der Abruf nur für Löschaufträge weckt denselben Zweifel: Die Bedingung dagegen war überflüssig, sie hätte das Aufräumen nur um 10 Minuten verschoben. Entfernt in 3b745ba, der Mutant entfällt damit.
+
+Geänderte bestehende Fälle: Sieben Fälle zur Anwendung legen jetzt einen Index an. `test_an_idle_round_deletes_folders_over_the_limit` heißt `test_an_empty_queue_deletes_folders_over_the_limit`, der Teil ohne PHP-App steht in `test_without_any_answer_the_limit_holds_after_six_hours`. `test_the_running_job_is_never_swept` ist mit dem Parameter entfallen, der zugehörige Mutant aus Task 4 ebenso.
+
+### Restrisiken
+
+- **Uhrsprünge (IN-03):** Stand die Uhr beim Schreiben weit vorn, bleibt ein Ordner entsprechend länger. Stand sie weit zurück und wird gestellt, gilt ein frischer Prüfzustand als alt. Betroffen ist nur die zweite Linie. Kandidat für secure-phase.
+- **Geduld der Rückmeldung (IN-08):** Drei Versuche in etwa 6 Sekunden. In einem längeren Wartungsmodus geht die Rückmeldung verloren, der Auftrag beginnt neu, nach drei Ausgaben endet er als `repeatedly_stuck`. Eine Gesamtgrenze je Versuch fehlt, der Fall einer tröpfelnden Antwort ist nicht nachgestellt.
+- **Zustandszeile ohne Ordner (IN-09):** bleibt nach entferntem Ordner und entfernter PHP-App stehen, mit Prüfsumme der Quelle, ohne Dokumenttext.
+- **Zweite Linie:** Wartet ein Auftrag über 45 Tage und ist der Speicher nach dem Start länger als 6 Stunden knapp, trifft ihn das Aufräumen doch. Er endet dann sichtbar mit `backend_state_lost`, nie als `verified`. Nach der Frist aus 04-43 (14 Tage) sollte es solche Aufträge nicht mehr geben.
+- **Ohne PHP-App und nie 6 Stunden am Stück an:** Dann löscht die zweite Linie nicht.
+
 ## Nicht geprüft
 
 - **Linux:** Alle Läufe hier unter Windows. Lokal übersprungen ist `test_purge_removes_a_link_itself_and_reports` (Verweise brauchen dort ein Recht); er läuft in CI unter Linux. Die übrigen Fälle mit Verweisen liefen mit Junctions statt symbolischer Verweise.
 - **Container:** kein echter Lauf mit LibreOffice, kein echtes SIGKILL, kein Docker (gehört 04-43 und 04-45).
-- **Gegenstelle:** `claim-purge` nur gegen eine nachgestellte Antwort, die PHP-Route entsteht in 04-43. Das Zusammenspiel zeigt erst der Schlusslauf.
+- **Gegenstelle:** `claim-purge` nur gegen eine nachgestellte Antwort. Die PHP-Route ist mit 04-43 im Zweig, das Zusammenspiel zeigt erst der Schlusslauf.
 
 ## Offen und zu beachten
 
-- Ein Löschauftrag, dessen Löschen länger als 30 Sekunden dauert, bekommt von der PHP-App ein 409 auf das Lebenszeichen und meldet in dieser Runde nichts. Das Löschen läuft im Hintergrund zu Ende, der nächste Löschauftrag meldet es. Am Code gelesen, vorher schon so.
 - Ein ausgeschalteter Container löscht erst nach dem nächsten Start (dem Owner genannt). Das Alter hängt an der Uhr des Rechners.
 - Wer in Phase 10 die Frist verlängert, muss die 45 Tage neu rechnen.
 - T-04-130 bis T-04-135 sind im Backend umgesetzt, T-04-134 wirkt erst mit der Route aus 04-43; geprüft werden sie in secure-phase. JOB-04 wird hier nicht abgehakt. STATE und ROADMAP schreibt die Hauptsitzung.
