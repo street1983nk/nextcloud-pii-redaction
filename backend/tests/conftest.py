@@ -9,6 +9,7 @@ import logging
 import os
 import sys
 from collections.abc import Callable, Generator, Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 from types import ModuleType
 
@@ -60,6 +61,75 @@ def appapi_environment(request: pytest.FixtureRequest, monkeypatch: pytest.Monke
 def keeps_real_environment(markers: frozenset[str]) -> bool:
     """A test with these markers runs against the real container environment."""
     return "container" in markers
+
+
+# The product's own value, kept the first time the fixture below runs.
+_REAL_PROFILE_ROOT: list[str] = []
+
+
+@pytest.fixture(scope="session")
+def machine_stand_in(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """What takes the place of /tmp and of the data volume for a test that names no folder of its own."""
+    return tmp_path_factory.mktemp("machine")
+
+
+@pytest.fixture(autouse=True)
+def no_cleanup_outside_the_test_folders(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch, machine_stand_in: Path
+) -> None:
+    """No test ever lets the runner clean up the real /tmp or a real data folder (plan 04-42).
+
+    The runner deletes /tmp/lo-<job> at every start and with every purge, and old
+    folders below the storage root while idle; every test that enters the
+    lifespan of the application starts one. A container test keeps the real
+    places, as it keeps the real environment: its machine is the container.
+    """
+    from pii_redaction_backend.workers import soffice
+
+    if not _REAL_PROFILE_ROOT:
+        _REAL_PROFILE_ROOT.append(soffice.PROFILE_ROOT)
+    if keeps_real_environment(frozenset(mark.name for mark in request.node.iter_markers())):
+        return
+    monkeypatch.setattr(soffice, "PROFILE_ROOT", str(machine_stand_in))
+    monkeypatch.setenv("APP_PERSISTENT_STORAGE", str(machine_stand_in / "storage"))
+
+
+def real_profile_root() -> str:
+    """soffice.PROFILE_ROOT as the product defines it, before the fixture above replaced it."""
+    assert _REAL_PROFILE_ROOT, "the autouse fixture no_cleanup_outside_the_test_folders has not run yet"
+    return _REAL_PROFILE_ROOT[0]
+
+
+@contextmanager
+def undeletable(folder: Path) -> Iterator[None]:
+    """The content of folder cannot be deleted while this is open, by the rules of the system itself.
+
+    Windows refuses to delete an open file; elsewhere a folder without the
+    write bit keeps its entries, except from root.
+    """
+    keep = folder / "keep"
+    keep.write_bytes(b"x")
+    if sys.platform == "win32":
+        with keep.open("rb"):
+            yield
+        return
+    if os.geteuid() == 0:
+        pytest.skip("root deletes whatever the mode of the folder says")
+    folder.chmod(0o500)
+    try:
+        yield
+    finally:
+        folder.chmod(0o700)
+
+
+def link_folder(link: Path, target: Path) -> None:
+    """A link to a folder: a symlink, on Windows a junction, which needs no privilege."""
+    if sys.platform == "win32":
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        link.symlink_to(target, target_is_directory=True)
 
 
 def no_guard() -> None:

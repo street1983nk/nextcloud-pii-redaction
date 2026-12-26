@@ -267,6 +267,66 @@ async def test_an_answer_that_is_not_json_is_no_claim() -> None:
         assert await nc.claim(client) is None
 
 
+# -- claim_purge: purge tasks alone, for a runner without memory (plan 04-42) ---------
+
+
+PURGE_ANSWER = {key: value for key, value in CLAIM_ANSWER.items() if key not in {"expected", "confirmed"}} | {
+    "task": "purge"
+}
+
+
+async def test_claim_purge_asks_its_own_route() -> None:
+    php = Recorder(lambda _request: _ocs(PURGE_ANSWER))
+
+    async with php.client() as client:
+        claim = await nc.claim_purge(client)
+
+    assert claim == _claim(task=Task.PURGE, expected=None)
+    (request,) = php.requests
+    assert request.method == "POST"
+    assert request.url.path == "/ocs/v2.php/apps/pii_redaction/api/v1/queue/claim-purge"
+    assert request.headers["EX-APP-ID"] == "pii_redaction_backend"
+    assert php.body() == {}
+
+
+@pytest.mark.parametrize("task", ["analyze", "apply"])
+async def test_claim_purge_discards_every_other_task(task: str, caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.WARNING, logger="pii_redaction_backend"):
+        async with Recorder(lambda _request: _ocs(CLAIM_ANSWER | {"task": task})).client() as client:
+            assert await nc.claim_purge(client) is None
+
+    (record,) = [record for record in caplog.records if record.getMessage() == "claim answer discarded"]
+    assert record.__dict__["reason"] == "task"
+
+
+@pytest.mark.parametrize("data", [{}, [], None, PURGE_ANSWER | {"token": "not hex!"}])
+async def test_claim_purge_without_a_usable_task_is_none(data: object) -> None:
+    async with Recorder(lambda _request: _ocs(data)).client() as client:
+        assert await nc.claim_purge(client) is None
+
+
+@pytest.mark.parametrize("status", [401, 403, 404, 405, 500, 503])
+async def test_a_php_app_without_the_purge_route_has_nothing_to_do(
+    status: int, caplog: pytest.LogCaptureFixture
+) -> None:
+    # An older PHP app does not know the route. That is no word about the app
+    # itself: no CompanionGone, and no line that counts as a refused claim
+    # (deploy-harp.yml counts those).
+    with caplog.at_level(logging.INFO, logger="pii_redaction_backend"):
+        async with Recorder(lambda _request: _ocs(PURGE_ANSWER, status)).client() as client:
+            assert await nc.claim_purge(client) is None
+
+    assert [record.getMessage() for record in caplog.records] == []
+
+
+async def test_claim_purge_without_an_answer_is_none() -> None:
+    def broken(_request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused")
+
+    async with Recorder(broken).client() as client:
+        assert await nc.claim_purge(client) is None
+
+
 # -- progress and ack ------------------------------------------------------------
 
 

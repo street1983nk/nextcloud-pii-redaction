@@ -14,6 +14,7 @@ import pytest
 
 from pii_redaction_backend.intake import limits
 from pii_redaction_backend.workers import child, render, soffice
+from tests.conftest import link_folder, real_profile_root, undeletable
 
 A4: tuple[float, float] = (595, 842)
 # 4500 pt square: about 56 megapixels at 120 dpi, over MAX_RENDER_PIXELS (50 MP).
@@ -139,7 +140,8 @@ def test_page_name_refuses_anything_but_a_positive_int(number: object) -> None:
         render.page_name(number)  # type: ignore[arg-type]
 
 
-def test_the_soffice_command_is_exactly_the_documented_one(tmp_path: Path) -> None:
+def test_the_soffice_command_is_exactly_the_documented_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(soffice, "PROFILE_ROOT", real_profile_root())
     source = tmp_path / "in.docx"
     outdir = tmp_path / "out"
 
@@ -218,10 +220,75 @@ async def test_convert_hands_libreoffice_a_tmpdir_inside_its_profile(
 # (name rule, and the real removal with the uid of the running process).
 
 
-def test_the_real_soffice_profile_folders_pass_the_child_allowlist() -> None:
+def test_the_real_soffice_profile_folders_pass_the_child_allowlist(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(soffice, "PROFILE_ROOT", real_profile_root())
     # The values convert() hands over with the real PROFILE_ROOT are exactly
     # what child.child_env lets through for the soffice profile.
     profile = soffice.job_profile("5")
     env = {key: f"{profile.as_posix()}/{name}" for key, name in soffice.PROFILE_FOLDERS.items()}
     assert set(env) == child.SOFFICE_ENV
     assert child.child_env(env, profile="soffice") == {**child.SAFE_ENV, **env}
+
+
+# -- leftover profiles (plan 04-42) -------------------------------------------------------
+
+
+def _profile(root: Path, name: str) -> Path:
+    """A profile folder with a file deep inside, as LibreOffice leaves its recovery copies."""
+    folder = root / name
+    (folder / "user" / "backup").mkdir(parents=True)
+    (folder / "user" / "backup" / "copy.docx").write_bytes(b"part of a document")
+    return folder
+
+
+@pytest.fixture
+def profiles(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    root = tmp_path / "root"
+    root.mkdir()
+    monkeypatch.setattr(soffice, "PROFILE_ROOT", str(root))
+    return root
+
+
+def test_the_sweep_takes_every_profile_and_nothing_else(profiles: Path) -> None:
+    for name in ("lo-5", "lo-0", "lo-1234567890"):
+        _profile(profiles, name)
+    # One character beside the rule each; the last one ends in a digit that is not ASCII.
+    others = {"lo-abc", "lo-5x", "xlo-5", "lo-", "lo-5.old", "LO-5", "lo--5", "other", "lo-\u0665"}
+    for name in others:
+        _profile(profiles, name)
+    _profile(profiles / "other", "lo-6")
+    (profiles / "lo-9").write_bytes(b"a file, no profile")
+
+    soffice.sweep_profiles()
+
+    assert {path.name for path in profiles.iterdir()} == others | {"lo-9"}
+    assert (profiles / "other" / "lo-6" / "user" / "backup" / "copy.docx").is_file()
+
+
+def test_the_sweep_never_follows_a_link(tmp_path: Path, profiles: Path) -> None:
+    target = _profile(tmp_path, "elsewhere")
+    link_folder(profiles / "lo-7", target)
+    _profile(profiles, "lo-8")
+
+    soffice.sweep_profiles()
+
+    assert (target / "user" / "backup" / "copy.docx").read_bytes() == b"part of a document"
+    assert not (profiles / "lo-8").exists()
+
+
+def test_a_profile_that_cannot_go_does_not_keep_the_others(profiles: Path) -> None:
+    held = _profile(profiles, "lo-2")
+    for name in ("lo-1", "lo-3"):
+        _profile(profiles, name)
+
+    with undeletable(held):
+        soffice.sweep_profiles()
+        assert {path.name for path in profiles.iterdir()} == {"lo-2"}
+    soffice.sweep_profiles()
+
+    assert list(profiles.iterdir()) == []
+
+
+def test_the_sweep_of_a_missing_root_is_quiet(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(soffice, "PROFILE_ROOT", str(tmp_path / "missing"))
+    soffice.sweep_profiles()

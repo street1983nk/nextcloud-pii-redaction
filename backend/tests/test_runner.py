@@ -23,7 +23,7 @@ import httpx
 import pymupdf
 import pytest
 
-from pii_redaction_backend import nc
+from pii_redaction_backend import logs, nc
 from pii_redaction_backend.index.model import MAX_HINT_COUNT, MAX_HINTS, Hint, HintType
 from pii_redaction_backend.intake import limits
 from pii_redaction_backend.model import AckResult, Reason, Stage, Task
@@ -32,6 +32,7 @@ from pii_redaction_backend.sandbox import probe
 from pii_redaction_backend.store import repo
 from pii_redaction_backend.workers import child, soffice
 from pii_redaction_backend.workers.index_ocr import TESSDATA
+from tests.conftest import link_folder, undeletable
 from tests.index_markers import CANARY, MARKERS, fingerprint
 
 TOKEN = "0123456789abcdef0123456789abcdef"  # noqa: S105 - a test value in the shape of a claim token
@@ -143,6 +144,9 @@ class Fake:
         self.events: list[tuple[Any, ...]] = []
         self.claims: list[nc.Claim] = []
         self.claim_calls = 0
+        # What the route for purge tasks alone hands out (plan 04-42).
+        self.purge_claims: list[nc.Claim] = []
+        self.purge_claim_calls = 0
         self.claim_gone: int | None = None
         self.rechecks = 0
         self.source = _pdf_bytes()
@@ -204,6 +208,10 @@ class Fake:
         if self.claim_gone is not None:
             raise nc.CompanionGone(self.claim_gone)
         return self.claims.pop(0) if self.claims else None
+
+    async def claim_purge(self, _client: object) -> nc.Claim | None:
+        self.purge_claim_calls += 1
+        return self.purge_claims.pop(0) if self.purge_claims else None
 
     async def recheck(self) -> None:
         # What companion.check_once would learn from the handshake: gone.
@@ -386,17 +394,23 @@ async def _until(condition: Any, seconds: float = 5.0) -> None:
 
 
 @pytest.fixture
-def fake(tmp_path: Path) -> Fake:
+def fake(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fake:
+    # The LibreOffice profiles of these tests: a purge deletes lo-<job> there.
+    (tmp_path / "tmp").mkdir()
+    monkeypatch.setattr(soffice, "PROFILE_ROOT", str(tmp_path / "tmp"))
     return Fake(tmp_path)
 
 
 # -- admission --------------------------------------------------------------------
 
 
-async def test_without_the_companion_no_claim_is_asked(fake: Fake) -> None:
+@pytest.mark.parametrize("memory", [True, False])
+async def test_without_the_companion_no_claim_is_asked(fake: Fake, memory: bool) -> None:
     fake.companion = False
-    assert await fake.runner().run_once() is False
+    fake.memory = memory
+    assert await fake.runner(claim_purge=fake.claim_purge).run_once() is False
     assert fake.claim_calls == 0
+    assert fake.purge_claim_calls == 0
 
 
 async def test_a_gone_queue_route_asks_the_handshake_at_once_and_claims_no_more(fake: Fake) -> None:
@@ -421,10 +435,98 @@ async def test_an_empty_queue_asks_no_handshake(fake: Fake) -> None:
     assert fake.rechecks == 0
 
 
-async def test_without_memory_no_claim_is_asked(fake: Fake) -> None:
+async def test_without_memory_only_purge_tasks_are_asked(fake: Fake) -> None:
     fake.memory = False
-    assert await fake.runner().run_once() is False
+    fake.claims = [_claim()]
+    assert await fake.runner(claim_purge=fake.claim_purge).run_once() is False
     assert fake.claim_calls == 0
+    assert fake.purge_claim_calls == 1
+    assert fake.events == []
+
+
+async def test_without_memory_a_purge_task_is_done(fake: Fake) -> None:
+    worker = fake.runner(claim_purge=fake.claim_purge)
+    fake.claims = [_claim()]
+    await worker.run_once()
+    assert fake.work_dir(7).exists()
+    fake.events.clear()
+
+    fake.memory = False
+    fake.purge_claims = [_claim(Task.PURGE)]
+    assert await worker.run_once() is True
+
+    assert fake.events == [("ack", "purged", {})]
+    assert not fake.work_dir(7).exists()
+    assert fake.claim_calls == 1
+
+
+async def test_with_memory_the_purge_route_is_not_asked(fake: Fake) -> None:
+    fake.claims = [_claim(Task.PURGE)]
+    worker = fake.runner(claim_purge=fake.claim_purge)
+    assert await worker.run_once() is True
+    assert await worker.run_once() is False
+    assert fake.claim_calls == 2
+    assert fake.purge_claim_calls == 0
+
+
+def _php_client(status: int, task: str) -> Any:
+    """A client factory whose PHP app answers every request with this status and a task of this kind."""
+    answer = {
+        "jobId": 7,
+        "task": task,
+        "token": TOKEN,
+        "fileId": 42,
+        "userId": "alice",
+        "etag": ETAG,
+        "leaseSeconds": 120,
+        "expected": "pdf",
+    }
+
+    def php(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(status, json={"ocs": {"meta": {}, "data": answer}})
+
+    return lambda: httpx.AsyncClient(transport=httpx.MockTransport(php), follow_redirects=False)
+
+
+@pytest.mark.parametrize("status", [403, 404, 405, 500, 503])
+async def test_a_php_app_without_the_purge_route_changes_nothing(fake: Fake, status: int) -> None:
+    # The real question of nc.py: the round ends as before, the handshake is not asked.
+    fake.memory = False
+    worker = fake.runner(claim_purge=nc.claim_purge, client_factory=_php_client(status, "purge"))
+    assert await worker.run_once() is False
+    assert fake.rechecks == 0
+    assert fake.companion is True
+    assert fake.events == []
+
+
+@pytest.mark.parametrize("task", ["analyze", "apply"])
+async def test_without_memory_another_task_is_never_started(fake: Fake, task: str) -> None:
+    fake.memory = False
+    worker = fake.runner(claim_purge=nc.claim_purge, client_factory=_php_client(200, task))
+    assert await worker.run_once() is False
+    assert fake.events == []
+    assert not fake.work_dir(7).exists()
+
+    # Positive control: the same answer with a purge task is taken.
+    worker = fake.runner(claim_purge=nc.claim_purge, client_factory=_php_client(200, "purge"))
+    assert await worker.run_once() is True
+    assert fake.events == [("ack", "purged", {})]
+
+
+async def test_the_start_deletes_leftover_profiles_before_the_first_claim(fake: Fake) -> None:
+    # A SIGKILL of the container ends convert() before it deletes its profile.
+    root = Path(soffice.PROFILE_ROOT)
+    _leave_profile(5)
+    (root / "other").mkdir()
+    stop = asyncio.Event()
+    seen: list[set[str]] = []
+
+    async def claim(_client: object) -> None:
+        seen.append(_names(root))
+        stop.set()
+
+    await asyncio.wait_for(fake.runner(claim=claim).run(stop), timeout=5)
+    assert seen == [{"other"}]
 
 
 def test_the_idle_pause_doubles_up_to_ten_seconds() -> None:
@@ -1518,6 +1620,83 @@ async def test_purge_removes_folder_and_row(fake: Fake) -> None:
     assert repo.get_job(db, 7) is None
     db.close()
     assert fake.acks()[-1] == ("ack", "purged", {})
+
+
+def _leave_profile(job_id: int) -> Path:
+    """The LibreOffice profile of a job whose container was killed, with a recovery copy in it."""
+    profile = soffice.job_profile(str(job_id))
+    (profile / "user" / "backup").mkdir(parents=True)
+    (profile / "user" / "backup" / "copy.docx").write_bytes(b"part of a document")
+    return profile
+
+
+async def test_purge_takes_the_leftover_profile_of_its_job_before_it_reports(fake: Fake) -> None:
+    worker = await _reviewed(fake)
+    profile, neighbour = _leave_profile(7), _leave_profile(77)
+    there: list[bool] = []
+
+    async def ack(client: object, job: nc.Claim, result: AckResult, **fields: Any) -> nc.Outcome:
+        there.extend([_is_dir(profile), _is_dir(fake.work_dir(7))])
+        return await fake.ack(client, job, result, **fields)
+
+    worker = fake.runner(ack=ack)
+    fake.claims = [_claim(Task.PURGE)]
+    await worker.run_once()
+
+    assert there == [False, False]
+    assert [item[1] for item in fake.acks()] == ["purged"]
+    assert _is_dir(neighbour), "the profile of another job stays"
+
+
+@pytest.mark.parametrize("held", ["folder", "profile"])
+async def test_purge_is_not_reported_while_something_is_left(
+    fake: Fake, held: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    worker = await _reviewed(fake)
+    profile = _leave_profile(7)
+    stuck = fake.work_dir(7) if held == "folder" else profile
+    fake.claims = [_claim(Task.PURGE)]
+    with undeletable(stuck), caplog.at_level(logging.INFO, logger="pii_redaction_backend"):
+        await worker.run_once()
+
+        assert fake.acks() == [], "purged would be a lie"
+        assert _is_dir(stuck)
+        assert _row(fake) is not None
+    (record,) = [record for record in caplog.records if record.getMessage() == "purge incomplete"]
+    assert (record.__dict__["job_id"], record.__dict__["reason"]) == (7, held)
+    lines = [logs.JsonFormatter().format(record) for record in caplog.records]
+    assert not [line for line in lines if stuck.name + "/" in line or fake.root.name in line or "keep" in line]
+
+    # The lease runs out, the PHP app hands the purge out again, and now nothing is in the way.
+    fake.claims = [_claim(Task.PURGE)]
+    await worker.run_once()
+    assert [ack[1] for ack in fake.acks()] == ["purged"]
+    assert not stuck.exists()
+    assert not profile.exists()
+    assert _row(fake) is None
+
+
+async def test_purge_never_follows_a_link_in_place_of_the_profile(fake: Fake, tmp_path: Path) -> None:
+    target = tmp_path / "elsewhere"
+    target.mkdir()
+    (target / "file").write_bytes(b"not ours")
+    link_folder(soffice.job_profile("7"), target)
+    fake.claims = [_claim(Task.PURGE)]
+    await fake.runner().run_once()
+    assert (target / "file").read_bytes() == b"not ours"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need a privilege on Windows")
+async def test_purge_removes_a_link_itself_and_reports(fake: Fake, tmp_path: Path) -> None:
+    target = tmp_path / "elsewhere"
+    target.mkdir()
+    profile = soffice.job_profile("7")
+    link_folder(profile, target)
+    fake.claims = [_claim(Task.PURGE)]
+    await fake.runner().run_once()
+    assert not profile.is_symlink()
+    assert _is_dir(target)
+    assert [ack[1] for ack in fake.acks()] == ["purged"]
 
 
 async def test_purge_after_analysis_leaves_no_page_image(fake: Fake) -> None:
