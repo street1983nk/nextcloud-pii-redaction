@@ -3262,5 +3262,46 @@
     "saubere_datei_gefunden": 0
    }
   }
+ },
+ "autorname_0441_nachtrag": {
+  "beschreibung": "Nachtrag nach der Sicherheitspruefung vom 26.12.2026. Waechter erweitert, Acrobat-Dateien auf der Positivliste, Spendenlinks entfernt.",
+  "waechter": {
+   "testfaelle": 89,
+   "rot_vor_dem_code": 21,
+   "formen": 5,
+   "treffer_erstes_letztes_wort_im_baum": 0,
+   "mutationen_gesetzt": 8,
+   "mutationen_erkannt": 8,
+   "dateien": 949,
+   "container": 28,
+   "fundstellen": 0,
+   "ausnahmen_c1": 11,
+   "zip_pakete_mit_resten_ausserhalb": 0
+  },
+  "acrobat_dateien": {
+   "dateien": 6,
+   "lockvoegel_je_datei": 4,
+   "fremde_texte": 0,
+   "zweiter_leser_pikepdf_fehlend": 0
+  },
+  "spendenlinks": {
+   "info_xml": 2,
+   "donation_vorher": 2,
+   "donation_nachher": 0,
+   "schema_gueltig_vorher": true,
+   "schema_gueltig_nachher": true,
+   "appstore_sha": "eda850ba61407c6e4da3e23316614c6126406652"
+  },
+  "erzeuger_startpruefung": {
+   "offenes_word_verweigert": true,
+   "ohne_offenes_word_weiter": true,
+   "echtes_word_gestartet": false
+  },
+  "rsid": {
+   "docx_ersetzt": 8,
+   "gemeinsame_werte_alt_und_neu": 2,
+   "auch_in_z07": true
+  },
+  "adresse_in_verfolgten_dateien": 58
  }
 }
