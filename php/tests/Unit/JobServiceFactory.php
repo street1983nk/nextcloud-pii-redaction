@@ -11,6 +11,7 @@ use OCA\PiiRedaction\Service\ExAppService;
 use OCA\PiiRedaction\Service\FileAccess;
 use OCA\PiiRedaction\Service\JobService;
 use OCA\PiiRedaction\Service\NotificationSender;
+use OCA\PiiRedaction\Service\OverwriteGuard;
 use OCA\PiiRedaction\Service\ReaderContext;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Files\Cache\ICacheEntry;
@@ -99,6 +100,9 @@ trait JobServiceFactory {
 	/** @var list<array{name: string, bytes: string}> */
 	private array $created = [];
 	private ?\Throwable $newFileFails = null;
+	/** Whether the server tells its hooks of a read, and of a write. */
+	private bool $readHeard = true;
+	private bool $writeHeard = true;
 
 	/** @var list<array{user: string, object: string, subject: string}> */
 	private array $sent = [];
@@ -236,8 +240,12 @@ trait JobServiceFactory {
 		$file->method('isEncrypted')->willReturnCallback(fn (): bool => $this->fileEncrypted);
 		$file->method('getId')->willReturn(42);
 		$file->method('getParent')->willReturnCallback(fn (): Folder => $this->parentFolder());
+		$file->method('getPath')->willReturn('/alice/files/Akten/Bescheid.pdf');
 		$file->method('fopen')->willReturnCallback(function (string $mode): mixed {
 			$this->openedAs[] = $mode;
+			if ($this->readHeard) {
+				OverwriteGuard::onRead(['path' => '/Akten/Bescheid.pdf']);
+			}
 			return $this->content;
 		});
 
@@ -278,6 +286,12 @@ trait JobServiceFactory {
 			if ($this->newFileFails !== null) {
 				throw $this->newFileFails;
 			}
+			$run = true;
+			if ($this->writeHeard) {
+				OverwriteGuard::onCreate(['path' => '/Akten/' . $name, 'run' => &$run]);
+				OverwriteGuard::onWrite(['path' => '/Akten/' . $name, 'run' => &$run]);
+			}
+			self::assertTrue($run, 'a new file was stopped');
 			$this->created[] = ['name' => $name, 'bytes' => is_resource($content) ? (string)stream_get_contents($content) : (string)$content];
 			if (is_resource($content)) {
 				// The real server closes the stream it was handed

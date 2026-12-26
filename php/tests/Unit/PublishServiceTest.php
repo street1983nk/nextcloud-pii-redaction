@@ -7,12 +7,14 @@ namespace OCA\PiiRedaction\Tests\Unit;
 use OCA\PiiRedaction\Db\Job;
 use OCA\PiiRedaction\Model\Status;
 use OCA\PiiRedaction\Service\ExAppService;
+use OCA\PiiRedaction\Service\OverwriteGuard;
 use OCA\PiiRedaction\Service\PublishService;
 use OCA\PiiRedaction\Service\ReaderContext;
 use OCP\Files\NotPermittedException;
 use OCP\Http\Client\IResponse;
 use OCP\IUserManager;
 use OCP\IUserSession;
+use OCP\Lock\LockedException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -40,13 +42,14 @@ final class PublishServiceTest extends TestCase {
 		parent::tearDown();
 	}
 
-	private function publisher(?ExAppService $exApp = null): PublishService {
+	private function publisher(?ExAppService $exApp = null, ?LoggerInterface $logger = null): PublishService {
 		return new PublishService(
 			$this->service,
 			$exApp ?? $this->exApp,
 			$this->access,
 			new ReaderContext($this->createMock(IUserSession::class), $this->createMock(IUserManager::class)),
-			$this->createMock(LoggerInterface::class),
+			new OverwriteGuard(),
+			$logger ?? $this->createMock(LoggerInterface::class),
 		);
 	}
 
@@ -247,6 +250,48 @@ final class PublishServiceTest extends TestCase {
 		$job = $this->verified();
 		$before = $this->reloaded($job);
 		$this->serving(substr(self::BYTES, 0, -1));
+
+		$this->publisher()->publish($job);
+
+		self::assertSame([], $this->created);
+		self::assertEquals($before, $this->reloaded($job));
+	}
+
+	/** The server tells its hooks nothing, so an existing file could not be protected. */
+	public function testAWriteThatWouldNotBeGuardedWaitsForAnotherProcess(): void {
+		$job = $this->verified();
+		$before = $this->reloaded($job);
+		$this->serving(self::BYTES);
+		$this->readHeard = false;
+
+		$this->publisher()->publish($job);
+
+		self::assertSame([], $this->created);
+		self::assertEquals($before, $this->reloaded($job));
+	}
+
+	/** The proof was there and the write came silently: placed, said, and never deleted by the app. */
+	public function testASilentWriteIsLoggedAndItsCopyNeverDeleted(): void {
+		$job = $this->verified();
+		$this->serving(self::BYTES);
+		$this->writeHeard = false;
+		$logger = $this->createMock(LoggerInterface::class);
+		$logger->expects(self::once())->method('warning')->with('PII Redaction: copy written without protection', ['jobId' => $job->getId()]);
+		$logger->expects(self::once())->method('info')->with('PII Redaction: copy stays, its job was not published', ['jobId' => $job->getId()]);
+		$this->meanwhile = fn () => $this->service->toStale($this->reloaded($job));
+
+		$this->publisher(null, $logger)->publish($job);
+
+		self::assertCount(1, $this->created);
+		self::assertSame(Status::Stale, $this->reloaded($job)->getStatusEnum());
+	}
+
+	/** Somebody works with a file of that folder right now: no reason to give the copy up. */
+	public function testALockedFileKeepsTheJob(): void {
+		$job = $this->verified();
+		$before = $this->reloaded($job);
+		$this->serving(self::BYTES);
+		$this->newFileFails = new LockedException('Akten');
 
 		$this->publisher()->publish($job);
 

@@ -45,6 +45,7 @@ final class PublishService {
 		private ExAppService $exApp,
 		private FileAccess $files,
 		private ReaderContext $readerContext,
+		private OverwriteGuard $guard,
 		private LoggerInterface $logger,
 	) {
 	}

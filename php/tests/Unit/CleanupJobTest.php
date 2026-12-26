@@ -13,6 +13,7 @@ use OCA\PiiRedaction\Model\Mode;
 use OCA\PiiRedaction\Model\Reason;
 use OCA\PiiRedaction\Model\Status;
 use OCA\PiiRedaction\Model\Task;
+use OCA\PiiRedaction\Service\OverwriteGuard;
 use OCA\PiiRedaction\Service\PublishService;
 use OCA\PiiRedaction\Service\ReaderContext;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -899,6 +900,7 @@ final class CleanupJobTest extends TestCase {
 			$this->exApp,
 			$this->access,
 			new ReaderContext($this->createMock(IUserSession::class), $this->createMock(IUserManager::class)),
+			new OverwriteGuard(),
 			$this->logger(),
 		);
 		$publish = new PublishJob($this->time(), $publisher, $this->mapper, $this->service, $this->logger());
