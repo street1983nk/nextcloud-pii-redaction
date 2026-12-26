@@ -243,7 +243,6 @@ final class ReviewControllerTest extends TestCase {
 			'status' => 'failed',
 			'reason' => 'not_readable',
 			'createdAt' => $job->getCreatedAt(),
-			'backendReady' => true,
 			'recheck' => 'missing',
 		], $this->initial());
 		self::assertSame('Review', self::title($response));

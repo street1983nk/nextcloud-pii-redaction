@@ -24,7 +24,8 @@ use Psr\Log\LoggerInterface;
  * Both routes ask FileAccess again on every request; nothing about the file
  * is remembered between two requests. The answers carry ids, numbers and
  * words of the closed lists only. A job that is not there, not the caller's
- * or whose file is gone for the caller answers the same empty 404.
+ * or whose file is gone for the caller answers the same empty 404. Only one
+ * that ended because of that says so, and nothing about the file.
  */
 final class JobController extends Controller {
 	/** The HTTP status of each refusal (UI-SPEC Fläche 1, Zustände). */
@@ -116,7 +117,16 @@ final class JobController extends Controller {
 		}
 
 		$verdict = $this->jobs->recheckMember($jobId, $uid);
-		if ($verdict === null || $verdict === Recheck::Missing) {
+		if ($verdict === Recheck::Missing) {
+			$job = $this->jobs->outOfReach($jobId, $uid);
+			return $job === null ? self::notFound() : self::noStore(new JSONResponse([
+				'jobId' => $job->getId(),
+				'status' => $job->getStatus(),
+				'reason' => $job->getReason(),
+				'recheck' => $verdict->value,
+			]));
+		}
+		if ($verdict === null) {
 			return self::notFound();
 		}
 		$view = $this->jobs->view($jobId, $uid, $verdict);

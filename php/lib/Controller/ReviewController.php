@@ -76,7 +76,7 @@ final class ReviewController extends Controller {
 			return $this->unavailable($jobId);
 		}
 		if ($verdict === Recheck::Missing) {
-			return $this->deletedOrUnavailable($jobId, $uid);
+			return $this->withoutTheFile($jobId, $uid);
 		}
 		$view = $this->jobs->view($jobId, $uid, $verdict);
 		$job = $this->jobs->forMember($jobId, $uid);
@@ -333,11 +333,24 @@ final class ReviewController extends Controller {
 	/**
 	 * A file that is gone for the initiator: the job ended as
 	 * cancelled(original_deleted) by the file listener shows its card
-	 * (UI-SPEC: 200, no name), every other job is "not available". Only the
-	 * initiator gets here (recheckMember), and the card says nothing but
-	 * that the file was deleted.
+	 * (UI-SPEC: 200, no name), and so does one that ended because the file was
+	 * out of reach. Every other job is "not available". Only the initiator
+	 * gets here (recheckMember), and the card says nothing but how it ended.
 	 */
-	private function deletedOrUnavailable(int $jobId, string $uid): TemplateResponse {
+	private function withoutTheFile(int $jobId, string $uid): TemplateResponse {
+		$job = $this->jobs->outOfReach($jobId, $uid);
+		if ($job !== null) {
+			$this->notifications->dismiss($job);
+			return $this->render([
+				'state' => self::STATE_JOB,
+				'jobId' => $job->getId(),
+				'status' => $job->getStatus(),
+				'reason' => $job->getReason(),
+				'createdAt' => $job->getCreatedAt(),
+				'recheck' => Recheck::Missing->value,
+			], $this->l10n->t('Review'));
+		}
+
 		$job = $this->jobs->forMember($jobId, $uid);
 		if ($job === null || $job->getStatusEnum() !== Status::Cancelled
 			|| $job->getReasonEnum() !== Reason::OriginalDeleted) {

@@ -292,6 +292,17 @@ final class JobService {
 	}
 
 	/**
+	 * The job of $uid that ended because nobody could read the file any more,
+	 * null for every other one. Only such a job may still be shown when the
+	 * recheck says Missing, and nothing about the file with it.
+	 */
+	public function outOfReach(int $jobId, string $uid): ?Job {
+		$job = $this->forMember($jobId, $uid);
+		return $job !== null && $job->getStatusEnum() === Status::Failed
+			&& $job->getReasonEnum() === Reason::NotReadable ? $job : null;
+	}
+
+	/**
 	 * The recheck of a job for its initiator, with the etag stored at the
 	 * start; null when $uid is not the initiator. A changed file turns an
 	 * open job stale on the spot.

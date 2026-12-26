@@ -261,7 +261,7 @@ final class JobControllerTest extends TestCase {
 		self::assertSame(Http::STATUS_OK, $response->getStatus());
 		self::assertNoStore($response);
 		self::assertSame(
-			['jobId' => $jobId, 'status' => 'failed', 'reason' => 'not_readable', 'backendReady' => true, 'recheck' => 'missing'],
+			['jobId' => $jobId, 'status' => 'failed', 'reason' => 'not_readable', 'recheck' => 'missing'],
 			$this->body($response),
 		);
 

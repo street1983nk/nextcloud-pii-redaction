@@ -7,6 +7,7 @@ namespace OCA\PiiRedaction\Tests\Unit;
 use OCA\PiiRedaction\BackgroundJob\PublishJob;
 use OCA\PiiRedaction\Db\Job;
 use OCA\PiiRedaction\Db\JobMapper;
+use OCA\PiiRedaction\Model\Recheck;
 use OCA\PiiRedaction\Model\Status;
 use OCA\PiiRedaction\Model\Task;
 use OCA\PiiRedaction\Service\PublishService;
@@ -100,7 +101,11 @@ final class PublishTroubleTest extends TestCase {
 		self::assertSame([Status::Failed, 'not_readable', Task::Purge], [$after->getStatusEnum(), $after->getReason(), $after->getTaskEnum()]);
 		self::assertSame(['job_failed'], $this->announced);
 		self::assertSame(['Bescheid.pdf' => 'the original'], self::files($owner));
-
+		// What the page behind the notification asks.
+		$service = $this->jobService();
+		self::assertSame(Recheck::Missing, $service->recheckMember($after->getId(), $this->users[1]));
+		self::assertSame($after->getId(), $service->outOfReach($after->getId(), $this->users[1])?->getId());
+		self::assertNull($service->outOfReach($after->getId(), $this->users[0]));
 	}
 
 	public function testADeletedOriginalStillCancelsTheJob(): void {

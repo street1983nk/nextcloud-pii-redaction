@@ -369,7 +369,7 @@ const isOpen = computed(() => !unavailable.value && !blocked.value && OPEN.inclu
 const isReady = computed(() => !unavailable.value && !blocked.value && job.status === 'review')
 const isConfirm = computed(() => isOpen.value && job.status === 'confirm')
 const copyLocked = computed(() => hints.value.length > 0 && !hintsAcknowledged.value)
-const nameVisible = computed(() => !unavailable.value && job.status !== 'cancelled' && startName !== null)
+const nameVisible = computed(() => !unavailable.value && job.status !== 'cancelled' && job.reason !== 'not_readable' && startName !== null)
 const heading = computed(() => nameVisible.value ? startName as string : t('pii_redaction', 'Review'))
 const showMeta = computed(() => !unavailable.value && createdAt !== null)
 const backendWarning = computed(() => !job.backendReady && (isOpen.value || isReady.value))
@@ -514,7 +514,8 @@ const card = computed<Card | null>(() => {
 		return { type: 'info', title: t('pii_redaction', 'This review has expired'), text: t('pii_redaction', 'Analyse the file again.'), link: null }
 	case 'failed': {
 		const [title, sentence] = failure(job.reason)
-		return { type: 'error', title, text: sentence, link: showFile }
+		// The user cannot open that file, the server names none either.
+		return { type: 'error', title, text: sentence, link: job.reason === 'not_readable' ? goFiles : showFile }
 	}
 	default:
 		return null
