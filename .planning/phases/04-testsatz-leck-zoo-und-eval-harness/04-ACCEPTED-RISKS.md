@@ -18,6 +18,7 @@ Messquellen, wenn nicht anders genannt: `04-MEASUREMENTS.json` (Containerbelege 
 | AR-04-06 | Stufe C fehlt: keine echten Scans, keine echten Behördendateien im Maßstab | T-04-12, T-04-13, T-04-25 | annehmen nur bis zum harten Release-Tor (Phase 15) | entschieden 25.12. |
 | AR-04-07 | Kosten der Fremdmodell-Messung | T-04-47 | annehmen | entschieden 25.12. |
 | AR-04-08 | Z07 beschnittenes Bild ohne Manifest-Eintrag | T-04-05, T-04-56 | nicht angenommen: Folgeplan vor Phase 5 | entschieden 25.12.; erledigt durch 04-37 und 04-38, Runner-Beleg 04-39 am 26.12. |
+| AR-04-09 | Klarname des Owners in Autorfeldern eingefrorener Dateien und in der Git-Historie | T-04-118, T-04-124, T-04-125 | aktueller Stand bereinigt, Historie bleibt | entschieden 25.12., umgesetzt durch 04-41, Runner-Beleg mit Task 6 |
 
 ---
 
@@ -164,3 +165,26 @@ Messquellen, wenn nicht anders genannt: `04-MEASUREMENTS.json` (Containerbelege 
   - **Eintragstests:** `backend/tests/zoo_engine.py` (Commit `f1d9944`). Ohne Engine im Suchpfad 389 Fälle grün mit der Warnung `EngineRefusal` an den drei Z07-Fällen, keiner davon übersprungen; mit `PII_OCR_REQUIRED=1` ohne Engine genau diese drei rot; mit lokaler Engine (Tesseract 5.4.0, deu und eng) alle grün ohne Warnung.
   - **Runner-Beleg (04-39, SHA a322839, Lauf 51937114080):** amd64 (Job 160579082522) und arm64 (Job 160579082222) mit Tesseract 5.5.0 und gleichen Werten: stored_exact true, probe_found 1, probe_missing 0, probe_refused 0, cropped_exact false, cropped_fuzzy false, cropped_top_text true, control_found true. Damit ist auch arm64 gemessen.
   - **Restwirkung:** Auf einem Rechner ohne Engine ist Z07 nicht belegt, sondern benannt verweigert. Den Beleg tragen der Testschritt von `python.yml` und der Container, dort ist eine Verweigerung rot.
+
+---
+
+## AR-04-09
+
+**Titel:** Klarname des Owners in Autorfeldern eingefrorener Dateien und in der Git-Historie
+
+- **Threat-ID(s):** T-04-118 (Information Disclosure, Klarname im aktuellen öffentlichen Stand), T-04-124 (Information Disclosure, alte Dateien in der Historie), T-04-125 (Information Disclosure, Digestdatei des Wächters)
+- **Befund:** Word hatte beim Bau am 18.12.2026 den Namen des Office-Kontos in die Autorfelder geschrieben. Die Nachmessung am 26.12.2026 fand die volle Form in 10 Dateien unter `ci/zoo/files/` mit zusammen 21 Vorkommen (Paketeigenschaften, eine eingebettete Arbeitsmappe, Info und XMP zweier PDF), dazu die Kurzform in 2 Prosazitaten und in 11 Urheberzeilen unter `php/`. Der Kontoordner des Windows-Kontos stand in keiner Datei des Zoos.
+- **Messwert nach dem Neubau (26.12.2026, Word 16.0.20625.20254):** 948 verfolgte Dateien, 28 Container geöffnet, 0 Fundstellen, 11 Ausnahmen. Jede der acht Klassen zeigt jeden Marker in denselben Teilen und gleich oft wie vorher, `missing` und `refused` leer. Werte je Datei in `04-MEASUREMENTS.json`, Abschnitt `autorname_0441`.
+- **Belege (Tests):** `backend/tests/test_zoo_person_fields.py` (Positivliste der Personenfelder über alle elf Word-Dateien), `backend/tests/test_owner_name_guard.py` (69 Fälle, darunter Lockvögel je Kodierung und Behälter), `backend/tests/test_zoo_stage_b.py`. Eine zweite Suche mit git grep, unzip, iconv und pikepdf findet ebenfalls 0 Stellen; 6 von 6 gepflanzten Kopien findet sie.
+- **Wirksame Gegenmaßnahmen:** Der Erzeuger setzt die neutrale Identität für jede Klasse, verweigert den Bau, wenn sie nicht wirkt, und stellt das Office-Profil danach zurück. Der Wächter `ci/owner_name_guard.py` läuft als Test in jedem Lauf von `python.yml` und kennt den Namen nur als gesalzene Digests.
+- **Restwirkung:**
+  1. Die alten Dateien und die zwei Prosazitate stehen weiter in der Git-Historie und sind dort öffentlich abrufbar.
+  2. Der Nachname steht in der Adresse, mit der die Commits gemacht werden.
+  3. Salz und Digests sind öffentlich; mit einem Wörterbuch lässt sich der Name daraus zurückrechnen. Sie verhindern den Klartext, sie sind kein Geheimnis.
+  4. Die Kurzform steht nach Entscheid C1 weiter in den elf Urheberzeilen.
+  5. Die Spendenlinks tragen den Namen ohne Trenner als Kontonamen; der Wächter sieht ihn dort nicht.
+  6. Der Wächter sieht außerdem keinen Namen in Bildpunkten, in Glyphennummern oder durch Kerning zerlegt, in PDF-Filtern außer Flate und in JSON- oder URL-Maskierung. Am Runner fehlt die Namensdatei, dort steht die Warnung `OwnerNameRefusal` statt des Klarnamen-Abgleichs.
+- **Bedingung für Neubewertung:** Der Owner will den Namen auch aus der Historie, den Urheberzeilen oder den Spendenlinks nehmen, eine neue Datei kommt aus einem Office-Programm in den Baum, oder das Repo zieht um.
+- **Owner-Entscheid B1, 25.12.2026:** Frage der Hauptsitzung "Nimmst du die Empfehlung so an: Fassung 3 freigeben, A1 und B1?", Antwort des Owners wörtlich "ja". B1 ist der Neubau der übrigen Dateien in einem eigenen Plan; die Historie wird nicht umgeschrieben.
+- **Owner-Entscheid C1, 25.12.2026:** Frage der Hauptsitzung "Nimmst du C1 (Urheberzeilen bleiben, Prosazitate werden ersetzt, Wächter mit Ausnahme nur für SPDX)?", Antwort des Owners wörtlich "empfehlung übernehmen".
+- **Offen:** Der Runner-Beleg auf amd64 und arm64 folgt mit Task 6 von 04-41 nach der Push-Freigabe.

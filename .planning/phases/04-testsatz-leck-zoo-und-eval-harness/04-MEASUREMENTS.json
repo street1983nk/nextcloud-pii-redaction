@@ -2925,5 +2925,342 @@
    }
   },
   "zweitlesung": "reading_z07.py lokal auf beiden Artefakten Exit 0; Gegenprobe amd64-Artefakt als arm64 gelesen Exit 1 (deviates: arch)"
+ },
+ "autorname_0441": {
+  "beschreibung": "Neubau der zehn Word-Dateien mit fremdem Autorfeld unter neutraler Identitaet und Namenswaechter (Plan 04-41). Nur Kennungen, Zahlen und Wahrheitswerte, der Name steht nirgends.",
+  "plan": "04-41",
+  "datum": "2026-12-26",
+  "basis": "22e9fcd07e16d228cfd824d69f40c1c0e03c49c5",
+  "commits": [
+   "7bba1b4",
+   "4406e8d",
+   "9823af7",
+   "04c3ff5",
+   "0ad8fa8"
+  ],
+  "word_build": "16.0.20625.20254",
+  "os": "Microsoft Windows 11 Pro 10.0.26200.0",
+  "dateien": {
+   "docx_chart_cache.docx": {
+    "vorher": {
+     "sha256": "f9e31ab83776038d4be246f1dd619a04557c024ce737068dc7ca9b1a7d7a37f2",
+     "bytes": 27915,
+     "klarname_voll": 4,
+     "je_sicht": {
+      "word/embeddings/Microsoft_Excel_Worksheet.xlsx!docProps/core.xml": 2,
+      "docProps/core.xml": 2
+     }
+    },
+    "nachher": {
+     "sha256": "0f9b69218a2e086fe5a92c623dfa6974fec1406181c15041513817cae7cea7bd",
+     "bytes": 27923,
+     "klarname_voll": 0,
+     "kontoordner": 0
+    },
+    "klasse": {
+     "alle_slots_gefunden_vorher": true,
+     "alle_slots_gefunden_nachher": true,
+     "missing": 0,
+     "refused": 0,
+     "fundortkarte_gleich": true
+    }
+   },
+   "docx_data_binding.docx": {
+    "vorher": {
+     "sha256": "80ba7b4c734056b146cf4cc9e4548dc0ad55c897f210c618f8d402732accddf1",
+     "bytes": 21804,
+     "klarname_voll": 2,
+     "je_sicht": {
+      "docProps/core.xml": 2
+     }
+    },
+    "nachher": {
+     "sha256": "0039c8002771a75abfee5538a0723f195eeda6ec4738c99bb7a3082215227aa4",
+     "bytes": 21808,
+     "klarname_voll": 0,
+     "kontoordner": 0
+    },
+    "klasse": {
+     "alle_slots_gefunden_vorher": true,
+     "alle_slots_gefunden_nachher": true,
+     "missing": 0,
+     "refused": 0,
+     "fundortkarte_gleich": true
+    }
+   },
+   "docx_glossary.docx": {
+    "vorher": {
+     "sha256": "6335fe82e1a24edbbbf53f81bd8b1a9ce9efcca09c45df91653b9163de336352",
+     "bytes": 20484,
+     "klarname_voll": 2,
+     "je_sicht": {
+      "docProps/core.xml": 2
+     }
+    },
+    "nachher": {
+     "sha256": "f2d201f6fbab9eac3f033193d7faed9e1631367670151b11ba71cef03cb4822a",
+     "bytes": 20484,
+     "klarname_voll": 0,
+     "kontoordner": 0
+    },
+    "klasse": {
+     "alle_slots_gefunden_vorher": true,
+     "alle_slots_gefunden_nachher": true,
+     "missing": 0,
+     "refused": 0,
+     "fundortkarte_gleich": true
+    }
+   },
+   "docx_header_variants.docx": {
+    "vorher": {
+     "sha256": "6e1a6f8135057411088f56fa9f6cbad22ed80fcbc8a5f9a5daee3969d103f7cc",
+     "bytes": 20299,
+     "klarname_voll": 2,
+     "je_sicht": {
+      "docProps/core.xml": 2
+     }
+    },
+    "nachher": {
+     "sha256": "c7af854f4b4e568008080e3e10d52e400618810aeefee3eb2dfe0d5cbe8dabac",
+     "bytes": 20296,
+     "klarname_voll": 0,
+     "kontoordner": 0
+    },
+    "klasse": {
+     "alle_slots_gefunden_vorher": true,
+     "alle_slots_gefunden_nachher": true,
+     "missing": 0,
+     "refused": 0,
+     "fundortkarte_gleich": true
+    }
+   },
+   "docx_properties.docx": {
+    "vorher": {
+     "sha256": "aaa19e1b09cd50f917dcfd9318e052f69c4608355ff51628a5714c4743e72523",
+     "bytes": 14042,
+     "klarname_voll": 1,
+     "je_sicht": {
+      "docProps/core.xml": 1
+     }
+    },
+    "nachher": {
+     "sha256": "029bc7a172eb3db354ddb145afff45b4b6d6946a55e251ed7d4e359962535b71",
+     "bytes": 14046,
+     "klarname_voll": 0,
+     "kontoordner": 0
+    },
+    "klasse": {
+     "alle_slots_gefunden_vorher": true,
+     "alle_slots_gefunden_nachher": true,
+     "missing": 0,
+     "refused": 0,
+     "fundortkarte_gleich": true
+    }
+   },
+   "docx_smartart.docx": {
+    "vorher": {
+     "sha256": "5c19ff68604324cc3bee99c5c40bad2058f8153ae6035b54e77b14e9ca059f32",
+     "bytes": 20580,
+     "klarname_voll": 2,
+     "je_sicht": {
+      "docProps/core.xml": 2
+     }
+    },
+    "nachher": {
+     "sha256": "ced55c93cc494dcf5680ddd775f1a5768e2b95ef3ba4f059805c5ce95786fe4b",
+     "bytes": 20593,
+     "klarname_voll": 0,
+     "kontoordner": 0
+    },
+    "klasse": {
+     "alle_slots_gefunden_vorher": true,
+     "alle_slots_gefunden_nachher": true,
+     "missing": 0,
+     "refused": 0,
+     "fundortkarte_gleich": true
+    }
+   },
+   "docx_textbox_fallback.docx": {
+    "vorher": {
+     "sha256": "1d0e81a31f63ecafa189d9c03b0265319aa6d69174b1233abe86f75885a70561",
+     "bytes": 16166,
+     "klarname_voll": 2,
+     "je_sicht": {
+      "docProps/core.xml": 2
+     }
+    },
+    "nachher": {
+     "sha256": "0745b675eaa447bff4b3a1bd68e3c5fc37e1543e2ebe1f64ead7fcdb3b129c08",
+     "bytes": 16172,
+     "klarname_voll": 0,
+     "kontoordner": 0
+    },
+    "klasse": {
+     "alle_slots_gefunden_vorher": true,
+     "alle_slots_gefunden_nachher": true,
+     "missing": 0,
+     "refused": 0,
+     "fundortkarte_gleich": true
+    }
+   },
+   "pdf_structtree.pdf": {
+    "vorher": {
+     "sha256": "f21ba0be873aeb7bb65f5591463e3b0c2aec72ebcf864178a0c7cfa444588a3d",
+     "bytes": 34058,
+     "klarname_voll": 2,
+     "je_sicht": {
+      "rohbytes": 2
+     }
+    },
+    "nachher": {
+     "sha256": "9ea78aebf25d9908966cdd26e725a390211e57e9bfea9e05044d1f80c5069686",
+     "bytes": 34069,
+     "klarname_voll": 0,
+     "kontoordner": 0
+    },
+    "klasse": {
+     "alle_slots_gefunden_vorher": true,
+     "alle_slots_gefunden_nachher": true,
+     "missing": 0,
+     "refused": 0,
+     "fundortkarte_gleich": true
+    }
+   },
+   "stage_b_neutral.docx": {
+    "vorher": {
+     "sha256": "2c8e781e8d3a36d1c9b50223c0c63988269aca9b61bae984ae618d743f0596af",
+     "bytes": 13488,
+     "klarname_voll": 2,
+     "je_sicht": {
+      "docProps/core.xml": 2
+     }
+    },
+    "nachher": {
+     "sha256": "f702d95b991bddf0ca67319fbc4d1259062f94cc1831fafd51ea3a110a77cbba",
+     "bytes": 13485,
+     "klarname_voll": 0,
+     "kontoordner": 0
+    }
+   },
+   "stage_b_neutral.pdf": {
+    "vorher": {
+     "sha256": "d512cd959986273b050914634f450d9d5706a6acadfd834fd2f5529ac5233389",
+     "bytes": 27425,
+     "klarname_voll": 2,
+     "je_sicht": {
+      "rohbytes": 2
+     }
+    },
+    "nachher": {
+     "sha256": "929b487cfc33f57b3e8e46c2eb05ddfd887c846b14ee63f4f89cb9c0552258b7",
+     "bytes": 27430,
+     "klarname_voll": 0,
+     "kontoordner": 0
+    }
+   }
+  },
+  "baum_vorher": {
+   "dateien_gelesen": 944,
+   "dateien_volle_form": 10,
+   "vorkommen_volle_form": 21,
+   "spdx_zeilen_kurzform": 11,
+   "prosazitate_kurzform": 2,
+   "kontoordner_unter_zoo_files": 0,
+   "kontoordner_im_baum": 252,
+   "dateien_mit_kontoordner": 81
+  },
+  "baum_nachher": {
+   "dateien_gelesen": 948,
+   "container_geoeffnet": 28,
+   "fundstellen": 0,
+   "ausnahmen_c1": 11
+  },
+  "gegenkontrolle": {
+   "textmarke_in_beiden_neutralen_dateien": true,
+   "marker_in_neutralen_dateien": 0,
+   "marker_geprueft": 45,
+   "stage_b_neutral_pdf": {
+    "vorher": {
+     "revisionen": 2,
+     "eof": [
+      27239,
+      27420
+     ]
+    },
+    "nachher": {
+     "revisionen": 2,
+     "eof": [
+      27244,
+      27425
+     ]
+    }
+   },
+   "pdf_structtree_pdf": {
+    "vorher": {
+     "revisionen": 2,
+     "eof": [
+      33872,
+      34053
+     ]
+    },
+    "nachher": {
+     "revisionen": 2,
+     "eof": [
+      33883,
+      34064
+     ]
+    }
+   },
+   "crossfinding_warnungen": {
+    "vorher": 3,
+    "nachher": 3,
+    "gleich": true
+   }
+  },
+  "z12_diagramm_cache": {
+   "alter_ablauf_laeufe": 6,
+   "alter_ablauf_veralteter_cache": 2,
+   "neuer_ablauf_laeufe": 8,
+   "neuer_ablauf_veralteter_cache": 0
+  },
+  "waechter_laeufe": {
+   "a_ohne_namensdatei": {
+    "test": "69 passed",
+    "test_exit": 0,
+    "scan_exit": 0,
+    "owner_name_refusal": true
+   },
+   "b_mit_namensdatei_required": {
+    "test": "69 passed",
+    "test_exit": 0,
+    "scan_exit": 0,
+    "digests_passen": true,
+    "klartextsuche_gleich": true
+   },
+   "c_required_ohne_namensdatei": {
+    "test": "1 failed, 68 passed",
+    "test_exit": 1,
+    "scan_exit": 2
+   },
+   "mutationen_am_waechter": {
+    "gesetzt": 7,
+    "vom_test_erkannt": 7
+   }
+  },
+  "unabhaengige_suche": {
+   "werkzeuge": "git grep, unzip und grep, iconv mit od, pikepdf",
+   "dateien": 948,
+   "office_pakete": 15,
+   "zip_teile": 215,
+   "pdf": 13,
+   "pdf_stroeme": 369,
+   "fundstellen": 0,
+   "ausnahmen_c1": 11,
+   "positivkontrolle": {
+    "gepflanzt": 6,
+    "gefunden": 6,
+    "saubere_datei_gefunden": 0
+   }
+  }
  }
 }
