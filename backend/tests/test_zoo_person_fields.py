@@ -61,19 +61,6 @@ WORD_FILES = (
     "stage_b_neutral.docx",
     "stage_b_neutral.pdf",
 )
-# The files that still carry the name of the producer account, held until Task 3 of plan
-# 04-41 rebuilds them. A case below measures the reason of each one instead of recalling it.
-PENDING_0441 = (
-    "docx_data_binding.docx",
-    "docx_glossary.docx",
-    "docx_header_variants.docx",
-    "docx_properties.docx",
-    "docx_smartart.docx",
-    "docx_textbox_fallback.docx",
-    "pdf_structtree.pdf",
-    "stage_b_neutral.docx",
-    "stage_b_neutral.pdf",
-)
 # The neutral name of every producer round of the zoo (AR-04-02, plans 04-37 and 04-41).
 NEUTRAL_AUTHOR = "Sachbearbeitung Fachbereich 3"
 # A text that is on no list, for the positive controls. A sentinel and no name.
@@ -209,7 +196,7 @@ def read(name: str) -> bytes:
 # -- the files -------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("name", [name for name in WORD_FILES if name not in PENDING_0441])
+@pytest.mark.parametrize("name", WORD_FILES)
 def test_every_person_field_is_empty_neutral_or_a_marker(name: str) -> None:
     fields = person_fields(read(name))
 
@@ -217,13 +204,6 @@ def test_every_person_field_is_empty_neutral_or_a_marker(name: str) -> None:
 
     assert fields != []
     assert problems == []
-
-
-def test_every_pending_file_still_has_the_reason_that_holds_it() -> None:
-    """A file that is clean already may not stay on the list."""
-    clean = sorted(name for name in PENDING_0441 if not unlisted(person_fields(read(name))))
-
-    assert clean == []
 
 
 def test_the_list_of_word_files_is_the_manifest_plus_the_counter_files() -> None:
@@ -253,7 +233,7 @@ def test_every_source_of_a_field_really_answers() -> None:
     # Both PDF files answer in the info dictionary and in the XMP packet.
     pdf_names = {name: {f.name for f in by_file[name]} for name in documents}
 
-    assert last_author == [name for name in packages if name not in PENDING_0441]
+    assert last_author == packages
     assert creators == [True]
     assert nested == ["dc:creator", "cp:lastModifiedBy"]
     assert pdf_names == {name: {"/Author", "xmp dc:creator"} for name in documents}

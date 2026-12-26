@@ -54,12 +54,13 @@ NEUTRAL = {"pdf": "stage_b_neutral.pdf", "docx": "stage_b_neutral.docx"}
 SENTINEL = "ZOONEUTRALSTAGEB"
 # sha256 and size of the neutral files, pinned here because they carry no manifest entry:
 # the keys neutral_pdf and neutral_docx belong to plan 04-10 (LibreOffice, stage A).
-# Both halves come out of the run of 2026-12-18 18:06, the first run after the PSObject
-# wrapper of Join-Path was taken out of every COM call: one run, one Word, both files,
-# which is what the recipe claims about this counter check.
+# Both halves come out of the run of 2026-12-26 with Word 16.0.20625.20254 (plan 04-41): one
+# run, one Word, both files, which is what the recipe claims about this counter check. The
+# halves of 2026-12-18 went because Word had written the name of the producer account into
+# their author fields, and the owner decided on 25.12.2026 (B1) that it leaves the tree.
 NEUTRAL_PINS: dict[str, tuple[str, int]] = {
-    "stage_b_neutral.docx": ("2c8e781e8d3a36d1c9b50223c0c63988269aca9b61bae984ae618d743f0596af", 13488),
-    "stage_b_neutral.pdf": ("d512cd959986273b050914634f450d9d5706a6acadfd834fd2f5529ac5233389", 27425),
+    "stage_b_neutral.docx": ("f702d95b991bddf0ca67319fbc4d1259062f94cc1831fafd51ea3a110a77cbba", 13485),
+    "stage_b_neutral.pdf": ("929b487cfc33f57b3e8e46c2eb05ddfd887c846b14ee63f4f89cb9c0552258b7", 27430),
 }
 # Frozen files without a manifest entry, pinned here because nothing else would hold them after
 # a checkout (T-04-32): a counter file (COUNTER_PINS) or a class with a named open finding

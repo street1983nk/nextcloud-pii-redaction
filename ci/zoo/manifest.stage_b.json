@@ -15,8 +15,8 @@
     {
       "key": "pdf_structtree",
       "file": "files/pdf_structtree.pdf",
-      "sha256": "f21ba0be873aeb7bb65f5591463e3b0c2aec72ebcf864178a0c7cfa444588a3d",
-      "bytes": 34058,
+      "sha256": "9ea78aebf25d9908966cdd26e725a390211e57e9bfea9e05044d1f80c5069686",
+      "bytes": 34069,
       "markers": {
         "alt_text": "PIIKANARIE7Q4XZ9ZSTRALT",
         "heading": "PIIKANARIE7Q4XZ9ZSTRHDG"
@@ -45,20 +45,20 @@
       "origin": {
         "stage": "B",
         "tool": "Microsoft Word",
-        "version": "16.0.20625.20232",
+        "version": "16.0.20625.20254",
         "os": "Microsoft Windows 11 Pro 10.0.26200.0",
-        "built": "2026-12-18",
+        "built": "2026-12-26",
         "recipe": "recipes/stage_b.md"
       },
       "licence": "written for this repository, AGPL-3.0-or-later like the repository",
-      "personal_data": "none (no real person, invented text only)",
+      "personal_data": "none (no real person, invented text only; /Author and the XMP dc:creator carry the neutral Sachbearbeitung Fachbereich 3)",
       "normalise": true
     },
     {
       "key": "docx_textbox_fallback",
       "file": "files/docx_textbox_fallback.docx",
-      "sha256": "1d0e81a31f63ecafa189d9c03b0265319aa6d69174b1233abe86f75885a70561",
-      "bytes": 16166,
+      "sha256": "0745b675eaa447bff4b3a1bd68e3c5fc37e1543e2ebe1f64ead7fcdb3b129c08",
+      "bytes": 16172,
       "markers": {
         "choice": "PIIKANARIE7Q4XZ9ZBOXCHO",
         "fallback": "PIIKANARIE7Q4XZ9ZBOXFAL"
@@ -78,20 +78,20 @@
       "origin": {
         "stage": "B",
         "tool": "Microsoft Word",
-        "version": "16.0.20625.20232",
+        "version": "16.0.20625.20254",
         "os": "Microsoft Windows 11 Pro 10.0.26200.0",
-        "built": "2026-12-18",
+        "built": "2026-12-26",
         "recipe": "recipes/stage_b.md"
       },
       "licence": "written for this repository, AGPL-3.0-or-later like the repository",
-      "personal_data": "none (no real person, invented text only)",
+      "personal_data": "none (no real person, invented text only; dc:creator and cp:lastModifiedBy carry the neutral Sachbearbeitung Fachbereich 3)",
       "normalise": true
     },
     {
       "key": "docx_smartart",
       "file": "files/docx_smartart.docx",
-      "sha256": "5c19ff68604324cc3bee99c5c40bad2058f8153ae6035b54e77b14e9ca059f32",
-      "bytes": 20580,
+      "sha256": "ced55c93cc494dcf5680ddd775f1a5768e2b95ef3ba4f059805c5ce95786fe4b",
+      "bytes": 20593,
       "markers": {
         "diagram_data": "PIIKANARIE7Q4XZ9ZSMARTD",
         "diagram_drawing": "PIIKANARIE7Q4XZ9ZSMARTG"
@@ -112,13 +112,13 @@
       "origin": {
         "stage": "B",
         "tool": "Microsoft Word",
-        "version": "16.0.20625.20232",
+        "version": "16.0.20625.20254",
         "os": "Microsoft Windows 11 Pro 10.0.26200.0",
-        "built": "2026-12-18",
+        "built": "2026-12-26",
         "recipe": "recipes/stage_b.md"
       },
       "licence": "written for this repository, AGPL-3.0-or-later like the repository",
-      "personal_data": "none (no real person, invented text only)",
+      "personal_data": "none (no real person, invented text only; dc:creator and cp:lastModifiedBy carry the neutral Sachbearbeitung Fachbereich 3)",
       "normalise": true
     },
     {
@@ -160,8 +160,8 @@
     {
       "key": "docx_data_binding",
       "file": "files/docx_data_binding.docx",
-      "sha256": "80ba7b4c734056b146cf4cc9e4548dc0ad55c897f210c618f8d402732accddf1",
-      "bytes": 21804,
+      "sha256": "0039c8002771a75abfee5538a0723f195eeda6ec4738c99bb7a3082215227aa4",
+      "bytes": 21808,
       "markers": {
         "custom_xml": "PIIKANARIE7Q4XZ9ZBINDXM",
         "bound_control": "PIIKANARIE7Q4XZ9ZBINDCT"
@@ -182,19 +182,19 @@
       "origin": {
         "stage": "B",
         "tool": "Microsoft Word",
-        "version": "16.0.20625.20232",
+        "version": "16.0.20625.20254",
         "os": "Microsoft Windows 11 Pro 10.0.26200.0",
-        "built": "2026-12-18",
+        "built": "2026-12-26",
         "recipe": "recipes/stage_b.md"
       },
       "licence": "written for this repository, AGPL-3.0-or-later like the repository",
-      "personal_data": "none (no real person, invented text only)",
+      "personal_data": "none (no real person, invented text only; dc:creator and cp:lastModifiedBy carry the neutral Sachbearbeitung Fachbereich 3)",
       "normalise": true
     },
     {
       "key": "docx_glossary",
       "file": "files/docx_glossary.docx",
-      "sha256": "6335fe82e1a24edbbbf53f81bd8b1a9ce9efcca09c45df91653b9163de336352",
+      "sha256": "f2d201f6fbab9eac3f033193d7faed9e1631367670151b11ba71cef03cb4822a",
       "bytes": 20484,
       "markers": {
         "glossary": "PIIKANARIE7Q4XZ9ZGLOSSA"
@@ -213,20 +213,20 @@
       "origin": {
         "stage": "B",
         "tool": "Microsoft Word",
-        "version": "16.0.20625.20232",
+        "version": "16.0.20625.20254",
         "os": "Microsoft Windows 11 Pro 10.0.26200.0",
-        "built": "2026-12-18",
+        "built": "2026-12-26",
         "recipe": "recipes/stage_b.md"
       },
       "licence": "written for this repository, AGPL-3.0-or-later like the repository",
-      "personal_data": "none (no real person, invented text only)",
+      "personal_data": "none (no real person, invented text only; dc:creator and cp:lastModifiedBy carry the neutral Sachbearbeitung Fachbereich 3)",
       "normalise": true
     },
     {
       "key": "docx_header_variants",
       "file": "files/docx_header_variants.docx",
-      "sha256": "6e1a6f8135057411088f56fa9f6cbad22ed80fcbc8a5f9a5daee3969d103f7cc",
-      "bytes": 20299,
+      "sha256": "c7af854f4b4e568008080e3e10d52e400618810aeefee3eb2dfe0d5cbe8dabac",
+      "bytes": 20296,
       "markers": {
         "header_first": "PIIKANARIE7Q4XZ9ZHDRFST",
         "header_even": "PIIKANARIE7Q4XZ9ZHDREVN",
@@ -250,20 +250,20 @@
       "origin": {
         "stage": "B",
         "tool": "Microsoft Word",
-        "version": "16.0.20625.20232",
+        "version": "16.0.20625.20254",
         "os": "Microsoft Windows 11 Pro 10.0.26200.0",
-        "built": "2026-12-18",
+        "built": "2026-12-26",
         "recipe": "recipes/stage_b.md"
       },
       "licence": "written for this repository, AGPL-3.0-or-later like the repository",
-      "personal_data": "none (no real person, invented text only)",
+      "personal_data": "none (no real person, invented text only; dc:creator and cp:lastModifiedBy carry the neutral Sachbearbeitung Fachbereich 3)",
       "normalise": true
     },
     {
       "key": "docx_properties",
       "file": "files/docx_properties.docx",
-      "sha256": "aaa19e1b09cd50f917dcfd9318e052f69c4608355ff51628a5714c4743e72523",
-      "bytes": 14042,
+      "sha256": "029bc7a172eb3db354ddb145afff45b4b6d6946a55e251ed7d4e359962535b71",
+      "bytes": 14046,
       "markers": {
         "core_creator": "PIIKANARIE7Q4XZ9ZPROPCR",
         "core_title": "PIIKANARIE7Q4XZ9ZPROPTI",
@@ -287,13 +287,13 @@
       "origin": {
         "stage": "B",
         "tool": "Microsoft Word",
-        "version": "16.0.20625.20232",
+        "version": "16.0.20625.20254",
         "os": "Microsoft Windows 11 Pro 10.0.26200.0",
-        "built": "2026-12-18",
+        "built": "2026-12-26",
         "recipe": "recipes/stage_b.md"
       },
       "licence": "written for this repository, AGPL-3.0-or-later like the repository",
-      "personal_data": "none (no real person, invented text only)",
+      "personal_data": "none (no real person, invented text only; dc:creator is the canary value core_creator, cp:lastModifiedBy the neutral Sachbearbeitung Fachbereich 3)",
       "normalise": true
     },
     {

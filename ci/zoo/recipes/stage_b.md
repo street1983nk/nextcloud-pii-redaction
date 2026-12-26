@@ -18,13 +18,19 @@ Dieser Satz Dateien wurde einmalig erzeugt:
 
 | Angabe | Wert |
 |---|---|
-| Werkzeug | Microsoft Word, Build **16.0.20625.20232** |
+| Werkzeug | Microsoft Word, Build **16.0.20625.20254** |
 | Betriebssystem | Microsoft Windows 11 Pro 10.0.26200.0 |
-| Datum | 2026-12-18 |
+| Datum | 2026-12-26 (Plan 04-41; Z07 am selben Tag mit Plan 04-37) |
 | Erzeuger | `ci/zoo/build_windows.ps1` (Windows PowerShell 5.1, COM) |
+| Identität | `Sachbearbeitung Fachbereich 3` in jedem Autorfeld |
+| Laufzeit je Klasse | Z01 6,4 s, Z10 5,0 s, Z11 7,3 s, Z12 6,6 s, Z13 4,3 s, Z14 4,9 s, Z15 5,5 s, Z17 4,4 s, Gegenkontrolle 5,1 s |
 
-Ausnahme: Z07 `docx_cropped_image.docx` ist am 2026-12-26 mit Build 16.0.20625.20254
-neu gebaut (Plan 04-37, Abschnitt Z07 unten).
+**Geschichte:** Der erste Satz stammt vom 2026-12-18 mit Build **16.0.20625.20232** auf
+demselben Betriebssystem. Er ist am 26.12.2026 ersetzt worden, weil Word den Namen des
+Erzeugerkontos in die Autorfelder geschrieben hatte (Owner-Entscheid B1 vom 25.12.2026).
+Vor und nach dem Neubau wurde je Klasse gemessen, welcher Marker wie oft in welchem Teil
+steht: Die Karten sind gleich. Die alten Dateien stehen weiter in der Versionsgeschichte
+(AR-04-09). Messungen mit dem Datum 18.12.2026 weiter unten gehören zum ersten Satz.
 
 ## Keine Byte-Gleichheit, sondern Klassennachweis
 
@@ -77,6 +83,11 @@ seiner Stelle verlangt
 `test_no_frozen_file_lies_in_the_tree_without_an_entry_a_finding_or_a_counter_pin`, dass
 keine eingefrorene Datei ohne Eintrag, ohne offenen Befund und ohne Gegenstück-Pin im
 Baum liegt. Der Absatz darüber ist der Stand vom 18.12.2026.
+
+**Nachtrag 26.12.2026 (Plan 04-41):** Beide neutralen Dateien sind in einem gemeinsamen Lauf
+neu gebaut, ihre Pins in `NEUTRAL_PINS` nachgezogen. Die Textmarke steht in beiden, kein
+Marker der Klassentabelle steht in einer Sicht der beiden Dateien, und die PDF trägt wie
+vorher zwei Revisionen (27430 Byte, `%%EOF` an 27244 und 27425).
 
 ## Der Abbruch dieses Laufs: die PSObject-Huelle von Join-Path
 
@@ -345,6 +356,11 @@ als Nothing. Kein Handgriff in der Oberflaeche und kein nachgebautes XML.
   Ueberschrift seit demselben Tag zusaetzlich aus dem Seiteninhalt, ueber die
   ToUnicode-Zuordnung (`ci/zoo/glyphs.py`). Die Datei ist unveraendert, der Eintrag steht
   wieder in `manifest.stage_b.json`.
+- **Neu gebaut am 26.12.2026 (Plan 04-41, B1), am eingefrorenen Stand gemessen:** Word Build
+  16.0.20625.20254, 6,4 s, 34069 Byte. `/Author` und `dc:creator` im XMP tragen den neutralen
+  Namen, denn der Export übernimmt den Autor des Dokuments. `alt_text` steht unter
+  `struct_alt`, `heading` unter `outlines` und im Seiteninhalt, `missing` und `refused` leer,
+  zwei Revisionen wie vorher.
 
 ## Z03 `pdf_page_labels`: Seitenlabels
 
@@ -393,9 +409,10 @@ als Nothing. Kein Handgriff in der Oberflaeche und kein nachgebautes XML.
 - **Neu gebaut am 2026-12-26 (Plan 04-37):** Word Build **16.0.20625.20254**, Microsoft
   Windows 11 Pro 10.0.26200.0, Erzeuger `ci/zoo/build_windows.ps1 -Only docx_cropped_image`
   in einen eigenen leeren Bauordner, mit der Zeitgrenze des Erzeugers (180 s je Klasse,
-  gebraucht 5,9 s). Die übrigen Dateien dieser Stufe behalten ihren Bau vom 18.12.2026
-  mit 16.0.20625.20232; nur diese eine Datei ist ersetzt, sha256 aller anderen Dateien
-  unter `ci/zoo/files/` ist vor und nach dem Lauf gleich. Neuer Pin
+  gebraucht 5,9 s). Die übrigen Dateien dieser Stufe behielten dabei ihren Bau vom
+  18.12.2026 mit 16.0.20625.20232, bis Plan 04-41 sie am selben Tag ersetzte; nur diese
+  eine Datei war in jenem Lauf ersetzt, sha256 aller anderen Dateien unter `ci/zoo/files/`
+  war davor und danach gleich. Neuer Pin
   `ad4194ee6e2fbebe4dfea5a2dd34bb56dd005f66c482f3501d92b7e4cf2b4552`, 24924 Byte.
 - **Ersetzt:** der Bau vom 18.12.2026 mit dem Pin
   `d6f4fff5f4779116a325d580b95d6ad4a763707045783b4d4b3a9cd3262e39df` (24920 Byte).
@@ -533,7 +550,10 @@ als Nothing. Kein Handgriff in der Oberflaeche und kein nachgebautes XML.
   "verschiedene Kanarien", und verschieden sind sie, nur nicht trennbar nach Zweig.
   Im Fallback steht zusaetzlich `o:gfxdata`, eine base64-kodierte Kopie der Form:
   dort findet eine Rohsuche nichts, was ein eigener Befund fuer Phase 5 ist.
-- **Ausgeliefert, am eingefrorenen Stand gemessen:** nach der Korrektur der
+- **Neu gebaut am 26.12.2026 (Plan 04-41, B1), am eingefrorenen Stand gemessen:** Word Build
+  16.0.20625.20254, 5,0 s, unter der neutralen Identität. `missing` und `refused` leer, jeder
+  Marker in denselben Teilen und gleich oft wie in der Datei vom 18.12.2026.
+- **Geschichte, Datei vom 18.12.2026:** nach der Korrektur der
   PSObject-Huelle am 18.12.2026 um 18:06 in 5,2 s gebaut. `probe` findet `choice` und
   `fallback` in `word/document.xml`, `missing` und `refused` leer.
 - **Ursache in der Wirklichkeit:** ein Schwaerzer, der nur den modernen Zweig
@@ -549,7 +569,10 @@ als Nothing. Kein Handgriff in der Oberflaeche und kein nachgebautes XML.
 - **Gemessen:** beide Teile tragen beide Marker, weil Word den Knotentext in den
   Zeichnungszwischenspeicher spiegelt. Die Datei bringt ausserdem `layout1.xml`,
   `quickStyle1.xml` und `colors1.xml` mit.
-- **Ausgeliefert, am eingefrorenen Stand gemessen:** am 18.12.2026 um 18:06 in 4,3 s
+- **Neu gebaut am 26.12.2026 (Plan 04-41, B1), am eingefrorenen Stand gemessen:** Word Build
+  16.0.20625.20254, 7,3 s, unter der neutralen Identität. `missing` und `refused` leer, jeder
+  Marker in denselben Teilen und gleich oft wie in der Datei vom 18.12.2026.
+- **Geschichte, Datei vom 18.12.2026:** damals um 18:06 in 4,3 s
   gebaut. `probe` findet beide Marker und nennt als Fundort `data1.xml`, weil der Kanal
   beim ersten Treffer aufhoert; eine Suche Mitglied fuer Mitglied belegt, dass **beide**
   Marker in `data1.xml` **und** in `drawing1.xml` stehen. `missing` und `refused` leer.
@@ -597,7 +620,10 @@ als Nothing. Kein Handgriff in der Oberflaeche und kein nachgebautes XML.
 - **Nachweis:** `zip_member_raw` auf `customXml/item1.xml` und `word/document.xml`.
   Gemessen am eingefrorenen Stand: der gebundene Wert steht in `word/document.xml`
   **und** in `customXml/item1.xml`, der Titel nur im Hauptteil.
-- **Ausgeliefert, am eingefrorenen Stand gemessen:** am 18.12.2026 um 18:06 in 5,2 s
+- **Neu gebaut am 26.12.2026 (Plan 04-41, B1), am eingefrorenen Stand gemessen:** Word Build
+  16.0.20625.20254, 4,3 s, unter der neutralen Identität. `missing` und `refused` leer, jeder
+  Marker in denselben Teilen und gleich oft wie in der Datei vom 18.12.2026.
+- **Geschichte, Datei vom 18.12.2026:** damals um 18:06 in 5,2 s
   gebaut. `missing` und `refused` leer.
 - **Ursache in der Wirklichkeit:** wer nur den Hauptteil schwaerzt, laesst die
   gebundenen Daten stehen; beim naechsten Oeffnen traegt Word sie wieder ein.
@@ -610,7 +636,10 @@ als Nothing. Kein Handgriff in der Oberflaeche und kein nachgebautes XML.
 - **Nachweis:** `zip_member_raw` auf `word/glossary/document.xml`. Gemessen: der
   Platzhalter steht dort als `w:docPart` mit `w:docPartBody`; am eingefrorenen Stand
   steht er zusaetzlich im Hauptteil, weil das Steuerelement im Dokument stehen bleibt.
-- **Ausgeliefert, am eingefrorenen Stand gemessen:** am 18.12.2026 um 18:06 in 3,9 s
+- **Neu gebaut am 26.12.2026 (Plan 04-41, B1), am eingefrorenen Stand gemessen:** Word Build
+  16.0.20625.20254, 4,9 s, unter der neutralen Identität. `missing` und `refused` leer, jeder
+  Marker in denselben Teilen und gleich oft wie in der Datei vom 18.12.2026.
+- **Geschichte, Datei vom 18.12.2026:** damals um 18:06 in 3,9 s
   gebaut, die schnellste Klasse des Satzes. `missing` und `refused` leer.
 - **Verworfener Weg:** ein Baustein ueber eine Vorlage (`Template.BuildingBlockEntries.Add`)
   landet zwar in der `.dotx`, aber `SaveAs2` nach `.docx` laesst den Glossarteil
@@ -632,7 +661,10 @@ als Nothing. Kein Handgriff in der Oberflaeche und kein nachgebautes XML.
   der Bedeutung, deshalb nennt der Vertrag alle drei Teile und keiner einzeln. Am
   eingefrorenen Stand nachgemessen: `header_first` in `header3.xml`, `header_even` in
   `header1.xml`, `header_odd` in `header2.xml`, jeder Marker in genau einem Teil.
-- **Ausgeliefert, am eingefrorenen Stand gemessen:** am 18.12.2026 um 18:06 in 4,1 s
+- **Neu gebaut am 26.12.2026 (Plan 04-41, B1), am eingefrorenen Stand gemessen:** Word Build
+  16.0.20625.20254, 5,5 s, unter der neutralen Identität. `missing` und `refused` leer, jeder
+  Marker in denselben Teilen und gleich oft wie in der Datei vom 18.12.2026.
+- **Geschichte, Datei vom 18.12.2026:** damals um 18:06 in 4,1 s
   gebaut. `missing` und `refused` leer.
 - **Ursache in der Wirklichkeit:** nur eine der drei Kopfzeilen ist auf Seite 1
   sichtbar; die beiden anderen stehen trotzdem im Paket.
@@ -648,7 +680,12 @@ als Nothing. Kein Handgriff in der Oberflaeche und kein nachgebautes XML.
   Gemessen am eingefrorenen Stand: alle drei Marker stehen in `core.xml`, und weder
   `app.xml` noch `custom.xml` traegt einen davon. Der Vertrag nennt die drei Teile
   trotzdem, weil Word die Verteilung je Eigenschaft selbst waehlt.
-- **Ausgeliefert, am eingefrorenen Stand gemessen:** am 18.12.2026 um 18:06 in 4,1 s
+- **Neu gebaut am 26.12.2026 (Plan 04-41, B1), am eingefrorenen Stand gemessen:** Word Build
+  16.0.20625.20254, 4,4 s, unter der neutralen Identität. `missing` und `refused` leer, jeder
+  Marker in denselben Teilen und gleich oft wie in der Datei vom 18.12.2026.
+  `dc:creator` ist die Kanarie `core_creator`, denn das Rezept setzt den Autor ausdrücklich;
+  `cp:lastModifiedBy` schreibt Word beim Speichern selbst, dort steht der neutrale Name.
+- **Geschichte, Datei vom 18.12.2026:** damals um 18:06 in 4,1 s
   gebaut. `missing` und `refused` leer.
 - **Ursache in der Wirklichkeit:** der Autor eines Vermerks ist die haeufigste
   Nebenwirkung einer Herausgabe, und keine Druckansicht zeigt ihn.
