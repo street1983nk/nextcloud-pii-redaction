@@ -22,9 +22,10 @@ use OCP\IDBConnection;
  *
  * The container asks for work; nobody pushes anything into it. A claim is a
  * conditional UPDATE that repeats the "free" condition in its WHERE and sets
- * a random token; whoever reads that token back has won. There is no row lock
- * and no self-referencing subquery (MySQL refuses those in an UPDATE, error
- * 1093), so the same code holds on SQLite, MySQL/MariaDB and PostgreSQL.
+ * a random token; whoever reads that token back has won. The claim takes no
+ * row lock beforehand and needs no self-referencing subquery (MySQL refuses
+ * those in an UPDATE, error 1093), so the same code holds on SQLite,
+ * MySQL/MariaDB and PostgreSQL. Only hold() locks a row, for the notification.
  *
  * "One analyze or apply job at a time" is the single row of pii_slot: the
  * first UPDATE of a claim takes the slot only where its lease has run out.

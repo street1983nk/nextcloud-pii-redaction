@@ -254,9 +254,10 @@ final class QueueController extends OCSController {
 			return $this->notTaken($job, $why);
 		}
 
-		$this->service->recordAckFlags($job, $macros === true, is_int($links) ? $links : 0, $owner === true);
-		$this->service->recordHints($job, $checkedHints);
-		return $this->taken($job, $this->service->toReview($job, $pagesTotal, $width, $height));
+		return $this->taken($job, $this->service->toReview($job, $pagesTotal, $width, $height, function () use ($job, $macros, $links, $owner, $checkedHints): void {
+			$this->service->recordAckFlags($job, $macros === true, is_int($links) ? $links : 0, $owner === true);
+			$this->service->recordHints($job, $checkedHints);
+		}));
 	}
 
 	/**

@@ -315,7 +315,12 @@ final class JobService {
 
 	// -- transitions ---------------------------------------------------------------
 
-	public function toReview(Job $job, int $pagesTotal, int $imageWidth, int $imageHeight): bool {
+	/**
+	 * @param ?\Closure(): void $record what the ack reported beside the review
+	 *                                   (recordAckFlags, recordHints): stored
+	 *                                   with the review or not at all
+	 */
+	public function toReview(Job $job, int $pagesTotal, int $imageWidth, int $imageHeight, ?\Closure $record = null): bool {
 		$from = $this->expect($job, Status::Analyzing);
 		$job->setStatus(Status::Review->value);
 		$job->setReason(null);
@@ -327,7 +332,7 @@ final class JobService {
 		$job->setImageHeight($imageHeight);
 		// A later apply run counts its own hand-outs (plan 02 note).
 		$job->setAttempts(0);
-		return $this->finish($job, $from, Status::Review, $job->getInitiatorUid(), Subject::ReviewReady);
+		return $this->finish($job, $from, Status::Review, $job->getInitiatorUid(), Subject::ReviewReady, $record);
 	}
 
 	/**
@@ -359,17 +364,7 @@ final class JobService {
 	}
 
 	public function toCancelled(Job $job, Reason $reason): bool {
-		$from = $this->expectOpen($job);
-		$job->setStatus(Status::Cancelled->value);
-		$job->setReason($reason->value);
-		$job->setTask(Task::Purge->value);
-		$done = $this->finish($job, $from, Status::Cancelled, $job->getInitiatorUid(), null);
-		if ($done) {
-			// No notification for a cancelled job, and none of the old ones may
-			// point at a review page that no longer has anything to show.
-			$this->notifications->dismiss($job);
-		}
-		return $done;
+		return $this->cancel($job, $this->expectOpen($job), $reason);
 	}
 
 	/**
@@ -383,27 +378,28 @@ final class JobService {
 		$job->setReason(null);
 		$job->setTask(null);
 		$job->setStage(null);
-		$done = $this->finish($job, $from, Status::Confirm, $job->getInitiatorUid(), null);
-		if ($done) {
-			$this->events->record($job->getId(), $job->getInitiatorUid(), JobEventMapper::ACTION_SIGNATURE_NOTICE);
-		}
-		return $done;
+		$uid = $job->getInitiatorUid();
+		return $this->finish($job, $from, Status::Confirm, $uid, null, function () use ($job, $uid): void {
+			$this->events->record($job->getId(), $uid, JobEventMapper::ACTION_SIGNATURE_NOTICE);
+		});
 	}
 
 	/**
 	 * The initiator accepted the loss of the signature: back into the queue
 	 * for the analysis. The confirmation is the event signature_confirmed;
-	 * the claim reads it from there (plan 02-15).
+	 * the claim reads it from there (plan 02-15), so it is stored together
+	 * with the state that lets the job be claimed.
 	 */
 	public function confirmSignature(Job $job, string $uid): bool {
 		$from = $this->expect($job, Status::Confirm);
 		$this->expectInitiator($job, $uid);
-		$this->events->record($job->getId(), $uid, JobEventMapper::ACTION_SIGNATURE_CONFIRMED);
 		$job->setStatus(Status::Queued->value);
 		$job->setTask(Task::Analyze->value);
 		$job->setStage(Stage::Waiting->value);
 		$job->setAttempts(0);
-		return $this->finish($job, $from, Status::Queued, $uid, null);
+		return $this->finish($job, $from, Status::Queued, $uid, null, function () use ($job, $uid): void {
+			$this->events->record($job->getId(), $uid, JobEventMapper::ACTION_SIGNATURE_CONFIRMED);
+		});
 	}
 
 	/**
@@ -411,9 +407,9 @@ final class JobService {
 	 * signature_declined, without a notification.
 	 */
 	public function declineSignature(Job $job, string $uid): bool {
-		$this->expect($job, Status::Confirm);
+		$from = $this->expect($job, Status::Confirm);
 		$this->expectInitiator($job, $uid);
-		return $this->toCancelled($job, Reason::SignatureDeclined);
+		return $this->cancel($job, $from, Reason::SignatureDeclined);
 	}
 
 	/**
@@ -552,21 +548,26 @@ final class JobService {
 	 * then records and announces it. False when another process was faster.
 	 *
 	 * @param list<string> $from
+	 * @param ?\Closure(): void $record what else the protocol says about this
+	 *                                   transition; runs again after a lock
 	 */
-	private function finish(Job $job, array $from, Status $status, string $uid, ?Subject $subject): bool {
+	private function finish(Job $job, array $from, Status $status, string $uid, ?Subject $subject, ?\Closure $record = null): bool {
 		$job->setUpdatedAt($this->time->getTime());
 		$token = $job->getClaimToken();
 		// State, lease and protocol together, again after a lock: this must
 		// not be lost. The notification comes after the commit, so its failure
 		// cannot take the state or the purge task back.
 		$transaction = new RetriedTransaction($this->db, $this->logger);
-		$done = $transaction->run(function () use ($job, $token, $from, $uid, $status): bool {
+		$done = $transaction->run(function () use ($job, $token, $from, $uid, $status, $record): bool {
 			$stored = $this->jobs->updateFrom($job, $from);
 			if ($token !== null && $token !== '') {
 				$this->jobs->release($job, $token);
 			}
 			if ($stored) {
 				$this->events->record($job->getId(), $uid, $status->value);
+				if ($record !== null) {
+					$record();
+				}
 			}
 			return $stored;
 		});
@@ -578,6 +579,20 @@ final class JobService {
 			$this->notifications->notify($job, $subject);
 		}
 		return true;
+	}
+
+	/** @param list<string> $from */
+	private function cancel(Job $job, array $from, Reason $reason): bool {
+		$job->setStatus(Status::Cancelled->value);
+		$job->setReason($reason->value);
+		$job->setTask(Task::Purge->value);
+		$done = $this->finish($job, $from, Status::Cancelled, $job->getInitiatorUid(), null);
+		if ($done) {
+			// No notification for a cancelled job, and none of the old ones may
+			// point at a review page that no longer has anything to show.
+			$this->notifications->dismiss($job);
+		}
+		return $done;
 	}
 
 	private function releaseLease(Job $job): void {

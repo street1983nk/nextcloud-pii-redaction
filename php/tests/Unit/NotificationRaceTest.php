@@ -95,11 +95,13 @@ final class NotificationRaceTest extends TestCase {
 		$this->startRival($second, $id);
 
 		$gapReached = false;
+		$rivalStarted = false;
 		$finishedInGap = false;
-		EntryTableApp::$beforeEntry = function () use (&$gapReached, &$finishedInGap): void {
+		// No assertion in here: the sender catches whatever its message throws.
+		EntryTableApp::$beforeEntry = function () use (&$gapReached, &$rivalStarted, &$finishedInGap): void {
 			$gapReached = true;
 			touch($this->dir . '/go');
-			self::assertTrue($this->appears('started', self::PROCESS_SECONDS), 'the rival did not start');
+			$rivalStarted = $this->appears('started', self::PROCESS_SECONDS);
 			$finishedInGap = $this->appears('done', self::GAP_SECONDS);
 		};
 		$first->on($job, Server::get(JobService::class), Server::get(NotificationSender::class));
@@ -107,6 +109,7 @@ final class NotificationRaceTest extends TestCase {
 
 		$stored = $this->jobs->find($id);
 		self::assertTrue($gapReached, 'the first process never reached its entry');
+		self::assertTrue($rivalStarted, 'the rival did not start');
 		self::assertSame(
 			['status' => $end, 'task' => Task::Purge, 'shown' => $shown],
 			['status' => $stored->getStatusEnum(), 'task' => $stored->getTaskEnum(), 'shown' => EntryTableApp::subjects($this->db, $id)],
@@ -117,6 +120,53 @@ final class NotificationRaceTest extends TestCase {
 			static fn ($event): bool => $event->getAction() === $end->value,
 		);
 		self::assertCount($first === JobAction::NotifyFailed ? 0 : 1, $ends);
+	}
+
+	/**
+	 * A held job makes another process wait. On MariaDB and PostgreSQL this
+	 * hangs on the UPDATE of hold(). On SQLite it does not: the server opens
+	 * the transaction with BEGIN IMMEDIATE, which locks everything before.
+	 * The test after this one looks at the UPDATE there.
+	 */
+	public function testAHeldJobMakesAnotherProcessWait(): void {
+		$id = $this->claimed()->getId();
+		$this->startRival(JobAction::Stale, $id);
+
+		$this->db->beginTransaction();
+		try {
+			$held = $this->jobs->hold($id);
+			touch($this->dir . '/go');
+			$rivalStarted = $this->appears('started', self::PROCESS_SECONDS);
+			$finishedInGap = $this->appears('done', self::GAP_SECONDS);
+		} finally {
+			$this->db->commit();
+		}
+		$this->finishRival();
+
+		self::assertSame(Status::Analyzing, $held->getStatusEnum());
+		self::assertTrue($rivalStarted, 'the rival did not start');
+		self::assertFalse($finishedInGap, 'the rival did not have to wait');
+		self::assertSame(Status::Stale, $this->jobs->find($id)->getStatusEnum());
+	}
+
+	/**
+	 * php.yml runs on SQLite only, where nobody can feel a hold() that merely
+	 * reads. SQLite counts the rows a connection wrote, so the count shows it.
+	 */
+	public function testHoldingAJobWritesItsRow(): void {
+		if ($this->db->getDatabaseProvider() !== IDBConnection::PLATFORM_SQLITE) {
+			self::markTestSkipped('testAHeldJobMakesAnotherProcessWait covers it here');
+		}
+		$id = $this->claimed()->getId();
+		$written = $this->rowsWritten();
+
+		$this->jobs->hold($id);
+
+		self::assertSame($written + 1, $this->rowsWritten());
+	}
+
+	private function rowsWritten(): int {
+		return (int)$this->db->executeQuery('SELECT total_changes()')->fetchOne();
 	}
 
 	/**

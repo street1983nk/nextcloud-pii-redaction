@@ -95,7 +95,7 @@ final class NotificationSender {
 		$transaction->run(function () use ($job, $subject, $send): void {
 			$stored = $this->jobs->hold($job->getId());
 			if (self::subjectOf($stored) !== $subject) {
-				$this->logger->debug('PII Redaction: late notification dropped', ['jobId' => $job->getId(), 'subject' => $subject->value]);
+				$this->logger->debug('PII Redaction: late notification dropped', ['jobId' => $job->getId(), 'status' => $stored->getStatus()]);
 				return;
 			}
 			$this->manager->markProcessed($this->base($stored));

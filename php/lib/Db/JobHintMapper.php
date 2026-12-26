@@ -35,15 +35,16 @@ final class JobHintMapper extends QBMapper {
 	/**
 	 * Replaces every hint of the job by $hints, stamped with $now, in one
 	 * transaction: a reader sees the old list or the new one, never a mix.
-	 * An empty list leaves the job without hints.
+	 * An empty list leaves the job without hints. Inside the transaction of a
+	 * caller it is part of that one, and a lock there is for the caller to try
+	 * again: MariaDB ends the whole transaction on a deadlock.
 	 *
 	 * @param list<array{type: string, page: ?int, rect: ?list<int>, count: int}> $hints
 	 */
 	public function insertForJob(int $jobId, array $hints, int $now): void {
 		// Built before the transaction, so a wrong word throws before any write.
 		$rows = array_map(static fn (array $hint): JobHint => JobHint::fromChecked($jobId, $hint, $now), $hints);
-		$transaction = new RetriedTransaction($this->db, $this->logger);
-		$transaction->run(function () use ($jobId, $rows): void {
+		$replace = function () use ($jobId, $rows): void {
 			$qb = $this->db->getQueryBuilder();
 			$qb->delete(self::TABLE_NAME)
 				->where($qb->expr()->eq('job_id', $qb->createNamedParameter($jobId, IQueryBuilder::PARAM_INT)))
@@ -53,7 +54,12 @@ final class JobHintMapper extends QBMapper {
 				// of an insert that was rolled back.
 				$this->insert(self::fresh($row));
 			}
-		});
+		};
+		if ($this->db->inTransaction()) {
+			$replace();
+			return;
+		}
+		(new RetriedTransaction($this->db, $this->logger))->run($replace);
 	}
 
 	/**

@@ -587,4 +587,24 @@ final class QueueControllerTest extends TestCase {
 		self::assertSame(Status::Stale, $this->job($claim['jobId'])->getStatusEnum());
 		self::assertSame([], $this->queued);
 	}
+
+	/**
+	 * What the container reports with a review belongs to that review. When
+	 * the job ended meanwhile, neither the flags nor the hints are stored.
+	 */
+	public function testTheFlagsAndHintsOfALateReviewAreNotStored(): void {
+		$claim = $this->claimedAnalyze();
+		$this->meanwhile = fn () => $this->service->toStale($this->job($claim['jobId']));
+
+		$response = $this->controller()->ack(
+			$claim['jobId'], $claim['token'], 'review', null, 3, 'etag-1', ['width' => 992, 'height' => 1403], null,
+			macrosRemoved: true, externalLinksRemoved: 2, ownerProtectionDropped: true,
+			hints: [['type' => 'comments', 'page' => null, 'rect' => null, 'count' => 1]],
+		);
+
+		self::assertNull($this->meanwhile);
+		self::assertSame(Http::STATUS_CONFLICT, $response->getStatus());
+		self::assertSame(['queued', 'stale'], $this->actions($claim['jobId']));
+		self::assertSame([], $this->hints->findForJob($claim['jobId']));
+	}
 }

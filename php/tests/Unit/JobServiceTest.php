@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OCA\PiiRedaction\Tests\Unit;
 
+use Doctrine\DBAL\Exception\RetryableException;
 use OCA\PiiRedaction\Db\Job;
 use OCA\PiiRedaction\Db\JobEventMapper;
 use OCA\PiiRedaction\Model\Lang;
@@ -803,14 +804,105 @@ final class JobServiceTest extends TestCase {
 		self::assertSame($end->value, $row['status']);
 		self::assertSame(Task::Purge->value, $row['task']);
 		self::assertSame($row, $this->row($id));
-		if ($late === Status::Queued) {
-			// The answer of the user is recorded before the job goes back.
-			$actions[] = JobEventMapper::ACTION_SIGNATURE_CONFIRMED;
-		}
 		self::assertSame($actions, $this->actions($id));
 		self::assertSame([$shown, $dismissed], [$this->shown, $this->dismissed]);
 		$claim = $this->mapper->claimNext();
 		self::assertSame([$id, Task::Purge], [$claim['job']->getId(), $claim['job']->getTaskEnum()]);
+	}
+
+	/** @return iterable<string, array{0: string, 1: Status, 2: Status}> */
+	public static function lateSteps(): iterable {
+		$steps = [
+			'toReview' => Status::Analyzing,
+			'toConfirm' => Status::Analyzing,
+			'confirmSignature' => Status::Confirm,
+			'declineSignature' => Status::Confirm,
+			'toApproved' => Status::Review,
+			'toVerified' => Status::Applying,
+			'toPublished' => Status::Verified,
+		];
+		foreach ($steps as $step => $read) {
+			foreach (Status::openValues() as $stored) {
+				if ($stored !== $read->value) {
+					yield "{$step} read {$read->value}, stored is {$stored}" => [$step, $read, Status::from($stored)];
+				}
+			}
+		}
+	}
+
+	/**
+	 * A step of the normal way starts from one state only. When the job is
+	 * still open but in another one by now, a second click or a second tab
+	 * must not take it back or end it.
+	 */
+	#[DataProvider('lateSteps')]
+	public function testAStepLeavesAJobThatIsElsewhereByNow(string $step, Status $read, Status $stored): void {
+		$id = $this->claimed()->getId();
+		$this->put($id, $read);
+		$caller = $this->mapper->find($id);
+		$this->put($id, $stored);
+		$row = $this->row($id);
+		$actions = $this->actions($id);
+
+		$this->clock += 5;
+		self::assertFalse(match ($step) {
+			'toReview' => $this->service->toReview($caller, 3, 992, 1403),
+			'toConfirm' => $this->service->toConfirm($caller),
+			'confirmSignature' => $this->service->confirmSignature($caller, 'alice'),
+			'declineSignature' => $this->service->declineSignature($caller, 'alice'),
+			'toApproved' => $this->service->toApproved($caller, 'alice'),
+			'toVerified' => $this->service->toVerified($caller, str_repeat('a', 64), 10),
+			'toPublished' => $this->service->toPublished($caller, 98),
+		});
+
+		self::assertSame($row, $this->row($id));
+		self::assertSame($actions, $this->actions($id));
+		self::assertSame([], $this->sent);
+	}
+
+	/** State, lease and protocol are stored together or not at all. */
+	public function testAFailingRecordTakesTheTransitionBack(): void {
+		$job = $this->claimed();
+		$row = $this->row($job->getId());
+		$actions = $this->actions($job->getId());
+		$fails = new \RuntimeException('no record');
+
+		$this->clock += 5;
+		try {
+			$this->service->toReview($job, 3, 992, 1403, static fn () => throw $fails);
+			self::fail('the failure has to surface');
+		} catch (\RuntimeException $caught) {
+			self::assertSame($fails, $caught);
+		}
+
+		self::assertSame($row, $this->row($job->getId()));
+		self::assertSame($actions, $this->actions($job->getId()));
+		self::assertSame([], $this->sent);
+		self::assertFalse($this->db->inTransaction());
+	}
+
+	/** After a lock everything runs again and is stored once. */
+	public function testALockedRecordIsStoredOnceWithItsHints(): void {
+		$job = $this->claimed();
+		$hint = ['type' => 'comments', 'page' => null, 'rect' => null, 'count' => 1];
+		$calls = 0;
+
+		self::assertTrue($this->service->toReview($job, 3, 992, 1403, function () use ($job, $hint, &$calls): void {
+			$this->service->recordAckFlags($job, true, 0, false);
+			$this->service->recordHints($job, [$hint]);
+			if (++$calls === 1) {
+				throw new class ('database is locked') extends \RuntimeException implements RetryableException {
+				};
+			}
+		}));
+
+		self::assertSame(2, $calls);
+		$stored = $this->reload($job);
+		self::assertSame([Status::Review, null, 0], [$stored->getStatusEnum(), $stored->getClaimToken(), $stored->getLeaseUntil()]);
+		self::assertSame([$hint], $this->hints->findForJob($job->getId()));
+		$counts = array_count_values($this->actions($job->getId()));
+		self::assertSame([1, 1], [$counts['review'], $counts[JobEventMapper::ACTION_MACROS_REMOVED]]);
+		self::assertSame(['review_ready'], $this->shownFor($job->getId()));
 	}
 
 	/** Stores the state as if the steps before had run. */
@@ -833,7 +925,7 @@ final class JobServiceTest extends TestCase {
 		return $row;
 	}
 
-	/** The file changes after the ack read the job as analyzing. */
+	/** The listener read the job as analyzing, then the ack stored the review. */
 	public function testAChangeEndsAJobThatReachedReviewMeanwhile(): void {
 		$listener = $this->claimed();
 		$this->service->toReview($this->reload($listener), 3, 992, 1403);
