@@ -455,7 +455,7 @@ class Runner:
                 # false and the next round asks for nothing.
                 await self._recheck_companion()
                 return False
-            if claimed is None and ask is self._claim:
+            if claimed is None:
                 self._doubt_until = self._clock() + CLAIM_DOUBT_SECONDS
             elif claimed is nc.Queue.EMPTY and self._clock() >= self._doubt_until:
                 self._queue_empty = True
