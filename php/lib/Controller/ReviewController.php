@@ -221,7 +221,8 @@ final class ReviewController extends Controller {
 	 *
 	 * The initiator acknowledges the hints of the job (D-03-01, T-03-25: an
 	 * event with uid and time). Only in review and only when there are
-	 * hints; a second call on the same list writes nothing. CSRF stays on.
+	 * hints; a second call on the same list writes nothing, and a job that
+	 * left review meanwhile answers 409. CSRF stays on.
 	 */
 	#[\OCP\AppFramework\Http\Attribute\NoAdminRequired]
 	#[\OCP\AppFramework\Http\Attribute\FrontpageRoute(verb: 'POST', url: '/review/{jobId}/hints/seen', requirements: ['jobId' => '\d+'])]
@@ -248,7 +249,9 @@ final class ReviewController extends Controller {
 			return self::secured(new JSONResponse(['status' => Status::Review->value, 'hintsPending' => false], Http::STATUS_CONFLICT));
 		}
 
-		$this->jobs->acknowledgeHints($job, $uid);
+		if (!$this->jobs->acknowledgeHints($job, $uid)) {
+			return $this->movedOn($jobId, $uid);
+		}
 		$this->logger->info('PII Redaction: hints acknowledged', ['jobId' => $jobId]);
 		return self::secured(new JSONResponse(['hintsAcknowledged' => true], Http::STATUS_OK));
 	}
