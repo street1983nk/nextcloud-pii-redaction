@@ -7,6 +7,7 @@ namespace OCA\PiiRedaction\Tests\Unit;
 use Doctrine\DBAL\Exception\RetryableException;
 use OCA\PiiRedaction\Db\Job;
 use OCA\PiiRedaction\Db\JobEventMapper;
+use OCA\PiiRedaction\Db\JobMapper;
 use OCA\PiiRedaction\Model\Lang;
 use OCA\PiiRedaction\Model\Mode;
 use OCA\PiiRedaction\Model\Reason;
@@ -675,6 +676,38 @@ final class JobServiceTest extends TestCase {
 		self::assertSame(2, $count($this->actions($job->getId())));
 	}
 
+	/** The acknowledgment is a change of the job, so its retention starts anew; a second one is not. */
+	public function testTheFirstAcknowledgmentOfAListIsAChange(): void {
+		$job = $this->inReview();
+		$this->service->recordHints($job, [['type' => 'comments', 'page' => null, 'rect' => null, 'count' => 1]]);
+		$before = $this->row($job->getId());
+
+		$this->clock += 60;
+		self::assertTrue($this->service->acknowledgeHints($this->reload($job), 'alice'));
+
+		self::assertSame($this->clock, $this->reload($job)->getUpdatedAt());
+		self::assertSame($before, [...$this->row($job->getId()), 'updated_at' => $before['updated_at']], 'only the age moved');
+		$after = $this->row($job->getId());
+		$this->clock += 60;
+		self::assertTrue($this->service->acknowledgeHints($this->reload($job), 'alice'));
+		self::assertSame($after, $this->row($job->getId()));
+	}
+
+	/** Two tabs, both read the job before either stored something. */
+	public function testAnAcknowledgmentInASecondTabIsStoredOnce(): void {
+		$job = $this->inReview();
+		$this->service->recordHints($job, [['type' => 'comments', 'page' => null, 'rect' => null, 'count' => 1]]);
+		$this->clock += 60;
+		$this->meanwhile = function () use ($job): void {
+			self::assertTrue($this->service->acknowledgeHints($this->reload($job), 'alice'));
+		};
+
+		self::assertTrue($this->service->acknowledgeHints($this->reload($job), 'alice'));
+
+		self::assertNull($this->meanwhile);
+		self::assertCount(1, array_keys($this->actions($job->getId()), JobEventMapper::ACTION_HINTS_ACKNOWLEDGED, true));
+	}
+
 	public function testAcknowledgeHintsRefusesAnotherStateAndAnotherUser(): void {
 		$job = $this->claimed();
 		$this->service->recordHints($job, [['type' => 'comments', 'page' => null, 'rect' => null, 'count' => 1]]);
@@ -750,8 +783,8 @@ final class JobServiceTest extends TestCase {
 
 	/** @return iterable<string, array{0: Status, 1: Status}> */
 	public static function lateTransitions(): iterable {
-		foreach ([Status::Published, Status::Failed, Status::Stale, Status::Cancelled] as $end) {
-			foreach ([Status::Review, Status::Confirm, Status::Queued, Status::Approved, Status::Verified, Status::Published, Status::Failed, Status::Stale, Status::Cancelled] as $late) {
+		foreach ([Status::Published, Status::Failed, Status::Stale, Status::Cancelled, Status::Expired] as $end) {
+			foreach ([Status::Review, Status::Confirm, Status::Queued, Status::Approved, Status::Verified, Status::Published, Status::Failed, Status::Stale, Status::Cancelled, Status::Expired] as $late) {
 				yield "{$late->value} after {$end->value}" => [$end, $late];
 			}
 		}
@@ -778,17 +811,22 @@ final class JobServiceTest extends TestCase {
 			$this->put($id, Status::Verified);
 		}
 		$other = $this->mapper->find($id);
+		if ($end === Status::Expired) {
+			$this->clock += JobMapper::RETENTION;
+		}
 		self::assertTrue(match ($end) {
 			Status::Published => $this->service->toPublished($other, 99),
 			Status::Failed => $this->service->toFailed($other, Reason::CheckError),
 			Status::Stale => $this->service->toStale($other),
+			Status::Expired => $this->service->toExpired($other),
 			default => $this->service->toCancelled($other, Reason::OriginalDeleted),
 		});
 		$row = $this->row($id);
 		$actions = $this->actions($id);
 		[$shown, $dismissed] = [$this->shown, $this->dismissed];
 
-		$this->clock += 5;
+		// Long enough that the age of the job is no reason to refuse the end.
+		$this->clock += JobMapper::RETENTION;
 		self::assertFalse(match ($late) {
 			Status::Review => $this->service->toReview($caller, 3, 992, 1403),
 			Status::Confirm => $this->service->toConfirm($caller),
@@ -798,6 +836,7 @@ final class JobServiceTest extends TestCase {
 			Status::Published => $this->service->toPublished($caller, 98),
 			Status::Failed => $this->service->toFailed($caller, Reason::Damaged),
 			Status::Stale => $this->service->toStale($caller),
+			Status::Expired => $this->service->toExpired($caller),
 			default => $this->service->toCancelled($caller, Reason::OriginalDeleted),
 		});
 
@@ -935,6 +974,68 @@ final class JobServiceTest extends TestCase {
 		self::assertSame(Status::Stale, $this->reload($listener)->getStatusEnum());
 		self::assertSame(Task::Purge, $this->reload($listener)->getTaskEnum());
 		self::assertSame(['job_stale'], $this->shownFor($listener->getId()));
+	}
+
+	/**
+	 * The listener read the job while it was waiting, then the container
+	 * claimed it: the token of that claim is not in the job of the listener,
+	 * and the slot has to be free all the same (04-40, IN-02).
+	 */
+	public function testAnEndGivesBackTheClaimItNeverRead(): void {
+		$waiting = $this->started();
+		$read = $this->reload($waiting);
+		self::assertNotNull($this->mapper->claimNext());
+
+		self::assertTrue($this->service->toCancelled($read, Reason::OriginalDeleted));
+
+		$stored = $this->reload($waiting);
+		self::assertSame([null, 0], [$stored->getClaimToken(), $stored->getLeaseUntil()]);
+		$this->assertTheSlotIsFree();
+	}
+
+	/** After a lock everything runs again, the slot is given back once more. */
+	public function testALockedEndGivesTheSlotBack(): void {
+		$job = $this->claimed();
+		$calls = 0;
+
+		self::assertTrue($this->service->toReview($job, 3, 992, 1403, static function () use (&$calls): void {
+			if (++$calls === 1) {
+				throw new class ('database is locked') extends \RuntimeException implements RetryableException {
+				};
+			}
+		}));
+
+		self::assertSame(2, $calls);
+		$this->assertTheSlotIsFree();
+	}
+
+	/** A step that came too late gives back its own claim, never another one. */
+	public function testALateStepLeavesTheClaimOfAnotherAlone(): void {
+		$late = $this->claimed();
+		$this->clock += JobMapper::LEASE_ANALYZE;
+		$again = $this->mapper->claimNext();
+		self::assertNotNull($again);
+		self::assertTrue($this->service->toReview($again['job'], 3, 992, 1403));
+		self::assertTrue($this->service->toApproved($this->reload($late), 'alice'));
+		$apply = $this->mapper->claimNext();
+		self::assertNotNull($apply);
+
+		self::assertFalse($this->service->toReview($late, 3, 992, 1403));
+
+		self::assertSame($apply['token'], $this->reload($late)->getClaimToken());
+		$this->mapper->enqueue(43, 'alice', 'etag-1', Mode::Redact, Lang::En);
+		self::assertNull($this->mapper->claimNext(), 'the slot was taken from the running task');
+	}
+
+	/** What a waiting job gets from the next claims: first the purge, then the slot. */
+	private function assertTheSlotIsFree(): void {
+		$next = $this->mapper->enqueue(43, 'alice', 'etag-1', Mode::Redact, Lang::En);
+		$claim = $this->mapper->claimNext();
+		if ($claim !== null && $claim['job']->getTaskEnum() === Task::Purge) {
+			$claim = $this->mapper->claimNext();
+		}
+		self::assertNotNull($claim, 'the slot is still taken');
+		self::assertSame($next->getId(), $claim['job']->getId());
 	}
 
 	/** Two readers of a changed file, one is faster: both see it as ended. */

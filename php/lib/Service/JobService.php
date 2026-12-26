@@ -247,14 +247,33 @@ final class JobService {
 	 * in the protocol). Decided by hintsAcknowledged, not by hasAction: an
 	 * acknowledgment of an earlier analysis must not stand in for the
 	 * current list. A second click on the same list writes nothing.
+	 *
+	 * The first one is a change of the job: its retention starts anew (owner
+	 * decision 26.12.2026). False when the job left review after the caller
+	 * read it; nothing is stored then.
 	 */
-	public function acknowledgeHints(Job $job, string $uid): void {
-		$this->expect($job, Status::Review);
+	public function acknowledgeHints(Job $job, string $uid): bool {
+		$from = $this->expect($job, Status::Review);
 		$this->expectInitiator($job, $uid);
-		if ($this->hintsAcknowledged($job)) {
-			return;
-		}
-		$this->events->record($job->getId(), $uid, JobEventMapper::ACTION_HINTS_ACKNOWLEDGED);
+		$now = $this->time->getTime();
+		$transaction = new RetriedTransaction($this->db, $this->logger);
+		return $transaction->run(function () use ($job, $uid, $from, $now): bool {
+			// Held first, so the state and the acknowledgment of a second tab
+			// are what is stored, and nobody ends the job in between.
+			$stored = $this->jobs->hold($job->getId());
+			if (!in_array($stored->getStatus(), $from, true)) {
+				return false;
+			}
+			if ($this->hintsAcknowledged($stored)) {
+				return true;
+			}
+			$this->events->record($stored->getId(), $uid, JobEventMapper::ACTION_HINTS_ACKNOWLEDGED);
+			if ($stored->getUpdatedAt() === $now) {
+				return true;
+			}
+			$stored->setUpdatedAt($now);
+			return $this->jobs->updateFrom($stored, $from);
+		});
 	}
 
 	/**
@@ -365,6 +384,21 @@ final class JobService {
 
 	public function toCancelled(Job $job, Reason $reason): bool {
 		return $this->cancel($job, $this->expectOpen($job), $reason);
+	}
+
+	/**
+	 * The retention of an unfinished job has run out (CleanupJob, owner
+	 * decision 26.12.2026: no notification). Only from the very state the
+	 * caller read and only while the job is due, decided by the UPDATE that
+	 * stores the end: a job the container claimed again or the user moved on
+	 * meanwhile stays.
+	 */
+	public function toExpired(Job $job): bool {
+		$read = $job->getStatusEnum();
+		if ($read->isTerminal()) {
+			throw new \LogicException('job state transition not allowed');
+		}
+		return $this->endQuietly($job, [$read->value], Status::Expired, true);
 	}
 
 	/**
@@ -556,18 +590,24 @@ final class JobService {
 	 * @param list<string> $from
 	 * @param ?\Closure(): void $record what else the protocol says about this
 	 *                                   transition; runs again after a lock
+	 * @param bool $due only while the retention of the job has run out
 	 */
-	private function finish(Job $job, array $from, Status $status, string $uid, ?Subject $subject, ?\Closure $record = null): bool {
+	private function finish(Job $job, array $from, Status $status, string $uid, ?Subject $subject, ?\Closure $record = null, bool $due = false): bool {
 		$job->setUpdatedAt($this->time->getTime());
 		$token = $job->getClaimToken();
 		// State, lease and protocol together, again after a lock: this must
 		// not be lost. The notification comes after the commit, so its failure
 		// cannot take the state or the purge task back.
 		$transaction = new RetriedTransaction($this->db, $this->logger);
-		$done = $transaction->run(function () use ($job, $token, $from, $uid, $status, $record): bool {
-			$stored = $this->jobs->updateFrom($job, $from);
-			if ($token !== null && $token !== '') {
-				$this->jobs->release($job, $token);
+		$done = $transaction->run(function () use ($job, $token, $from, $uid, $status, $record, $due): bool {
+			$stored = $this->jobs->updateFrom($job, $from, $due);
+			// The container may have claimed the job, or claimed it again,
+			// since the caller read it. The update holds the row, so the token
+			// in it is the one to give back now. A caller that came too late
+			// gives back the claim it knows, never the one of somebody else.
+			$held = $stored ? $this->jobs->storedToken($job->getId()) : $token;
+			if ($held !== null && $held !== '') {
+				$this->jobs->release($job, $held);
 			}
 			if ($stored) {
 				$this->events->record($job->getId(), $uid, $status->value);
@@ -589,13 +629,18 @@ final class JobService {
 
 	/** @param list<string> $from */
 	private function cancel(Job $job, array $from, Reason $reason): bool {
-		$job->setStatus(Status::Cancelled->value);
 		$job->setReason($reason->value);
+		return $this->endQuietly($job, $from, Status::Cancelled);
+	}
+
+	/** @param list<string> $from */
+	private function endQuietly(Job $job, array $from, Status $status, bool $due = false): bool {
+		$job->setStatus($status->value);
 		$job->setTask(Task::Purge->value);
-		$done = $this->finish($job, $from, Status::Cancelled, $job->getInitiatorUid(), null);
+		$done = $this->finish($job, $from, $status, $job->getInitiatorUid(), null, null, $due);
 		if ($done) {
-			// No notification for a cancelled job, and none of the old ones may
-			// point at a review page that no longer has anything to show.
+			// No notification for a cancelled or expired job, and none of the
+			// old ones may point at a review page with nothing left to show.
 			$this->notifications->dismiss($job);
 		}
 		return $done;

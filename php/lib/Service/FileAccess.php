@@ -74,6 +74,22 @@ final class FileAccess {
 	}
 
 	/**
+	 * Whether the file goes away together with $folder: it lies below the
+	 * folder and on the same mount. A share or an external storage mounted
+	 * into the folder is only taken out of it, its files live on.
+	 */
+	public static function goesWithFolder(Folder $folder, int $fileId): bool {
+		$below = rtrim($folder->getPath(), '/') . '/';
+		$mount = $folder->getMountPoint()->getMountPoint();
+		foreach ($folder->getById($fileId) as $node) {
+			if (str_starts_with($node->getPath(), $below) && $node->getMountPoint()->getMountPoint() === $mount) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
 	 * True when the node lies in a share that forbids downloading, and true
 	 * whenever that cannot be decided.
 	 */

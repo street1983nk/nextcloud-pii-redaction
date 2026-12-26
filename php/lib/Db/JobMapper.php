@@ -13,6 +13,8 @@ use OCA\PiiRedaction\Model\Task;
 use OCP\AppFramework\Db\QBMapper;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\Exception as DbException;
+use OCP\DB\QueryBuilder\ICompositeExpression;
+use OCP\DB\QueryBuilder\IParameter;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\IDBConnection;
 
@@ -46,6 +48,12 @@ final class JobMapper extends QBMapper {
 	public const LEASE_APPLY = 300;
 	public const LEASE_PURGE = 60;
 	public const MAX_ATTEMPTS = 3;
+	/**
+	 * How long an unfinished job may stand without a change, in seconds: 14
+	 * days (owner decision 26.12.2026). The container keeps its files longer
+	 * than the longest chain of such changes, so a new value changes that too.
+	 */
+	public const RETENTION = 14 * 86400;
 
 	/** Upper bound of candidates one claim looks at before it gives up. */
 	private const MAX_CANDIDATES = 50;
@@ -80,9 +88,11 @@ final class JobMapper extends QBMapper {
 		$job->setLeaseUntil(0);
 		$job->setCreatedAt($now);
 		$job->setUpdatedAt($now);
-		// Phase 1 enforces no retention yet; a later phase only has to start
-		// reading the column. 0 equals the entity default, so the INSERT skips
-		// it and the database default 0 of the migration fills it.
+		// 0: the job ends RETENTION after its last change. Any other value is
+		// the moment it ends instead; today only a finished copy that waits
+		// for cron gets one (postpone). due() is the one place that reads it.
+		// 0 equals the entity default, so the INSERT skips it and the database
+		// default 0 of the migration fills it.
 		$job->setExpiresAt(0);
 		return $this->insert($job);
 	}
@@ -93,13 +103,20 @@ final class JobMapper extends QBMapper {
 	 * before, so an ended job never comes back. False when the job has moved
 	 * on; nothing is stored then.
 	 *
+	 * The lease is left alone: it belongs to the claim, and the claim may be a
+	 * newer one than $job knows. Only release() takes it away.
+	 *
+	 * With $due the stored job also has to be due at this moment, in the same
+	 * WHERE: a claim of the container and a click of the user move updated_at,
+	 * so whoever ends an old job loses against both.
+	 *
 	 * @param list<string> $from
 	 */
-	public function updateFrom(Job $job, array $from): bool {
+	public function updateFrom(Job $job, array $from, bool $due = false): bool {
 		$qb = $this->db->getQueryBuilder();
 		$qb->update(self::TABLE_NAME);
 		foreach (array_keys($job->getUpdatedFields()) as $property) {
-			if ($property === 'id') {
+			if (in_array($property, ['id', 'claimToken', 'leaseUntil'], true)) {
 				continue;
 			}
 			$value = $job->{'get' . ucfirst($property)}();
@@ -107,7 +124,68 @@ final class JobMapper extends QBMapper {
 		}
 		$qb->where($qb->expr()->eq('id', $qb->createNamedParameter($job->getId(), IQueryBuilder::PARAM_INT)))
 			->andWhere($qb->expr()->in('status', $qb->createNamedParameter($from, IQueryBuilder::PARAM_STR_ARRAY)));
+		if ($due) {
+			$qb->andWhere($this->due($qb));
+		}
 		return $qb->executeStatement() === 1;
+	}
+
+	/**
+	 * The unfinished jobs that are due, a page in id order behind $afterId.
+	 * Every state that is not an end counts, also one a later phase adds.
+	 *
+	 * @return list<Job>
+	 */
+	public function findDue(int $afterId, int $limit): array {
+		$unfinished = array_filter(Status::cases(), static fn (Status $status): bool => !$status->isTerminal());
+		$values = array_values(array_map(static fn (Status $status): string => $status->value, $unfinished));
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from(self::TABLE_NAME)
+			->where($qb->expr()->gt('id', $qb->createNamedParameter($afterId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->in('status', $qb->createNamedParameter($values, IQueryBuilder::PARAM_STR_ARRAY)))
+			->andWhere($this->due($qb))
+			->orderBy('id', 'ASC')
+			->setMaxResults($limit);
+		return $this->findEntities($qb);
+	}
+
+	/**
+	 * Lets a finished copy end at $until instead, once: only while the job is
+	 * still verified and has no such moment yet. updated_at stays, the job did
+	 * not change.
+	 */
+	public function postpone(Job $job, int $until): bool {
+		$qb = $this->db->getQueryBuilder();
+		$qb->update(self::TABLE_NAME)
+			->set('expires_at', $qb->createNamedParameter($until, IQueryBuilder::PARAM_INT))
+			->where($qb->expr()->eq('id', $qb->createNamedParameter($job->getId(), IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter(Status::Verified->value)))
+			->andWhere($qb->expr()->eq('expires_at', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)));
+		return $qb->executeStatement() === 1;
+	}
+
+	/**
+	 * When a job is due, the one definition for reading and for ending it:
+	 * RETENTION after its last change, or at expires_at when that is set. A
+	 * task with a live lease is running and never due.
+	 */
+	private function due(IQueryBuilder $qb): ICompositeExpression {
+		$now = $this->time->getTime();
+		$value = static fn (int $number): IParameter => $qb->createNamedParameter($number, IQueryBuilder::PARAM_INT);
+		return $qb->expr()->andX(
+			$qb->expr()->lte('lease_until', $value($now)),
+			$qb->expr()->orX(
+				$qb->expr()->andX(
+					$qb->expr()->eq('expires_at', $value(0)),
+					$qb->expr()->lte('updated_at', $value($now - self::RETENTION)),
+				),
+				$qb->expr()->andX(
+					$qb->expr()->gt('expires_at', $value(0)),
+					$qb->expr()->lte('expires_at', $value($now)),
+				),
+			),
+		);
 	}
 
 	/**
@@ -159,6 +237,33 @@ final class JobMapper extends QBMapper {
 			->andWhere($qb->expr()->in('status', $qb->createNamedParameter(Status::openValues(), IQueryBuilder::PARAM_STR_ARRAY)))
 			->orderBy('id', 'ASC');
 		return $this->findEntities($qb);
+	}
+
+	/**
+	 * The files that have an open job, each once: a deleted folder is asked
+	 * for these instead of being walked. One query, almost always empty.
+	 *
+	 * @return list<int>
+	 */
+	public function openFileIds(): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->selectDistinct('file_id')
+			->from(self::TABLE_NAME)
+			->where($qb->expr()->in('status', $qb->createNamedParameter(Status::openValues(), IQueryBuilder::PARAM_STR_ARRAY)));
+		$result = $qb->executeQuery();
+		$ids = array_map(static fn (mixed $id): int => (int)$id, $result->fetchAll(\PDO::FETCH_COLUMN));
+		$result->closeCursor();
+		return array_values($ids);
+	}
+
+	/**
+	 * The token of the claim stored for this job, or null. A caller that has
+	 * just updated the row in its transaction reads a token no other process
+	 * can replace before that transaction ends.
+	 */
+	public function storedToken(int $id): ?string {
+		$token = $this->find($id)->getClaimToken();
+		return $token === '' ? null : $token;
 	}
 
 	/**
@@ -239,6 +344,17 @@ final class JobMapper extends QBMapper {
 
 		$this->freeSlot($token);
 		return null;
+	}
+
+	/**
+	 * Hands out a purge or nothing: for a container that has no memory left
+	 * for any other task. A purge does not take the slot, and without one
+	 * waiting this only reads.
+	 *
+	 * @return array{job: Job, token: string, lease: int}|null
+	 */
+	public function claimPurgeOnly(): ?array {
+		return $this->claimPurge($this->time->getTime(), self::newToken());
 	}
 
 	/**

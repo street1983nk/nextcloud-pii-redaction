@@ -532,6 +532,26 @@ final class ReviewControllerTest extends TestCase {
 		self::assertTrue($this->initial()['hintsAcknowledged']);
 	}
 
+	/** The file was deleted between the look at the job and the click on it. */
+	public function testTheAcknowledgmentOfAJobThatMovedOnIs409AndStoresNothing(): void {
+		$job = $this->inReviewWithHints();
+		$this->clock += 5;
+		$row = null;
+		$this->meanwhile = function () use ($job, &$row): void {
+			self::assertTrue($this->service->toCancelled($this->mapper->find($job->getId()), Reason::OriginalDeleted));
+			$row = $this->mapper->find($job->getId());
+		};
+
+		$response = $this->controller()->hintsSeen($job->getId());
+
+		self::assertNull($this->meanwhile);
+		self::assertSame(Http::STATUS_CONFLICT, $response->getStatus());
+		self::assertSame(['status' => 'cancelled'], $response->getData());
+		self::assertGuarded($response);
+		self::assertSame(0, $this->acknowledgments($job->getId()));
+		self::assertEquals($row, $this->mapper->find($job->getId()));
+	}
+
 	public function testTheAcknowledgmentOfAForeignJobIs404(): void {
 		$job = $this->inReviewWithHints();
 		$this->signedIn = 'bob';

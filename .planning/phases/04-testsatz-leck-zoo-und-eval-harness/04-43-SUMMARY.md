@@ -1,0 +1,229 @@
+---
+phase: 04-testsatz-leck-zoo-und-eval-harness
+plan: 43
+subsystem: php-app
+status: complete
+tags: [auftragsende, frist, datenschutz, JOB-04, WR-03, IN-02, IN-03, T-04-138, T-04-141]
+requires: [04-40]
+provides:
+  - gelöschter Ordner beendet die offenen Aufträge darin, und nur diese
+  - Frist von 14 Tagen ohne Änderung für jeden nicht beendeten Zustand, stündlich durch CleanupJob
+  - Route claim-purge, die nur Löschaufträge ausgibt
+  - ein beendeter Auftrag gibt den Arbeitsplatz frei, auch nach einem Wechsel der Kennung
+affects:
+  - 04-42 (ruft claim-purge auf)
+  - 04-44 (Neustart von verified, siehe Restrisiken)
+  - 04-45 (Schlusslauf auf allen Datenbanken und auf Nextcloud 33 und 35)
+key-files:
+  created:
+    - php/lib/BackgroundJob/CleanupJob.php
+    - php/tests/Unit/CleanupJobTest.php
+    - php/tests/Unit/OriginalGoneTest.php
+  modified:
+    - php/appinfo/info.xml
+    - php/lib/Controller/QueueController.php
+    - php/lib/Controller/ReviewController.php
+    - php/lib/Db/JobMapper.php
+    - php/lib/Listener/FileLifecycleListener.php
+    - php/lib/Service/FileAccess.php
+    - php/lib/Service/JobService.php
+    - php/tests/Unit/FileLifecycleListenerTest.php
+    - php/tests/Unit/JobServiceTest.php
+    - php/tests/Unit/QueueControllerTest.php
+    - php/tests/Unit/QueueMapperTest.php
+    - php/tests/Unit/ReviewControllerTest.php
+decisions:
+  - "Owner 26.12.2026: 14 Tage ohne Änderung, Hinweise bestätigen zählt als Änderung, keine Benachrichtigung beim Ablauf"
+  - "Zustand und Fälligkeit stehen im selben UPDATE, die Definition von fällig steht nur in JobMapper::due()"
+  - "Eine Aufgabe mit laufender Reservierung ist nie fällig, auch wenn expires_at erreicht ist"
+metrics:
+  duration: rund 60 min ab dem ersten Skript (12:41), davon rund 20 min Warten auf das Speichertor
+  completed: 2026-12-26
+actuals:
+  tokens: 21301  # Zeichen durch 4 über den Diff c939903..460071c
+  tasks: 3
+  commits: 7  # gemessen vor dem Abschluss-Commit
+plan_head_before: c9399033d90a1f0db9346945513e86231542682b
+plan_head_after: 460071c5578b2669787ee5da83fe50b0852c1eb3
+---
+
+# Phase 4 Plan 43: Jeder Auftrag endet Summary
+
+Ein gelöschter Ordner beendet jetzt die Aufträge auf den Dateien darin, und jeder andere nicht beendete Auftrag endet spätestens nach 14 Tagen ohne Änderung, ohne dass eine Neuausgabe, ein Klick oder eine auf cron wartende Kopie verloren geht.
+
+**Nicht auf main.** Der Stand liegt auf dem Zweig `phase04-p43`. Das Tor zum Zusammenführen aus 04-42 geht erst nach Code-Review, secure-phase und Schlusslauf (04-45) auf.
+
+## Owner-Entscheide
+
+Sieben Punkte mit Empfehlung, Frage "Setzen wir alle sieben Punkte wie empfohlen um?", Antwort vom 26.12.2026 im Wortlaut: **"Ja"**. Überbracht von der Hauptsitzung. Für diesen Plan gelten:
+
+- E1: 14 Tage ohne Änderung, dann enden Prüfungen und die Zwischendaten werden gelöscht, auch bei wartenden und freigegebenen Aufträgen
+- E1b: Hinweise bestätigen zählt als Änderung
+- E2: keine Benachrichtigung beim Ablauf
+- E4: hier nur die Schonfrist, die Wiederholung gehört zu 04-44
+- entzogene oder verlassene Freigaben und gelöschte Nutzer: nur die Frist
+
+## Verhalten vorher und nachher
+
+| Fall | Vorher | Nachher |
+|---|---|---|
+| Ordner mit Originalen gelöscht | Aufträge bleiben offen, Zwischendaten bleiben liegen | Aufträge enden als cancelled (original_deleted) mit Löschauftrag, ohne neue Benachrichtigung |
+| Auftrag, um den sich niemand kümmert | bleibt für immer stehen | expired nach 14 Tagen ohne Änderung, mit Löschauftrag, alter Eintrag entfernt |
+| Hinweise zum ersten Mal bestätigt | nur Protokollzeile | Protokollzeile und neue Frist, in einer Transaktion |
+| Hinweise bestätigt, Auftrag inzwischen beendet | 200 und eine Protokollzeile am beendeten Auftrag | 409 mit dem neuen Zustand, nichts gespeichert |
+| Auftrag endet, Kennung hat seit dem Lesen gewechselt | Arbeitsplatz blieb bis zum Ablauf der Reservierung belegt | sofort frei |
+| Container mit zu wenig Speicher für eine Analyse | keine Möglichkeit, nur Löschaufträge zu holen | `POST /api/v1/queue/claim-purge` |
+
+## Messung: was der Server sendet
+
+Nextcloud 34.0.7 (stable34, `3fee0da9c2c09443d93408c737d96457727204d9`), echte Nutzer, Dateien, Freigaben und Papierkörbe. Alle Werte stehen als Zusicherungen in `OriginalGoneTest`.
+
+| Weg | Löschereignisse | Auftrag danach |
+|---|---|---|
+| Ordner gelöscht im Browser (WebDAV-Weg), mit Papierkorb | 1, für den Ordner | cancelled |
+| ebenso, ohne Papierkorb | 1, für den Ordner | cancelled |
+| Ordner gelöscht durch eine App, mit Papierkorb | 1, für den Ordner | cancelled |
+| ebenso, ohne Papierkorb | 1, für den Ordner | cancelled |
+| einzelne Datei gelöscht | 1, für die Datei | cancelled, Nachbardatei bleibt offen |
+| Papierkorb geleert | 0 | war schon beendet, unverändert |
+| Ordner umbenannt oder verschoben | 0, Datei-ID und etag bleiben | offen, Prüfung weiter möglich |
+| Empfänger verlässt die Freigabe | 0 | offen, fällt unter die Frist |
+| Eigentümer entzieht die Freigabe | 0 | offen, Leserecht ist weg, fällt unter die Frist |
+| Nutzer gelöscht | 0 | offen, fällt unter die Frist |
+| Empfänger löscht einen Unterordner in der Freigabe | 1, für den Ordner | Aufträge beider Nutzer cancelled |
+| Ordner mit eingehängter Freigabe gelöscht | 1, für den Ordner | eigene Datei cancelled, Dateien der Freigabe bleiben offen |
+
+Die Messung entspricht dem Plan, der Lösungsweg blieb unverändert.
+
+**Abfragen des Listeners je gelöschtem Ordner** (SQLite, Skript im Container):
+
+| Offene Dateien | Abfragen | Dauer |
+|---|---|---|
+| 0 | 1 | 13 ms (erster Aufruf) |
+| 1 außerhalb des Ordners | 4 | 2 ms |
+| 100 außerhalb | 301 | 62 ms |
+| 1 im Ordner | 8 | 30 ms |
+| 100 im Ordner | 701 | 310 ms |
+
+**IN-03: grün, kein Umbau.** Der Übergang innerhalb einer äußeren Transaktion steht nach deren Commit, und eine von der Datenbank abgelehnte Meldung kippt die äußere Transaktion nicht. Der zweite Fall war schon vor der Änderung grün, `RetriedTransaction` blieb unverändert.
+
+## Schutz gegen falsches Beenden
+
+- Zustand, Alter und laufende Reservierung stehen im selben UPDATE. `claimNext` und jeder Klick setzen `updated_at` neu, damit trifft das UPDATE danach keine Zeile mehr.
+- Tests mit echtem `claimNext`: einmal zwischen Lesen und `toExpired`, einmal mitten im Durchgang des CleanupJob. Der Zustand bleibt analyzing, die neue Kennung verlängert die Reservierung weiter, der Arbeitsplatz gehört ihr.
+- Erlaubt ist nur der Übergang aus genau dem gelesenen Zustand.
+- Eine fertige Kopie, deren PublishJob noch auf cron wartet, bekommt einmalig einen Tag mehr. Beide Reihenfolgen sind mit der echten Jobliste getestet.
+
+## Route claim-purge
+
+`POST /ocs/v2.php/apps/pii_redaction/api/v1/queue/claim-purge`, Attribute und Aufruferprüfung wie `claim`, Antwort aus demselben Code. Ohne Löschauftrag kommt ein leeres Objekt. 403 bei fünf fremden Aufrufern: andere ExApp, keine App-ID, die PHP-App selbst, App-ID in anderer Schreibweise, App-ID mit Anhang. Analyse, Freigabe und abgelaufene Analyse werden nie ausgegeben, der Löschauftrag läuft auch neben einem belegten Arbeitsplatz.
+
+## Läufe
+
+| Lauf | Ergebnis | Exit |
+|---|---|---|
+| Task 1 rot, 187 Tests | 11 Fehlschläge | 1 |
+| Task 1 grün, 187 Tests | 3000 Zusicherungen | 0 |
+| Task 2 rot, 103 Tests | 13 Fehler | 2 |
+| Task 2 grün, 103 Tests | 1443 Zusicherungen | 0 |
+| Task 3 rot, 247 Tests | 76 Fehler, 5 Fehlschläge | 2 |
+| Task 3 grün, 247 Tests | 4052 Zusicherungen | 0 |
+| **SQLite, volle Suite nach frischer Installation** | 625 Tests, 7577 Zusicherungen, keiner übersprungen | 0 |
+| **MariaDB 11.8.9, volle Suite** | 625 Tests, 7575 Zusicherungen, 1 übersprungen | 0 |
+| **PostgreSQL 17.12, volle Suite** | 625 Tests, 7575 Zusicherungen, 1 übersprungen | 0 |
+| Python-Gates (php_gates, php_schema, workflows) | 172 bestanden | 0 |
+| weitere Python-Tests, die php/ lesen | 139 bestanden | 0 |
+| `php -l` über lib und tests | keine Fehler | 0 |
+
+Der übersprungene Test (`Holding a job writes its row`) stammt aus 04-40 und gilt nur für SQLite, dort läuft er. Die drei vollen Läufe liefen auf dem Endstand 460071c. Der erste Lauf auf PostgreSQL war rot (3 Fehler, 1 Fehlschlag, Exit 2), siehe Abweichung 4.
+
+## Mutanten
+
+24 Mutanten, alle rot, darunter die 16 aus dem Plan. Jeder wurde danach zurückgesetzt und mit `git diff --exit-code` geprüft.
+
+| Task | Mutant | Rot |
+|---|---|---|
+| 1 | Ordnerzweig auch für Schreibereignisse | 2 |
+| 1 | Vergleich des Einhängepunkts weg | 2 |
+| 1 | Pfadvergleich ohne Schrägstrich | 1 |
+| 1 | frühes Ende bei leerer Abfrage weg | 1 |
+| 1 | Freigabe mit der gelesenen Kennung | 1 |
+| 1, zusätzlich | verspätetes Ende gibt fremde Kennung frei | 1 |
+| 1, zusätzlich | Statuswechsel schreibt die Reservierung mit | 1 |
+| 2 | Route fällt auf den normalen Abruf zurück | 3 |
+| 2 | Aufruferprüfung weg | 5 |
+| 3 | "noch fällig" im UPDATE weg | 2, genau die beiden Fälle mit der Neuausgabe |
+| 3 | Frist eine Sekunde später | 22 |
+| 3 | Frist eine Sekunde früher | 8 |
+| 3 | beendete Aufträge mitgenommen | 5 |
+| 3 | submitted ausgenommen | 1 |
+| 3 | Übergang aus jedem offenen Zustand | 2 |
+| 3 | Schonfrist weg | 5 |
+| 3 | Blättern bricht nach dem ersten Fehler ab | 1 |
+| 3 | zweites Bestätigen setzt updated_at | 1 |
+| 3 | Eintrag in info.xml weg (eigene frische Installation) | 1 |
+| 3, zusätzlich | Aufgabe mit laufender Reservierung fällig | 1 |
+| 3, zusätzlich | Schonfrist immer wieder | 1 |
+| 3, zusätzlich | Schonfrist für jeden Zustand | 1 |
+| 3, zusätzlich | Bestätigen ohne Prüfung des Zustands | 1 |
+| 3, zusätzlich | Bestätigen setzt updated_at nie | 1 |
+
+Den fehlenden Schrägstrich fängt nur der Test mit nachgebildeten Ordnern: Der echte Server filtert in `getById` selbst schon richtig.
+
+## Abweichungen vom Plan
+
+1. **GD mit FreeType im Testcontainer (Regel 3).** Ohne FreeType scheitert das Anlegen echter Nutzer am Avatar. GD im Container neu gebaut, kein Produktcode betroffen.
+2. **Laufende Reservierung ist nie fällig (Regel 2).** Zusätzliche Bedingung in `due()`, damit auch ein erreichtes `expires_at` keine laufende Aufgabe beendet. Mit Test und Mutant.
+3. **MariaDB und PostgreSQL schon hier, aber nicht mit den CI-Abbildern.** Der Plan sieht sie erst in 04-45 vor. Für einen zweiten Container blieb das Speichertor zu (4362128 KiB nach dem Leeren des Dateicaches), deshalb wurde keiner gestartet. Beide liefen nacheinander als Debian-Pakete im schon laufenden Container, innerhalb seiner Grenze von 2 GiB.
+4. **Testhelfer mit leerer Kennung (Regel 1).** PostgreSQL lehnte sie ab, SQLite und MariaDB nicht. Der Test nimmt jetzt die echte Zeile der Jobliste (460071c), die drei betroffenen Mutanten liefen danach erneut und sind rot.
+5. **STATE, ROADMAP, REQUIREMENTS und WINDOWS.md** bleiben unverändert, sie schreibt die Hauptsitzung.
+
+## Docker
+
+- Tor: um 12:43 zu (4638548 KiB, auch nach dem Leeren des Dateicaches), offen um 13:01:17 mit 6302756 KiB, kein laufender Container, 5125 MB verfügbar in der Docker-VM, 48 GB frei auf C:
+- Bind-Mount laut `docker inspect`: `C:\Users\Student\nextcloud-pii-redaction\.claude\worktrees\phase04-p43\php` nach `/work/server/apps/pii_redaction`
+- sha256 der gerade angelegten `OriginalGoneTest.php` außen und im Container gleich: `e66b5117c796c1c6ac0615220d83a151605276b3f9cee6efdec1b94e40ec617f`
+- `pii-0443-php` ist entfernt, kein Container, Netz oder Abbild `pii-0443-*` übrig, fremde Container nicht angefasst. `occ app:remove` lief nie.
+
+## Hinweis für Installationen
+
+Der Server liest `background-jobs` nur bei Installation oder Versionswechsel. Eine vorhandene Testinstanz mit 0.1.0 kennt den CleanupJob erst nach einer frischen Installation. Nie `occ app:remove` bei eingehängtem Ordner, es löscht den Ordner.
+
+## Restrisiken
+
+- **PublishJob, der gerade läuft:** Der Server entfernt seine Zeile vor dem Lauf, `has()` sieht sie dann nicht mehr. Startet nach langem Stillstand zugleich der CleanupJob in einem zweiten Prozess, bekommt die Kopie keine Schonfrist. Der bedingte Statuswechsel und das Zurücknehmen der Kopie aus 04-40 verhindern dann eine Kopie neben einem beendeten Auftrag, der Nutzer müsste aber neu starten. An 04-44 weitergegeben.
+- **Weitere Nutzer in einem Prozess:** Der Server sendet Dateiereignisse nur für den ersten Nutzer, den ein Prozess einrichtet (im Quelltext gelesen, nicht als Test). Löscht ein Programm nacheinander bei mehreren Nutzern, greift nur die Frist.
+- **Gate-Regel 21** (leerer Abruf liest nur) deckt `claim-purge` in `backend/tests/test_php_gates.py` noch nicht ab. Der PHPUnit-Fall dafür ist da, die Python-Datei gehört nicht zu diesem Plan.
+- T-04-145 bleibt wie entschieden: nach entzogener Freigabe oder gelöschtem Nutzer liegen die Zwischendaten bis zur Frist.
+
+## Nicht geprüft
+
+- Nextcloud 33 und 35, die CI-Abbilder von MariaDB und PostgreSQL, CI-Lauf (kein Push)
+- Zusammenspiel mit dem Backend aus 04-42, das `claim-purge` aufruft
+- echter cron-Lauf über mehrere Stunden; der Durchgang lief über `start()` mit der echten Jobliste
+- zwei gleichzeitige Prozesse für Neuausgabe gegen Ablauf; der Test verschränkt beide Schritte in einem Prozess
+- Löschen im Browser über HTTP; gemessen ist die WebDAV-Klasse des Servers, ohne HTTP-Aufruf
+
+## Known Stubs
+
+Keine.
+
+## Threat Flags
+
+Keine neue Fläche außerhalb des Bedrohungsmodells. Die neue Route ist T-04-144, der CleanupJob T-04-141 und T-04-143.
+
+## Commits
+
+| Commit | Inhalt |
+|---|---|
+| a698a41 | Task 1, Tests rot |
+| f877a00 | Task 1, Ordnerzweig und Freigabe des Arbeitsplatzes |
+| e37be6d | Task 2, Tests rot |
+| 23726b9 | Task 2, Route claim-purge |
+| 14196dc | Task 3, Tests rot |
+| 6ccd417 | Task 3, CleanupJob, Frist, Bestätigen der Hinweise |
+| 460071c | Testhelfer mit echter Kennung des PublishJob |
+
+## Self-Check: PASSED
+
+Alle genannten Dateien und die sieben Commits sind vorhanden, die drei vollen Läufe enden mit `EXIT 0`.

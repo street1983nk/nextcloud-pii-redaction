@@ -8,6 +8,10 @@ use OCA\PiiRedaction\AppInfo\Application;
 use OCA\PiiRedaction\Controller\QueueController;
 use OCA\PiiRedaction\Db\Job;
 use OCA\PiiRedaction\Db\JobEventMapper;
+use OCA\PiiRedaction\Db\JobMapper;
+use OCA\PiiRedaction\Model\Lang;
+use OCA\PiiRedaction\Model\Mode;
+use OCA\PiiRedaction\Model\Reason;
 use OCA\PiiRedaction\Model\Status;
 use OCA\PiiRedaction\Model\Task;
 use OCP\AppFramework\Http;
@@ -175,6 +179,115 @@ final class QueueControllerTest extends TestCase {
 		self::assertSame(Status::Analyzing, $this->job($job->getId())->getStatusEnum());
 		// One at a time: a second claim gets nothing while the lease lives.
 		self::assertSame([], self::data($this->controller()->claim()));
+	}
+
+	// -- the claim of a purge only (04-42 task 2) -------------------------------
+
+	/** An ended job on another file; its task is the purge. */
+	private function ended(): Job {
+		$job = $this->mapper->enqueue(43, 'alice', 'etag-1', Mode::Redact, Lang::En);
+		self::assertTrue($this->service->toCancelled($job, Reason::OriginalDeleted));
+		return $this->job($job->getId());
+	}
+
+	/** @return list<array<string, mixed>> jobs and slot as stored */
+	private function stored(): array {
+		$rows = [];
+		foreach (['pii_jobs', 'pii_slot'] as $table) {
+			$qb = $this->db->getQueryBuilder();
+			$result = $qb->select('*')->from($table)->orderBy('id')->executeQuery();
+			$rows = [...$rows, ...$result->fetchAll()];
+			$result->closeCursor();
+		}
+		return $rows;
+	}
+
+	public function testTheClaimOfAPurgeAnswersInTheFormOfTheClaim(): void {
+		self::assertNotNull($this->service->start('alice', 42)['job']);
+		$ended = $this->ended();
+
+		$response = $this->controller()->claimPurge();
+
+		self::assertSame(Http::STATUS_OK, $response->getStatus());
+		$data = self::data($response);
+		self::assertSame(['jobId', 'task', 'token', 'fileId', 'userId', 'etag', 'leaseSeconds'], array_keys($data));
+		self::assertSame([$ended->getId(), 'purge', 43, 'alice', 'etag-1'], [$data['jobId'], $data['task'], $data['fileId'], $data['userId'], $data['etag']]);
+		self::assertSame(JobMapper::LEASE_PURGE, $data['leaseSeconds']);
+		self::assertMatchesRegularExpression('/^[0-9a-f]{32}$/', $data['token']);
+		self::assertSame(Http::STATUS_OK, $this->controller()->ack($ended->getId(), $data['token'], 'purged')->getStatus());
+		self::assertNull($this->job($ended->getId())->getTaskEnum());
+	}
+
+	/** @return iterable<string, array{0: ?Status}> */
+	public static function otherWork(): iterable {
+		yield 'nothing at all' => [null];
+		yield 'an analysis' => [Status::Queued];
+		yield 'an approved copy' => [Status::Approved];
+		yield 'an analysis whose lease ran out' => [Status::Analyzing];
+	}
+
+	#[DataProvider('otherWork')]
+	public function testTheClaimOfAPurgeLeavesOtherWorkAlone(?Status $status): void {
+		if ($status !== null) {
+			$job = $this->mapper->enqueue(43, 'alice', 'etag-1', Mode::Redact, Lang::En);
+			$job->setStatus($status->value);
+			if ($status === Status::Approved) {
+				$job->setTask(Task::Apply->value);
+			}
+			$this->mapper->update($job);
+		}
+		$before = $this->stored();
+
+		$response = $this->controller()->claimPurge();
+
+		self::assertSame([Http::STATUS_OK, []], [$response->getStatus(), self::data($response)]);
+		// Nothing written, not even the slot row; the work goes to the claim.
+		self::assertSame($before, $this->stored());
+		if ($status !== null) {
+			self::assertNotSame([], self::data($this->controller()->claim()));
+		}
+	}
+
+	/** @return iterable<string, array{0: string}> */
+	public static function foreignCallers(): iterable {
+		yield 'another ExApp' => ['other_app'];
+		yield 'no app id' => [''];
+		yield 'the PHP app itself' => [Application::APP_ID];
+		yield 'the id in another case' => [strtoupper(Application::BACKEND_APP_ID)];
+		yield 'the id with an ending' => [Application::BACKEND_APP_ID . '_2'];
+	}
+
+	#[DataProvider('foreignCallers')]
+	public function testAForeignCallerGets403OnTheClaimOfAPurge(string $caller): void {
+		$ended = $this->ended();
+		$before = $this->stored();
+
+		$response = $this->controller($caller)->claimPurge();
+
+		self::assertSame(Http::STATUS_FORBIDDEN, $response->getStatus());
+		self::assertArrayNotHasKey('token', self::data($response));
+		self::assertSame($before, $this->stored());
+		self::assertSame($ended->getId(), self::data($this->controller()->claimPurge())['jobId']);
+	}
+
+	/** Same attributes as the claim: signed by AppAPI, no page of a browser. */
+	public function testTheRouteOfThePurgeIsGuardedLikeTheClaim(): void {
+		$attributes = static fn (string $method): array => array_map(
+			static fn (\ReflectionAttribute $attribute): array => [$attribute->getName(), array_diff_key($attribute->getArguments(), ['url' => ''])],
+			(new \ReflectionMethod(QueueController::class, $method))->getAttributes(),
+		);
+		self::assertSame($attributes('claim'), $attributes('claimPurge'));
+		self::assertContains(\OCP\AppFramework\Http\Attribute\ExAppRequired::class, array_column($attributes('claimPurge'), 0));
+	}
+
+	public function testThePurgeRunsBesideATaskThatHoldsTheSlot(): void {
+		$running = $this->claimedAnalyze();
+		$ended = $this->ended();
+
+		$data = self::data($this->controller()->claimPurge());
+
+		self::assertSame([$ended->getId(), 'purge'], [$data['jobId'], $data['task']]);
+		self::assertSame(Http::STATUS_OK, $this->controller()->progress($running['jobId'], $running['token'], 'fetching')->getStatus());
 	}
 
 	public function testProgressWithAForeignTokenIs409(): void {

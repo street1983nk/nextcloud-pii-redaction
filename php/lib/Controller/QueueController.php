@@ -26,7 +26,7 @@ use OCP\IRequest;
 use Psr\Log\LoggerInterface;
 
 /**
- * The pull queue of the container: claim, progress and ack (Findling
+ * The pull queue of the container: claim, claim-purge, progress and ack (Findling
  * QueueController, reduced to one job at a time).
  *
  * The container is outside the trust boundary even though AppAPI signed its
@@ -90,7 +90,34 @@ final class QueueController extends OCSController {
 		}
 
 		// claimNext creates the slot row itself, only when there is a task.
-		$claim = $this->jobs->claimNext();
+		return $this->handOut($this->jobs->claimNext());
+	}
+
+	/**
+	 * POST /ocs/v2.php/apps/pii_redaction/api/v1/queue/claim-purge
+	 *
+	 * A purge in the form of claim(), or an empty object, never another task:
+	 * the container asks here when it has no memory for an analysis, so that
+	 * the working files of ended jobs do not wait for it (plan 04-42).
+	 */
+	#[\OCP\AppFramework\Http\Attribute\ExAppRequired]
+	#[\OCP\AppFramework\Http\Attribute\NoCSRFRequired]
+	#[\OCP\AppFramework\Http\Attribute\ApiRoute(verb: 'POST', url: '/api/v1/queue/claim-purge')]
+	public function claimPurge(): DataResponse {
+		$foreign = $this->rejectForeignCaller();
+		if ($foreign !== null) {
+			return $foreign;
+		}
+
+		return $this->handOut($this->jobs->claimPurgeOnly());
+	}
+
+	/**
+	 * What the container gets for a claim: the task, or an empty object.
+	 *
+	 * @param array{job: Job, token: string, lease: int}|null $claim
+	 */
+	private function handOut(?array $claim): DataResponse {
 		if ($claim === null) {
 			return new DataResponse([]);
 		}
