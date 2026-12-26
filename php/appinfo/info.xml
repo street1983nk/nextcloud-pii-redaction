@@ -56,7 +56,6 @@ Prérequis :
 	<website>https://github.com/street1983nk/nextcloud-pii-redaction</website>
 	<bugs>https://github.com/street1983nk/nextcloud-pii-redaction/issues</bugs>
 	<repository type="git">https://github.com/street1983nk/nextcloud-pii-redaction.git</repository>
-	<donation type="paypal">https://paypal.me/KhaledCherifDev</donation>
 	<dependencies>
 		<php min-version="8.2"/>
 		<nextcloud min-version="33" max-version="35"/>
