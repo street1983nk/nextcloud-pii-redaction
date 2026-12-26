@@ -64,6 +64,7 @@ import {
 	neutralPng,
 	occ,
 	projectUser,
+	publish,
 	ready,
 	renderFirstPage,
 	resolvedColor,
@@ -1134,6 +1135,28 @@ test('Prüfseite: Kopie wird angelegt, Kopie angelegt, erste Seite der Kopie', a
 	expect(new TextDecoder('latin1').decode(copy)).not.toContain(CANARY);
 	await showPng(page, renderFirstPage(copy));
 	await screenshot(page, 'kopie', 'erste-seite', testInfo);
+});
+
+test('Prüfseite: ein anderer Tab hat die Kopie schon angefordert', async ({ page }, testInfo) => {
+	test.skip(!isFunctional(testInfo), 'one functional run is enough');
+	const who = projectUser(testInfo);
+	const folder = workFolder(testInfo, 'second-tab');
+	await davFreshFolder(who, folder);
+	const jobId = await jobInReview(who, await upload(who, folder, PDF));
+	await login(page, who);
+	expect(await openReview(page, jobId)).toBe(200);
+	await expect(page.locator('#pii-placeholder')).toBeEnabled();
+
+	// The page does not poll in review, so it does not know about this one.
+	await publish(who, jobId);
+	const refused = page.waitForResponse((response) => new URL(response.url()).pathname.endsWith(`/review/${jobId}/placeholder`), { timeout: RESPONSE_TIMEOUT });
+	await page.locator('#pii-placeholder').click();
+	expect((await refused).status()).toBe(409);
+
+	// The state of now, not the advice to try again.
+	await expect(page.locator(`${STATE} .pii-note__title`)).toHaveText(translated(testInfo, 'Copy created'));
+	await expect(page.locator('#pii-placeholder')).toHaveCount(0);
+	await expect(page.locator('#pii-review .pii-note__text', { hasText: translated(testInfo, 'The copy could not be requested. Try again.') })).toHaveCount(0);
 });
 
 test('Prüfseite: Original geändert (WebDAV-PUT nach review)', async ({ page }, testInfo) => {

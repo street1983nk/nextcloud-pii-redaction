@@ -121,8 +121,9 @@ test('Benachrichtigungen review_ready, job_failed, job_stale, copy_created im Po
 		// Over OCS: exactly one entry per job and it names the state the job ended
 		// in, no file name, no canary, link to the review page. The refused job is
 		// part of the same comparison: it has none. The state is stored before the
-		// message is sent, so the last one may still be on its way; a second or an
-		// outdated entry stays for good and fails here.
+		// message is sent, so the last one may still be on its way. The poll ends
+		// with the first answer that fits: a second or an outdated entry fails if
+		// it is there by then. One that comes later is up to NotificationRaceTest.
 		const jobs = [ready, failed, stale, copy];
 		const title = (subject: keyof typeof SUBJECTS): string[] => [translated(testInfo, SUBJECTS[subject])];
 		let notified: Awaited<ReturnType<typeof ownNotifications>> = { raw: '', entries: [] };

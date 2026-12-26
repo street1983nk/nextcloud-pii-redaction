@@ -693,7 +693,8 @@ async function requestCopy(): Promise<void> {
 		stateRegion.value?.focus()
 		schedule(POLL_MS)
 	} catch (error) {
-		const data = (error as { response?: { data?: { reason?: unknown, hintsPending?: unknown } } }).response?.data
+		const response = (error as { response?: { status?: number, data?: { reason?: unknown, hintsPending?: unknown } } }).response
+		const data = response?.data
 		const reason = data?.reason
 		if (data?.hintsPending === true) {
 			// The server holds the copy until the current hints are
@@ -704,7 +705,11 @@ async function requestCopy(): Promise<void> {
 			void poll()
 		} else if (reason === 'download_blocked') {
 			blocked.value = true
-		} else if (reason === 'original_changed') {
+		} else if (reason === 'original_changed' || (response?.status === 409 && reason === undefined)) {
+			// Without a reason the job is no longer in review: another tab or
+			// a change of the file was faster. A second try cannot help, the
+			// page shows the state of now. backend_unavailable is a 409 too,
+			// but the job still waits here and a second try can help.
 			void poll()
 		} else {
 			postFailed.value = true
