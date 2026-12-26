@@ -33,9 +33,9 @@ decided here, on every local test run. Taken over from Audio & Video Search
 20. No ``time()`` call in ``php/lib/Db`` and ``php/lib/Service``: the only
     clock is ``ITimeFactory``.
 21. An idle claim reads only: ``JobMapper::claimNext`` calls no write before
-    its read-only ``nextCandidate(`` check, ``JobMapper::claimPurge`` none
-    before it knows that there is a candidate, and ``claimPurgeOnly``, both
-    claim routes and their ``handOut`` write nothing themselves.
+    its read-only ``nextCandidate(`` check or in the branch without a
+    candidate, the same for ``JobMapper::claimPurge``, and ``nextCandidate``,
+    ``claimPurgeOnly``, both claim routes and their ``handOut`` write nothing.
 
 The gates judge the files that exist (later plans add controllers and
 services); plan 17 adds the check that every file of phase 1 is present. Each
@@ -390,6 +390,15 @@ def _method_named(source: str, name: str) -> str:
     return ""
 
 
+def _end_of_empty_branch(body: str, marker: str) -> int:
+    """Where the block opened on the line of marker, or next after it, is closed again; -1 without the marker."""
+    at = body.find(marker)
+    if at < 0:
+        return -1
+    start = body.rfind("\n", 0, at) + 1
+    return start + len(_method_body(body[start:].split("\n"), 0))
+
+
 def idle_claim_writes(mapper: str, controller: str) -> list[str]:
     """Rule 21: write calls an idle claim of either route reaches before any candidate was found."""
     found = []
@@ -397,6 +406,7 @@ def idle_claim_writes(mapper: str, controller: str) -> list[str]:
         ("JobMapper", mapper, "claimNext", CANDIDATE_CHECK),
         ("JobMapper", mapper, "claimPurge", PURGE_CHECK),
         ("JobMapper", mapper, "claimPurgeOnly", None),
+        ("JobMapper", mapper, "nextCandidate", None),
         ("QueueController", controller, "claim", None),
         ("QueueController", controller, "claimPurge", None),
         ("QueueController", controller, "handOut", None),
@@ -406,8 +416,9 @@ def idle_claim_writes(mapper: str, controller: str) -> list[str]:
         if not body:
             found.append(f"{method} missing")
             continue
-        # Without a marker no write may stand anywhere in the body.
-        check = len(body) if marker is None else body.find(marker)
+        # Without a marker no write may stand anywhere in the body, with one
+        # none before the end of the branch that found nothing (IN-11).
+        check = len(body) if marker is None else _end_of_empty_branch(body, marker)
         if check < 0:
             found.append(f"{method} has no candidate check")
             check = len(body)
