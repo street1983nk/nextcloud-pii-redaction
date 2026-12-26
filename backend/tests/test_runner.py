@@ -13,6 +13,7 @@ import hashlib
 import io
 import json
 import logging
+import os
 import shutil
 import sys
 import zipfile
@@ -1587,6 +1588,179 @@ async def test_an_ack_answered_with_503_is_repeated_and_taken(fake: Fake) -> Non
     assert answers == []
     assert runner.ACK_RETRY_SECONDS in fake.sleeps
     assert (fake.work_dir(7) / "output.pdf").is_file()
+
+
+# -- the second line: old work folders (plan 04-42, owner decision E5) ------------------
+
+NOW = 1_800_000_000
+# Written out by hand, not taken from the runner: 45 days.
+LIMIT = 45 * 24 * 60 * 60
+
+
+def _old_job(fake: Fake, job_id: int, age: int, *, row: bool = True) -> Path:
+    """A job folder last worked on age seconds ago: by its state row, or by its own time without one."""
+    folder = fake.work_dir(job_id)
+    (folder / "index").mkdir(parents=True)
+    (folder / "index" / "units.bin").write_bytes(b"text of a document")
+    (folder / "page-1.png").write_bytes(b"x")
+    # With a row the time of the folder says the opposite, so a test sees which one counts.
+    changed = NOW - age if not row else (NOW if age >= LIMIT else NOW - 2 * LIMIT)
+    os.utime(folder, (changed, changed))
+    if row:
+        fake.state_db().parent.mkdir(parents=True, exist_ok=True)
+        db = repo.connect(fake.state_db())
+        repo.upsert_job(db, job_id, task=Task.ANALYZE, stage=Stage.DONE, now=NOW - age)
+        db.close()
+    return folder
+
+
+def _rows(fake: Fake) -> set[int]:
+    db = repo.connect(fake.state_db())
+    try:
+        return {int(row["job_id"]) for row in db.execute("SELECT job_id FROM jobs")}
+    finally:
+        db.close()
+
+
+async def _idle_rounds(fake: Fake, worker: runner.Runner, monkeypatch: pytest.MonkeyPatch, rounds: int) -> None:
+    """The real loop for this many rounds, without its pauses, then stopped."""
+    monkeypatch.setattr(runner, "IDLE_MAX_SECONDS", 0.001)
+    stop = asyncio.Event()
+    left = [rounds]
+    real = worker.run_once
+
+    async def counted() -> bool:
+        worked = await real()
+        left[0] -= 1
+        if left[0] <= 0:
+            stop.set()
+        return worked
+
+    monkeypatch.setattr(worker, "run_once", counted)
+    await asyncio.wait_for(worker.run(stop), timeout=20)
+
+
+@pytest.mark.parametrize("companion", [True, False])
+@pytest.mark.parametrize("row", [True, False])
+async def test_an_idle_round_deletes_folders_over_the_limit(
+    fake: Fake, monkeypatch: pytest.MonkeyPatch, companion: bool, row: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    fake.companion = companion
+    old = [_old_job(fake, 7, LIMIT, row=row), _old_job(fake, 8, LIMIT * 3, row=row)]
+    young = _old_job(fake, 9, LIMIT - 1, row=row)
+    with caplog.at_level(logging.INFO, logger="pii_redaction_backend"):
+        await _idle_rounds(fake, fake.runner(), monkeypatch, 1)
+
+    assert [_is_dir(folder) for folder in old] == [False, False]
+    assert (young / "index" / "units.bin").is_file(), "one second below the limit"
+    assert _rows(fake) == ({9} if row else set())
+    assert fake.events == []
+    (record,) = [record for record in caplog.records if record.getMessage() == "old work folders deleted"]
+    line = json.loads(logs.JsonFormatter().format(record))
+    assert {key: value for key, value in line.items() if key not in {"ts", "level", "logger"}} == {
+        "msg": "old work folders deleted",
+        "count": 2,
+    }
+
+
+def test_the_running_job_is_never_swept(fake: Fake) -> None:
+    running, other = _old_job(fake, 7, LIMIT * 2), _old_job(fake, 8, LIMIT * 2)
+    assert fake.runner()._sweep_work(NOW, 7) == 1
+    assert _is_dir(running)
+    assert not _is_dir(other)
+    assert _rows(fake) == {7}
+
+
+def test_the_sweep_takes_only_folders_named_like_a_job(fake: Fake, tmp_path: Path) -> None:
+    root = fake.work_dir(7).parent
+    others = {"probe-x", "7x", "x7", "-7", "007", "7.old", "9" * 30}
+    for name in others:
+        (root / name).mkdir(parents=True)
+        os.utime(root / name, (NOW - 2 * LIMIT, NOW - 2 * LIMIT))
+    (root / "12").write_bytes(b"a file")
+    os.utime(root / "12", (NOW - 2 * LIMIT, NOW - 2 * LIMIT))
+    target = tmp_path / "elsewhere"
+    target.mkdir()
+    (target / "file").write_bytes(b"not ours")
+    os.utime(target, (NOW - 2 * LIMIT, NOW - 2 * LIMIT))
+    link_folder(root / "13", target)
+    old = _old_job(fake, 7, LIMIT)
+
+    fake.runner()._sweep_work(NOW, None)
+
+    assert not _is_dir(old)
+    assert _names(root) == others | {"12", "13"}
+    assert (target / "file").read_bytes() == b"not ours"
+
+
+def test_a_folder_that_cannot_go_keeps_its_row(fake: Fake, caplog: pytest.LogCaptureFixture) -> None:
+    held, other = _old_job(fake, 7, LIMIT), _old_job(fake, 8, LIMIT)
+    with undeletable(held), caplog.at_level(logging.INFO, logger="pii_redaction_backend"):
+        assert fake.runner()._sweep_work(NOW, None) == 1
+        assert _is_dir(held)
+    assert not _is_dir(other)
+    assert _rows(fake) == {7}
+    (record,) = [record for record in caplog.records if record.getMessage() == "old work folders not deleted"]
+    assert record.__dict__["count"] == 1
+
+    assert fake.runner()._sweep_work(NOW, None) == 1
+    assert not _is_dir(held)
+    assert _rows(fake) == set()
+
+
+def test_without_any_work_folder_the_sweep_does_nothing(fake: Fake) -> None:
+    assert fake.runner()._sweep_work(NOW, None) == 0
+    assert not fake.state_db().exists()
+
+
+async def test_the_sweep_runs_once_an_hour_and_takes_profiles_too(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = [1000.0]
+    rounds = [0]
+    seen: list[tuple[bool, bool]] = []
+    folder, profile = fake.work_dir(7), soffice.job_profile("7")
+
+    def may_work() -> bool:
+        # Called at the start of every round: look at what the round before
+        # left, then leave a fresh old folder and a fresh profile.
+        rounds[0] += 1
+        seen.append((_is_dir(folder), _is_dir(profile)))
+        if not _is_dir(folder):
+            _old_job(fake, 7, LIMIT)
+        if not _is_dir(profile):
+            _leave_profile(7)
+        clock[0] = {1: 1000.0, 2: 1001.0, 3: 1000.0 + 3599.0, 4: 1000.0 + 3600.0, 5: 1000.0 + 3601.0}[rounds[0]]
+        return False
+
+    await _idle_rounds(fake, fake.runner(may_work=may_work, clock=lambda: clock[0]), monkeypatch, 5)
+
+    # Rounds 1 and 4 clean up; rounds 2, 3 and 5 leave everything where it is.
+    assert seen == [(False, False), (False, False), (True, True), (True, True), (False, False)]
+    assert (_is_dir(folder), _is_dir(profile)) == (True, True)
+
+
+async def test_a_claimed_job_over_the_limit_keeps_its_folder(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
+    # The container was off for long: claim first, clean up only when nothing is left to do.
+    folder = _old_job(fake, 7, LIMIT * 2)
+    fake.claims = [_claim(Task.APPLY)]
+    await _idle_rounds(fake, fake.runner(), monkeypatch, 3)
+
+    assert [ack[1] for ack in fake.acks()] == ["verified"]
+    assert fake.at_ack == [{"index", "page-1.png", "output.pdf"}]
+    assert (folder / "index" / "units.bin").is_file()
+
+
+async def test_a_failing_sweep_does_not_end_the_loop(
+    fake: Fake, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    _old_job(fake, 7, LIMIT)
+    fake.state_db().write_bytes(b"no database at all" * 100)
+    for extra in (Path(f"{fake.state_db()}-wal"), Path(f"{fake.state_db()}-shm")):
+        extra.unlink(missing_ok=True)
+    with caplog.at_level(logging.INFO, logger="pii_redaction_backend"):
+        await _idle_rounds(fake, fake.runner(), monkeypatch, 3)
+    assert fake.claim_calls == 3
+    (record,) = [record for record in caplog.records if record.getMessage() == "cleanup failed"]
+    assert record.__dict__["exc_type"] == "DatabaseError"
 
 
 # -- apply and purge ----------------------------------------------------------------
