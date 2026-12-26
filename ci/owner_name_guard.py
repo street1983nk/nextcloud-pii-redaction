@@ -13,6 +13,7 @@ is a copy of the name in the very file that keeps it out.
     forms       full             the display name Office writes into author fields
                 short            its first two words
                 short_reversed   the same two words the other way round
+                first_last       its first and its last word, and last_first the other way
     words       runs of letters after NFKD, without combining marks and invisible
                 characters, case folded; every other character separates
     match       a window of words whose joined digest is a digest of the file. The two
@@ -22,18 +23,22 @@ is a copy of the name in the very file that keeps it out.
 Every file is looked at in several views, because a name hides behind an encoding as easily
 as behind a container: the raw bytes as UTF-8, Latin-1 and UTF-16 in both orders and both
 alignments; markup without its tags and with its references resolved; every member of a ZIP
-package, nested ones included; PDF streams, literals and hex strings; Base64 runs; the text
-chunks of a PNG. A container that does not open is a finding and never a file stepped over.
+package, nested ones included, and of a tar archive; what a gzip holds; PDF streams, literals
+and hex strings; Base64 runs; the text chunks of a PNG. The path of a file is read as well. A
+container that does not open is a finding and never a file stepped over, and so are an archive
+nobody here can open (bzip2, xz, 7z, rar, zstd), a file attached to a PDF, and bytes of a ZIP
+package that stand in no member its directory names.
 
 The one exception was decided by the owner on 25.12.2026 (C1): the short form in the
 SPDX-FileCopyrightText line of the eleven files of COPYRIGHT_FILES, exactly once per file.
 A file of that list without its line is a finding too, so the list cannot go stale.
 
-What the guard does not see, and says so: the name written without a separator (the account
-name in the donation links), a name torn apart by the kerning of a PDF page or drawn with
+What the guard does not see, and says so: the name written without a separator (as in an
+account name), a name torn apart by the kerning of a PDF page or drawn with
 glyph numbers, PDF filters other than Flate, pixels, and words escaped in JSON or a URL.
 
-A finding names the file, the view, the kind of form and the line, never a text. The name
+A finding names the file, the view, the kind of form and the line, never a text. Where the
+path itself carries a form, it names the number of the file in the scan instead. The name
 itself is read from a file outside this tree only, named by PII_OWNER_NAME_FILE. There is no
 variable that carries the name, because variables end up in process lists and logs.
 
@@ -49,12 +54,14 @@ import functools
 import hmac
 import html
 import io
+import itertools
 import json
 import os
 import re
 import secrets
 import subprocess
 import sys
+import tarfile
 import unicodedata
 import warnings
 import zipfile
@@ -84,7 +91,9 @@ REQUIRED_VAR: Final = "PII_OWNER_NAME_REQUIRED"
 FULL: Final = "full"
 SHORT: Final = "short"
 REVERSED: Final = "short_reversed"
-KINDS: Final = (FULL, SHORT, REVERSED)
+FIRST_LAST: Final = "first_last"
+LAST_FIRST: Final = "last_first"
+KINDS: Final = (FULL, SHORT, REVERSED, FIRST_LAST, LAST_FIRST)
 # No form, but a container nobody could look into; and a copyright line that is not there.
 UNREADABLE: Final = "unreadable"
 NO_LINE: Final = "no_copyright_line"
@@ -104,6 +113,7 @@ COPYRIGHT_FILES: Final = (
     "php/src/startToast.ts",
     "php/vite.config.ts",
 )
+PATH_VIEW: Final = "path"
 # The views of the text of a file itself, whose lines are the lines of the file.
 RAW_VIEWS: Final = ("utf-8", "latin-1", "markup", "markup-separated")
 COPYRIGHT_LINE: Final = re.compile(r"^[\s/*#<!\-]*SPDX-FileCopyrightText:\s*\d{4}\s+(?P<holder>[^\n]*?)[\s*/\->]*$")
@@ -137,6 +147,13 @@ MARKS: Final = re.compile(
 ZIP_HEAD: Final = b"PK\x03\x04"
 PDF_HEAD: Final = b"%PDF-"
 PNG_HEAD: Final = b"\x89PNG\r\n\x1a\n"
+GZIP_HEAD: Final = b"\x1f\x8b\x08"
+# The end of the directory of a ZIP package, its size, and how far from the end it may stand.
+ZIP_END: Final = b"PK\x05\x06"
+ZIP_END_BYTES: Final = 22
+ZIP_TAIL_BYTES: Final = ZIP_END_BYTES + 0xFFFF
+# Archives the standard library does not open or nobody needs here: bzip2, xz, 7z, rar, zstd.
+CLOSED_HEADS: Final = (b"BZh", b"\xfd7zXZ\x00", b"7z\xbc\xaf\x27\x1c", b"Rar!\x1a\x07", b"\x28\xb5\x2f\xfd")
 PDF_STREAM: Final = re.compile(rb"(?<!end)stream\r?\n")
 PDF_FLATE: Final = re.compile(rb"/(?:FlateDecode|Fl)\b")
 PDF_LITERAL: Final = re.compile(rb"\(((?:\\.|[^\\()]|\((?:\\.|[^\\()])*\))*)\)", re.S)
@@ -155,7 +172,10 @@ BASE64_RUN: Final = re.compile(
     + rb"{1,8}[A-Za-z0-9+/]{1,15})?={0,2}"
 )
 BASE64_NOISE: Final = re.compile(BASE64_GAP + rb"|=")
-CONTAINER_SUFFIXES: Final = (".docx", ".xlsx", ".pptx", ".odt", ".ods", ".zip", ".pdf")
+CONTAINER_SUFFIXES: Final = (
+    *(".docx", ".xlsx", ".pptx", ".odt", ".ods", ".zip", ".pdf"),
+    *(".gz", ".tgz", ".tar", ".bz2", ".xz", ".7z", ".rar", ".zst", ".br"),
+)
 
 
 class OwnerNameRefusal(UserWarning):
@@ -200,7 +220,14 @@ class Names(NamedTuple):
         return f"Names({len(self.full)} words, {len(self.short)} words)"
 
     def forms(self) -> dict[str, tuple[str, ...]]:
-        return {FULL: self.full, SHORT: self.short, REVERSED: tuple(reversed(self.short))}
+        ends = (self.full[0], self.full[-1])
+        return {
+            FULL: self.full,
+            SHORT: self.short,
+            REVERSED: self.short[::-1],
+            FIRST_LAST: ends,
+            LAST_FIRST: ends[::-1],
+        }
 
 
 class Digests(NamedTuple):
@@ -436,7 +463,65 @@ def _zip_views(label: str, data: bytes, depth: int, budget: _Budget) -> Iterator
                 budget.take(len(content))
                 # A member name could be the name; the finding then says the number of the member.
                 yield from _views(f"{label}member {index}:", content, depth + 1, budget)
+            if _outside(data, members, package.start_dir):
+                raise Unreadable
     except (zipfile.BadZipFile, zlib.error, RuntimeError, NotImplementedError, EOFError, OSError) as exc:
+        raise Unreadable from exc
+
+
+def _outside(data: bytes, members: list[zipfile.ZipInfo], directory: int) -> bool:
+    """Whether bytes of a package stand in no member its directory names, or in two of them."""
+    position = 0
+    for member in sorted(members, key=lambda one: one.header_offset):
+        begin = member.header_offset
+        if begin != position:
+            return True
+        lengths = data[begin + 26 : begin + 28], data[begin + 28 : begin + 30]
+        position = begin + 30 + sum(int.from_bytes(one, "little") for one in lengths) + member.compress_size
+        if member.flag_bits & 8:
+            position += 16 if data[position : position + 4] == b"PK\x07\x08" else 12
+    end = data.rfind(ZIP_END)
+    size = int.from_bytes(data[end + 12 : end + 16], "little")
+    comment = int.from_bytes(data[end + 20 : end + 22], "little")
+    return (position, directory + size, end + ZIP_END_BYTES + comment) != (directory, end, len(data))
+
+
+def _gzip_views(label: str, data: bytes, depth: int, budget: _Budget) -> Iterator[tuple[str, str]]:
+    if depth > MAX_DEPTH:
+        raise Unreadable
+    held: list[bytes] = []
+    while data.startswith(GZIP_HEAD):
+        unpacker = zlib.decompressobj(wbits=31)
+        try:
+            held.append(unpacker.decompress(data, MAX_MEMBER_BYTES))
+        except zlib.error as exc:
+            raise Unreadable from exc
+        if not unpacker.eof:
+            raise Unreadable
+        budget.take(len(held[-1]))
+        data = unpacker.unused_data
+    yield from _views(f"{label}gzip:", b"".join(held), depth + 1, budget)
+    if data.strip(b"\x00"):
+        raise Unreadable
+
+
+def _tar_views(label: str, data: bytes, depth: int, budget: _Budget) -> Iterator[tuple[str, str]]:
+    if depth > MAX_DEPTH:
+        raise Unreadable
+    try:
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as archive:
+            for index, member in enumerate(archive):
+                if index >= MAX_MEMBERS or member.size > MAX_MEMBER_BYTES:
+                    raise Unreadable
+                yield f"{label}member name", f"{member.name}\n{member.linkname}"
+                handle = archive.extractfile(member) if member.isfile() else None
+                if handle is not None:
+                    content = handle.read()
+                    budget.take(len(content))
+                    yield from _views(f"{label}member {index}:", content, depth + 1, budget)
+            if data[archive.offset :].strip(b"\x00"):
+                raise Unreadable
+    except (tarfile.TarError, EOFError, OSError, ValueError) as exc:
         raise Unreadable from exc
 
 
@@ -487,6 +572,8 @@ def _pdf_views(label: str, data: bytes, budget: _Budget) -> Iterator[tuple[str, 
         decoded = [_pdf_string(binascii.unhexlify(one + b"0" * (len(one) % 2))) for one in digits]
         if decoded:
             yield f"{label}{place}hex string", "\n".join(decoded)
+    if any(place and is_packed(piece) for place, piece in pieces):
+        raise Unreadable
 
 
 def _png_views(label: str, data: bytes) -> Iterator[tuple[str, str]]:
@@ -522,7 +609,7 @@ def _base64_views(label: str, data: bytes, depth: int, budget: _Budget) -> Itera
         if len(run) < MIN_BASE64:
             continue
         content = base64.b64decode(run[: len(run) // 4 * 4] + _tail(run))
-        if content.startswith((ZIP_HEAD, PDF_HEAD, PNG_HEAD)):
+        if content.startswith((ZIP_HEAD, PDF_HEAD, PNG_HEAD, GZIP_HEAD)):
             budget.take(len(content))
             yield from _views(f"{label}base64:", content, depth + 1, budget, nested=True)
         else:
@@ -541,12 +628,19 @@ def _tail(run: bytes) -> bytes:
 def _views(label: str, data: bytes, depth: int, budget: _Budget, *, nested: bool = False) -> Iterator[tuple[str, str]]:
     """Every view of some bytes: name of the view and its text."""
     yield from _texts(label, data)
-    if data.startswith(ZIP_HEAD):
-        yield from _zip_views(label, data, depth, budget)
-    elif is_pdf(data):
+    if data.startswith(CLOSED_HEADS):
+        raise Unreadable
+    if is_pdf(data):
         yield from _pdf_views(label, data, budget)
     elif data.startswith(PNG_HEAD):
         yield from _png_views(label, data)
+    elif data.startswith(GZIP_HEAD):
+        yield from _gzip_views(label, data, depth, budget)
+    elif is_tar(data):
+        yield from _tar_views(label, data, depth, budget)
+    # Asked for by itself: a package may stand behind something else, a PDF for one.
+    if is_package(data):
+        yield from _zip_views(label, data, depth, budget)
     if not nested:
         yield from _base64_views(label, data, depth, budget)
 
@@ -564,8 +658,28 @@ def is_pdf(data: bytes) -> bool:
     return False
 
 
+def is_package(data: bytes) -> bool:
+    """A ZIP package, one with other bytes in front of it included.
+
+    Behind other bytes its directory has to end where the data ends, or every archive that
+    keeps a package unpacked would look like one.
+    """
+    if data.startswith(ZIP_HEAD):
+        return True
+    end = data.rfind(ZIP_END, max(0, len(data) - ZIP_TAIL_BYTES))
+    return end >= 0 and end + ZIP_END_BYTES + int.from_bytes(data[end + 20 : end + 22], "little") == len(data)
+
+
+def is_tar(data: bytes) -> bool:
+    return data[257:262] == b"ustar"
+
+
+def is_packed(data: bytes) -> bool:
+    return data.startswith((GZIP_HEAD, *CLOSED_HEADS)) or is_tar(data) or is_package(data)
+
+
 def opens_as_container(data: bytes) -> bool:
-    return data.startswith(ZIP_HEAD) or is_pdf(data)
+    return is_packed(data) or is_pdf(data)
 
 
 def is_container(name: str, data: bytes) -> bool:
@@ -628,7 +742,7 @@ def name_matcher(names: Names) -> Matcher:
 def findings_in(name: str, data: bytes, matches: Matcher) -> list[Finding]:
     """Every place of every form in one file; a container that does not open is one as well."""
     found: list[Finding] = []
-    views = _views("", data, 0, _Budget())
+    views = itertools.chain([(PATH_VIEW, name)], _views("", data, 0, _Budget()))
     try:
         found.extend(Finding(name, view, kind, line) for view, text in views for kind, line in matches(text))
         if name.lower().endswith(CONTAINER_SUFFIXES) and not opens_as_container(data):
@@ -676,6 +790,9 @@ def _scan(files: Iterable[tuple[str, bytes]], matches: Matcher, digests: Digests
         here = findings_in(name, data, matches)
         kept = without_excused(name, data, here, digests)
         excused += len(kept) < len(here)
+        if any(one.view == PATH_VIEW for one in kept):
+            # The path is the name of a finding, so here it would repeat what was found.
+            kept = [one._replace(file=f"tracked file {count}") for one in kept]
         found.extend(kept)
     if listed:
         found.extend(Finding(name, "utf-8", NO_LINE, 0) for name in COPYRIGHT_FILES if name not in seen)

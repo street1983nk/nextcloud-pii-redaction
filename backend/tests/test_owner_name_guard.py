@@ -191,7 +191,7 @@ DECOYS: dict[str, tuple[Callable[[], bytes], str]] = {
     "first and last word": (lambda: f"von {ends_text()}\n".encode(), "first_last"),
     "last and first word": (lambda: ", ".join(reversed(ends_text().split())).encode(), "last_first"),
     "gzip": (lambda: gzip.compress(short_text().encode()), "short"),
-    "second member of a gzip": (lambda: gzip.compress(b"nichts") + gzip.compress(short_text().encode()), "short"),
+    "second member of a gzip": (lambda: gzip.compress(b"nichts\n") + gzip.compress(short_text().encode()), "short"),
     "tar": (lambda: tarball({"a.docx": package({"docProps/core.xml": core_xml(full_text())})}), "full"),
     "tar in a gzip": (lambda: gzip.compress(tarball({"a.txt": short_text().encode()})), "short"),
     "member name of a tar": (lambda: gzip.compress(tarball({f"{short_text()}.txt": b""})), "short"),
@@ -521,7 +521,7 @@ def test_the_command_line_writes_digests_out_of_a_name_file_and_shows_only_a_cou
     code, output = run("digests", "--out", str(out), PII_OWNER_NAME_FILE=str(named))
     written = guard().load_digests(out)
 
-    assert (code, output.strip()) == (0, "forms=3")
+    assert (code, output.strip()) == (0, f"forms={len(COUNTED)}")
     assert guard().digests_of(invented(), written.salt) == written
     assert quiet([out.read_text(encoding="utf-8")], invented())
 
