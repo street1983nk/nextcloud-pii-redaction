@@ -250,6 +250,40 @@ final class JobControllerTest extends TestCase {
 		self::assertSame('', $response->render());
 	}
 
+	/** The review page asks here: the reason is all it learns of a file out of reach. */
+	public function testAFileOutOfReachAnswersWithTheReasonAndNothingElse(): void {
+		$jobId = $this->body($this->controller()->create(42))['jobId'];
+		$this->outOfReach($this->mapper->find($jobId));
+
+		$response = $this->controller()->show($jobId);
+
+		self::assertInstanceOf(JSONResponse::class, $response);
+		self::assertSame(Http::STATUS_OK, $response->getStatus());
+		self::assertNoStore($response);
+		self::assertSame(
+			['jobId' => $jobId, 'status' => 'failed', 'reason' => 'not_readable', 'backendReady' => true, 'recheck' => 'missing'],
+			$this->body($response),
+		);
+
+		$this->signedIn = 'bob';
+		$response = $this->controller()->show($jobId);
+		self::assertSame(Http::STATUS_NOT_FOUND, $response->getStatus());
+		self::assertSame('', $response->render());
+	}
+
+	public function testEveryOtherStateWithoutTheRightToReadStaysA404(): void {
+		$jobId = $this->body($this->controller()->create(42))['jobId'];
+		$this->readable = false;
+		foreach (self::statesOutOfReach() as [$status, $reason]) {
+			$this->put($this->mapper->find($jobId), $status, $reason);
+
+			$response = $this->controller()->show($jobId);
+
+			self::assertSame(Http::STATUS_NOT_FOUND, $response->getStatus(), $status->value . ' ' . $reason?->value);
+			self::assertSame('', $response->render());
+		}
+	}
+
 	public function testAChangedFileShowsStaleWithoutAName(): void {
 		$jobId = $this->body($this->controller()->create(42))['jobId'];
 		$this->etag = 'etag-2';

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OCA\PiiRedaction\Tests\Unit;
 
+use Icewind\Streams\CallbackWrapper;
 use OC\Files\Mount\MountPoint;
 use OC\Files\Storage\FailedStorage;
 use OC\Files\Storage\Temporary;
@@ -27,6 +28,10 @@ final class ShakyStorage extends Temporary implements IMountProvider {
 	public ?int $silently = null;
 	/** Thrown when a file is opened for writing. */
 	public ?\Throwable $fails = null;
+	/** Thrown when a written file is closed, with its bytes in it. */
+	public ?\Throwable $breaks = null;
+	/** The name of a file that nobody can open for reading. */
+	public ?string $unreadable = null;
 	/** @var int|float|\Closure(): (int|float) what it says about the free space */
 	public int|float|\Closure $free = FileInfo::SPACE_UNKNOWN;
 
@@ -54,7 +59,7 @@ final class ShakyStorage extends Temporary implements IMountProvider {
 
 	public function fopen(string $path, string $mode) {
 		if (str_starts_with($mode, 'r')) {
-			return parent::fopen($path, $mode);
+			return basename($path) === $this->unreadable ? false : parent::fopen($path, $mode);
 		}
 		if ($this->fails !== null) {
 			throw $this->fails;
@@ -63,6 +68,9 @@ final class ShakyStorage extends Temporary implements IMountProvider {
 		if (is_resource($stream) && $this->silently !== null) {
 			stream_filter_register('pii.cut', CuttingFilter::class);
 			stream_filter_append($stream, 'pii.cut', STREAM_FILTER_WRITE, $this->silently);
+		}
+		if (is_resource($stream) && $this->breaks !== null) {
+			$stream = CallbackWrapper::wrap($stream, null, null, fn () => throw $this->breaks);
 		}
 		return is_resource($stream) && $this->room !== null ? Quota::wrap($stream, $this->room) : $stream;
 	}

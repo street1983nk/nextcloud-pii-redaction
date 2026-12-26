@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace OCA\PiiRedaction\Tests\Unit;
 
+use OCA\PiiRedaction\Db\Job;
 use OCA\PiiRedaction\Db\JobEventMapper;
 use OCA\PiiRedaction\Db\JobHintMapper;
 use OCA\PiiRedaction\Db\JobMapper;
+use OCA\PiiRedaction\Model\Reason;
+use OCA\PiiRedaction\Model\Status;
 use OCA\PiiRedaction\Service\ExAppService;
 use OCA\PiiRedaction\Service\FileAccess;
 use OCA\PiiRedaction\Service\JobService;
@@ -386,6 +389,30 @@ trait JobServiceFactory {
 			return $fields['subject'];
 		});
 		return $notification;
+	}
+
+	/** Alice cannot read the file any more, and her job ended with that. */
+	private function outOfReach(Job $job): Job {
+		$this->readable = false;
+		return $this->put($job, Status::Failed, Reason::NotReadable);
+	}
+
+	private function put(Job $job, Status $status, ?Reason $reason): Job {
+		$job->setStatus($status->value);
+		$job->setReason($reason?->value);
+		$this->mapper->update($job);
+		return $this->mapper->find($job->getId());
+	}
+
+	/** @return iterable<array{0: Status, 1: ?Reason}> every end and every state but the one of outOfReach() */
+	private static function statesOutOfReach(): iterable {
+		foreach (Status::cases() as $status) {
+			foreach ([null, ...Reason::cases()] as $reason) {
+				if ([$status, $reason] !== [Status::Failed, Reason::NotReadable]) {
+					yield [$status, $reason];
+				}
+			}
+		}
 	}
 
 	/** @return list<string> */

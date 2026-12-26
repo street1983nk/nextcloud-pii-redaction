@@ -16,6 +16,7 @@ use OCP\Constants;
 use OCP\Files\Cache\CacheEntryInsertedEvent;
 use OCP\Files\Events\Node\NodeCreatedEvent;
 use OCP\Files\File;
+use OCP\Files\FileInfo;
 use OCP\Files\Folder;
 use OCP\Files\GenericFileException;
 use OCP\Files\IRootFolder;
@@ -45,6 +46,7 @@ final class PublishTroubleTest extends TestCase {
 	use RealFiles;
 
 	private const NOTES = 'notes of the user';
+	private const SECOND = 'Bescheid_redacted (2).pdf';
 
 	/** @var list<array{0: string, 1: \Closure}> */
 	private array $rootListeners = [];
@@ -98,6 +100,7 @@ final class PublishTroubleTest extends TestCase {
 		self::assertSame([Status::Failed, 'not_readable', Task::Purge], [$after->getStatusEnum(), $after->getReason(), $after->getTaskEnum()]);
 		self::assertSame(['job_failed'], $this->announced);
 		self::assertSame(['Bescheid.pdf' => 'the original'], self::files($owner));
+
 	}
 
 	public function testADeletedOriginalStillCancelsTheJob(): void {
@@ -277,7 +280,7 @@ final class PublishTroubleTest extends TestCase {
 
 	/** @return iterable<string, array{0: int, 1: bool}> */
 	public static function cuts(): iterable {
-		foreach ([0, 20, strlen(self::BYTES) - 1] as $bytes) {
+		foreach ([1, 20, strlen(self::BYTES) - 1] as $bytes) {
 			yield "{$bytes} bytes, and it fails" => [$bytes, false];
 			yield "{$bytes} bytes, and it says nothing" => [$bytes, true];
 		}
@@ -302,6 +305,38 @@ final class PublishTroubleTest extends TestCase {
 		self::assertSame(['job_failed'], $this->announced);
 	}
 
+	/** @return iterable<string, array{0: bool, 1: bool}> */
+	public static function empties(): iterable {
+		yield 'it fails, and the disk is full' => [false, true];
+		yield 'it fails, and nobody knows why' => [false, false];
+		yield 'it says nothing, and the disk is full' => [true, true];
+		yield 'it says nothing, and nobody knows why' => [true, false];
+	}
+
+	/** Nothing in a file without bytes shows whose it is, so it may be one of the user: it stays. */
+	#[DataProvider('empties')]
+	public function testAnEmptyFileIsNeverDeleted(bool $silently, bool $full): void {
+		$folder = $this->newExternalFolder();
+		$job = $this->verifiedJob($this->users[0], $folder);
+		$silently ? $this->storage->silently = 0 : $this->storage->room = 0;
+		$asked = 0;
+		$this->storage->free = static function () use (&$asked, $full): int {
+			return ++$asked === 1 || !$full ? 1_000_000 : 0;
+		};
+
+		$after = $this->place($job);
+
+		self::assertSame(['Bescheid.pdf' => 'the original', self::COPY => ''], self::files($folder));
+		self::assertSame([], $this->trashOf($this->users[0]));
+		self::assertSame('PII Redaction: incomplete copy not deleted', $this->saidOfTheCopy()[0] ?? null);
+		self::assertSame($full ? [Status::Failed, 'storage_full'] : [Status::Verified, null], [$after->getStatusEnum(), $after->getReason()]);
+		$this->storage->silently = $this->storage->room = null;
+		$this->storage->free = FileInfo::SPACE_UNKNOWN;
+		$after = $this->place($this->crashed($job));
+		self::assertSame(Status::Published, $after->getStatusEnum());
+		self::assertSame(['Bescheid.pdf' => 'the original', self::SECOND => self::BYTES, self::COPY => ''], self::files($folder));
+	}
+
 	/** Nobody knows whether the space was the cause: another attempt. */
 	#[DataProvider('cuts')]
 	public function testATornFileWithoutAKnownCauseIsTriedAgain(int $bytes, bool $silently): void {
@@ -316,6 +351,143 @@ final class PublishTroubleTest extends TestCase {
 		$this->storage->silently = $this->storage->room = null;
 		self::assertSame(Status::Published, $this->place($this->crashed($job))->getStatusEnum());
 		self::assertSame(['Bescheid.pdf' => 'the original', self::COPY => self::BYTES], self::files($folder));
+	}
+
+	/** Too short, and nobody can look into it: that is no copy the user may rely on. */
+	public function testATornFileThatCannotBeReadIsNeverPublished(): void {
+		$folder = $this->newExternalFolder();
+		$job = $this->verifiedJob($this->users[0], $folder);
+		$this->storage->silently = 20;
+		$this->storage->unreadable = self::COPY;
+
+		$after = $this->place($job);
+
+		self::assertSame([Status::Verified, null, null], [$after->getStatusEnum(), $after->getReason(), $after->getOutputFileId()]);
+		self::assertSame(
+			['PII Redaction: incomplete copy not deleted', 'PII Redaction: copy not written now, trying again later'],
+			$this->saidOfTheCopy(),
+		);
+		$this->storage->silently = $this->storage->unreadable = null;
+		$after = $this->place($this->crashed($job));
+		self::assertSame([Status::Published, $folder->get(self::SECOND)->getId()], [$after->getStatusEnum(), $after->getOutputFileId()]);
+		self::assertSame([self::SECOND => self::BYTES, self::COPY => substr(self::BYTES, 0, 20)], array_slice(self::files($folder), 1));
+	}
+
+	/** @return iterable<string, array{0: bool}> */
+	public static function throwsDuringTheWrite(): iterable {
+		yield 'before the server knows of the file' => [false];
+		yield 'after it' => [true];
+	}
+
+	/**
+	 * The server keeps the lock of a write that threw until the process ends:
+	 * the app cannot look into the part and leaves it, and the next attempt
+	 * does not know any more whose it is.
+	 */
+	#[DataProvider('throwsDuringTheWrite')]
+	public function testAPartStaysWhenTheServerThrewDuringTheWrite(bool $known): void {
+		$folder = $this->newExternalFolder();
+		$job = $this->verifiedJob($this->users[0], $folder);
+		$this->storage->silently = 20;
+		$failure = $throws = new GenericFileException('/secret/share');
+		if ($known) {
+			$this->listenTo(CacheEntryInsertedEvent::class, static function (CacheEntryInsertedEvent $event) use (&$throws): void {
+				if ($throws !== null && $event->getPath() === self::COPY) {
+					throw $throws;
+				}
+			});
+		} else {
+			$this->storage->breaks = $failure;
+		}
+
+		$after = $this->place($job);
+
+		self::assertSame([Status::Verified, null], [$after->getStatusEnum(), $after->getReason()]);
+		self::assertSame(['PII Redaction: publishing failed', ['jobId' => $job->getId(), 'class' => $failure::class]], end($this->logged));
+		self::assertSame($known ? ['PII Redaction: incomplete copy not deleted'] : [], $this->saidOfTheCopy());
+		$this->storage->silently = $this->storage->breaks = $throws = null;
+		$after = $this->place($this->crashed($job));
+		self::assertSame([Status::Published, $folder->get(self::SECOND)->getId()], [$after->getStatusEnum(), $after->getOutputFileId()]);
+		self::assertSame([self::SECOND => self::BYTES, self::COPY => substr(self::BYTES, 0, 20)], array_slice(self::files($folder), 1));
+	}
+
+	/** @return iterable<string, array{0: string}> */
+	public static function takers(): iterable {
+		yield 'when it is written' => ['postWrite'];
+		yield 'when it is created' => ['postCreate'];
+	}
+
+	/**
+	 * Another app takes the copy away at once: one copy, and the job knows it.
+	 * The server looks at a new file before it tells the apps (WatcherConnector).
+	 */
+	#[DataProvider('takers')]
+	public function testACopyThatIsTakenAwayAtOnceIsWrittenOnlyOnce(string $signal): void {
+		$folder = $this->newUser();
+		$inbox = $folder->newFolder('Ablage');
+		$job = $this->verifiedJob($this->users[0], $folder);
+		$taken = 0;
+		$this->onRoot($signal, static function (Node $node) use ($folder, $inbox, &$taken): void {
+			if ($node->getName() === self::COPY) {
+				$folder->get(self::COPY)->move($inbox->getPath() . "/{$taken}.pdf");
+				$taken++;
+			}
+		});
+
+		$after = $this->place($job);
+
+		self::assertSame(1, $taken);
+		self::assertSame(['0.pdf' => self::BYTES], self::files($inbox));
+		self::assertSame([Status::Published, $inbox->get('0.pdf')->getId()], [$after->getStatusEnum(), $after->getOutputFileId()]);
+		self::assertSame(['copy_created'], $this->announced);
+	}
+
+	/**
+	 * From 8 MiB on php://temp is a file, and PHP may copy it without reading.
+	 * The guard sees its own write all the same.
+	 */
+	#[DataProvider('largeCuts')]
+	public function testALargeCopyIsNoticedAsTheSmallOne(int $bytes): void {
+		$folder = $this->newExternalFolder();
+		$job = $this->verifiedJob($this->users[0], $folder);
+		$this->body = str_pad(self::BYTES, 9 * 1024 * 1024, "synthetic\n");
+		$job->setOutputSha256(hash('sha256', $this->body));
+		$job->setOutputSize(strlen($this->body));
+		$this->jobs->update($job);
+		$this->storage->room = $bytes;
+
+		$after = $this->place($job);
+
+		self::assertSame([Status::Verified, null], [$after->getStatusEnum(), $after->getReason()]);
+		self::assertSame($bytes === 0 ? ['Bescheid.pdf', self::COPY] : ['Bescheid.pdf'], self::names($folder));
+	}
+
+	/** @return iterable<string, array{0: int}> */
+	public static function largeCuts(): iterable {
+		yield 'nothing fits' => [0];
+		yield 'the first bytes fit' => [20];
+		yield 'most of it fits' => [8 * 1024 * 1024 + 1];
+	}
+
+	/** While the server tells of the new file it is still locked: nobody can take it away then. */
+	public function testACopyCannotBeTakenAwayInTheEventOfItsCreation(): void {
+		$folder = $this->newUser();
+		$inbox = $folder->newFolder('Ablage');
+		$job = $this->verifiedJob($this->users[0], $folder);
+		$refused = null;
+		$this->listenTo(NodeCreatedEvent::class, static function (NodeCreatedEvent $event) use ($inbox, &$refused): void {
+			try {
+				$event->getNode()->move($inbox->getPath() . '/0.pdf');
+			} catch (LockedException $e) {
+				$refused = $e;
+			}
+		});
+
+		$after = $this->place($job);
+
+		self::assertNotNull($refused);
+		self::assertSame([Status::Published, $folder->get(self::COPY)->getId()], [$after->getStatusEnum(), $after->getOutputFileId()]);
+		self::assertSame([], self::files($inbox));
 	}
 
 	/** The file of the user has the first bytes of the copy too: it is not from this call. */
