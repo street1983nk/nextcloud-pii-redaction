@@ -2800,5 +2800,37 @@
    "begruendung": "kein Upload-Pfad nennt step-logs oder einen Elternordner davon; die Schrittausgaben liegen unter /home/runner/work/_temp/step-logs"
   },
   "beobachtung": "Run the container tests auf amd64 dauerte 14:39:58Z bis etwa 16:13Z (rund 94 min, beim Lauf 51741747554 rund 72 min), arm64 14:39:13Z bis 15:46:53Z; Job-Grenze 150 min nicht erreicht"
+ },
+ "z07_container_lokal": {
+  "plan": "04-37",
+  "gemessen_am": "2026-12-26",
+  "beschreibung": "Z07 im lokal aus dem committeten Stand gebauten Testabbild: Kanarie im gespeicherten Bild gelesen, nach wirklich angewendetem Zuschnitt nicht, im unbeschnittenen Bild über denselben Ersatzweg wieder",
+  "abbild_revision": "fc44d7152048eeeb5aa20534272549d79d0c9930",
+  "abbild_id": "sha256:e55fe918ab778239ab3e35dde3f2d4564a13dcef020bc9af6bb09622539a23d2",
+  "architektur": "amd64",
+  "exit": 0,
+  "bestanden": 5,
+  "uebersprungen": 0,
+  "zeile": "ZOO-Z07 arch=x86_64 engine_version=5.5.0 engine_package=5.5.0-1+b1 languages_alone_ok=true file_sha256_ok=true stored_exact=true probe_found=1 probe_missing=0 probe_refused=0 cut_row=231.0 marker_band_top=310 margin_rows=79.0 cropped_exact=false cropped_fuzzy=false cropped_refused=0 cropped_top_text=true control_found=true marker=912c0b0abddfa78b",
+  "l_04_zoo_z07": {
+   "arch": "x86_64",
+   "control_found": true,
+   "cropped_exact": false,
+   "cropped_fuzzy": false,
+   "cropped_refused": 0,
+   "cropped_top_text": true,
+   "cut_row": 231.0,
+   "engine_package": "5.5.0-1+b1",
+   "engine_version": "5.5.0",
+   "file_sha256_ok": true,
+   "languages_alone_ok": true,
+   "margin_rows": 79.0,
+   "marker": "912c0b0abddfa78b",
+   "marker_band_top": 310,
+   "probe_found": 1,
+   "probe_missing": 0,
+   "probe_refused": 0,
+   "stored_exact": true
+  }
  }
 }
