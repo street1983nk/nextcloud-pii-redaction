@@ -6,6 +6,8 @@ namespace OCA\PiiRedaction\Tests\Unit;
 
 use OCA\PiiRedaction\Db\Job;
 use OCA\PiiRedaction\Model\Status;
+use OCA\PiiRedaction\Model\Subject;
+use OCA\PiiRedaction\Model\Task;
 use OCA\PiiRedaction\Service\JobService;
 use OCA\PiiRedaction\Service\NotificationSender;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -15,7 +17,8 @@ use PHPUnit\Framework\TestCase;
  * One job has at most one notification, and it names the state the job is in
  * (deploy-harp run 51801034504: two entries of job 147, the newer one from the
  * older state). The race is replayed without chance: $rival of the factory
- * runs between the dismiss and the notify of the first sender.
+ * acts between the dismiss and the notify of the first sender, if it can.
+ * NotificationRaceTest shows with two processes that the database makes it wait.
  */
 #[CoversClass(NotificationSender::class)]
 #[CoversClass(JobService::class)]
@@ -91,9 +94,55 @@ final class NotificationSenderTest extends TestCase {
 		};
 
 		$this->service->toReview($job, 3, 992, 1403);
+		$this->letTheRivalGoOn();
 
 		self::assertTrue($rivalRan);
 		self::assertSame(Status::Stale, $this->mapper->find($job->getId())->getStatusEnum());
 		self::assertSame(['job_stale'], $this->shownFor($job->getId()));
+	}
+
+	/**
+	 * The failure costs the message and nothing else: the job is stale and
+	 * waits for the purge, the outdated "review ready" is gone, and the next
+	 * message gets through.
+	 */
+	public function testAFailingMessageKeepsTheStateAndThePurgeTask(): void {
+		$job = $this->claimed();
+		$this->service->toReview($job, 3, 992, 1403);
+		$this->notifyFails = new \RuntimeException('no entry');
+
+		self::assertTrue($this->service->toStale($this->mapper->find($job->getId())));
+
+		$stored = $this->mapper->find($job->getId());
+		self::assertSame(Status::Stale, $stored->getStatusEnum());
+		self::assertSame(Task::Purge, $stored->getTaskEnum());
+		self::assertSame([], $this->shownFor($job->getId()));
+		self::assertFalse($this->db->inTransaction());
+
+		$this->notifyFails = null;
+		$this->sender->notify($stored, Subject::JobStale);
+		self::assertSame(['job_stale'], $this->shownFor($job->getId()));
+	}
+
+	/** A push goes over the network, so never while the job is held. */
+	public function testThePushLeavesAfterTheJobIsFree(): void {
+		$job = $this->claimed();
+		$this->service->toReview($job, 3, 992, 1403);
+		$this->notifyFails = new \RuntimeException('no entry');
+		$this->service->toStale($this->mapper->find($job->getId()));
+		self::assertSame([false, false], $this->flushedInTransaction);
+	}
+
+	/** Dropped means dropped: the notification of the state stays as it is. */
+	public function testALateMessageTouchesNothing(): void {
+		$job = $this->claimed();
+		$this->service->toReview($job, 3, 992, 1403);
+		$this->service->toStale($this->mapper->find($job->getId()));
+		$dismissed = $this->dismissed;
+
+		$this->sender->notify($job, Subject::ReviewReady);
+
+		self::assertSame(['job_stale'], $this->shownFor($job->getId()));
+		self::assertSame($dismissed, $this->dismissed);
 	}
 }

@@ -747,6 +747,118 @@ final class JobServiceTest extends TestCase {
 		);
 	}
 
+	/** @return iterable<string, array{0: Status, 1: Status}> */
+	public static function lateTransitions(): iterable {
+		foreach ([Status::Published, Status::Failed, Status::Stale, Status::Cancelled] as $end) {
+			foreach ([Status::Review, Status::Confirm, Status::Queued, Status::Approved, Status::Verified, Status::Published, Status::Failed, Status::Stale, Status::Cancelled] as $late) {
+				yield "{$late->value} after {$end->value}" => [$end, $late];
+			}
+		}
+	}
+
+	/**
+	 * Another process ended the job after the caller read it. Whatever the
+	 * caller wants, the job stays ended and its working files stay on the
+	 * list of the purge; nothing is recorded, sent or removed.
+	 */
+	#[DataProvider('lateTransitions')]
+	public function testAnEndedJobStaysEndedAndIsStillPurged(Status $end, Status $late): void {
+		$from = match ($late) {
+			Status::Queued => Status::Confirm,
+			Status::Approved => Status::Review,
+			Status::Verified => Status::Applying,
+			Status::Published => Status::Verified,
+			default => Status::Analyzing,
+		};
+		$id = $this->claimed()->getId();
+		$this->put($id, $from);
+		$caller = $this->mapper->find($id);
+		if ($end === Status::Published) {
+			$this->put($id, Status::Verified);
+		}
+		$other = $this->mapper->find($id);
+		self::assertTrue(match ($end) {
+			Status::Published => $this->service->toPublished($other, 99),
+			Status::Failed => $this->service->toFailed($other, Reason::CheckError),
+			Status::Stale => $this->service->toStale($other),
+			default => $this->service->toCancelled($other, Reason::OriginalDeleted),
+		});
+		$row = $this->row($id);
+		$actions = $this->actions($id);
+		[$shown, $dismissed] = [$this->shown, $this->dismissed];
+
+		$this->clock += 5;
+		self::assertFalse(match ($late) {
+			Status::Review => $this->service->toReview($caller, 3, 992, 1403),
+			Status::Confirm => $this->service->toConfirm($caller),
+			Status::Queued => $this->service->confirmSignature($caller, 'alice'),
+			Status::Approved => $this->service->toApproved($caller, 'alice'),
+			Status::Verified => $this->service->toVerified($caller, str_repeat('a', 64), 10),
+			Status::Published => $this->service->toPublished($caller, 98),
+			Status::Failed => $this->service->toFailed($caller, Reason::Damaged),
+			Status::Stale => $this->service->toStale($caller),
+			default => $this->service->toCancelled($caller, Reason::OriginalDeleted),
+		});
+
+		self::assertSame($end->value, $row['status']);
+		self::assertSame(Task::Purge->value, $row['task']);
+		self::assertSame($row, $this->row($id));
+		if ($late === Status::Queued) {
+			// The answer of the user is recorded before the job goes back.
+			$actions[] = JobEventMapper::ACTION_SIGNATURE_CONFIRMED;
+		}
+		self::assertSame($actions, $this->actions($id));
+		self::assertSame([$shown, $dismissed], [$this->shown, $this->dismissed]);
+		$claim = $this->mapper->claimNext();
+		self::assertSame([$id, Task::Purge], [$claim['job']->getId(), $claim['job']->getTaskEnum()]);
+	}
+
+	/** Stores the state as if the steps before had run. */
+	private function put(int $id, Status $status): void {
+		$job = $this->mapper->find($id);
+		$job->setStatus($status->value);
+		$job->setClaimToken(null);
+		$job->setLeaseUntil(0);
+		$this->mapper->update($job);
+	}
+
+	/** @return array<string, mixed> every column of the job as stored */
+	private function row(int $id): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')->from('pii_jobs')->where($qb->expr()->eq('id', $qb->createNamedParameter($id, IQueryBuilder::PARAM_INT)));
+		$result = $qb->executeQuery();
+		$row = $result->fetch();
+		$result->closeCursor();
+		self::assertIsArray($row);
+		return $row;
+	}
+
+	/** The file changes after the ack read the job as analyzing. */
+	public function testAChangeEndsAJobThatReachedReviewMeanwhile(): void {
+		$listener = $this->claimed();
+		$this->service->toReview($this->reload($listener), 3, 992, 1403);
+
+		self::assertTrue($this->service->toStale($listener));
+
+		self::assertSame(Status::Stale, $this->reload($listener)->getStatusEnum());
+		self::assertSame(Task::Purge, $this->reload($listener)->getTaskEnum());
+		self::assertSame(['job_stale'], $this->shownFor($listener->getId()));
+	}
+
+	/** Two readers of a changed file, one is faster: both see it as ended. */
+	public function testTheSlowerReaderSeesWhatIsStored(): void {
+		$job = $this->inReview();
+		$this->etag = 'etag-2';
+		$this->meanwhile = function () use ($job): void {
+			$this->service->toCancelled($this->reload($job), Reason::OriginalDeleted);
+		};
+
+		$view = $this->service->view($job->getId(), 'alice');
+
+		self::assertNull($this->meanwhile);
+		self::assertSame(['cancelled', 'original_deleted'], [$view['status'] ?? null, $view['reason'] ?? null]);
+	}
+
 	public function testAGivenUpJobIsNotifiedOnceOnTheFirstView(): void {
 		$job = $this->started();
 		$job->setStatus(Status::Failed->value);

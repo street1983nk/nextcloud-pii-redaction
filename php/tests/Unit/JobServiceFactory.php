@@ -38,16 +38,20 @@ use Psr\Log\LoggerInterface;
  * Every notification that is sent or removed lands in $sent and $dismissed;
  * $shown is what the user still sees afterwards: like the notifications app,
  * a sent one adds an entry, and removing a job takes all its entries of that
- * user. $rival runs once, after the sender dismissed and before its own entry
- * is stored: the place where a second process gets in between.
+ * user. $rival is a second process that wants the job after the sender
+ * dismissed and before its entry is stored. It gets in there only while no
+ * transaction holds the job; otherwise it waits for letTheRivalGoOn().
  */
 trait JobServiceFactory {
 	private IDBConnection $db;
 	private int $clock = 1_800_000_000;
+	/** Runs once at the next look at the clock: another process is faster. */
+	private ?\Closure $meanwhile = null;
 	private JobMapper $mapper;
 	private JobEventMapper $events;
 	private JobHintMapper $hints;
 	private JobService $service;
+	private NotificationSender $sender;
 	private FileAccess $access;
 
 	private bool $backendReady = true;
@@ -87,13 +91,23 @@ trait JobServiceFactory {
 	/** @var list<array{user: string, object: string, subject: string}> */
 	private array $shown = [];
 	private ?\Closure $rival = null;
+	private ?\Throwable $notifyFails = null;
+	/** @var list<bool> whether a transaction was open at each push flush */
+	private array $flushedInTransaction = [];
 
 	private function setUpJobService(): void {
 		$this->db = Server::get(IDBConnection::class);
 		$this->cleanTables();
 
 		$time = $this->createMock(ITimeFactory::class);
-		$time->method('getTime')->willReturnCallback(fn (): int => $this->clock);
+		$time->method('getTime')->willReturnCallback(function (): int {
+			$meanwhile = $this->meanwhile;
+			$this->meanwhile = null;
+			if ($meanwhile !== null) {
+				$meanwhile();
+			}
+			return $this->clock;
+		});
 		$time->method('getDateTime')->willReturnCallback(fn (): \DateTime => new \DateTime('@' . $this->clock));
 		$this->mapper = new JobMapper($this->db, $time);
 		$this->events = new JobEventMapper($this->db, $time);
@@ -125,7 +139,7 @@ trait JobServiceFactory {
 			fn (?IUser $user = null): string => $this->languages[$user?->getUID() ?? ''] ?? 'en',
 		);
 
-		$sender = new NotificationSender($this->notificationManager(), $time, $this->createMock(LoggerInterface::class));
+		$this->sender = new NotificationSender($this->notificationManager(), $this->mapper, $this->db, $time, $this->createMock(LoggerInterface::class));
 
 		$this->service = new JobService(
 			$this->mapper,
@@ -133,7 +147,7 @@ trait JobServiceFactory {
 			$this->hints,
 			$this->access,
 			$exApp,
-			$sender,
+			$this->sender,
 			$this->db,
 			$time,
 			$l10n,
@@ -232,10 +246,11 @@ trait JobServiceFactory {
 		$manager = $this->createMock(IManager::class);
 		$manager->method('createNotification')->willReturnCallback(fn (): INotification => $this->notification());
 		$manager->method('notify')->willReturnCallback(function (INotification $notification): void {
-			$rival = $this->rival;
-			$this->rival = null;
-			if ($rival !== null) {
-				$rival();
+			if (!$this->db->inTransaction()) {
+				$this->letTheRivalGoOn();
+			}
+			if ($this->notifyFails !== null) {
+				throw $this->notifyFails;
 			}
 			$entry = [
 				'user' => $notification->getUser(),
@@ -244,6 +259,10 @@ trait JobServiceFactory {
 			];
 			$this->sent[] = $entry;
 			$this->shown[] = $entry;
+		});
+		$manager->method('defer')->willReturn(true);
+		$manager->method('flush')->willReturnCallback(function (): void {
+			$this->flushedInTransaction[] = $this->db->inTransaction();
 		});
 		$manager->method('markProcessed')->willReturnCallback(function (INotification $notification): void {
 			$user = $notification->getUser();
@@ -255,6 +274,14 @@ trait JobServiceFactory {
 			));
 		});
 		return $manager;
+	}
+
+	private function letTheRivalGoOn(): void {
+		$rival = $this->rival;
+		$this->rival = null;
+		if ($rival !== null) {
+			$rival();
+		}
 	}
 
 	/**

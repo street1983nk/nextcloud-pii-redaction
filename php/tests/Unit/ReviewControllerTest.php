@@ -21,6 +21,7 @@ use OCP\IRequest;
 use OCP\IUser;
 use OCP\IUserSession;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 
@@ -78,7 +79,7 @@ final class ReviewControllerTest extends TestCase {
 			$session,
 			$this->service,
 			$this->exApp,
-			new NotificationSender($this->notificationManager(), $time, $this->createMock(LoggerInterface::class)),
+			new NotificationSender($this->notificationManager(), $this->mapper, $this->db, $time, $this->createMock(LoggerInterface::class)),
 			$this->events,
 			$initialState,
 			$l10n,
@@ -641,5 +642,29 @@ final class ReviewControllerTest extends TestCase {
 		self::assertSame(['status' => 'review'], $confirm->getData());
 		self::assertSame(Http::STATUS_CONFLICT, $decline->getStatus());
 		self::assertSame(Status::Review, $this->mapper->find($job->getId())->getStatusEnum());
+	}
+
+	/** @return iterable<string, array{0: string, 1: Status}> */
+	public static function lateDecisions(): iterable {
+		yield 'copy' => ['placeholder', Status::Review];
+		yield 'confirm' => ['confirmSignature', Status::Confirm];
+		yield 'decline' => ['declineSignature', Status::Confirm];
+	}
+
+	/** The file changes while the click is on its way. */
+	#[DataProvider('lateDecisions')]
+	public function testADecisionOnAJobThatEndedMeanwhileIs409(string $route, Status $status): void {
+		$job = $this->inReview();
+		$job->setStatus($status->value);
+		$this->mapper->update($job);
+		$this->meanwhile = fn () => $this->service->toStale($this->mapper->find($job->getId()));
+
+		$response = $this->controller()->{$route}($job->getId());
+
+		self::assertNull($this->meanwhile);
+		self::assertSame(Http::STATUS_CONFLICT, $response->getStatus());
+		self::assertSame(['status' => 'stale'], $response->getData());
+		self::assertGuarded($response);
+		self::assertNotContains('placeholder_requested', $this->actions($job->getId()));
 	}
 }

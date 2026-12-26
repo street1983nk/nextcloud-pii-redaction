@@ -256,8 +256,7 @@ final class QueueController extends OCSController {
 
 		$this->service->recordAckFlags($job, $macros === true, is_int($links) ? $links : 0, $owner === true);
 		$this->service->recordHints($job, $checkedHints);
-		$this->service->toReview($job, $pagesTotal, $width, $height);
-		return new DataResponse(['ok' => true]);
+		return $this->taken($job, $this->service->toReview($job, $pagesTotal, $width, $height));
 	}
 
 	/**
@@ -269,8 +268,7 @@ final class QueueController extends OCSController {
 			return $this->conflict($job->getId());
 		}
 
-		$this->service->toConfirm($job);
-		return new DataResponse(['ok' => true]);
+		return $this->taken($job, $this->service->toConfirm($job));
 	}
 
 	/**
@@ -287,7 +285,9 @@ final class QueueController extends OCSController {
 			return $this->conflict($job->getId());
 		}
 
-		$this->service->toVerified($job, $sha256, $size);
+		if (!$this->service->toVerified($job, $sha256, $size)) {
+			return $this->conflict($job->getId());
+		}
 		// The copy is written by a background job, never in this request.
 		$this->jobList->add(PublishJob::class, ['jobId' => $job->getId()]);
 		return new DataResponse(['ok' => true]);
@@ -302,8 +302,7 @@ final class QueueController extends OCSController {
 			return $this->conflict($job->getId());
 		}
 
-		$this->service->toFailed($job, $why);
-		return new DataResponse(['ok' => true]);
+		return $this->taken($job, $this->service->toFailed($job, $why));
 	}
 
 	private function ackPurged(Job $job): DataResponse {
@@ -422,6 +421,11 @@ final class QueueController extends OCSController {
 	private function conflict(int $jobId): DataResponse {
 		$this->logger->info('PII Redaction: queue report refused', ['jobId' => $jobId]);
 		return new DataResponse([], Http::STATUS_CONFLICT);
+	}
+
+	/** The answer to an ack: a job another process ended meanwhile refuses it. */
+	private function taken(Job $job, bool $done): DataResponse {
+		return $done ? new DataResponse(['ok' => true]) : $this->conflict($job->getId());
 	}
 
 	/**

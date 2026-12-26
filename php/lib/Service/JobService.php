@@ -32,8 +32,13 @@ use Psr\Log\LoggerInterface;
  * Every transition checks the state it starts from, stamps updated_at with
  * the one clock, records an event, gives a held lease back, sends the
  * notification of the skeleton and, after an end state, hands the job to
- * the purge task. A job stores the file id, the etag, the initiator, the
- * mode and the language; never a name, a path or a mime type.
+ * the purge task. The state is checked twice: in the job of the caller, where
+ * a wrong one is a mistake in the code and throws, and in the database, where
+ * another process may have been faster. Then the transition does nothing and
+ * returns false: an ended job stays ended.
+ *
+ * A job stores the file id, the etag, the initiator, the mode and the
+ * language; never a name, a path or a mime type.
  */
 final class JobService {
 	/** The formats of phase 1, by the mime type Nextcloud reports. */
@@ -185,6 +190,10 @@ final class JobService {
 		if ($verdict === Recheck::Missing) {
 			return null;
 		}
+		if ($verdict === Recheck::Changed) {
+			// It just ended, here or in another process: show what is stored.
+			$job = $this->jobs->find($jobId);
+		}
 		$this->catchUpGiveUp($job);
 
 		$status = $job->getStatusEnum();
@@ -306,8 +315,8 @@ final class JobService {
 
 	// -- transitions ---------------------------------------------------------------
 
-	public function toReview(Job $job, int $pagesTotal, int $imageWidth, int $imageHeight): void {
-		$this->expect($job, Status::Analyzing);
+	public function toReview(Job $job, int $pagesTotal, int $imageWidth, int $imageHeight): bool {
+		$from = $this->expect($job, Status::Analyzing);
 		$job->setStatus(Status::Review->value);
 		$job->setReason(null);
 		$job->setTask(null);
@@ -318,7 +327,7 @@ final class JobService {
 		$job->setImageHeight($imageHeight);
 		// A later apply run counts its own hand-outs (plan 02 note).
 		$job->setAttempts(0);
-		$this->finish($job, Status::Review, $job->getInitiatorUid(), Subject::ReviewReady);
+		return $this->finish($job, $from, Status::Review, $job->getInitiatorUid(), Subject::ReviewReady);
 	}
 
 	/**
@@ -326,37 +335,41 @@ final class JobService {
 	 * job_failed; a refusal of the pre-check sends nothing, the file card
 	 * names the reason (D-02-02).
 	 */
-	public function toFailed(Job $job, Reason $reason): void {
-		$this->expectOpen($job);
+	public function toFailed(Job $job, Reason $reason): bool {
+		$from = $this->expectOpen($job);
 		$job->setStatus(Status::Failed->value);
 		$job->setReason($reason->value);
 		$job->setTask(Task::Purge->value);
 		$refused = $reason->isPrecheckRefusal();
-		$this->finish($job, Status::Failed, $job->getInitiatorUid(), $refused ? null : Subject::JobFailed);
-		if ($refused) {
+		$done = $this->finish($job, $from, Status::Failed, $job->getInitiatorUid(), $refused ? null : Subject::JobFailed);
+		if ($done && $refused) {
 			// As for a cancelled job: no older notification of this job may
 			// stay and announce a review that will not come.
 			$this->notifications->dismiss($job);
 		}
+		return $done;
 	}
 
-	public function toStale(Job $job): void {
-		$this->expectOpen($job);
+	public function toStale(Job $job): bool {
+		$from = $this->expectOpen($job);
 		$job->setStatus(Status::Stale->value);
 		$job->setReason(Reason::OriginalChanged->value);
 		$job->setTask(Task::Purge->value);
-		$this->finish($job, Status::Stale, $job->getInitiatorUid(), Subject::JobStale);
+		return $this->finish($job, $from, Status::Stale, $job->getInitiatorUid(), Subject::JobStale);
 	}
 
-	public function toCancelled(Job $job, Reason $reason): void {
-		$this->expectOpen($job);
+	public function toCancelled(Job $job, Reason $reason): bool {
+		$from = $this->expectOpen($job);
 		$job->setStatus(Status::Cancelled->value);
 		$job->setReason($reason->value);
 		$job->setTask(Task::Purge->value);
-		$this->finish($job, Status::Cancelled, $job->getInitiatorUid(), null);
-		// No notification for a cancelled job, and none of the old ones may
-		// point at a review page that no longer has anything to show.
-		$this->notifications->dismiss($job);
+		$done = $this->finish($job, $from, Status::Cancelled, $job->getInitiatorUid(), null);
+		if ($done) {
+			// No notification for a cancelled job, and none of the old ones may
+			// point at a review page that no longer has anything to show.
+			$this->notifications->dismiss($job);
+		}
+		return $done;
 	}
 
 	/**
@@ -364,14 +377,17 @@ final class JobService {
 	 * until the initiator confirms that the signature will be lost. No
 	 * notification (D-02-02); the file card shows the question.
 	 */
-	public function toConfirm(Job $job): void {
-		$this->expect($job, Status::Analyzing);
+	public function toConfirm(Job $job): bool {
+		$from = $this->expect($job, Status::Analyzing);
 		$job->setStatus(Status::Confirm->value);
 		$job->setReason(null);
 		$job->setTask(null);
 		$job->setStage(null);
-		$this->finish($job, Status::Confirm, $job->getInitiatorUid(), null);
-		$this->events->record($job->getId(), $job->getInitiatorUid(), JobEventMapper::ACTION_SIGNATURE_NOTICE);
+		$done = $this->finish($job, $from, Status::Confirm, $job->getInitiatorUid(), null);
+		if ($done) {
+			$this->events->record($job->getId(), $job->getInitiatorUid(), JobEventMapper::ACTION_SIGNATURE_NOTICE);
+		}
+		return $done;
 	}
 
 	/**
@@ -379,25 +395,25 @@ final class JobService {
 	 * for the analysis. The confirmation is the event signature_confirmed;
 	 * the claim reads it from there (plan 02-15).
 	 */
-	public function confirmSignature(Job $job, string $uid): void {
-		$this->expect($job, Status::Confirm);
+	public function confirmSignature(Job $job, string $uid): bool {
+		$from = $this->expect($job, Status::Confirm);
 		$this->expectInitiator($job, $uid);
 		$this->events->record($job->getId(), $uid, JobEventMapper::ACTION_SIGNATURE_CONFIRMED);
 		$job->setStatus(Status::Queued->value);
 		$job->setTask(Task::Analyze->value);
 		$job->setStage(Stage::Waiting->value);
 		$job->setAttempts(0);
-		$this->finish($job, Status::Queued, $uid, null);
+		return $this->finish($job, $from, Status::Queued, $uid, null);
 	}
 
 	/**
 	 * The initiator keeps the signature: the job ends as cancelled with
 	 * signature_declined, without a notification.
 	 */
-	public function declineSignature(Job $job, string $uid): void {
+	public function declineSignature(Job $job, string $uid): bool {
 		$this->expect($job, Status::Confirm);
 		$this->expectInitiator($job, $uid);
-		$this->toCancelled($job, Reason::SignatureDeclined);
+		return $this->toCancelled($job, Reason::SignatureDeclined);
 	}
 
 	/**
@@ -452,17 +468,17 @@ final class JobService {
 		return $seen !== null && $seen >= $stored;
 	}
 
-	public function toApproved(Job $job, string $uid): void {
-		$this->expect($job, Status::Review);
+	public function toApproved(Job $job, string $uid): bool {
+		$from = $this->expect($job, Status::Review);
 		$job->setStatus(Status::Approved->value);
 		$job->setTask(Task::Apply->value);
 		$job->setStage(Stage::Waiting->value);
 		$job->setAttempts(0);
-		$this->finish($job, Status::Approved, $uid, null);
+		return $this->finish($job, $from, Status::Approved, $uid, null);
 	}
 
-	public function toVerified(Job $job, string $sha256, int $size): void {
-		$this->expect($job, Status::Applying);
+	public function toVerified(Job $job, string $sha256, int $size): bool {
+		$from = $this->expect($job, Status::Applying);
 		if (preg_match('/^[0-9a-f]{64}$/D', $sha256) !== 1 || $size <= 0) {
 			throw new \InvalidArgumentException('output checksum or size out of range');
 		}
@@ -472,18 +488,18 @@ final class JobService {
 		$job->setOutputSha256($sha256);
 		$job->setOutputSize($size);
 		$job->setAttempts(0);
-		$this->finish($job, Status::Verified, $job->getInitiatorUid(), null);
+		return $this->finish($job, $from, Status::Verified, $job->getInitiatorUid(), null);
 	}
 
-	public function toPublished(Job $job, int $outputFileId): void {
-		$this->expect($job, Status::Verified);
+	public function toPublished(Job $job, int $outputFileId): bool {
+		$from = $this->expect($job, Status::Verified);
 		if ($outputFileId <= 0) {
 			throw new \InvalidArgumentException('output file id out of range');
 		}
 		$job->setStatus(Status::Published->value);
 		$job->setOutputFileId($outputFileId);
 		$job->setTask(Task::Purge->value);
-		$this->finish($job, Status::Published, $job->getInitiatorUid(), Subject::CopyCreated);
+		return $this->finish($job, $from, Status::Published, $job->getInitiatorUid(), Subject::CopyCreated);
 	}
 
 	/**
@@ -531,14 +547,37 @@ final class JobService {
 		$this->notifications->notify($job, Subject::JobFailed);
 	}
 
-	private function finish(Job $job, Status $status, string $uid, ?Subject $subject): void {
-		$this->releaseLease($job);
+	/**
+	 * Stores the transition when the job is still in one of the states $from,
+	 * then records and announces it. False when another process was faster.
+	 *
+	 * @param list<string> $from
+	 */
+	private function finish(Job $job, array $from, Status $status, string $uid, ?Subject $subject): bool {
 		$job->setUpdatedAt($this->time->getTime());
-		$this->jobs->update($job);
-		$this->events->record($job->getId(), $uid, $status->value);
+		$token = $job->getClaimToken();
+		// State, lease and protocol together, again after a lock: this must
+		// not be lost. The notification comes after the commit, so its failure
+		// cannot take the state or the purge task back.
+		$transaction = new RetriedTransaction($this->db, $this->logger);
+		$done = $transaction->run(function () use ($job, $token, $from, $uid, $status): bool {
+			$stored = $this->jobs->updateFrom($job, $from);
+			if ($token !== null && $token !== '') {
+				$this->jobs->release($job, $token);
+			}
+			if ($stored) {
+				$this->events->record($job->getId(), $uid, $status->value);
+			}
+			return $stored;
+		});
+		if (!$done) {
+			$this->logger->info('PII Redaction: transition came too late', ['jobId' => $job->getId(), 'status' => $status->value]);
+			return false;
+		}
 		if ($subject !== null) {
 			$this->notifications->notify($job, $subject);
 		}
+		return true;
 	}
 
 	private function releaseLease(Job $job): void {
@@ -548,10 +587,12 @@ final class JobService {
 		}
 	}
 
-	private function expect(Job $job, Status $from): void {
+	/** @return list<string> the state the transition may start from */
+	private function expect(Job $job, Status $from): array {
 		if ($job->getStatusEnum() !== $from) {
 			throw new \LogicException('job state transition not allowed');
 		}
+		return [$from->value];
 	}
 
 	private function expectInitiator(Job $job, string $uid): void {
@@ -560,10 +601,17 @@ final class JobService {
 		}
 	}
 
-	private function expectOpen(Job $job): void {
+	/**
+	 * Any open state may follow, not only the one the caller read: a file that
+	 * changes ends the job even when the review was stored a moment ago.
+	 *
+	 * @return list<string>
+	 */
+	private function expectOpen(Job $job): array {
 		if (!$job->getStatusEnum()->isOpen()) {
 			throw new \LogicException('job state transition not allowed');
 		}
+		return Status::openValues();
 	}
 
 	private function languageOf(string $uid): Lang {

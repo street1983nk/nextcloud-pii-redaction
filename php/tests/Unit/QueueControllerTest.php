@@ -16,6 +16,7 @@ use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\BackgroundJob\IJobList;
 use OCP\IRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 
@@ -559,5 +560,31 @@ final class QueueControllerTest extends TestCase {
 		$job = $this->job($claim['jobId']);
 		self::assertNull($job->getTask());
 		self::assertSame(Status::Failed, $job->getStatusEnum());
+	}
+
+	/** @return iterable<string, array{0: string}> */
+	public static function lateAcks(): iterable {
+		foreach (['review', 'confirm', 'failed', 'verified'] as $result) {
+			yield $result => [$result];
+		}
+	}
+
+	/**
+	 * The job ends between the look at it and the end of the ack: the
+	 * container gets the refusal it knows, and no copy is placed.
+	 */
+	#[DataProvider('lateAcks')]
+	public function testAnAckForAJobThatEndedMeanwhileIs409(string $result): void {
+		$claim = $result === 'verified' ? $this->claimedApply() : $this->claimedAnalyze();
+		$this->meanwhile = fn () => $this->service->toStale($this->job($claim['jobId']));
+
+		$response = $result === 'review' ? $this->ackReview($claim) : $this->controller()->ack(
+			$claim['jobId'], $claim['token'], $result, 'render_failed', null, null, null, ['sha256' => str_repeat('a', 64), 'size' => 10],
+		);
+
+		self::assertNull($this->meanwhile);
+		self::assertSame(Http::STATUS_CONFLICT, $response->getStatus());
+		self::assertSame(Status::Stale, $this->job($claim['jobId'])->getStatusEnum());
+		self::assertSame([], $this->queued);
 	}
 }

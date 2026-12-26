@@ -87,6 +87,46 @@ final class JobMapper extends QBMapper {
 	}
 
 	/**
+	 * Stores the changes of $job, but only while the stored state is still one
+	 * of $from: the WHERE decides between two processes that both read the job
+	 * before, so an ended job never comes back. False when the job has moved
+	 * on; nothing is stored then.
+	 *
+	 * @param list<string> $from
+	 */
+	public function updateFrom(Job $job, array $from): bool {
+		$qb = $this->db->getQueryBuilder();
+		$qb->update(self::TABLE_NAME);
+		foreach (array_keys($job->getUpdatedFields()) as $property) {
+			if ($property === 'id') {
+				continue;
+			}
+			$value = $job->{'get' . ucfirst($property)}();
+			$qb->set($job->propertyToColumn($property), $qb->createNamedParameter($value, $this->getParameterTypeForProperty($job, $property)));
+		}
+		$qb->where($qb->expr()->eq('id', $qb->createNamedParameter($job->getId(), IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->in('status', $qb->createNamedParameter($from, IQueryBuilder::PARAM_STR_ARRAY)));
+		return $qb->executeStatement() === 1;
+	}
+
+	/**
+	 * The stored job, held for the caller until its transaction ends: every
+	 * other process that changes or holds this job waits. The UPDATE changes
+	 * nothing; it takes the row lock on MySQL/MariaDB and PostgreSQL and the
+	 * write lock on SQLite, which has no SELECT FOR UPDATE. It has to be the
+	 * first statement of the transaction, SQLite waits only then. The read
+	 * comes after it, so it sees what the process before stored.
+	 */
+	public function hold(int $id): Job {
+		$qb = $this->db->getQueryBuilder();
+		$qb->update(self::TABLE_NAME)
+			->set('attempts', $qb->createFunction('attempts'))
+			->where($qb->expr()->eq('id', $qb->createNamedParameter($id, IQueryBuilder::PARAM_INT)));
+		$qb->executeStatement();
+		return $this->find($id);
+	}
+
+	/**
 	 * The open job of this user on this file and this etag, if any: a second
 	 * start returns it instead of creating a twin (RESEARCH Pitfall K).
 	 */

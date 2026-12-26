@@ -209,7 +209,9 @@ final class ReviewController extends Controller {
 			return self::conflict(Reason::BackendUnavailable);
 		}
 
-		$this->jobs->toApproved($job, $uid);
+		if (!$this->jobs->toApproved($job, $uid)) {
+			return $this->movedOn($jobId, $uid);
+		}
 		$this->events->record($jobId, $uid, JobEventMapper::ACTION_PLACEHOLDER_REQUESTED);
 		return self::secured(new JSONResponse(['status' => Status::Approved->value], Http::STATUS_ACCEPTED));
 	}
@@ -305,11 +307,19 @@ final class ReviewController extends Controller {
 		}
 
 		if ($confirmed) {
-			$this->jobs->confirmSignature($job, $uid);
-			return self::secured(new JSONResponse(['status' => Status::Queued->value], Http::STATUS_ACCEPTED));
+			return $this->jobs->confirmSignature($job, $uid)
+				? self::secured(new JSONResponse(['status' => Status::Queued->value], Http::STATUS_ACCEPTED))
+				: $this->movedOn($jobId, $uid);
 		}
-		$this->jobs->declineSignature($job, $uid);
+		if (!$this->jobs->declineSignature($job, $uid)) {
+			return $this->movedOn($jobId, $uid);
+		}
 		return self::secured(new JSONResponse(['status' => Status::Cancelled->value], Http::STATUS_ACCEPTED));
+	}
+
+	/** Another process changed the job during this request: its state now. */
+	private function movedOn(int $jobId, string $uid): JSONResponse {
+		return self::secured(new JSONResponse(['status' => $this->jobs->forMember($jobId, $uid)?->getStatus()], Http::STATUS_CONFLICT));
 	}
 
 	private function uid(): ?string {

@@ -28,7 +28,10 @@ use PHPUnit\Framework\TestCase;
  * between its dismiss and its entry, and tests/Race/rival.php acts there. The
  * services come from the container of the server, only the notifications app
  * is a table (EntryTableApp). The outcome does not hang on luck: without a
- * lock the rival finishes inside the gap, with one it has to wait.
+ * lock the rival finishes inside the gap, with one it has to wait as soon as
+ * it has something to announce or to remove. A rival whose transition came too
+ * late has neither. PostgreSQL lets it go at once, since its UPDATE matches no
+ * row; MariaDB and SQLite let it wait first.
  */
 #[CoversClass(NotificationSender::class)]
 #[CoversClass(JobService::class)]
@@ -74,19 +77,19 @@ final class NotificationRaceTest extends TestCase {
 	}
 
 	/**
-	 * @return iterable<string, array{0: JobAction, 1: JobAction, 2: Status, 3: list<string>}>
+	 * @return iterable<string, array{0: JobAction, 1: JobAction, 2: Status, 3: list<string>, 4: bool}>
 	 */
 	public static function races(): iterable {
-		yield 'the file changes while the review is announced (run 51801034504)' => [JobAction::Review, JobAction::Stale, Status::Stale, ['job_stale']];
-		yield 'the review arrives while the change is announced' => [JobAction::Stale, JobAction::Review, Status::Stale, ['job_stale']];
-		yield 'two processes see the change' => [JobAction::Stale, JobAction::Stale, Status::Stale, ['job_stale']];
-		yield 'the file is deleted while the review is announced' => [JobAction::Review, JobAction::Cancel, Status::Cancelled, []];
-		yield 'two readers announce the same failure' => [JobAction::NotifyFailed, JobAction::NotifyFailed, Status::Failed, ['job_failed']];
+		yield 'the file changes while the review is announced (run 51801034504)' => [JobAction::Review, JobAction::Stale, Status::Stale, ['job_stale'], true];
+		yield 'the review arrives while the change is announced' => [JobAction::Stale, JobAction::Review, Status::Stale, ['job_stale'], false];
+		yield 'two processes see the change' => [JobAction::Stale, JobAction::Stale, Status::Stale, ['job_stale'], false];
+		yield 'the file is deleted while the review is announced' => [JobAction::Review, JobAction::Cancel, Status::Cancelled, [], true];
+		yield 'two readers announce the same failure' => [JobAction::NotifyFailed, JobAction::NotifyFailed, Status::Failed, ['job_failed'], true];
 	}
 
 	/** @param list<string> $shown */
 	#[DataProvider('races')]
-	public function testTheUserSeesTheEndStateOnce(JobAction $first, JobAction $second, Status $end, array $shown): void {
+	public function testTheUserSeesTheEndStateOnce(JobAction $first, JobAction $second, Status $end, array $shown, bool $waits): void {
 		$job = $first === JobAction::NotifyFailed ? $this->givenUp() : $this->claimed();
 		$id = $job->getId();
 		$this->startRival($second, $id);
@@ -108,12 +111,34 @@ final class NotificationRaceTest extends TestCase {
 			['status' => $end, 'task' => Task::Purge, 'shown' => $shown],
 			['status' => $stored->getStatusEnum(), 'task' => $stored->getTaskEnum(), 'shown' => EntryTableApp::subjects($this->db, $id)],
 		);
-		self::assertFalse($finishedInGap, 'the rival did not have to wait');
+		self::assertFalse($waits && $finishedInGap, 'the rival did not have to wait');
 		$ends = array_filter(
 			Server::get(JobEventMapper::class)->findForJob($id),
 			static fn ($event): bool => $event->getAction() === $end->value,
 		);
 		self::assertCount($first === JobAction::NotifyFailed ? 0 : 1, $ends);
+	}
+
+	/**
+	 * The database refuses the entry itself. PostgreSQL then refuses the rest
+	 * of the transaction too; the state, the purge task and the removal of
+	 * the outdated message must survive that on every database.
+	 */
+	public function testAnEntryTheDatabaseRefusesCostsOnlyTheMessage(): void {
+		$job = $this->claimed();
+		$service = Server::get(JobService::class);
+		$service->toReview($job, 3, 992, 1403);
+		self::assertSame(['review_ready'], EntryTableApp::subjects($this->db, $job->getId()));
+		EntryTableApp::$beforeEntry = function (): void {
+			$this->db->executeStatement('INSERT INTO `*PREFIX*pii_no_such_table` (`a`) VALUES (1)');
+		};
+
+		self::assertTrue($service->toStale($this->jobs->find($job->getId())));
+
+		$stored = $this->jobs->find($job->getId());
+		self::assertSame([Status::Stale, Task::Purge], [$stored->getStatusEnum(), $stored->getTaskEnum()]);
+		self::assertSame([], EntryTableApp::subjects($this->db, $job->getId()));
+		self::assertFalse($this->db->inTransaction());
 	}
 
 	private function claimed(): Job {
@@ -152,7 +177,7 @@ final class NotificationRaceTest extends TestCase {
 		$this->rival = null;
 	}
 
-	/** Whether the rival says $word in time. */
+	/** Whether the rival says $word in time and before it ends. */
 	private function appears(string $word, float $seconds): bool {
 		$end = microtime(true) + $seconds;
 		do {
@@ -161,8 +186,9 @@ final class NotificationRaceTest extends TestCase {
 				return true;
 			}
 			usleep(2000);
-		} while (microtime(true) < $end);
-		return false;
+		} while (microtime(true) < $end && is_resource($this->rival) && proc_get_status($this->rival)['running']);
+		clearstatcache();
+		return is_file($this->dir . '/' . $word);
 	}
 
 	private function cleanTables(): void {
