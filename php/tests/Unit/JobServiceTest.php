@@ -676,6 +676,38 @@ final class JobServiceTest extends TestCase {
 		self::assertSame(2, $count($this->actions($job->getId())));
 	}
 
+	/** The acknowledgment is a change of the job, so its retention starts anew; a second one is not. */
+	public function testTheFirstAcknowledgmentOfAListIsAChange(): void {
+		$job = $this->inReview();
+		$this->service->recordHints($job, [['type' => 'comments', 'page' => null, 'rect' => null, 'count' => 1]]);
+		$before = $this->row($job->getId());
+
+		$this->clock += 60;
+		self::assertTrue($this->service->acknowledgeHints($this->reload($job), 'alice'));
+
+		self::assertSame($this->clock, $this->reload($job)->getUpdatedAt());
+		self::assertSame($before, [...$this->row($job->getId()), 'updated_at' => $before['updated_at']], 'only the age moved');
+		$after = $this->row($job->getId());
+		$this->clock += 60;
+		self::assertTrue($this->service->acknowledgeHints($this->reload($job), 'alice'));
+		self::assertSame($after, $this->row($job->getId()));
+	}
+
+	/** Two tabs, both read the job before either stored something. */
+	public function testAnAcknowledgmentInASecondTabIsStoredOnce(): void {
+		$job = $this->inReview();
+		$this->service->recordHints($job, [['type' => 'comments', 'page' => null, 'rect' => null, 'count' => 1]]);
+		$this->clock += 60;
+		$this->meanwhile = function () use ($job): void {
+			self::assertTrue($this->service->acknowledgeHints($this->reload($job), 'alice'));
+		};
+
+		self::assertTrue($this->service->acknowledgeHints($this->reload($job), 'alice'));
+
+		self::assertNull($this->meanwhile);
+		self::assertCount(1, array_keys($this->actions($job->getId()), JobEventMapper::ACTION_HINTS_ACKNOWLEDGED, true));
+	}
+
 	public function testAcknowledgeHintsRefusesAnotherStateAndAnotherUser(): void {
 		$job = $this->claimed();
 		$this->service->recordHints($job, [['type' => 'comments', 'page' => null, 'rect' => null, 'count' => 1]]);
@@ -751,8 +783,8 @@ final class JobServiceTest extends TestCase {
 
 	/** @return iterable<string, array{0: Status, 1: Status}> */
 	public static function lateTransitions(): iterable {
-		foreach ([Status::Published, Status::Failed, Status::Stale, Status::Cancelled] as $end) {
-			foreach ([Status::Review, Status::Confirm, Status::Queued, Status::Approved, Status::Verified, Status::Published, Status::Failed, Status::Stale, Status::Cancelled] as $late) {
+		foreach ([Status::Published, Status::Failed, Status::Stale, Status::Cancelled, Status::Expired] as $end) {
+			foreach ([Status::Review, Status::Confirm, Status::Queued, Status::Approved, Status::Verified, Status::Published, Status::Failed, Status::Stale, Status::Cancelled, Status::Expired] as $late) {
 				yield "{$late->value} after {$end->value}" => [$end, $late];
 			}
 		}
@@ -779,17 +811,22 @@ final class JobServiceTest extends TestCase {
 			$this->put($id, Status::Verified);
 		}
 		$other = $this->mapper->find($id);
+		if ($end === Status::Expired) {
+			$this->clock += JobMapper::RETENTION;
+		}
 		self::assertTrue(match ($end) {
 			Status::Published => $this->service->toPublished($other, 99),
 			Status::Failed => $this->service->toFailed($other, Reason::CheckError),
 			Status::Stale => $this->service->toStale($other),
+			Status::Expired => $this->service->toExpired($other),
 			default => $this->service->toCancelled($other, Reason::OriginalDeleted),
 		});
 		$row = $this->row($id);
 		$actions = $this->actions($id);
 		[$shown, $dismissed] = [$this->shown, $this->dismissed];
 
-		$this->clock += 5;
+		// Long enough that the age of the job is no reason to refuse the end.
+		$this->clock += JobMapper::RETENTION;
 		self::assertFalse(match ($late) {
 			Status::Review => $this->service->toReview($caller, 3, 992, 1403),
 			Status::Confirm => $this->service->toConfirm($caller),
@@ -799,6 +836,7 @@ final class JobServiceTest extends TestCase {
 			Status::Published => $this->service->toPublished($caller, 98),
 			Status::Failed => $this->service->toFailed($caller, Reason::Damaged),
 			Status::Stale => $this->service->toStale($caller),
+			Status::Expired => $this->service->toExpired($caller),
 			default => $this->service->toCancelled($caller, Reason::OriginalDeleted),
 		});
 
