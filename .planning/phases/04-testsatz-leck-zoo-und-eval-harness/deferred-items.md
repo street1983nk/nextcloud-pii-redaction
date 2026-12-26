@@ -94,3 +94,13 @@ Weiteres: bei einem angehaltenen oder nur teilweise erledigten Plan den Fortschr
 nicht erst aufrufen, und nach jedem Lauf die Plan-Zeilen gegen das Frontmatter der SUMMARY
 pruefen. Das ist dasselbe Muster wie bei den Waechtern der Blindflecken-Analyse: geprueft wird,
 ob etwas da ist, nicht ob es stimmt.
+
+## Aus Plan 04-38 (26.12.2026)
+
+**Ein Fall der Vollsuite ist auf diesem Rechner rot, weil er eine Umgebungsvariable erbt.**
+`test_build_testset_multilingual.py::test_a_missing_ocr_language_blocks_the_scan_cells_and_names_the_file`
+setzt nur `PII_TESSDATA_DIR` auf einen leeren Ordner. `missing_ocr_data` sucht aber auch in
+`TESSDATA_PREFIX`, und das zeigt hier dauerhaft auf einen Ordner, in dem `fra.traineddata`
+liegt. Gemessen: mit der Variablen rot, mit und ohne Engine im Suchpfad; ohne die Variable ist
+das ganze Modul grün (105 bestanden, Exit 0). Plan 04-38 hat weder den Test noch
+`ci/corpus/build_testset.py` geändert. Zu tun: der Test räumt `TESSDATA_PREFIX` selbst weg.

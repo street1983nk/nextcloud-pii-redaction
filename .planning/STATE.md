@@ -5,15 +5,15 @@ milestone_name: Erstes Release (Phasen 1 bis 15)
 current_phase: 4
 current_phase_name: Testsatz, Leck-Zoo und Eval-Harness
 status: executing
-stopped_at: Completed 04-37-PLAN.md
-last_updated: "2026-12-26T05:06:24.645Z"
+stopped_at: Completed 04-38-PLAN.md
+last_updated: "2026-12-26T05:38:41.481Z"
 last_activity: "2026-12-25: 04-36 abgeschlossen (secure-phase 9e7924f, Weg A, Push 9e7924f mit wörtlicher Freigabe, sechs Workflows grün, Suchschritte am Runner hits=0, 04-SECURITY.md threats_closed 102); alle 36 Pläne der Phase 4 mit SUMMARY, Phasenverifikation offen"
-state_head: 4daad1a1f5440c71c47348ee45c95862ba6e0a9a
+state_head: 52fcf04943a969eb51407cb9922f219547549a82
 progress:
   total_phases: 15
   completed_phases: 3
   total_plans: 139
-  completed_plans: 117
+  completed_plans: 118
   percent: 20
 ---
 
@@ -262,6 +262,7 @@ Recent decisions affecting current work:
 - [Phase 04]: 04-33: Klartext-Ordner des Holdouts und pii-merge-lauf2 vom Owner gelöscht, nachdem die Probe 122 von 122 Dateien byte-gleich aus f0e9f00b und ea207833 herstellte; lauf2-artefakt vorher als Siegel nach pii-holdout-key gesichert (Owner 25.12.2026, wörtlich Ok)
 - [Phase 04]: 04-35: Meilenstein v1.0 als Überschrift in ROADMAP.md (von roadmap.analyze erkannt), STATE-Frontmatter nicht von Hand geändert (milestone_name und percent schreibt das Werkzeug seitdem selbst); WINDOWS.md 6 fixed, 1 waived (AR-04-01), offen nur FP-3
 - [Phase 04]: 04-36: Push-Tor nach Weg A (Owner 25.12.2026 'Ok'): 9e7924f mit wörtlicher Freigabe 'Ok' gepusht, sechs Workflows grün, Suchschritte über die Schrittausgaben am Runner hits=0; Nachtrag schließt T-04-100 und T-04-101, threats_closed 102: Bedrohungen, deren Gegenmaßnahme der Push selbst ist, schließt ein Nachtrag nach dem Push (Muster 03-SECURITY.md 18.12.2026)
+- [Phase 04]: 04-38: eine fehlende Leseengine ist im Eintragstest eine benannte Verweigerung (EngineRefusal, grün); wo die Engine liest oder verlangt ist (python.yml, Container), gilt der volle Klassenbeleg
 
 ### Pending Todos
 
@@ -290,8 +291,8 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-12-26T05:06:23.917Z
-Stopped at: Completed 04-37-PLAN.md
+Last session: 2026-12-26T05:38:31.123Z
+Stopped at: Completed 04-38-PLAN.md
 Resume file: None
 
 ## Quick Tasks Completed
