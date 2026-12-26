@@ -89,6 +89,9 @@ final class OverwriteGuard {
 		} catch (NotPermittedException $e) {
 			return self::$stopped ? null : throw $e;
 		} finally {
+			// A listener may have written its own file of that name before.
+			// Only our write takes something from the stream.
+			self::$began = self::$began && (!is_resource($content) || ftell($content) > 0);
 			self::$path = null;
 			self::$content = null;
 		}
