@@ -1461,3 +1461,41 @@ test('Kontrast-Selbsttest: Messung kalibriert, Theme-Bild wird verweigert', asyn
 	await expect(textContrast(page.locator('#pii-contrast-probe-text'))).rejects.toThrow('background image');
 	await page.evaluate(() => document.getElementById('pii-contrast-probe')?.remove());
 });
+
+/**
+ * The job ended while the page asked about the signature (forged 409), and the
+ * first look at the state fails: the page says that it tries again, so it has
+ * to, although confirm itself is not polled (second review of 04-43, N-IN-03).
+ */
+test('Prüfseite: in der Rückfrage wird ein gescheiterter Abruf wiederholt', async ({ page }, testInfo) => {
+	test.skip(!isFunctional(testInfo), 'one project is enough, nothing here depends on the width');
+	const who = projectUser(testInfo);
+	const jobId = await baseJob(who, testInfo);
+	await login(page, who);
+	await forgeState(page, jobId, { status: 'confirm' });
+	expect(await openReview(page, jobId)).toBe(200);
+	const proceed = page.locator('#pii-confirm');
+	await expect(proceed).toBeEnabled();
+
+	await page.unrouteAll({ behavior: 'wait' });
+	await forgeStatus(page, jobId, { status: 'cancelled', reason: 'original_deleted' });
+	let asked = 0;
+	await page.route(new RegExp(`/apps/pii_redaction/api/v1/jobs/${jobId}$`), async (route) => {
+		asked += 1;
+		if (asked === 1) {
+			await route.fulfill({ status: 500, contentType: 'application/json', body: '{}' });
+			return;
+		}
+		await route.fallback();
+	});
+	await page.route(new RegExp(`/apps/pii_redaction/review/${jobId}/confirm$`), async (route) => {
+		await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ status: 'cancelled' }) });
+	});
+	await proceed.click();
+
+	await expect(page.getByText(translated(testInfo, 'Status not updated. Retrying.'))).toBeVisible();
+	await expect(proceed).toHaveCount(0, { timeout: RESPONSE_TIMEOUT });
+	await expect(page.getByText(translated(testInfo, 'Status not updated. Retrying.'))).toHaveCount(0);
+	expect(asked).toBe(2);
+	await page.unrouteAll({ behavior: 'wait' });
+});

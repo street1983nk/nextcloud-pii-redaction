@@ -13,6 +13,7 @@ use OCA\PiiRedaction\Model\Reason;
 use OCA\PiiRedaction\Model\Status;
 use OCA\PiiRedaction\Model\Task;
 use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\EventDispatcher\Event;
 use OCP\Files\Events\Node\BeforeNodeDeletedEvent;
 use OCP\Files\Events\Node\NodeDeletedEvent;
@@ -242,6 +243,45 @@ final class FileLifecycleListenerTest extends TestCase {
 
 		self::assertSame(Status::Queued, $this->statusOf($job));
 		self::assertSame([['PII Redaction: file event not handled', ['class' => \RuntimeException::class]]], $this->logged);
+	}
+
+	/** The folder itself is unknown: its files stay open, and the log says so. */
+	public function testAFolderTheFileCacheDoesNotKnowIsLogged(): void {
+		$job = $this->waiting(42)->getId();
+		$folder = $this->folder('files/Akten', [42 => [1, 'files/Akten/Bescheid.pdf']]);
+		unset($this->cached[7]);
+
+		$this->delete($folder);
+
+		self::assertSame(Status::Queued, $this->statusOf($job));
+		self::assertSame([['PII Redaction: file event not handled', ['class' => NotFoundException::class]]], $this->logged);
+	}
+
+	/** The jobs of the second of three files cannot be read; the others end. */
+	public function testAFileWhoseJobsCannotBeReadKeepsNoOtherOpen(): void {
+		$jobs = array_map(fn (int $file): int => $this->waiting($file)->getId(), [42, 43, 44]);
+		$folder = $this->folder('files/Akten', [
+			42 => [1, 'files/Akten/a.pdf'],
+			43 => [1, 'files/Akten/b.pdf'],
+			44 => [1, 'files/Akten/c.pdf'],
+		]);
+		$asked = 0;
+		$db = $this->createMock(IDBConnection::class);
+		$db->method('getQueryBuilder')->willReturnCallback(function () use (&$asked): IQueryBuilder {
+			// The open files, then the jobs of each file.
+			if (++$asked === 3) {
+				throw new \RuntimeException('/alice/files/Akten/b.pdf');
+			}
+			return $this->db->getQueryBuilder();
+		});
+
+		$this->delete($folder, $this->listener(new JobMapper($db, $this->createMock(ITimeFactory::class))));
+
+		self::assertSame(4, $asked);
+		self::assertCount(1, $this->logged);
+		self::assertSame(['PII Redaction: file event not handled', \RuntimeException::class], [$this->logged[0][0], $this->logged[0][1]['class']]);
+		$left = array_filter($jobs, fn (int $id): bool => $this->statusOf($id) === Status::Queued);
+		self::assertSame([$this->logged[0][1]['fileId']], array_values(array_map(fn (int $id): int => $this->mapper->find($id)->getFileId(), $left)));
 	}
 
 	/** More files than one question to the database takes. */

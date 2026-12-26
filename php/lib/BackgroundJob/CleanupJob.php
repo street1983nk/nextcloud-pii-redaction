@@ -7,6 +7,7 @@ namespace OCA\PiiRedaction\BackgroundJob;
 use OCA\PiiRedaction\Db\Job;
 use OCA\PiiRedaction\Db\JobMapper;
 use OCA\PiiRedaction\Model\Status;
+use OCA\PiiRedaction\Service\FileAccess;
 use OCA\PiiRedaction\Service\JobService;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\BackgroundJob\IJobList;
@@ -35,6 +36,7 @@ final class CleanupJob extends TimedJob {
 		ITimeFactory $time,
 		private JobMapper $jobs,
 		private JobService $service,
+		private FileAccess $files,
 		private IJobList $jobList,
 		private LoggerInterface $logger,
 	) {

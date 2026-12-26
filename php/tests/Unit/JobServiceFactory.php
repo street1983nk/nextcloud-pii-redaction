@@ -61,6 +61,8 @@ trait JobServiceFactory {
 	private ?\Throwable $cacheFails = null;
 	/** How often the file cache was asked. */
 	private int $cacheReads = 0;
+	/** The question to the file cache that fails, counted from 1; 0 is none. */
+	private int $cacheFailsAt = 0;
 
 	private bool $backendReady = true;
 	private string $etag = 'etag-1';
@@ -181,6 +183,9 @@ trait JobServiceFactory {
 			$this->cacheReads++;
 			if ($this->cacheFails !== null) {
 				throw $this->cacheFails;
+			}
+			if ($this->cacheReads === $this->cacheFailsAt) {
+				throw new \RuntimeException('the file cache is gone');
 			}
 			self::assertLessThanOrEqual(1000, count($ids), 'Oracle and SQLite take no longer list');
 			return array_map(function (array $known): ICacheEntry {

@@ -9,6 +9,7 @@ use OC\Files\View;
 use OCA\DAV\Connector\Sabre\Directory;
 use OCA\DAV\Connector\Sabre\Exception\FileLocked;
 use OCA\Files_Trashbin\Trash\ITrashManager;
+use OCA\PiiRedaction\BackgroundJob\CleanupJob;
 use OCA\PiiRedaction\Db\Job;
 use OCA\PiiRedaction\Db\JobEventMapper;
 use OCA\PiiRedaction\Db\JobHintMapper;
@@ -27,6 +28,7 @@ use OCA\PiiRedaction\Service\JobService;
 use OCA\PiiRedaction\Service\NotificationSender;
 use OCP\App\IAppManager;
 use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\BackgroundJob\IJobList;
 use OCP\Constants;
 use OCP\EventDispatcher\IEventDispatcher;
 use OCP\Exceptions\AbortedEventException;
@@ -254,6 +256,53 @@ final class OriginalGoneTest extends TestCase {
 		self::assertTrue(Server::get(IUserManager::class)->get($this->alice)?->delete());
 
 		self::assertSame([[], []], [$this->announced, $this->done]);
+		self::assertSame(Status::Review, $this->statusOf($job));
+
+		$this->runCleanup();
+		$this->assertEndedAsDeleted($job);
+	}
+
+	// -- what the cleanup finds later (second review of 04-43) ------------------------
+
+	/**
+	 * The way groupfolders deletes a whole team folder, by its command and in
+	 * the admin settings: cache and storage directly, without a view, so
+	 * without an event.
+	 */
+	public function testAFolderRemovedBelowTheFilesystemEndsItsJobsWithTheCleanup(): void {
+		$files = $this->akten();
+		$other = $this->files($this->alice)->newFile('bleibt.pdf', 'another original');
+		[$first, $second, $stays] = [
+			$this->job($files[0], $this->alice, Status::Review),
+			$this->job($files[2], $this->alice, Status::Queued),
+			$this->job($other, $this->alice, Status::Review),
+		];
+		$folder = $this->files($this->alice)->get('Akten');
+		$storage = $folder->getStorage();
+		$path = $folder->getInternalPath();
+
+		$storage->getCache()->remove($path);
+		self::assertTrue($storage->rmdir($path));
+
+		self::assertSame([[], []], [$this->announced, $this->done]);
+		self::assertSame([Status::Review, Status::Queued], [$this->statusOf($first), $this->statusOf($second)]);
+		$this->runCleanup();
+		$this->assertEndedAsDeleted($first);
+		$this->assertEndedAsDeleted($second);
+		self::assertSame(Status::Review, $this->statusOf($stays));
+	}
+
+	/** Renamed or moved: the file is still there. */
+	#[DataProvider('newPlaces')]
+	public function testTheCleanupLeavesAMovedFileAlone(string $place): void {
+		$files = $this->akten();
+		$job = $this->job($files[1], $this->alice, Status::Review);
+		$home = $this->files($this->alice);
+		$home->newFolder('Ablage');
+		$home->get('Akten')->move($home->getPath() . '/' . $place);
+
+		$this->runCleanup();
+
 		self::assertSame(Status::Review, $this->statusOf($job));
 	}
 
@@ -520,12 +569,23 @@ final class OriginalGoneTest extends TestCase {
 		return count(Server::get(ITrashManager::class)->listTrashRoot($user));
 	}
 
+	/** One run as cron starts it, with everything real but the notifications. */
+	private function runCleanup(): void {
+		$logger = $this->createMock(LoggerInterface::class);
+		$jobList = Server::get(IJobList::class);
+		(new CleanupJob(Server::get(ITimeFactory::class), $this->jobs, $this->service($logger), Server::get(FileAccess::class), $jobList, $logger))->start($jobList);
+	}
+
 	/** The listener with everything real but the notifications. */
 	private function listener(bool $messageFails = false): FileLifecycleListener {
 		$logger = $this->createMock(LoggerInterface::class);
 		$logger->method('warning')->willReturnCallback(function (string $message, array $context = []): void {
 			$this->logged[] = [$message, $context];
 		});
+		return new FileLifecycleListener($this->jobs, $this->service($logger, $messageFails), Server::get(FileAccess::class), $logger);
+	}
+
+	private function service(LoggerInterface $logger, bool $messageFails = false): JobService {
 		$notification = $this->createMock(INotification::class);
 		foreach (['setApp', 'setUser', 'setObject', 'setSubject', 'setDateTime'] as $setter) {
 			$notification->method($setter)->willReturnSelf();
@@ -542,7 +602,7 @@ final class OriginalGoneTest extends TestCase {
 			}
 		});
 		$time = Server::get(ITimeFactory::class);
-		return new FileLifecycleListener($this->jobs, new JobService(
+		return new JobService(
 			$this->jobs,
 			Server::get(JobEventMapper::class),
 			Server::get(JobHintMapper::class),
@@ -554,7 +614,7 @@ final class OriginalGoneTest extends TestCase {
 			Server::get(IL10NFactory::class),
 			Server::get(IUserManager::class),
 			$logger,
-		), Server::get(FileAccess::class), $logger);
+		);
 	}
 
 	/** The path below the files of the user. */

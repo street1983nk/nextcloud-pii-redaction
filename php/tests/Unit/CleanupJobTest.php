@@ -52,6 +52,7 @@ final class CleanupJobTest extends TestCase {
 		parent::setUp();
 		$this->setUpJobService();
 		$this->logged = [];
+		$this->cached = [42 => [1, 'files/Bescheid.pdf']];
 	}
 
 	protected function tearDown(): void {
@@ -301,6 +302,84 @@ final class CleanupJobTest extends TestCase {
 		self::assertSame([Status::Published, 0], [$job->getStatusEnum(), $job->getExpiresAt()]);
 	}
 
+	// -- originals that are gone without an event (second review of 04-43) ---------------
+
+	/** @return iterable<string, array{0: Status}> */
+	public static function open(): iterable {
+		foreach (['queued', 'analyzing', 'confirm', 'review', 'approved', 'applying', 'verified'] as $status) {
+			yield $status => [Status::from($status)];
+		}
+	}
+
+	/** Without waiting for the retention, and only the job of the missing file. */
+	#[DataProvider('open')]
+	public function testAJobWhoseOriginalIsGoneEndsWithTheNextRun(Status $status): void {
+		$id = $this->job($status);
+		$other = $this->job($status);
+		$before = $this->row($other);
+		$this->lose($id);
+
+		$this->runCleanup();
+
+		$job = $this->mapper->find($id);
+		self::assertSame([Status::Cancelled, Task::Purge, Reason::OriginalDeleted], [$job->getStatusEnum(), $job->getTaskEnum(), $job->getReasonEnum()]);
+		self::assertSame([Status::Cancelled->value], $this->actions($id));
+		self::assertSame([[], ['job:' . $id], []], [$this->sent, $this->dismissed, $this->logged]);
+		self::assertSame($before, $this->row($other));
+	}
+
+	#[DataProvider('ended')]
+	public function testAnEndedJobStaysWhenItsOriginalIsGone(Status $status): void {
+		$id = $this->job($status, Task::Purge);
+		$before = $this->row($id);
+		$this->lose($id);
+
+		$this->runCleanup();
+
+		self::assertSame([$before, []], [$this->row($id), $this->actions($id)]);
+	}
+
+	/** No answer is not the answer "gone": nothing is cancelled, the retention still runs. */
+	public function testAFileCacheThatFailsCancelsNothing(): void {
+		$due = $this->job(Status::Review);
+		$this->clock += self::FOURTEEN_DAYS;
+		$fresh = $this->job(Status::Review);
+		$this->lose($fresh);
+		$this->cacheFails = new \RuntimeException('/alice/files/Bescheid.pdf');
+
+		$this->runCleanup();
+
+		self::assertSame([Status::Expired, Status::Review], [$this->mapper->find($due)->getStatusEnum(), $this->mapper->find($fresh)->getStatusEnum()]);
+		self::assertSame([['PII Redaction: missing originals not looked up', ['class' => \RuntimeException::class]]], $this->logged);
+	}
+
+	/** The second part of a long question fails: the answer to the first ends nothing either. */
+	public function testHalfAnAnswerCancelsNothing(): void {
+		$ids = [];
+		for ($i = 0; $i < 1001; $i++) {
+			$ids[] = $this->job(Status::Queued);
+		}
+		$this->cached = [];
+		$this->cacheFailsAt = 2;
+
+		$this->runCleanup();
+
+		self::assertSame(2, $this->cacheReads);
+		self::assertCount(1001, $this->mapper->openFileIds());
+	}
+
+	public function testAJobThatCannotBeCancelledKeepsNoOtherOpen(): void {
+		[$first, $second] = [$this->job(Status::Review), $this->job(Status::Review)];
+		$this->lose($first);
+		$this->lose($second);
+		$this->meanwhile = static fn () => throw new \RuntimeException('/alice/files/Bescheid.pdf');
+
+		$this->runCleanup();
+
+		self::assertSame([Status::Review, Status::Cancelled], [$this->mapper->find($first)->getStatusEnum(), $this->mapper->find($second)->getStatusEnum()]);
+		self::assertSame([['PII Redaction: job without original not ended', ['jobId' => $first, 'class' => \RuntimeException::class]]], $this->logged);
+	}
+
 	// -- the run ------------------------------------------------------------------------
 
 	/** More than two pages, and the first job of the first page fails. */
@@ -327,7 +406,10 @@ final class CleanupJobTest extends TestCase {
 
 		$this->runCleanup(null, new JobMapper($db, $this->time()));
 
-		self::assertSame([['PII Redaction: cleanup stopped', ['class' => \RuntimeException::class]]], $this->logged);
+		self::assertSame([
+			['PII Redaction: missing originals not looked up', ['class' => \RuntimeException::class]],
+			['PII Redaction: cleanup stopped', ['class' => \RuntimeException::class]],
+		], $this->logged);
 	}
 
 	/** Every hour, never twice at once, and not held back for the night. */
@@ -367,7 +449,7 @@ final class CleanupJobTest extends TestCase {
 	}
 
 	private function newCleanup(IJobList $jobList, ?JobMapper $mapper = null): CleanupJob {
-		return new CleanupJob($this->time(), $mapper ?? $this->mapper, $this->service, $jobList, $this->logger());
+		return new CleanupJob($this->time(), $mapper ?? $this->mapper, $this->service, $this->access, $jobList, $this->logger());
 	}
 
 	/** One run as cron starts it. */
@@ -387,6 +469,7 @@ final class CleanupJobTest extends TestCase {
 	private function job(Status $status, ?Task $task = null): int {
 		static $file = 1000;
 		$job = $this->mapper->enqueue(++$file, 'alice', 'etag-1', Mode::Redact, Lang::En);
+		$this->cached[$file] = [1, "files/{$file}.pdf"];
 		$job->setStatus($status->value);
 		$job->setTask(($task ?? match ($status) {
 			Status::Queued, Status::Analyzing => Task::Analyze,
@@ -398,6 +481,11 @@ final class CleanupJobTest extends TestCase {
 		}
 		$this->mapper->update($job);
 		return $job->getId();
+	}
+
+	/** The original of this job is no longer in the file cache; nobody said so. */
+	private function lose(int $id): void {
+		unset($this->cached[$this->mapper->find($id)->getFileId()]);
 	}
 
 	/** The way of ack(verified): the copy is ready and its background job waits. */
