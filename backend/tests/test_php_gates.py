@@ -33,8 +33,9 @@ decided here, on every local test run. Taken over from Audio & Video Search
 20. No ``time()`` call in ``php/lib/Db`` and ``php/lib/Service``: the only
     clock is ``ITimeFactory``.
 21. An idle claim reads only: ``JobMapper::claimNext`` calls no write before
-    its read-only ``nextCandidate(`` check (``claimPurge`` writes only after
-    its own read), and ``QueueController::claim`` writes nothing itself.
+    its read-only ``nextCandidate(`` check, ``JobMapper::claimPurge`` none
+    before it knows that there is a candidate, and ``claimPurgeOnly``, both
+    claim routes and their ``handOut`` write nothing themselves.
 
 The gates judge the files that exist (later plans add controllers and
 services); plan 17 adds the check that every file of phase 1 is present. Each
@@ -45,6 +46,8 @@ passes.
 import json
 import re
 from pathlib import Path
+
+import pytest
 
 from tests.conftest import REPO_ROOT
 
@@ -359,8 +362,11 @@ def time_calls(source: str) -> int:
 
 # Rule 21: an idle claim reads only. Before the read-only candidate check in
 # JobMapper::claimNext only claimPurge may run (it writes after its own read
-# found a purge job); the claim route leaves the slot row to claimNext.
+# found a purge job); the claim route leaves the slot row to claimNext. The
+# route for purge tasks alone (plan 04-43) is asked just as often while memory
+# is short, and both routes build their answer in handOut.
 CANDIDATE_CHECK = "nextCandidate("
+PURGE_CHECK = "if ($candidates === []) {"
 IDLE_WRITE_CALLS = (
     "ensureSlot(",
     "takeSlot(",
@@ -384,18 +390,27 @@ def _method_named(source: str, name: str) -> str:
 
 
 def idle_claim_writes(mapper: str, controller: str) -> list[str]:
-    """Rule 21: write calls an idle claim reaches before any candidate was found."""
+    """Rule 21: write calls an idle claim of either route reaches before any candidate was found."""
     found = []
-    claim_next = _method_named(mapper, "claimNext")
-    if not claim_next:
-        return ["JobMapper::claimNext missing"]
-    check = claim_next.find(CANDIDATE_CHECK)
-    if check < 0:
-        found.append("claimNext has no candidate check")
-        check = len(claim_next)
-    found.extend(f"claimNext: {call}" for call in IDLE_WRITE_CALLS if -1 < claim_next.find(call) < check)
-    route = _method_named(controller, "claim")
-    found.extend(f"QueueController::claim: {call}" for call in IDLE_WRITE_CALLS if call in route)
+    for owner, source, name, marker in (
+        ("JobMapper", mapper, "claimNext", CANDIDATE_CHECK),
+        ("JobMapper", mapper, "claimPurge", PURGE_CHECK),
+        ("JobMapper", mapper, "claimPurgeOnly", None),
+        ("QueueController", controller, "claim", None),
+        ("QueueController", controller, "claimPurge", None),
+        ("QueueController", controller, "handOut", None),
+    ):
+        method = f"{owner}::{name}"
+        body = _method_named(source, name)
+        if not body:
+            found.append(f"{method} missing")
+            continue
+        # Without a marker no write may stand anywhere in the body.
+        check = len(body) if marker is None else body.find(marker)
+        if check < 0:
+            found.append(f"{method} has no candidate check")
+            check = len(body)
+        found.extend(f"{method}: {call}" for call in IDLE_WRITE_CALLS if -1 < body.find(call) < check)
     return found
 
 
@@ -806,10 +821,30 @@ READ_FIRST_CLAIM = """
 		$this->freeSlot($token);
 		return null;
 	}
+
+	public function claimPurgeOnly(): ?array {
+		return $this->claimPurge($this->time->getTime(), self::newToken());
+	}
+
+	private function claimPurge(int $now, string $token): ?array {
+		$candidates = $this->findEntities($qb);
+		if ($candidates === []) {
+			return null;
+		}
+		$claim->executeStatement();
+		return null;
+	}
 """
 QUIET_ROUTE = """
 	public function claim(): DataResponse {
-		$claim = $this->jobs->claimNext();
+		return $this->handOut($this->jobs->claimNext());
+	}
+
+	public function claimPurge(): DataResponse {
+		return $this->handOut($this->jobs->claimPurgeOnly());
+	}
+
+	private function handOut(?array $claim): DataResponse {
 		return new DataResponse([]);
 	}
 """
@@ -822,17 +857,51 @@ def test_self_rule21_fires_on_a_write_before_the_candidate_check() -> None:
         "\t\t$this->ensureSlot();\n\t\tif ($this->nextCandidate($now) === null) {\n\t\t\treturn null;\n\t\t}",
     )
     assert slot_first != READ_FIRST_CLAIM
-    assert idle_claim_writes(slot_first, QUIET_ROUTE) == ["claimNext: ensureSlot("]
+    assert idle_claim_writes(slot_first, QUIET_ROUTE) == ["JobMapper::claimNext: ensureSlot("]
     no_check = READ_FIRST_CLAIM.replace("$this->nextCandidate($now) === null", "false")
     assert idle_claim_writes(no_check, QUIET_ROUTE) == [
-        "claimNext has no candidate check",
-        "claimNext: ensureSlot(",
-        "claimNext: takeSlot(",
-        "claimNext: freeSlot(",
+        "JobMapper::claimNext has no candidate check",
+        "JobMapper::claimNext: ensureSlot(",
+        "JobMapper::claimNext: takeSlot(",
+        "JobMapper::claimNext: freeSlot(",
     ]
-    slot_route = QUIET_ROUTE.replace("$claim =", "$this->jobs->ensureSlot();\n\t\t$claim =")
-    assert idle_claim_writes(READ_FIRST_CLAIM, slot_route) == ["QueueController::claim: ensureSlot("]
-    assert idle_claim_writes("", QUIET_ROUTE) == ["JobMapper::claimNext missing"]
+    assert idle_claim_writes("", "") == [
+        "JobMapper::claimNext missing",
+        "JobMapper::claimPurge missing",
+        "JobMapper::claimPurgeOnly missing",
+        "QueueController::claim missing",
+        "QueueController::claimPurge missing",
+        "QueueController::handOut missing",
+    ]
+
+
+@pytest.mark.parametrize("call", ["ensureSlot(", "->update("])
+@pytest.mark.parametrize(
+    ("method", "line"),
+    [
+        ("JobMapper::claimPurge", "\t\t$candidates = $this->findEntities($qb);\n"),
+        # Between the read and the look at what it found is still before a candidate.
+        ("JobMapper::claimPurge", "\t\tif ($candidates === []) {\n"),
+        ("JobMapper::claimPurgeOnly", "\t\treturn $this->claimPurge($this->time->getTime(), self::newToken());\n"),
+        ("QueueController::claim", "\t\treturn $this->handOut($this->jobs->claimNext());\n"),
+        ("QueueController::claimPurge", "\t\treturn $this->handOut($this->jobs->claimPurgeOnly());\n"),
+        ("QueueController::handOut", "\t\treturn new DataResponse([]);\n"),
+    ],
+)
+def test_self_rule21_fires_on_a_write_in_every_place_of_both_claims(method: str, line: str, call: str) -> None:
+    write = f"\t\t$this->jobs{'' if call.startswith('->') else '->'}{call}$x);\n"
+    sources = [READ_FIRST_CLAIM, QUIET_ROUTE]
+    changed = [source.replace(line, write + line) for source in sources]
+    assert sum(source.count(line) for source in sources) == 1
+    assert idle_claim_writes(*changed) == [f"{method}: {call}"]
+
+
+def test_self_rule21_wants_the_look_at_the_purge_candidates() -> None:
+    unread = READ_FIRST_CLAIM.replace("if ($candidates === []) {", "if (false) {")
+    assert idle_claim_writes(unread, QUIET_ROUTE) == [
+        "JobMapper::claimPurge has no candidate check",
+        "JobMapper::claimPurge: executeStatement(",
+    ]
 
 
 # -- job events live as long as their job (JOB-05, plan 02-11) ------------------------
