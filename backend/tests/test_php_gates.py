@@ -70,7 +70,9 @@ GUARD_REFUSAL = "return new DataResponse("
 # AppAPI from an earlier request says nothing about who sent this one.
 GUARD_OPENING = (
     "$callerAppId = $this->request->getHeader('EX-APP-ID');",
-    "$withCookie = $this->request->getHeader('Cookie') !== '';",
+    "$withCookie = $this->request->getHeader('Cookie') !== ''",
+    "|| $this->request->getCookie(self::SESSION_KEY_COOKIE) !== null",
+    "|| $this->request->getCookie((string)session_name()) !== null;",
     "if ($callerAppId === Application::BACKEND_APP_ID && !$withCookie) {",
     "return null;",
     "}",
@@ -757,6 +759,8 @@ def test_self_rule1_fires_on_a_weaker_guard_and_on_a_second_one() -> None:
         ("getHeader('Cookie')", "getHeader('Accept')"),
         ("!$withCookie)", "$withCookie)"),
         ("=== Application", "== Application"),
+        ("|| $this->request->getCookie(self::SESSION_KEY_COOKIE) !== null", ""),
+        ("|| $this->request->getCookie((string)session_name()) !== null", ""),
     ):
         assert home.count(old) == 1, old
         assert guard_problems({**good, GUARD_HOME: home.replace(old, new)}) == [weaker]

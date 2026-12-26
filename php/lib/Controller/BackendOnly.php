@@ -26,14 +26,23 @@ use OCP\AppFramework\Http\DataResponse;
  * The backend keeps no cookies (new_client in nc.py), so any cookie means the
  * request is not one of ours, or something on the way added to it: refused.
  *
+ * The header is what the client sent; the two cookies are what the server
+ * itself would open a session with. They are asked for as well, in case the
+ * header gets lost between the web server and PHP and the cookies do not.
+ *
  * For controllers with a $logger; tests/test_php_gates.py (rule 1) holds every
  * ExAppRequired route to this check.
  */
 trait BackendOnly {
+	/** The key of the session data (CryptoWrapper::COOKIE_NAME of the server, no public constant). */
+	private const SESSION_KEY_COOKIE = 'oc_sessionPassphrase';
+
 	/** Null for the backend of this app, else the answer to return at once. */
 	private function rejectForeignCaller(): ?DataResponse {
 		$callerAppId = $this->request->getHeader('EX-APP-ID');
-		$withCookie = $this->request->getHeader('Cookie') !== '';
+		$withCookie = $this->request->getHeader('Cookie') !== ''
+			|| $this->request->getCookie(self::SESSION_KEY_COOKIE) !== null
+			|| $this->request->getCookie((string)session_name()) !== null;
 		if ($callerAppId === Application::BACKEND_APP_ID && !$withCookie) {
 			return null;
 		}
