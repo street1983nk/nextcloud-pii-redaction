@@ -5,10 +5,10 @@ milestone_name: Erstes Release (Phasen 1 bis 15)
 current_phase: 4
 current_phase_name: Testsatz, Leck-Zoo und Eval-Harness
 status: executing
-stopped_at: 04-40 nach Code-Review nachgebessert (edcee0b, nicht gepusht); WR-01 wartet auf den Owner; offen 04-39 und 04-41, Beleg am Runner folgt mit dem nächsten freigegebenen Push
-last_updated: "2026-12-26T07:33:46.109Z"
+stopped_at: 04-40 abgeschlossen mit WR-01 (607f3f9) und MariaDB in php.yml (dfce72c), nicht gepusht; offen 04-39 und 04-41, danach Plan 04-42 (CR-01, WR-02, WR-03) nach dem Push und vor Phase 5; der erste MariaDB-Lauf auf GitHub steht aus
+last_updated: "2026-12-26T10:39:36.477Z"
 last_activity: "2026-12-25: 04-36 abgeschlossen (secure-phase 9e7924f, Weg A, Push 9e7924f mit wörtlicher Freigabe, sechs Workflows grün, Suchschritte am Runner hits=0, 04-SECURITY.md threats_closed 102); alle 36 Pläne der Phase 4 mit SUMMARY, Phasenverifikation offen"
-state_head: edcee0b9d7bace7473b8d6f5f6da968f7ade5306
+state_head: dfce72cdc2ea02669af543cf043bad625b214bc5
 progress:
   total_phases: 15
   completed_phases: 3
@@ -265,6 +265,7 @@ Recent decisions affecting current work:
 - [Phase 04]: 04-36: Push-Tor nach Weg A (Owner 25.12.2026 'Ok'): 9e7924f mit wörtlicher Freigabe 'Ok' gepusht, sechs Workflows grün, Suchschritte über die Schrittausgaben am Runner hits=0; Nachtrag schließt T-04-100 und T-04-101, threats_closed 102: Bedrohungen, deren Gegenmaßnahme der Push selbst ist, schließt ein Nachtrag nach dem Push (Muster 03-SECURITY.md 18.12.2026)
 - [Phase 04]: 04-38: eine fehlende Leseengine ist im Eintragstest eine benannte Verweigerung (EngineRefusal, grün); wo die Engine liest oder verlangt ist (python.yml, Container), gilt der volle Klassenbeleg
 - [Phase 4]: 04-40 (Owner 26.12.2026, Antwort Ja): bedingter Statuswechsel und Meldung unter kurzer Zeilensperre zusammen, verspätete Meldungen zu einem überholten Zustand werden verworfen
+- [Phase 4]: 04-40 (Owner 26.12.2026, Antwort Ok): Kopie eines beendeten Auftrags wird gelöscht, solange sie nachweislich unverändert ist; PHPUnit-Suite in php.yml auch auf MariaDB; CR-01, WR-02 und WR-03 gehen an Plan 04-42 nach dem Push und vor Phase 5
 
 ### Pending Todos
 
@@ -293,8 +294,8 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-12-26T07:33:45.293Z
-Stopped at: 04-40 nach Code-Review nachgebessert (edcee0b, nicht gepusht); WR-01 wartet auf den Owner; offen 04-39 und 04-41, Beleg am Runner folgt mit dem nächsten freigegebenen Push
+Last session: 2026-12-26T10:39:34.770Z
+Stopped at: 04-40 abgeschlossen mit WR-01 (607f3f9) und MariaDB in php.yml (dfce72c), nicht gepusht; offen 04-39 und 04-41, danach Plan 04-42 (CR-01, WR-02, WR-03) nach dem Push und vor Phase 5; der erste MariaDB-Lauf auf GitHub steht aus
 Resume file: None
 
 ## Quick Tasks Completed

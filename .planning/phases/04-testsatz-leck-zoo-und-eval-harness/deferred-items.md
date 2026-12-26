@@ -111,11 +111,13 @@ das ganze Modul grün (105 bestanden, 2 übersprungen, Exit 0) mit gesetzter Var
 ## Aus Plan 04-40 (26.12.2026)
 
 - **PII hat weder Psalm noch PHP-CS-Fixer.** `php.yml` prüft nur Syntax, Composer und PHPUnit. Gehört zu E-10 der gsd-capabilities, hier nicht nachgerüstet.
-- **`php.yml` testet nur auf SQLite.** MariaDB und PostgreSQL liefen für 04-40 lokal. Der Unterschied ist echt: Ohne die Zeilensperre bleibt der Wettlauf-Test auf SQLite grün und wird nur auf den beiden anderen rot.
-- **Kopie neben einem beendeten Auftrag (Review WR-01), wartet auf den Owner.** Ändert sich das Original, nachdem `PublishService` die Kopie geschrieben hat und bevor der Auftrag auf `published` steht, bleibt der Auftrag `stale` und die Kopie liegt ohne Meldung daneben. Neu durch 04-40, vorher endete der Fall als `published`. Zu entscheiden: Kopie entfernen oder melden.
+- **`php.yml` testet nur auf SQLite.** Erledigt am 26.12.2026 (dfce72c): die ganze Suite läuft dort auch auf MariaDB, der erste Lauf auf GitHub steht aus. PostgreSQL läuft weiter nur lokal.
+- **Kopie neben einem beendeten Auftrag (Review WR-01).** Erledigt am 26.12.2026 (607f3f9, Owner "Ok"): Die App löscht die Kopie wieder, solange sie nachweislich unverändert ist. Der Fund war: Ändert sich das Original, nachdem `PublishService` die Kopie geschrieben hat und bevor der Auftrag auf `published` steht, bleibt der Auftrag `stale` und die Kopie liegt ohne Meldung daneben. Neu durch 04-40, vorher endete der Fall als `published`.
 - **PostgreSQL mit gesetztem `lock_timeout`.** Doctrine ordnet den Fehler 55P03 nicht zu, `RetriedTransaction` wiederholt dann nicht. Voreinstellung ist 0, also keine Zeitgrenze.
 
-### Vorbestehende Funde aus 04-40-REVIEW.md, eigener Plan nötig
+### Vorbestehende Funde aus 04-40-REVIEW.md
+
+CR-01, WR-02 und WR-03 gehen an Plan 04-42, nach dem Push und vor Phase 5 (Owner 26.12.2026, "Ok"). Der Plan ist noch nicht geschrieben. IN-01 bis IN-04 sind keinem Plan zugeordnet.
 
 Alle standen schon vor 04-40 im Code. "Gemessen" heißt ausgeführt, "gelesen" heißt aus dem Quelltext gefolgert, "vermutet" heißt ohne Beleg.
 

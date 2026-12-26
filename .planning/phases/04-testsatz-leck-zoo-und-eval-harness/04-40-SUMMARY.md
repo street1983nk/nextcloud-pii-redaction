@@ -9,6 +9,8 @@ provides:
   - genau eine Benachrichtigung je Auftrag, die des Endzustands, auch bei zwei gleichzeitigen Prozessen
   - bedingter Statuswechsel, ein beendeter Auftrag bleibt beendet und behält seine Löschaufgabe
   - Wettlauf-Test mit zwei Prozessen und zwei Verbindungen, belegt auf SQLite, MariaDB und PostgreSQL
+  - keine Kopie ohne Meldung neben einem beendeten Auftrag, solange der Nutzer sie nicht angefasst hat
+  - PHPUnit-Suite in php.yml auch auf MariaDB
 affects:
   - 04-39 (der Push trägt diesen Fix, der Beleg am Runner folgt dort)
 key-files:
@@ -18,11 +20,13 @@ key-files:
     - php/tests/Race/EntryTableApp.php
     - php/tests/Race/JobAction.php
     - php/tests/Race/rival.php
+    - php/tests/Unit/PublishWithdrawalTest.php
   modified:
     - php/lib/Db/JobMapper.php
     - php/lib/Db/JobHintMapper.php
     - php/src/ReviewPlaceholder.vue
     - php/lib/Service/JobService.php
+    - php/lib/Service/PublishService.php
     - php/lib/Service/NotificationSender.php
     - php/lib/Controller/QueueController.php
     - php/lib/Controller/ReviewController.php
@@ -32,18 +36,22 @@ key-files:
     - php/tests/Unit/ReviewControllerTest.php
     - ci/playwright/notification.spec.ts
     - ci/playwright/review.spec.ts
+    - php/tests/bootstrap.php
+    - .github/workflows/php.yml
+    - backend/tests/test_workflows.py
 decisions:
   - "Owner 26.12.2026: Option A und B zusammen, verspätete Meldungen zu einem überholten Zustand werden verworfen"
   - "Sperre als kurze Transaktion auf der Zeile des Auftrags, getrennt vom Statuswechsel; kein ILockingProvider"
+  - "Owner 26.12.2026: Kopie eines beendeten Auftrags wieder löschen, solange sie unverändert ist; MariaDB-Testlauf in php.yml"
 metrics:
   duration: 78 min
   completed: 2026-12-26
 actuals:
-  tokens: 19085
+  tokens: 27478
   tasks: 3
-  commits: 10  # gemessen, darin der Merge c4c0a48 und 9a7f871 aus origin/main
+  commits: 13  # gemessen vor dem Abschluss-Commit, darin der Merge c4c0a48 und 9a7f871 aus origin/main
 plan_head_before: 1b36cc70d04c8ce3aab1cd66610dd470c13f397c
-plan_head_after: edcee0b9d7bace7473b8d6f5f6da968f7ade5306
+plan_head_after: dfce72cdc2ea02669af543cf043bad625b214bc5
 ---
 
 # Phase 4 Plan 40: Eine Benachrichtigung je Auftrag Summary
@@ -252,16 +260,95 @@ Grundlage ist `04-40-REVIEW.md`. Rot vor Grün: Mit unverändertem Produktcode w
 | `finish()` ohne Transaktion | 2 | 2 | 2 |
 | `finish()` mit Transaktion, ohne Wiederholung | 1 | 1 | 1 |
 
-**Was die CI von `hold()` sieht:** `php.yml` fährt nur SQLite. Am Verhalten kann der Mutant dort nicht rot werden, gemessen und am Server nachgelesen: stable34 öffnet Transaktionen auf SQLite mit `BEGIN IMMEDIATE` (`SqliteImmediateTransactionConnection.php:41`), damit ist schon vor `hold()` alles gesperrt. Der neue Fall zählt deshalb die geschriebenen Zeilen (`total_changes()`) und wird ohne UPDATE rot. Das sichert die Anweisung, nicht ihre Wirkung. Der kleinste Weg für die Wirkung: ein weiterer Auftrag in `php.yml` mit MariaDB als Dienst und `--filter NotificationRaceTest`. Nicht gebaut, das ist zu entscheiden.
+**Was die CI von `hold()` sieht:** `php.yml` fährt nur SQLite. Am Verhalten kann der Mutant dort nicht rot werden, gemessen und am Server nachgelesen: stable34 öffnet Transaktionen auf SQLite mit `BEGIN IMMEDIATE` (`SqliteImmediateTransactionConnection.php:41`), damit ist schon vor `hold()` alles gesperrt. Der neue Fall zählt deshalb die geschriebenen Zeilen (`total_changes()`) und wird ohne UPDATE rot. Das sichert die Anweisung, nicht ihre Wirkung. Die Wirkung prüft seit der dritten Runde der MariaDB-Auftrag in `php.yml`.
+
+## Dritte Runde: Kopie zurücknehmen und MariaDB in der CI (26.12.2026)
+
+Frage der Hauptsitzung nach drei Punkten: Kopie wieder löschen; ältere Fehler als Plan 04-42 nach dem Push und vor Phase 5; MariaDB-Testlauf auf GitHub. Antwort des Owners, wörtlich: "Ok"
+
+### WR-01 behoben (607f3f9)
+
+Gilt der Wechsel nach `published` nicht mehr oder wirft er, löscht `PublishService::withdraw` die Kopie, die derselbe Aufruf angelegt hat. Vorher müssen alle Belege stimmen:
+
+| Beleg | Woher |
+|---|---|
+| Der gespeicherte Auftrag ist nicht `published` mit genau dieser Datei | frisch aus der Datenbank. Der Wechsel kann gespeichert sein, obwohl der Aufruf danach wirft |
+| gleiche Datei-ID | Suche über die ID, nie über den Namen |
+| gleicher Inhalt und gleiche Größe | frisch vom Speicher gelesen, SHA-256 gegen den geprüften Wert des Auftrags |
+| gleicher Pfad und gleiches ETag | direkt vor dem Löschen ein zweites Mal nachgeschlagen |
+
+Fehlt ein Beleg oder scheitert eine Abfrage, bleibt die Kopie liegen. Keine Sperre und keine Transaktion ist dabei offen (im Test gemessen). Scheitert das Löschen, bleibt der Auftrag beendet. Das Protokoll nennt nur `jobId` und `class`. Kein neuer Text.
+
+**Papierkorb:** Es ist ein normales Löschen als der Nutzer, der den Auftrag gestartet hat. Er findet die Kopie im Papierkorb unter ihrem Namen, mit dem Ordner, aus dem sie kam. Belegt mit der echten Papierkorb-App des Servers. Ist der Papierkorb ausgeschaltet, ist sie ganz weg.
+
+**`FileLifecycleListener`:** Er sucht offene Aufträge zur gelöschten Datei-ID. Die Kopie hat eine eigene, also bleibt der beendete Auftrag, wie er war (im Test lief der Listener mit). Nur ein Auftrag, den jemand in dieser kurzen Zeit auf die Kopie selbst startet, würde abgebrochen, wie bei jedem Löschen.
+
+**Tests:** `PublishWithdrawalTest`, 14 Fälle mit echten Dateien eines echten Nutzers. Auf dem alten Code waren genau 4 rot (Exit 1): Original geändert, Datei gelöscht, Wechsel wirft, ältere Kopie mit gleichem Namen. Die übrigen zehn sichern, dass die App nicht zu viel löscht; sie werden durch die Mutanten rot:
+
+| Mutant | Rot |
+|---|---|
+| ganz ohne die Prüfung auf Unverändertheit | 7 |
+| ohne Inhalt | 2 |
+| ohne Pfad | 3 |
+| ohne ETag | 1 |
+| ohne den Blick auf den gespeicherten Auftrag | 1 |
+
+**Drei Fallen der Testumgebung, jede erst gemessen:**
+
+- Der Test-Bootstrap des Servers lädt auch nie installierte Apps, deren Tabellen fehlen. `php/tests/bootstrap.php` lädt jetzt nur die eingeschalteten.
+- Er trennt außerdem die Verbindungen, aus denen alle Dateiereignisse entstehen. Der Test verbindet sie wieder.
+- Ereignisse und Papierkorb kennen nur den ersten Nutzer eines Prozesses. Im Betrieb kein Problem: `CronService` und `JobWorker` räumen nach jedem Auftrag auf. Der Test tut dasselbe.
+
+### MariaDB in `php.yml` (dfce72c)
+
+Der Auftrag `phpunit` läuft jetzt zweimal, auf SQLite (Name unverändert) und auf MariaDB 11.8, dem Abbild aus `deploy-harp.yml` mit demselben Digest. Es läuft die ganze Suite. Keine neue Aktion, `contents: read`, kein Secret, Zugangsdaten nur für den Lauf.
+
+Ein neuer Schritt liest das JUnit-Protokoll. Übersprungen sein darf auf MariaDB genau `testHoldingAJobWritesItsRow` und auf SQLite nichts. Dieser Test fragt die Datenbank selbst, deshalb verrät die Liste auch einen Lauf auf der falschen. Vier Testklassen müssen gelaufen sein.
+
+| Gegenprobe des Schritts (auf allen drei Datenbanken) | Exit |
+|---|---|
+| richtiger Lauf | 0 |
+| Protokoll der falschen Datenbank | 1 |
+| Wettlauf-Tests übersprungen | 1 |
+| nur eine andere Klasse gelaufen | 1 |
+
+`backend/tests/test_workflows.py` hält das mit einer Regel und neun Selbsttests fest, nur ergänzt.
+
+### Zahlen
+
+| Datenbank | Umfang | Ergebnis | Exit |
+|---|---|---|---|
+| SQLite | ganze Suite | 541 Fälle, 6273 Zusicherungen | 0 |
+| MariaDB 11.8 | ganze Suite | 541 Fälle, 6271 Zusicherungen, 1 übersprungen | 0 |
+| PostgreSQL 17 | Wettlauf, Publish, JobService, QueueMapper | 208 Fälle, 3091 Zusicherungen, 1 übersprungen | 0 |
+
+`php -l` 0 Fehler, `composer install --dry-run` und `audit` Exit 0, Gegenprobe des Bootstraps mit der eigenen Meldung. Quelltext-Tests des Repos: 386 bestanden, `ruff` sauber. Am Frontend änderte sich nichts.
 
 ## Restrisiken
 
 - Ist die App `notify_push` installiert, stellt sie ihren Hinweis innerhalb der Transaktion in Redis ein, weil sie sich nicht aufschieben lässt. Das ist lokal und kurz, aber kein Datenbankschritt.
 - Rollt die Transaktion nach dem Einreihen eines Push-Aufrufs zurück, kann ein Telefon einen Hinweis auf eine Meldung bekommen, die es nicht gibt. Die Reihenfolge von Push-Nachrichten zweier Prozesse auf dem Telefon ist nicht gesichert.
-- **Neu durch diesen Plan (Review, WR-01), Owner-Entscheid offen:** Ändert sich das Original in dem Moment, in dem die fertige Kopie schon geschrieben ist, bleibt der Auftrag `stale` und die Kopie liegt ohne Meldung daneben. Vor 04-40 endete dieser Fall als `published` mit Meldung.
+- **Rücknahme der Kopie:** Zwischen der letzten Prüfung und dem Löschen bleibt eine sehr kurze Lücke, der Server bietet kein "lösche nur, wenn unverändert". Eine Änderung genau dort läge im Papierkorb, ist er ausgeschaltet, wäre sie verloren.
+- Das ETag des lokalen Speichers folgt der Änderungszeit in Sekunden. Wer dieselben Bytes in derselben Sekunde noch einmal speichert, gilt als "nicht angefasst". Verloren geht dabei kein Inhalt.
+- Eine Freigabe oder ein Kommentar an der Kopie zählt nicht als Änderung und schützt sie nicht.
+- Bleibt die Kopie liegen, weil sie geändert wurde oder das Löschen scheitert, bekommt der Nutzer weiterhin keine Meldung dazu, nur das Protokoll hat eine Zeile.
+- Stirbt der Prozess zwischen Schreiben und Statuswechsel, bleibt die Kopie ebenfalls liegen (gehört zu WR-02, Plan 04-42).
 - Stirbt der Prozess zwischen Speichern und Meldung, oder scheitern drei Sperrversuche, bleibt die Meldung aus (Review, IN-04).
 
 ## Docker
+
+### Dritte Runde
+
+| Messung (26.12.2026, Ortszeit) | Frei |
+|---|---|
+| 11:00:25 bis 11:17:26 | 4362436 bis 5991912 KiB, zu |
+| 11:17:35, Start PHP | 6409500 KiB, offen |
+| 11:31:26, Start PHP und MariaDB | 6294292 KiB, offen |
+| 11:36:09, Start PHP und PostgreSQL, danach SQLite | 6362232 KiB, offen |
+
+- Dateicache der VM viermal geleert, immer ohne laufenden Container, danach neu gemessen. VM beim ersten Mal 5298192 KiB verfügbar, C: 49 GB frei. Kein fremder Container lief.
+- Im eigenen Container fehlte der GD-Erweiterung FreeType, das der Server beim Anlegen eines Nutzers braucht. Dort nachgebaut; auf dem Runner liefert es `setup-php`, das zeigt erst der Lauf.
+- Alle Container `pii-0440-*` samt Volumes, das Netz und die zwei Datenbank-Abbilder sind entfernt, 0 Reste.
 
 ### Task 3
 
@@ -310,6 +397,7 @@ Tor: mindestens 6291456 KiB frei, kein laufender Container, mindestens 4 GiB in 
 
 ## Nicht belegt
 
+- **Der MariaDB-Auftrag in `php.yml`** lief noch nie auf GitHub: Dienst und Port, `pdo_mysql` und GD mit FreeType aus `setup-php`, der leere Dienst auf der SQLite-Seite, die Laufzeit unter 15 Minuten. Lokal liefen dieselbe MariaDB, dieselbe Suite und der Prüfschritt im Wortlaut.
 - **Runner:** `php.yml` und alle Varianten von deploy-harp laufen erst mit dem nächsten freigegebenen Push (04-39). Bis dahin sind die geänderten Playwright-Fälle nur typgeprüft.
 - **PostgreSQL mit gesetztem `lock_timeout`:** Der Versuch wirkte nicht, denn Nextcloud legt bei der Installation einen eigenen Datenbanknutzer an, für den die Einstellung nicht galt. Laut Code ordnet Doctrine den Fehler 55P03 nicht zu, `RetriedTransaction` würde dann nicht wiederholen. Die Voreinstellung 0 ist davon nicht betroffen.
 - Ein echter Deadlock wurde nicht ausgelöst, MySQL und die Abschirmung mit `notify_push` nicht gemessen.
@@ -322,4 +410,4 @@ Keine.
 
 ## Self-Check: PASSED
 
-18 Dateien vorhanden, Commits edb0b63, 8803e18, c25106c, bce7903, 8effdaa und edcee0b liegen in HEAD, `php/l10n` unverändert, 0 Container `pii-0440-*`, nichts gepusht.
+23 Dateien vorhanden, Commits edb0b63, 8803e18, c25106c, bce7903, 8effdaa, edcee0b, 607f3f9 und dfce72c liegen in HEAD, `php/l10n` unverändert, 0 Container `pii-0440-*`, nichts gepusht.
