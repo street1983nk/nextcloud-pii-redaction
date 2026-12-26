@@ -1,33 +1,47 @@
 ---
 phase: 04-testsatz-leck-zoo-und-eval-harness
 plan: 44
-reviewed: 2026-12-26T19:15:00Z
+reviewed: 2026-12-26T20:40:00Z
 depth: deep
-diff: 19bcc6c..518aa7a (php)
-files_reviewed: 17
+diff: 19bcc6c..518aa7a (php), Nachbesserung d539c7f..886efb2
+files_reviewed: 31
 files_reviewed_list:
+  - backend/src/pii_redaction_backend/model.py
+  - backend/src/pii_redaction_backend/runner/runner.py
+  - ci/playwright/helpers.ts
+  - ci/playwright/review.spec.ts
+  - php/l10n/de.json
+  - php/l10n/en.json
+  - php/l10n/fr.json
   - php/lib/BackgroundJob/CleanupJob.php
   - php/lib/BackgroundJob/PublishJob.php
   - php/lib/Controller/QueueController.php
+  - php/lib/Controller/ReviewController.php
   - php/lib/Db/JobMapper.php
+  - php/lib/Model/Reason.php
   - php/lib/Service/ExAppService.php
+  - php/lib/Service/FileAccess.php
   - php/lib/Service/JobService.php
   - php/lib/Service/OverwriteGuard.php
   - php/lib/Service/PublishService.php
+  - php/lib/Service/Suffix.php
+  - php/src/ReviewPlaceholder.vue
   - php/tests/Unit/CleanupJobTest.php
   - php/tests/Unit/ExAppServiceTest.php
   - php/tests/Unit/JobServiceFactory.php
   - php/tests/Unit/OverwriteGuardTest.php
   - php/tests/Unit/PublishServiceTest.php
+  - php/tests/Unit/PublishTroubleTest.php
   - php/tests/Unit/PublishWithdrawalTest.php
   - php/tests/Unit/QueueControllerTest.php
   - php/tests/Unit/QueueMapperTest.php
   - php/tests/Unit/RealFiles.php
+  - php/tests/Unit/ShakyStorage.php
 findings:
   critical: 0
-  warning: 6
-  info: 6
-  total: 12
+  warning: 2
+  info: 5
+  total: 7
   necessity: 0
 status: issues_found
 ---
@@ -292,6 +306,164 @@ Dazu passt der Text nicht genau: Die Karte sagt "Die Analyse kam nicht voran", g
 2. WR-01 und WR-02 zusammen, sie brauchen denselben Weg "später erneut"
 3. WR-03
 4. WR-05 und WR-06 nach kurzer Entscheidung des Owners: 4xx wiederholen? Zähler hinter den Zusatz?
+
+---
+
+_Reviewer: Claude (gsd-code-reviewer)_
+_Tiefe: deep_
+
+---
+
+## Prüfung der Nachbesserung
+
+**Stand:** `git diff d539c7f..886efb2`, geprüft am 26.12.2026.
+
+**Urteil:** Alle neun genannten Funde sind im Code behoben. Kein kritischer Fund, kein neuer Weg, auf dem eine Nutzerdatei mit Inhalt überschrieben oder gelöscht wird. Zwei neue Warnungen: Nach einer entzogenen Freigabe führt die Meldung auf eine Seite ohne den Grund, und eine abgeschnittene Kopie gilt als fertig, wenn sie sich nicht zurücklesen lässt. Dazu fünf Hinweise.
+
+**Grundlage:** Wieder nur gelesen, kein PHP, kein Docker, keine Läufe. Serververhalten aus stable33, stable34 und stable35. "Belegt" heißt im Quelltext nachgelesen, nicht gemessen.
+
+**Zählung im Frontmatter:** nur die offenen Funde aus diesem Abschnitt. Nicht mitgezählt sind die angenommenen Restrisiken IN-03 und IN-05 und der Rest von IN-06 (Team-Ordner, für 04-45 vorgemerkt).
+
+### 1. Stand der alten Funde
+
+| Fund | Behoben? | Beleg und Rest |
+|---|---|---|
+| WR-01 | ja | "Gelöscht" nur nach zwei leeren Antworten des Dateiverzeichnisses. Die Meldung am Ende trägt nicht: N-WR-01. |
+| WR-02 | ja | Nur der letzte Versuch endet als check_error. Nebenfolge: N-IN-02. |
+| WR-03 | weitgehend | Kontingent und stilles Abschneiden sind abgedeckt. Lücken: N-WR-02 und N-IN-01. |
+| WR-04 | ja | Neuaufbau nur noch bei `false`, `$temp` bleibt offen, der Server bekommt ein Duplikat. |
+| WR-05 | ja | Jede Antwort außer 200 lässt den Auftrag stehen, die Obergrenze beendet ihn. |
+| WR-06 | ja | Die Zahl steht hinter dem Zusatz, auch nach dem Eingriff des Wächters und bei der Übernahme. |
+| IN-01 | ja | Zweite Frage direkt vor `delete()`. Das kurze Restfenster nennt das SUMMARY. |
+| IN-02 | ja | Der neue Text behauptet nur, was die App weiß. |
+| IN-04 | ja | Beide Kommentare stimmen. |
+
+### N-WR-01: Nach einer entzogenen Freigabe zeigt die Prüfseite den Grund nicht
+
+**Einstufung:** Warnung, belegt
+
+**Datei:** `php/lib/Controller/ReviewController.php:78` und `:340` bis `:345`, dazu `php/src/ReviewPlaceholder.vue:450` und `php/lib/Notification/Notifier.php:54`
+
+**Ablauf:**
+
+1. Die Freigabe wird entzogen, der letzte Versuch setzt failed (not_readable). Die Meldung geht raus: "Eine Analyse ist fehlgeschlagen", "Den Grund nennt die Prüfseite."
+2. Der Nutzer öffnet den Link. `recheckMember` liefert `Missing`, weil er die Datei nicht mehr lesen kann.
+3. `deletedOrUnavailable` lässt nur cancelled mit original_deleted durch. Alles andere wird die 404-Seite "Diese Prüfung ist nicht verfügbar. Sie ist beendet oder die Berechtigung fehlt. Die Datei neu analysieren."
+
+**Folge:** Die neue Karte "Das Original ist nicht lesbar" erscheint nur, wenn das Original wieder lesbar ist, also nie bei entzogener Freigabe. Dasselbe gilt, solange der Speicher weg ist. Der Rat zur neuen Analyse ist nicht ausführbar, und die Meldung bleibt stehen, weil diese Seite sie nicht wegräumt. Gegenüber vorher (stilles Ende) ist es besser, "endet sichtbar" gilt. Den Grund erfährt der Nutzer aber nicht. Der Playwright-Fall deckt das nicht auf, er setzt den Zustand bei lesbarer Datei.
+
+**Vorschlag:** `deletedOrUnavailable` auch für failed mit not_readable öffnen, mit denselben Feldern wie heute, also ohne Dateinamen. Dasselbe in `JobController::show` prüfen: Eine offene Prüfseite bekommt dort 404 und wechselt auf "nicht verfügbar".
+
+**Testfall:** `ReviewControllerTest`: Auftrag failed (not_readable), `recheckMember` liefert `Missing`. Erwartet: Zustand mit reason not_readable, kein Dateiname, Meldung weggeräumt. Gegenprobe: failed mit anderem Grund und `Missing` bleibt 404.
+
+### N-WR-02: Eine abgeschnittene Kopie, die sich nicht zurücklesen lässt, gilt als fertig
+
+**Einstufung:** Warnung, belegt; selten, es braucht zwei Störungen nacheinander
+
+**Datei:** `php/lib/Service/PublishService.php:231` und `:442` bis `:446`
+
+**Ablauf:**
+
+1. Der Speicher nimmt nur einen Teil an und meldet Erfolg. `getSize()` ist kleiner als `$size`.
+2. `begins()` soll klären, ob das ein Anfang der Kopie ist. `File::fopen` gibt bei einem Lesefehler `false` zurück, es wirft nicht. `begins()` antwortet dann ebenfalls `false`.
+3. `!self::begins(...)` heißt an dieser Stelle "jemand hat die Kopie schon geändert". Der Auftrag wird published.
+
+**Folge:** Meldung "Eine Kopie ist angelegt", im Ordner liegt eine unvollständige PDF. Ein Speicher, der beim Schreiben abbricht, versagt auch beim Lesen eher als sonst.
+
+**Vorschlag:** "Nicht lesbar" von "andere Bytes" trennen: `begins()` gibt `null` zurück, wenn der Strom fehlt. An Zeile 231 darf nur ein echtes `false` zu published führen, `null` heißt später erneut. In `clear()` weiter `=== true` verlangen, dann bleibt die Datei liegen und steht im Protokoll.
+
+**Testfall:** `ShakyStorage` mit `silently = 20` und einem Lesen, das für die Kopie `false` liefert. Erwartet: verified, nicht published, im Protokoll "incomplete copy not deleted".
+
+### N-IN-01: Wirft der Server beim Schreiben, kann die App ihren Teil im selben Lauf nie entfernen
+
+**Datei:** `php/lib/Service/PublishService.php:246` und `:272`
+
+Belegt: `View::file_put_contents` gibt die exklusive Sperre nicht frei, wenn beim Kopieren, Schließen oder in `writeUpdate` eine Ausnahme fliegt. `begins()` öffnet die Datei danach lesend, das verlangt eine geteilte Sperre, und die eigene exklusive verhindert sie. Das Aufräumen endet mit "incomplete copy not deleted". Der nächste Versuch fasst den Teil nicht mehr an, die vollständige Kopie heißt dann "Bescheid_geschwärzt (2).pdf" und liegt neben einer kaputten "Bescheid_geschwärzt.pdf". Welche echten Speicher dort werfen statt `false` zu liefern, habe ich nicht geprüft. Der Primärspeicher auf S3 ist nicht betroffen, er räumt selbst auf.
+
+Das SUMMARY nennt liegende Teile nur am Beispiel "ohne Löschrecht". **Vorschlag:** dort ergänzen. **Testfall:** `ShakyStorage` wirft nach 20 Bytes statt beim Öffnen; festhalten, was liegen bleibt.
+
+### N-IN-02: Verschiebt ein Horcher die neue Datei sofort, entstehen bis zu vier Kopien
+
+**Datei:** `php/lib/Service/PublishService.php:231` und `:248`
+
+Nebenfolge von WR-02, im Ablauf belegt. Verschiebt eine andere App die Kopie im Ereignis des Anlegens, wirft `getSize()` eine `NotFoundException`. Früher endete der Auftrag mit einer Kopie. Jetzt bleibt er verified, `findAgain` sucht nur neben dem Original, und jeder der vier Läufe schreibt eine weitere Kopie. Am Ende steht check_error. Eine App, die das wirklich tut, kenne ich nicht. **Vorschlag:** Ist die Datei nach einem gelungenen `create()` nicht mehr da, den Auftrag gleich mit check_error beenden, oder als Restrisiko nennen. **Testfall:** Horcher auf `NodeCreatedEvent` verschiebt die Kopie, vier Läufe, Zahl der Kopien.
+
+### N-IN-03: Das Restrisiko mit der leeren Datei lässt sich ganz vermeiden
+
+**Datei:** `php/lib/Service/PublishService.php:279` bis `:281`
+
+Siehe Frage 4. Eine Datei mit 0 Bytes muss die App nicht löschen: Der Schaden durch eine leere Datei ist klein, und nur bei ihr beweist der Inhalt nichts. **Vorschlag:** entweder Dateien mit 0 Bytes liegen lassen und ins Protokoll schreiben, oder das Restrisiko so annehmen. Beides ist vertretbar.
+
+### N-IN-04: Bei Kopien über 8 MiB könnte der Wächter das eigene Schreiben übersehen
+
+**Datei:** `php/lib/Service/OverwriteGuard.php:94`
+
+**Vermutung**, nicht belegt: Ab 8 MiB liegt `php://temp` in einer echten Datei, und PHP kann sie beim Kopieren in den Speicher einblenden statt zu lesen. Scheitert dann schon der erste Block, bleibt die Lesestelle womöglich auf 0. `began()` wäre `false`, unsere leere Datei bliebe liegen, und der Grund hieße target_not_writable. Betroffen wäre nur ein Speicher, der seinen freien Platz nicht nennt. Eine Nutzerdatei ist nicht in Gefahr, der Irrtum geht zur sicheren Seite. Die Tests nutzen nur kurze Kopien. **Testfall:** Kopie mit 9 MiB auf `ShakyStorage` mit `room = 0`.
+
+### N-IN-05: Drei Aussagen im SUMMARY sind zu weit gefasst
+
+Siehe Frage 6.
+
+### 2. Der Initiator als Nutzer der Sitzung
+
+| Frage | Ergebnis |
+|---|---|
+| Zurückgesetzt bei Ausnahme oder Error | Ja, `finally` steht um alles, auch um `endAfterTheLast`. Nur ein fataler Fehler oder `exit` überspringt es, dann endet auch der Prozess. |
+| AJAX-cron, ein anderer ist angemeldet | Unberührt. `CronService` schließt in allen drei Zweigen die Browser-Sitzung und setzt vorher eine Sitzung im Speicher ein, für CLI und Web. `setUser` schreibt nur dorthin. |
+| Gelöschter Nutzer | `users->get` liefert `null`, wie bisher ohne Nutzer. Es entsteht keine Kopie, das Ende ist not_readable oder original_deleted. |
+| Gesperrter Nutzer | Wird gesetzt, `isLoggedIn()` bleibt `false`. Das Ablegen lief schon vorher auch für ihn, keine Änderung. |
+| Folgende Aufgaben | Beginnen ohne Nutzer. `setUser(null)` leert dazu die Sitzung im Speicher. Einen früheren Nutzer stellt es nicht wieder her, unter cron und `background-job:worker` gibt es keinen. |
+| Horcher anderer Apps | Sahen den Initiator beim Schreiben schon über `ReaderContext`. Neu ist die Dauer: auch beim Abholen, Veröffentlichen und Benachrichtigen. |
+| Ereignis einer Anmeldung | Keines. `Session::setUser` löst in allen drei Zweigen nichts aus und prüft kein Token. |
+| Mehr Rechte | Nein. Neu ist nur der Schlüssel `user_id` in der Sitzung. Genau den braucht `Storage\Common::getOwner`, das den flüchtigen Nutzer nicht kennt. Die Begründung im SUMMARY stimmt. |
+
+### 3. Der Wächter und das eigene Schreiben
+
+- **Erkannt wird das eigene Schreiben** bei lokalem Speicher, Kontingent, Verschlüsselung und Objektspeicher: Der Server liest immer zuerst aus unserem Strom, die Umhüllungen liegen auf der Zielseite. Nach dem Lesen schließt er ihn, auch das zählt.
+- **Leerer Strom:** kommt nicht vor, eine Kopie mit 0 Bytes scheitert vorher an Größe und Prüfsumme.
+- **Zurückspulen:** Den Strom bekommt kein Horcher in die Hand. `begins()` und `duplicate()` spulen nur `$temp`.
+- **Fremdes Schreiben:** Schreibt ein Horcher vorher unter diesem Namen, verbraucht er `created`, unser Schreiben wird gestoppt und liest nichts. Schreibt er danach, ist der Strom geschlossen und zählt nicht.
+- **Nicht erkannt** wird das eigene Schreiben höchstens im Fall N-IN-04.
+- `began()` sagt nur, dass geschrieben wurde, nicht, dass die Datei jetzt noch dieselbe ist. Das fängt der Vergleich der Bytes ab.
+
+### 4. Entfernen einer abgeschnittenen Datei
+
+Eine Nutzerdatei **mit Inhalt** wäre nur betroffen, wenn sie zwischen dem gescheiterten Schreiben und dem Aufräumen unter genau diesem Namen entsteht und genau aus den ersten Bytes der Kopie besteht. Das kann praktisch nur ein Teil der Kopie selbst sein. Andere Bytes, ein anderer Pfad oder eine Änderung während der Prüfung verhindern das Löschen.
+
+**Leere Datei:** Das genannte Restrisiko ist richtig beschrieben und tragbar. Der Nutzer müsste unsere leere Datei in Bruchteilen einer Sekunde löschen und selbst eine leere gleichen Namens anlegen, oder der Speicher hätte unsere gar nicht angelegt. Verloren ginge kein Inhalt. Ein Zusatz fehlt: "Papierkorb" gilt nur, wo er eingeschaltet ist, sonst ist die Datei endgültig weg. Ganz vermeiden: N-IN-03.
+
+### 5. Entzogene Freigabe
+
+- **Keine Kopie:** Ja. Jeder Versuch löst das Original neu als Initiator auf, ohne Treffer wird weder geschrieben noch gesucht. Es bleiben die Sekundenbruchteile zwischen dieser Prüfung und dem Schreiben desselben Laufs, dann läge die Kopie im Ordner des Eigentümers.
+- **Nur noch Lesen erlaubt:** target_not_writable. **Herunterladen gesperrt:** download_blocked. Beides richtig.
+- **Meldung:** Sie geht raus, die Seite dahinter nennt den Grund nicht (N-WR-01). Das Ende kommt nach etwa sechs Stunden, beim vierten Lauf.
+
+### 6. Aussagen im SUMMARY
+
+| Aussage | Ergebnis |
+|---|---|
+| "failed (not_readable) mit Meldung" und "Eigene Karte für `not_readable`" | Die Meldung stimmt. Die Karte ist bei entzogener Freigabe nicht zu sehen (N-WR-01). |
+| "Jede Ausnahme steht mit Klasse im Protokoll und lässt den Auftrag auf verified" | Nicht ganz. Eine Dateisperre steht dort ohne Klasse. Eine `NotPermittedException` ohne erkennbare Ursache endet sofort als target_not_writable. |
+| Rest zu WR-03, "zum Beispiel ohne Löschrecht" | Richtig, aber der Fall aus N-IN-01 fehlt. |
+| Acht Stunden bis zum Ende, höchstens vier Teile | Stimmt mit Code und Test überein. |
+| Zwei Aufträge mit gleichen Bytes, Fenster vor dem Beanspruchen, Nextcloud 33 | Stimmen. Die frühere falsche Aussage ist berichtigt. |
+| "Mehr Rechte bekommt der Lauf dadurch nicht" | Stimmt. |
+| 808 Tests, 58 Mutanten, drei Datenbanken | Angaben des Ausführers, nicht nachgeprüft. |
+
+**Zur Kenntnis für den Owner:** storage_full beendet den Auftrag beim ersten Versuch, die Freigabe ist dann weg, obwohl Platzschaffen reichen würde. Text und Verhalten passen zusammen, deshalb kein Fund.
+
+### Nicht geprüft
+
+- alles Gemessene, siehe Grundlage; die geänderten Python-Tests und kleinere Anpassungen in `ExAppServiceTest`, `FileAccessTest`, `JobServiceTest`, `ModelTest` und `PublishServiceTest` habe ich nicht gelesen
+- Verhalten echter SMB-, WebDAV- und S3-Speicher bei Abbruch mitten im Schreiben
+- Verhalten von PHP beim Kopieren aus großen `php://temp`-Strömen (N-IN-04)
+- Team-Ordner. Beim Lesen habe ich eine Datei aus `nextcloud/groupfolders` (master) abgerufen, also außerhalb der genannten Serverzweige. Kein Ergebnis hier stützt sich darauf.
+
+### Reihenfolge
+
+1. N-WR-01 und N-WR-02, beide klein
+2. N-IN-01 und N-IN-05 als Ergänzung im SUMMARY
+3. N-IN-02 bis N-IN-04 nach Ermessen
 
 ---
 
