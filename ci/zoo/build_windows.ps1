@@ -90,17 +90,20 @@ $wdTypeAutoText = 2
 # (measured on 16.0.20625.20232 against seven other forms, see recipes/stage_b.md).
 $nothing = [System.Runtime.InteropServices.DispatchWrapper]::new([object] $null)
 
-# The identity Word writes into dc:creator and cp:lastModifiedBy of a class built with it.
-# Word takes that name from the Office sign-in and not from the local user info unless
-# Options.UseLocalUserInfo is set, so a class that writes a person field sets both and
-# puts the old values back in its finally block. The old values are held in memory only
-# and never written out: they are the name of the producer account, and the repository is
-# public (plan 04-37, Befund B). The name is the one of the Acrobat rounds (AR-04-02).
+# The identity every file of this producer carries. Word and Excel write dc:creator and
+# cp:lastModifiedBy from the Office sign-in and not from the local user info unless
+# Options.UseLocalUserInfo is set (measured in plan 04-37), and the repository is public.
+# The parent run sets the neutral identity once before the first class and puts the old one
+# back in its finally block (Set-ZooIdentity, Restore-ZooIdentity, plan 04-41). The name is
+# the one of the Acrobat rounds (AR-04-02).
 $neutralAuthor = 'Sachbearbeitung Fachbereich 3'
 $neutralInitials = 'SF3'
 # Z07: the share of the ORIGINAL picture height Word shall cut away at the bottom. Word
 # counts PictureFormat.CropBottom in points of the original size, not of the shown one.
 $z07CropShare = 0.45
+# Z12: how long the chart of Word may take to take a changed cell over from Excel. Measured
+# were 91 to 141 ms (26.12.2026); the class limit of the parent stays far above it.
+$chartPatienceSeconds = 30
 
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 if (-not $Out) { $Out = Join-Path $here 'files' }
@@ -158,6 +161,21 @@ function Add-ZooPicture {
     <#  One picture into a range; the binder converts the path, see the note above. #>
     param($Document, [string] $Path, $Range)
     return $Document.InlineShapes.AddPicture($Path, $false, $true, $Range)
+}
+
+function Test-ZooPart {
+    <#  Whether one part of a saved package carries a text; the answer is yes or no. #>
+    param([string] $Path, [string] $Part, [string] $Text)
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $package = [System.IO.Compression.ZipFile]::OpenRead($Path)
+    try {
+        $member = $package.GetEntry($Part)
+        if ($null -eq $member) { return $false }
+        $reader = New-Object System.IO.StreamReader $member.Open()
+        try { return $reader.ReadToEnd().Contains($Text) }
+        finally { $reader.Dispose() }
+    }
+    finally { $package.Dispose() }
 }
 
 # -- one function per class key of the table ------------------------------------------
@@ -281,16 +299,8 @@ function docx_cropped_image {
         $originalHeight = $pixelHeight / [double] $source.VerticalResolution * 72.0
     }
     finally { $source.Dispose() }
-    # The identity of the producer, held in memory only and never written anywhere.
-    $priorName = $Word.UserName
-    $priorInitials = $Word.UserInitials
-    $priorLocal = [bool] $Word.Options.UseLocalUserInfo
-    $doc = $null
+    $doc = $Word.Documents.Add()
     try {
-        $Word.Options.UseLocalUserInfo = $true
-        $Word.UserName = $neutralAuthor
-        $Word.UserInitials = $neutralInitials
-        $doc = $Word.Documents.Add()
         $doc.Content.InsertAfter('Zoo file Z07: the picture below is cropped.')
         $tail = $doc.Content
         $tail.Collapse($wdCollapseEnd)
@@ -303,12 +313,7 @@ function docx_cropped_image {
         Save-ZooDocx -Document $doc -Path (Join-Path $Out $file)
     }
     finally {
-        if ($null -ne $doc) { $doc.Close($wdDoNotSaveChanges) }
-        $Word.UserName = $priorName
-        $Word.UserInitials = $priorInitials
-        $Word.Options.UseLocalUserInfo = $priorLocal
-        $priorName = $null
-        $priorInitials = $null
+        $doc.Close($wdDoNotSaveChanges)
         Remove-Item -LiteralPath $picture -Force -ErrorAction SilentlyContinue
     }
     $culture = [System.Globalization.CultureInfo]::InvariantCulture
@@ -323,7 +328,7 @@ function docx_cropped_image {
                 ' pixels at the resolution of the PNG'),
             ('PictureFormat.CropBottom = ' + $cropPoints.ToString('0.00', $culture) + ' pt, ' +
                 ($z07CropShare * 100).ToString('0', $culture) + ' percent of the ORIGINAL height'),
-            'Options.UseLocalUserInfo, UserName and UserInitials set to the neutral name, put back afterwards',
+            'the neutral identity of the whole run stands in both author fields (Set-ZooIdentity)',
             'SaveAs2(wdFormatXMLDocument): word/media/image1.png keeps every pixel'
         )
     }
@@ -383,7 +388,14 @@ function docx_smartart {
 }
 
 function docx_chart_cache {
-    <#  Z12: the canary as a category name and a second one in the embedded workbook. #>
+    <#  Z12: the canary as a category name and a second one in the embedded workbook.
+
+        Excel hands a changed cell on to the chart of Word asynchronously. On 26.12.2026
+        (16.0.20625.20254) two of six builds quit Excel before that and saved the old
+        category name into the chart cache, while the class proof still found the marker in
+        the workbook. So the category name is read back out of the chart before Excel goes,
+        and the saved chart part is read once more: without the canary there is no class.
+    #>
     param($Word, [string] $Out)
     $marker = Read-Markers 'docx_chart_cache'
     $doc = $Word.Documents.Add()
@@ -397,11 +409,21 @@ function docx_chart_cache {
         $sheet.Range('A2').Value2 = $marker.chart_xml
         $sheet.Range('F20').Value2 = $marker.embedded_xlsx
         $chart.Refresh()
+        $taken = $false
+        $patience = [System.Diagnostics.Stopwatch]::StartNew()
+        while ((-not $taken) -and ($patience.Elapsed.TotalSeconds -lt $chartPatienceSeconds)) {
+            $taken = [string] (@($chart.SeriesCollection(1).XValues)[0]) -ceq $marker.chart_xml
+            if (-not $taken) { Start-Sleep -Milliseconds 200 }
+        }
         $book.Application.Quit()
+        if (-not $taken) { throw 'the chart never took the category name over from the workbook' }
         $file = 'docx_chart_cache.docx'
         Save-ZooDocx -Document $doc -Path (Join-Path $Out $file)
     }
     finally { $doc.Close($wdDoNotSaveChanges) }
+    if (-not (Test-ZooPart -Path (Join-Path $Out $file) -Part 'word/charts/chart1.xml' -Text $marker.chart_xml)) {
+        throw 'the saved chart cache does not carry the category name of the workbook'
+    }
     return @{
         key   = 'docx_chart_cache'
         file  = $file
@@ -409,7 +431,8 @@ function docx_chart_cache {
             'Shapes.AddChart2(xlColumnClustered), ChartData.Activate opens the worksheet in Excel',
             'cell A2 carries the chart marker and becomes a category name in the cached chart',
             'cell F20 carries the workbook marker and stands outside the chart range',
-            'Chart.Refresh, Excel quits, SaveAs2: word/charts/chart1.xml and word/embeddings/*.xlsx'
+            'Chart.Refresh, the category name read back out of the chart, then Excel quits',
+            'SaveAs2: word/charts/chart1.xml and word/embeddings/*.xlsx, the chart part read once more'
         )
     }
 }
@@ -652,6 +675,94 @@ function Restore-ZooOptions {
     Write-Output '{"key":"options","status":"restored"}'
 }
 
+# The identity the profile carried before the run, in the memory of the parent and nowhere
+# else: it is the name of a person, so it goes into no file, no log line and no message.
+$script:priorIdentity = $null
+
+function Test-ZooIdentity {
+    <#  Whether one instance carries exactly this identity; the answer is yes or no. #>
+    param($Instance, [string] $Name, [string] $Initials, [bool] $Local)
+    return (([string] $Instance.UserName -ceq $Name) -and
+        ([string] $Instance.UserInitials -ceq $Initials) -and
+        ([bool] $Instance.Options.UseLocalUserInfo -eq $Local))
+}
+
+function Test-ZooProfile {
+    <#  The same question to a fresh instance, because only the profile outlives a process. #>
+    param([string] $Name, [string] $Initials, [bool] $Local)
+    $instance = Open-ZooWord
+    try { return (Test-ZooIdentity -Instance $instance -Name $Name -Initials $Initials -Local $Local) }
+    catch { return $false }
+    finally { Close-ZooWord -Instance $instance | Out-Null }
+}
+
+function Set-ZooIdentity {
+    <#  Put the neutral identity into the profile; an empty answer is success, else a reason.
+
+        A profile that is neutral already is what a killed run leaves behind. The old values
+        are gone then, so nothing is built and nothing is guessed: the owner puts them back.
+    #>
+    $instance = Open-ZooWord
+    try {
+        $name = [string] $instance.UserName
+        if ($name -ceq $neutralAuthor) {
+            return 'the profile carries the neutral identity already, a killed run left it; put your own name back by hand'
+        }
+        $script:priorIdentity = @{
+            name     = $name
+            initials = [string] $instance.UserInitials
+            local    = [bool] $instance.Options.UseLocalUserInfo
+        }
+        $instance.Options.UseLocalUserInfo = $true
+        $instance.UserName = $neutralAuthor
+        $instance.UserInitials = $neutralInitials
+    }
+    catch { return 'the neutral identity could not be set' }
+    finally { Close-ZooWord -Instance $instance | Out-Null }
+    if (-not (Test-ZooProfile -Name $neutralAuthor -Initials $neutralInitials -Local $true)) {
+        return 'a fresh instance does not read the neutral identity back'
+    }
+    return ''
+}
+
+function Restore-ZooIdentity {
+    <#  Put the old identity back, read it back in a fresh instance and say only yes or no. #>
+    if ($null -eq $script:priorIdentity) { return }
+    $prior = $script:priorIdentity
+    $restored = $false
+    try {
+        $instance = Open-ZooWord
+        try {
+            $instance.UserName = $prior.name
+            $instance.UserInitials = $prior.initials
+            $instance.Options.UseLocalUserInfo = $prior.local
+        }
+        finally { Close-ZooWord -Instance $instance | Out-Null }
+        $restored = Test-ZooProfile -Name $prior.name -Initials $prior.initials -Local $prior.local
+    }
+    catch { $restored = $false }
+    if ($restored) {
+        $script:priorIdentity = $null
+        Write-Output '{"key":"identity","status":"restored"}'
+    }
+    else {
+        $script:exitCode = 1
+        Write-Output '{"key":"identity","status":"not_restored"}'
+    }
+}
+
+function Get-ZooStrays {
+    <#  Word and Excel processes this run started: outside the baseline and started over COM.
+
+        A Word the owner opens by hand during a run carries no -Embedding on its command line
+        and is left alone, whatever the baseline says.
+    #>
+    param([int[]] $Baseline)
+    return @(Get-CimInstance Win32_Process -Filter "Name='WINWORD.EXE' OR Name='EXCEL.EXE'" |
+        Where-Object { ($Baseline -notcontains [int] $_.ProcessId) -and ($_.CommandLine -match '-Embedding') } |
+        ForEach-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue })
+}
+
 # -- child mode: exactly one class in exactly one own process -------------------------
 # A blocked call into SaveAs2 blocks the STA thread of its own runspace and cannot be
 # cancelled from that thread, so the only place a limit can bite is a process boundary.
@@ -664,6 +775,10 @@ if ($ChildClass) {
     # profile of the owner changed.
     Set-ZooOptionsFalse -Instance $childWord
     try {
+        # No class is built under another name than the neutral one, not even for a trial.
+        if (-not (Test-ZooIdentity -Instance $childWord -Name $neutralAuthor -Initials $neutralInitials -Local $true)) {
+            throw 'the instance does not carry the neutral identity, so nothing is built'
+        }
         $childRecord = & $ChildClass -Word $childWord -Out $Out
         $childRecord['status'] = 'built'
     }
@@ -712,7 +827,13 @@ $failed = 0
 $script:exitCode = 0
 
 try {
-    foreach ($key in $order) {
+    $refusal = Set-ZooIdentity
+    if ($refusal) {
+        Write-Output (@{ key = 'identity'; status = 'refused'; reason = $refusal } | ConvertTo-Json -Compress)
+        $script:exitCode = 1
+        $failed = $order.Count
+    }
+    foreach ($key in @($order | Where-Object { -not $refusal })) {
         $watch = [System.Diagnostics.Stopwatch]::StartNew()
         $stamp = [guid]::NewGuid().ToString('n')
         $outFile = Join-Path $env:TEMP ('zoo-child-' + $stamp + '-out.txt')
@@ -774,7 +895,7 @@ try {
             # killed PowerShell, so killing the child does not kill Word. The classes run
             # strictly serially and the parent holds no instance while a class runs, so
             # every process outside the baseline belongs to the dead child.
-            $strays = @(Get-Process -Name WINWORD, EXCEL -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Id })
+            $strays = @(Get-ZooStrays -Baseline $before)
             foreach ($stray in $strays) {
                 Write-Output ("{""key"":""cleanup"",""status"":""killed"",""process"":""" + $stray.ProcessName + """,""id"":" + $stray.Id + "}")
                 Stop-Process -Id $stray.Id -Force -ErrorAction SilentlyContinue
@@ -818,11 +939,13 @@ try {
     if (($timedOut + $failed) -gt 0) { $script:exitCode = 1 }
 }
 finally {
-    Restore-ZooOptions -Path $optionSnapshot
+    # Nested, so a restore of the switches that fails cannot leave the identity behind.
+    try { Restore-ZooOptions -Path $optionSnapshot }
+    finally { Restore-ZooIdentity }
     Start-Sleep -Seconds 3
     # A hidden instance left standing is a finding, not a detail: it keeps a lock on
     # the built file and the next run would read a half written package.
-    $after = @(Get-Process -Name WINWORD, EXCEL -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Id })
+    $after = @(Get-ZooStrays -Baseline $before)
     foreach ($leftover in $after) {
         Write-Output ("{""key"":""cleanup"",""status"":""leftover"",""process"":""" + $leftover.ProcessName + """,""id"":" + $leftover.Id + "}")
         Stop-Process -Id $leftover.Id -Force -ErrorAction SilentlyContinue

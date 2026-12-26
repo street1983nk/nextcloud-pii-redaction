@@ -256,6 +256,39 @@ wieder her, loescht sie und nimmt dann seinen eigenen Schnappschuss, meldet beid
 Leerzeichen noch Trennstellen; zerlegt Word sie dennoch ueber Laufgrenzen, meldet
 `probe` das als `split_runs`, und die Datei bleibt gueltig (Fallgrube 3).
 
+## Die neutrale Identität, an einer Stelle im Vaterlauf (seit 26.12.2026, Plan 04-41)
+
+Word und Excel schreiben in `dc:creator` und `cp:lastModifiedBy` den Namen der Anmeldung bei
+Office, auch in die eingebettete Arbeitsmappe eines Diagramms. Das Repo ist öffentlich,
+deshalb trägt jede Datei dieses Erzeugers `Sachbearbeitung Fachbereich 3`, denselben Namen
+wie die Acrobat-Runden (AR-04-02). Der Owner hat das am 25.12.2026 entschieden (B1).
+
+- **Setzen:** `Set-ZooIdentity` läuft im Vaterlauf nach dem Schnappschuss der Schalter und vor
+  der ersten Klasse. Es liest `UserName`, `UserInitials` und `Options.UseLocalUserInfo`, setzt
+  den Schalter auf wahr (Mechanismus aus Plan 04-37) und beide Namensfelder auf den neutralen
+  Wert und liest alle drei in einer frischen Instanz zurück. Gilt für Word und Excel zugleich,
+  weil beide dieselben Benutzerangaben von Office lesen (gemessen an Z12).
+- **Zurückstellen:** `Restore-ZooIdentity` im `finally`, wieder mit Rücklesung in einer frischen
+  Instanz. Ausgegeben wird nur `{"key":"identity","status":"restored"}` oder `"not_restored"`,
+  und dann endet der Lauf mit 1.
+- **Die alten Werte** stehen nur im Speicher des Vaterlaufs. Anders als die Schalter kommen sie
+  nicht in die Schnappschussdatei, denn sie nennen eine Person.
+- **Preis:** Wird der Vaterlauf hart beendet, bleibt das Profil neutral. Der nächste Lauf
+  erkennt das, baut nichts und meldet `"status":"refused"`; der alte Wert ist dann weg, und nur
+  der Owner kann ihn eintragen (Word, Optionen, Allgemein). Geraten wird nichts.
+- **Das Kind** vergleicht die Identität seiner Instanz mit dem neutralen Namen und baut sonst
+  nichts. Ein hart beendetes Kind ändert am Profil nichts mehr.
+- **Beide Verweigerungen gemessen am 26.12.2026:** mit neutralem Profil beim Start
+  `built=0 failed=1`, Rückgabewert 1, kein Bau, Profil unberührt; ein Kind ohne neutrale
+  Identität meldet `failed` und schreibt keine Datei.
+- **Aufräumen:** Beendet werden nur Word- und Excel-Prozesse, die nicht in der Ausgangsliste
+  stehen und über COM gestartet sind (`-Embedding` in der Befehlszeile). Ein Word, das der
+  Owner während des Laufs öffnet, bleibt offen.
+
+Ob es stimmt, prüft `backend/tests/test_zoo_person_fields.py` in jedem Lauf an den Dateien
+selbst: Jedes Personenfeld ist leer, neutral oder ein Markerwert. Bis zum 26.12.2026 stand
+der Identitätscode nur in der Klasse Z07.
+
 ## Eine Eigenart von Windows PowerShell 5.1, die dieses Rezept erklaeren muss
 
 `ContentControl.SetPlaceholderText(BuildingBlock, Range, Text)` hat drei optionale
@@ -405,6 +438,9 @@ als Nothing. Kein Handgriff in der Oberflaeche und kein nachgebautes XML.
   Einstellung geschlossen; danach ist `UserName` im Profil wieder der alte Wert (gemessen
   an der Länge, nicht am Wert). Restwirkung: wird der Kindprozess hart beendet, bleibt der
   neutrale Name im Word-Profil stehen, bis jemand ihn zurücksetzt; das ändert keine Datei.
+  Nachtrag 26.12.2026 (Plan 04-41): Der Code steht nicht mehr in dieser Klasse, der Vaterlauf
+  setzt die Identität für alle Klassen und stellt sie zurück (Abschnitt "Die neutrale
+  Identität"); die Restwirkung eines hart beendeten Kindes entfällt damit.
 - **Erzeugerprotokoll vom 2026-12-26, ohne Autorwert:**
 
 ```text
@@ -531,9 +567,23 @@ als Nothing. Kein Handgriff in der Oberflaeche und kein nachgebautes XML.
 - **Nachweis:** `zip_member_raw` auf `word/charts/chart1.xml`, rekursiv in
   `word/embeddings/*.xlsx`. Gemessen: `chart_xml` steht in `chart1.xml`,
   `embedded_xlsx` in `word/embeddings/Microsoft_Excel_Worksheet.xlsx!xl/sharedStrings.xml`.
-- **Ausgeliefert, am eingefrorenen Stand gemessen:** am 18.12.2026 um 18:06 in 9,8 s
-  gebaut, die langsamste Klasse des Satzes, weil Excel dafuer startet. `missing` und
-  `refused` leer.
+- **Neu gebaut am 26.12.2026 (Plan 04-41, B1), am eingefrorenen Stand gemessen:** Word Build
+  16.0.20625.20254, 6,6 s, unter der neutralen Identität. Beide Autorfelder des Dokuments und
+  beide der eingebetteten Arbeitsmappe tragen den neutralen Namen. `missing` und `refused`
+  leer, jeder Marker in denselben Teilen wie vorher: `chart_xml` dreimal in `chart1.xml` und
+  einmal in der Arbeitsmappe, `embedded_xlsx` nur in der Arbeitsmappe.
+- **Fallgrube, gemessen am 26.12.2026: der veraltete Cache.** Excel gibt eine geänderte Zelle
+  verzögert an das Diagramm von Word weiter. Beendet der Erzeuger Excel vorher, speichert Word
+  den alten Rubrikennamen: Das geschah in zwei von sechs Läufen des alten Ablaufs. `probe`
+  merkt davon nichts, weil derselbe Marker in der Arbeitsmappe steht und der Kanal mit dem
+  ersten Fund zufrieden ist. Der Erzeuger liest den Rubrikennamen deshalb aus dem Diagramm
+  zurück, bevor Excel endet (übernommen nach 91 bis 141 ms), und nach dem Speichern noch
+  einmal aus `chart1.xml`; fehlt er, ist die Klasse nicht gebaut. Danach waren acht von acht
+  Läufen richtig. `test_every_slot_stands_in_each_part_its_class_is_about` hält die Teile je
+  Klasse in jedem Lauf fest.
+- **Geschichte:** am 18.12.2026 um 18:06 in 9,8 s mit Build 16.0.20625.20232 gebaut, unter dem
+  Namen des Erzeugerkontos (sha256
+  `f9e31ab83776038d4be246f1dd619a04557c024ce737068dc7ca9b1a7d7a37f2`, 27915 Byte).
 - **Ursache in der Wirklichkeit:** das Diagramm zeigt nur die Rubriken, die
   eingebettete Arbeitsmappe traegt die ganze Tabelle, oft mit Rohdaten.
 

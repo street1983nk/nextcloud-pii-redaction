@@ -27,7 +27,9 @@ is the gate), and ci/zoo/proof.py is loaded as a file, not as a package.
 """
 
 import hashlib
+import io
 import json
+import zipfile
 from collections.abc import Collection
 from pathlib import Path
 from typing import Any
@@ -101,6 +103,22 @@ PLAN_KEYS = (
     "docx_header_variants",
     "docx_properties",
 )
+# The parts a class is about, where Word mirrors a value into a second part. The channel of
+# such a class is content with the first part that answers, so a build that lost the value in
+# the part the class is named after still passes the class proof. Measured on 26.12.2026: two
+# of six builds of Z12 kept the old category name in the chart cache and carried the marker in
+# the embedded workbook only (plan 04-41, recipes/stage_b.md). A "!" opens a nested package.
+CHART_PART = "word/charts/chart1.xml"
+WORKBOOK_PART = "word/embeddings/Microsoft_Excel_Worksheet.xlsx!xl/sharedStrings.xml"
+DIAGRAM_PARTS = ("word/diagrams/data1.xml", "word/diagrams/drawing1.xml")
+OWN_PARTS: dict[str, dict[str, tuple[str, ...]]] = {
+    "docx_chart_cache": {"chart_xml": (CHART_PART, WORKBOOK_PART), "embedded_xlsx": (WORKBOOK_PART,)},
+    "docx_data_binding": {
+        "custom_xml": ("customXml/item1.xml", "word/document.xml"),
+        "bound_control": ("word/document.xml",),
+    },
+    "docx_smartart": {"diagram_data": DIAGRAM_PARTS, "diagram_drawing": DIAGRAM_PARTS},
+}
 # Every file of the zoo stays under 200 kB and the whole frozen set under 2 MB.
 MAX_FILE_BYTES = 200 * 1024
 MAX_TOTAL_BYTES = 2 * 1024 * 1024
@@ -312,6 +330,51 @@ def test_the_channels_of_every_frozen_class_find_nothing_in_the_neutral_file(key
     result = proof().probe(entry, path.read_bytes())
 
     assert sorted(result.found) == []
+
+
+def stray_slots(key: str, blob: bytes) -> list[str]:
+    """The slots of one class that do not stand in a part of OWN_PARTS, by slot and part."""
+    values = classes()[key]["markers"]
+    strays: list[str] = []
+    for slot, parts in OWN_PARTS[key].items():
+        for part in parts:
+            data = blob
+            for member in part.split("!"):
+                with zipfile.ZipFile(io.BytesIO(data)) as package:
+                    data = package.read(member) if member in package.namelist() else b""
+                if not data:
+                    break
+            if values[slot].encode() not in data:
+                strays.append(f"{slot} in {part}")
+    return strays
+
+
+@pytest.mark.parametrize("key", sorted(OWN_PARTS))
+def test_every_slot_stands_in_each_part_its_class_is_about(key: str) -> None:
+    strays = stray_slots(key, (ZOO / entries()[key]["file"]).read_bytes())
+
+    assert strays == []
+
+
+def test_a_chart_cache_that_kept_the_old_category_is_named_although_the_class_proof_passes() -> None:
+    """The file the producer wrote in two of six builds on 26.12.2026, forged in memory."""
+    key = "docx_chart_cache"
+    entry = classes()[key]
+    old = b"Kategorie 1"
+    out = io.BytesIO()
+    source = zipfile.ZipFile(ZOO / entries()[key]["file"])
+    with source, zipfile.ZipFile(out, "w") as target:
+        for name in source.namelist():
+            data = source.read(name)
+            if name == CHART_PART:
+                data = data.replace(entry["markers"]["chart_xml"].encode(), old)
+            target.writestr(name, data)
+
+    result = proof().probe(entry, out.getvalue())
+
+    # The channel finds the slot in the embedded workbook, so the proof alone stays green.
+    assert sorted(result.missing) == []
+    assert stray_slots(key, out.getvalue()) == [f"chart_xml in {CHART_PART}"]
 
 
 @pytest.mark.parametrize(("fmt", "name"), sorted(NEUTRAL.items()))

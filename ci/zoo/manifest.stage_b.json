@@ -124,8 +124,8 @@
     {
       "key": "docx_chart_cache",
       "file": "files/docx_chart_cache.docx",
-      "sha256": "f9e31ab83776038d4be246f1dd619a04557c024ce737068dc7ca9b1a7d7a37f2",
-      "bytes": 27915,
+      "sha256": "0f9b69218a2e086fe5a92c623dfa6974fec1406181c15041513817cae7cea7bd",
+      "bytes": 27923,
       "markers": {
         "chart_xml": "PIIKANARIE7Q4XZ9ZCHRTXM",
         "embedded_xlsx": "PIIKANARIE7Q4XZ9ZCHRTXL"
@@ -148,13 +148,13 @@
       "origin": {
         "stage": "B",
         "tool": "Microsoft Word",
-        "version": "16.0.20625.20232",
+        "version": "16.0.20625.20254",
         "os": "Microsoft Windows 11 Pro 10.0.26200.0",
-        "built": "2026-12-18",
+        "built": "2026-12-26",
         "recipe": "recipes/stage_b.md"
       },
       "licence": "written for this repository, AGPL-3.0-or-later like the repository",
-      "personal_data": "none (no real person, invented text only)",
+      "personal_data": "none (no real person, invented text only; the author fields of the document and of its embedded workbook carry the neutral Sachbearbeitung Fachbereich 3)",
       "normalise": true
     },
     {
