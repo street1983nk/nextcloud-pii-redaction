@@ -9,6 +9,7 @@ stages and acks.
 
 import ast
 import asyncio
+import contextlib
 import hashlib
 import io
 import json
@@ -1689,10 +1690,8 @@ async def test_an_ack_answered_with_503_is_repeated_and_taken(fake: Fake) -> Non
 NOW = 1_800_000_000
 # Written out by hand, not taken from the runner: 45 days.
 LIMIT = 45 * 24 * 60 * 60
-# As well: 6 hours without an answer from the queue.
+# As well: 6 hours without an analysis or an apply.
 SILENCE = 6 * 60 * 60.0
-# 10 minutes, twice the longest lease of the PHP app (JobMapper::LEASE_APPLY).
-DOUBT = 600.0
 
 
 def _old_job(fake: Fake, job_id: int, age: int, *, row: bool = True) -> Path:
@@ -1758,17 +1757,17 @@ async def _idle_rounds(fake: Fake, worker: runner.Runner, monkeypatch: pytest.Mo
 
 
 @pytest.mark.parametrize("row", [True, False])
-async def test_an_empty_queue_deletes_folders_over_the_limit(
+async def test_six_quiet_hours_delete_folders_over_the_limit(
     fake: Fake, monkeypatch: pytest.MonkeyPatch, row: bool, caplog: pytest.LogCaptureFixture
 ) -> None:
     old = [_old_job(fake, 7, LIMIT, row=row), _old_job(fake, 8, LIMIT * 3, row=row)]
     young = _old_job(fake, 9, LIMIT - 1, row=row)
     with caplog.at_level(logging.INFO, logger="pii_redaction_backend"):
         clock = Clock()
-        await _idle_rounds(fake, fake.runner(may_work=clock.step(DOUBT - 1), clock=clock), monkeypatch, 1)
-        assert [_is_dir(folder) for folder in old] == [True, True], "too early to believe it"
+        await _idle_rounds(fake, fake.runner(may_work=clock.step(SILENCE - 1), clock=clock), monkeypatch, 1)
+        assert [_is_dir(folder) for folder in old] == [True, True], "one second below the six hours"
         clock = Clock()
-        await _idle_rounds(fake, fake.runner(may_work=clock.step(DOUBT), clock=clock), monkeypatch, 1)
+        await _idle_rounds(fake, fake.runner(may_work=clock.step(SILENCE), clock=clock), monkeypatch, 1)
 
     assert [_is_dir(folder) for folder in old] == [False, False]
     assert (young / "index" / "units.bin").is_file(), "one second below the limit"
@@ -1844,69 +1843,194 @@ async def test_without_any_answer_the_limit_holds_after_six_hours(
     assert _is_dir(young)
 
 
-@pytest.mark.parametrize("before", ["start", "no answer"])
-async def test_an_empty_queue_right_after_a_lost_claim_is_not_believed(
-    fake: Fake, monkeypatch: pytest.MonkeyPatch, before: str
-) -> None:
-    # The PHP app handed the job out, but its answer got lost or the container
-    # was started again. While that lease runs it says "empty", and then it
-    # hands the job out once more.
-    folder = _old_job(fake, 7, LIMIT * 2)
+async def test_a_job_behind_an_occupied_slot_keeps_its_folder(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
+    # WR-04: two jobs over the limit wait after a long time off. The first one
+    # takes long and its report gets lost three times, so the PHP app holds the
+    # one slot and says "nothing" although the second job waits.
+    folders = {job_id: _old_job(fake, job_id, LIMIT * 2) for job_id in (7, 8)}
     clock = Clock()
-    # (seconds since the round before, answer)
-    script: list[tuple[float, Any]] = [(301.0, nc.Queue.EMPTY), (298.0, nc.Queue.EMPTY), (1.0, _claim(Task.APPLY))]
-    if before == "no answer":
-        script.insert(0, (DOUBT + 1.0, None))
-    steps = iter(script)
-    answer: list[Any] = []
+    waiting, leased_until, said = [7, 8], [0.0], []
+    fake.ack_outcomes = [nc.Outcome.UNREACHABLE] * 3
+
+    async def claim(client: object) -> Any:
+        if clock.now >= leased_until[0] and waiting:
+            fake.claims = [_claim(Task.APPLY, waiting[0])]
+        got = await fake.claim(client)
+        said.append(isinstance(got, nc.Claim))
+        return got
+
+    async def ack(client: object, job: nc.Claim, result: AckResult, **fields: Any) -> nc.Outcome:
+        if not fake.acks():
+            clock.now += 700.0
+        outcome = await fake.ack(client, job, result, **fields)
+        if outcome is nc.Outcome.OK:
+            waiting.remove(job.job_id)
+            leased_until[0] = 0.0
+        else:
+            leased_until[0] = clock.now + 300.0
+        return outcome
+
+    worker = fake.runner(may_work=clock.step(100.0), clock=clock, claim=claim, ack=ack)
+    await _idle_rounds(fake, worker, monkeypatch, 6)
+
+    assert said == [True, False, False, True, True, False]
+    assert waiting == []
+    assert [item[1] for item in fake.acks()] == ["verified"] * 5
+    assert all((folder / "index" / "units.bin").is_file() for folder in folders.values())
+
+
+@pytest.mark.parametrize("held", [True, False], ids=["the-same-purge", "other-purges"])
+async def test_purge_tasks_do_not_put_the_cleanup_off(fake: Fake, monkeypatch: pytest.MonkeyPatch, held: bool) -> None:
+    # IN-10: memory stays short and a purge comes every 2 hours, maybe always the one that cannot go.
+    old = _old_job(fake, 7, LIMIT)
+    fake.memory = False
+    clock, seen = Clock(), []
 
     def may_work() -> bool:
-        seconds, said = next(steps)
-        clock.now += seconds
-        answer.append(said)
+        seen.append(_is_dir(old))
+        # Every other round has a purge, the ones between have nothing.
+        if len(seen) % 2 == 0:
+            clock.now += 2 * 3600.0
+            fake.purge_claims = [_claim(Task.PURGE, 9 if held else 100 + len(seen))]
         return True
 
-    async def claim(_client: object) -> Any:
-        return answer[-1]
-
-    await _idle_rounds(fake, fake.runner(may_work=may_work, clock=clock, claim=claim), monkeypatch, len(script))
-    assert [ack[1] for ack in fake.acks()] == ["verified"]
-    assert fake.at_ack == [{"index", "page-1.png", "output.pdf"}]
-    assert _is_dir(folder)
-
-
-async def test_an_empty_queue_counts_only_for_its_own_round(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
-    # Two hours after the last "empty" nothing answers any more: that is no word about the job of now.
-    clock, rounds = Clock(), [0]
-    step = clock.step(2 * 3600.0)
-
-    def may_work() -> bool:
-        rounds[0] += 1
-        if rounds[0] == 2:
-            _old_job(fake, 7, LIMIT * 2)
-            fake.claim_unanswered = True
-        return step()
-
-    await _idle_rounds(fake, fake.runner(may_work=may_work, clock=clock), monkeypatch, 3)
-    assert fake.claim_calls == 3
-    assert _is_dir(fake.work_dir(7))
+    with undeletable(_leave_profile(9)) if held else contextlib.nullcontext():
+        worker = fake.runner(may_work=may_work, clock=clock, claim_purge=fake.claim_purge)
+        await _idle_rounds(fake, worker, monkeypatch, 8)
+    assert seen == [True] * 7 + [False]
+    assert fake.claim_calls == 0
 
 
 async def test_the_six_hours_start_after_the_last_task(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
-    # One very long task, then no answer while an old job still waits.
-    folder = _old_job(fake, 8, LIMIT * 2)
+    # A task longer than the six hours puts the cleanup off by its end, not for ever.
+    old = _old_job(fake, 8, LIMIT * 2)
     fake.claims = [_claim()]
-    clock = Clock()
+    clock, wall, seen = Clock(), [NOW], []
 
     async def slow_ack(client: object, job: nc.Claim, result: AckResult, **fields: Any) -> nc.Outcome:
         clock.now += 2 * SILENCE
-        fake.claim_unanswered = True
+        wall[0] += int(2 * SILENCE)
         return await fake.ack(client, job, result, **fields)
 
-    await _idle_rounds(fake, fake.runner(clock=clock, ack=slow_ack), monkeypatch, 3)
+    def may_work() -> bool:
+        seen.append(_is_dir(old))
+        clock.now += {1: 0.0, 2: SILENCE - 1.0, 3: 1.0, 4: 1.0}[len(seen)]
+        return True
+
+    worker = fake.runner(may_work=may_work, clock=clock, now=lambda: wall[0], ack=slow_ack)
+    await _idle_rounds(fake, worker, monkeypatch, 4)
     assert [ack[1] for ack in fake.acks()] == ["review"]
-    assert fake.claim_calls == 3
-    assert _is_dir(folder)
+    assert seen == [True, True, True, False]
+
+
+async def test_a_long_purge_does_not_put_the_cleanup_off(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Its hours pass within one round, so they are no standstill either.
+    old = _old_job(fake, 8, LIMIT)
+    fake.claims = [_claim(Task.PURGE)]
+    clock, wall, seen = Clock(), [NOW], []
+
+    async def slow_ack(client: object, job: nc.Claim, result: AckResult, **fields: Any) -> nc.Outcome:
+        clock.now += SILENCE
+        wall[0] += int(SILENCE)
+        return await fake.ack(client, job, result, **fields)
+
+    def may_work() -> bool:
+        seen.append(_is_dir(old))
+        return True
+
+    worker = fake.runner(may_work=may_work, clock=clock, now=lambda: wall[0], ack=slow_ack)
+    await _idle_rounds(fake, worker, monkeypatch, 3)
+    assert [ack[1] for ack in fake.acks()] == ["purged"]
+    assert seen == [True, True, False]
+
+
+@pytest.mark.parametrize("monotonic_goes_on", [False, True], ids=["host-asleep", "container-paused"])
+@pytest.mark.parametrize(
+    ("when", "then"),
+    [
+        ("between two rounds", "no answer"),
+        ("between two rounds", "memory"),
+        ("between two rounds", "purge first"),
+        ("during a claim", "no answer"),
+        ("during a claim", "memory"),
+    ],
+)
+async def test_a_standstill_counts_as_a_start(
+    fake: Fake, monkeypatch: pytest.MonkeyPatch, monotonic_goes_on: bool, when: str, then: str
+) -> None:
+    # The container was quiet for more than six hours, then stood still for 50
+    # days. A job that was approved shortly before still waits, and the first
+    # round after it does not get it.
+    folder = _old_job(fake, 7, 60)
+    clock, wall, rounds = Clock(), [NOW], [0]
+
+    def stand_still() -> None:
+        wall[0] += LIMIT + 5 * 24 * 3600
+        clock.now += 2.0 + (LIMIT if monotonic_goes_on else 0.0)
+
+    def next_delay(_worked: bool, _delay: float) -> float:
+        if rounds[0] == 2 and when == "between two rounds":
+            stand_still()
+        return 0.001
+
+    def may_work() -> bool:
+        rounds[0] += 1
+        # The last cleanup is almost an hour ago when everything stops.
+        clock.now += {1: SILENCE, 2: 3599.0}.get(rounds[0], 0.0)
+        if rounds[0] == 3:
+            if when == "during a claim":
+                stand_still()
+            fake.claims = [_claim(Task.PURGE, 9)] if then == "purge first" else []
+            fake.memory = then != "memory"
+            fake.claim_unanswered = then == "no answer"
+        if rounds[0] == 4:
+            fake.memory = True
+            fake.claim_unanswered = then == "purge first"
+            fake.claims = [_claim(Task.APPLY)]
+        if rounds[0] == 5:
+            fake.claim_unanswered = False
+        return True
+
+    worker = fake.runner(may_work=may_work, clock=clock, now=lambda: wall[0], claim_purge=fake.claim_purge)
+    monkeypatch.setattr(runner, "next_delay", next_delay)
+    await _idle_rounds(fake, worker, monkeypatch, 5)
+    assert [ack[1] for ack in fake.acks() if ack[1] != "purged"] == ["verified"]
+    assert (folder / "index" / "units.bin").is_file()
+
+
+async def test_six_hours_after_a_standstill_the_limit_holds_again(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
+    old = _old_job(fake, 7, 60)
+    clock, wall, seen = Clock(), [NOW], []
+
+    def may_work() -> bool:
+        seen.append(_is_dir(old))
+        if len(seen) == 1:
+            clock.now += SILENCE
+            wall[0] += LIMIT
+        else:
+            clock.now += SILENCE / 2
+            wall[0] += 60
+        return True
+
+    await _idle_rounds(fake, fake.runner(may_work=may_work, clock=clock, now=lambda: wall[0]), monkeypatch, 4)
+    assert seen == [True, True, True, False]
+
+
+async def test_a_wall_clock_that_jumps_deletes_nothing(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Back by a year and, once the time is set right, forward again; a job approved an hour ago waits.
+    due, waiting = _old_job(fake, 7, LIMIT), _old_job(fake, 8, 3600)
+    clock, wall, seen = Clock(), [NOW], []
+    year = 365 * 24 * 3600
+
+    def may_work() -> bool:
+        seen.append((_is_dir(due), _is_dir(waiting)))
+        clock.now += SILENCE if len(seen) < 3 else 60.0
+        wall[0] = NOW - year if len(seen) < 3 else NOW
+        return True
+
+    await _idle_rounds(fake, fake.runner(may_work=may_work, clock=clock, now=lambda: wall[0]), monkeypatch, 4)
+    assert seen == [(True, True)] * 4
+    assert (_is_dir(due), _is_dir(waiting)) == (True, True)
 
 
 def test_the_sweep_takes_only_folders_named_like_a_job(fake: Fake, tmp_path: Path) -> None:
@@ -1972,8 +2096,8 @@ async def test_the_sweep_runs_once_an_hour_and_takes_profiles_too(fake: Fake, mo
             _old_job(fake, 7, LIMIT)
         if not _is_dir(profile):
             _leave_profile(7)
-        clock[0] = 1600.0 + {1: 0.0, 2: 1.0, 3: 3599.0, 4: 3600.0, 5: 3601.0}[rounds[0]]
-        return True  # and the queue is empty in every round
+        clock[0] = 1000.0 + SILENCE + {1: 0.0, 2: 1.0, 3: 3599.0, 4: 3600.0, 5: 3601.0}[rounds[0]]
+        return True
 
     await _idle_rounds(fake, fake.runner(may_work=may_work, clock=lambda: clock[0]), monkeypatch, 5)
 
@@ -1987,7 +2111,7 @@ async def test_a_claimed_job_over_the_limit_keeps_its_folder(fake: Fake, monkeyp
     folder = _old_job(fake, 7, LIMIT * 2)
     fake.claims = [_claim(Task.APPLY)]
     clock = Clock()
-    await _idle_rounds(fake, fake.runner(may_work=clock.step(DOUBT), clock=clock), monkeypatch, 3)
+    await _idle_rounds(fake, fake.runner(may_work=clock.step(SILENCE), clock=clock), monkeypatch, 3)
 
     assert [ack[1] for ack in fake.acks()] == ["verified"]
     assert fake.at_ack == [{"index", "page-1.png", "output.pdf"}]
@@ -2003,10 +2127,10 @@ async def test_a_failing_sweep_does_not_end_the_loop(
         extra.unlink(missing_ok=True)
     clock = Clock()
     with caplog.at_level(logging.INFO, logger="pii_redaction_backend"):
-        await _idle_rounds(fake, fake.runner(may_work=clock.step(DOUBT), clock=clock), monkeypatch, 3)
+        await _idle_rounds(fake, fake.runner(may_work=clock.step(SILENCE), clock=clock), monkeypatch, 3)
     assert fake.claim_calls == 3
-    (record,) = [record for record in caplog.records if record.getMessage() == "cleanup failed"]
-    assert record.__dict__["exc_type"] == "DatabaseError"
+    failed = [record for record in caplog.records if record.getMessage() == "cleanup failed"]
+    assert [record.__dict__["exc_type"] for record in failed] == ["DatabaseError"] * 3
 
 
 def test_only_a_missing_name_is_gone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
