@@ -195,9 +195,10 @@ Der Server liest `background-jobs` nur bei Installation oder Versionswechsel. Ei
 - **Weitere Nutzer in einem Prozess:** Der Server sendet Dateiereignisse nur für den ersten Nutzer, den ein Prozess einrichtet (im Quelltext gelesen, nicht als Test). Löscht ein Programm nacheinander bei mehreren Nutzern, greift nur die Frist.
 - **Gate-Regel 21** (leerer Abruf liest nur) deckt `claim-purge` in `backend/tests/test_php_gates.py` noch nicht ab. Der PHPUnit-Fall dafür ist da, die Python-Datei gehört nicht zu diesem Plan.
 - **Verstellte Uhr (IN-07):** Springt die Uhr des Servers um mehr als 14 Tage vor, enden alle offenen Aufträge auf einmal. Lief sie zeitweise vor, halten `updated_at` und `lease_until` aus der Zukunft einen Auftrag und unter Umständen den Arbeitsplatz bis zu diesem Zeitpunkt fest.
-- T-04-145 bleibt nach entzogener Freigabe wie entschieden: Die Zwischendaten liegen bis zur Frist. Nach einem gelöschten Nutzer enden dessen Aufträge seit der zweiten Nachbesserung mit dem nächsten stündlichen Lauf.
+- T-04-145 bleibt nach entzogener Freigabe wie entschieden: Die Zwischendaten liegen bis zur Frist. Bei einem gelöschten Nutzer enden Aufträge auf Dateien, die mit dem Konto verschwinden, mit dem nächsten Lauf des CleanupJob, auch die Aufträge anderer Nutzer auf diese Dateien. Seine Aufträge auf fremde Dateien enden erst mit der Frist. **Abweichung vom Owner-Entscheid ("nur die Frist"):** strenger, die Zwischendaten gehen früher. Dem Owner am 26.12.2026 genannt.
 - **Nur teilweise gelungenes Löschen (N-IN-01):** Meldet der Server das Löschen als gescheitert, sind aber einzelne Dateien schon weg, endet ihr Auftrag erst, wenn sie auch im Dateicache fehlen, spätestens mit der Frist.
-- **Externer Speicher:** Verschwindet dort eine Datei außerhalb von Nextcloud, steht sie weiter im Dateicache. Nach `occ files:scan` blieb der Auftrag in der Messung offen, dann greift die Frist.
+- **Externer Speicher:** Verschwindet dort eine Datei außerhalb von Nextcloud, endet ihr Auftrag erst nach dem nächsten Scan. Hinterlässt ein ausgehängtes Laufwerk einen leeren Ordner und läuft dann ein Scan, enden die Aufträge ebenfalls als "Datei gelöscht", obwohl die Dateien wiederkommen können. Verloren wären sie ohnehin, die Dateien bekommen neue IDs.
+- **Verteilter Dateicache:** Dauert das Verschieben zwischen zwei Shards länger als zwei Sekunden, kann der CleanupJob den Auftrag beenden (gelesen, nicht gemessen).
 
 ## Nicht geprüft
 
@@ -289,7 +290,7 @@ Das unabhängige Review von 77a6968..4f0c75e fand nichts Kritisches, eine Warnun
 
 | Fund | Ergebnis | Commit |
 |---|---|---|
-| N-WR-01 | behoben: Der stündliche CleanupJob beendet jeden offenen Auftrag, dessen Original nicht mehr im Dateicache steht, mit original_deleted und ohne Benachrichtigung. Das deckt auch gelöschte Nutzer ab. | rot ea63f6f, f9d8cdf, 4ebdbfa |
+| N-WR-01 | behoben: Der stündliche CleanupJob beendet jeden offenen Auftrag, dessen Original nicht mehr im Dateicache steht, mit original_deleted und ohne Benachrichtigung. Zu gelöschten Nutzern siehe Restrisiken. | rot ea63f6f, f9d8cdf, 4ebdbfa |
 | N-IN-01 | als Restrisiko aufgenommen | |
 | N-IN-02 | behoben: Ein dem Dateicache unbekannter Ordner steht im Protokoll, der Fang je Datei hat wieder einen Test | ea63f6f, f9d8cdf |
 | N-IN-03 | behoben: Auch in der Rückfrage zur Signatur wird ein gescheiterter Abruf wiederholt | rot ea63f6f, a67fd82 |
@@ -303,7 +304,7 @@ Ohne vollständige Antwort des Dateicaches endet nichts: Wirft eine der Abfragen
 | `occ groupfolders:delete` | beide queued | queued |
 | nächster Lauf des CleanupJob | beide cancelled, original_deleted | queued |
 
-Externer Speicher (files_external, lokal): Ist der Ordner nur vorübergehend nicht erreichbar, bleiben die Aufträge auch nach einem Scan offen. Wird die Einbindung gelöscht, enden sie mit dem nächsten Lauf.
+Externer Speicher (files_external, lokal): berichtigt im Abschnitt "Dritte Nachbesserung", die erste Messung zeigte nicht, ob der Scan lief.
 
 ### Läufe
 
@@ -320,3 +321,36 @@ Externer Speicher (files_external, lokal): Ist der Ordner nur vorübergehend nic
 - **Mutanten:** 15 von 15 rot, jeder zurückgesetzt. `n1-lesefehler-stoppt` überlebte zuerst, der Test dafür kam mit 4ebdbfa dazu.
 - **Speicher:** Start bei 5436152 KiB frei, tiefster Wert 3963396 KiB.
 - **Nicht geprüft:** Nextcloud 33 und 35 im Lauf, Objektspeicher, `review.spec.ts` im Browser-Stack (nur typgeprüft).
+
+## Dritte Nachbesserung nach der Kurzprüfung
+
+Geprüft wurde 4f0c75e..f86c743: nichts Kritisches, eine Warnung, drei Hinweise. Endstand des Codes: 881fcca.
+
+| Fund | Ergebnis | Commit |
+|---|---|---|
+| N2-WR-01 | Aussage zu gelöschten Nutzern berichtigt, zwei Tests mit fremder Datei | dd5e636 |
+| N2-IN-01 | behoben: Ein Auftrag endet erst, wenn die Datei zweimal fehlt, beim zweiten Mal nach zwei Sekunden und in einer Transaktion (dann fragt der Server die primäre Datenbank) | rot dd5e636, 8541997 |
+| N2-IN-02 | neu gemessen, siehe unten, Restrisiken berichtigt | |
+| N2-IN-03 | behoben: Eine Antwort, die vor einer Aktion des Nutzers angefragt wurde, ändert den Zustand nicht mehr | 881fcca |
+
+**Externer Speicher**, mit sichtbarer Ausgabe von `occ files:scan`:
+
+| Lage | Auftrag |
+|---|---|
+| Ordner des Speichers fehlt, Scan | bleibt offen |
+| Datei fehlt, noch kein Scan | bleibt offen |
+| Datei fehlt, nach dem Scan | cancelled, original_deleted |
+| leerer Ordner statt des Speichers, nach dem Scan | cancelled, original_deleted |
+
+| Lauf | Ergebnis | Exit |
+|---|---|---|
+| CleanupJobTest vor dem Fix | 51 Tests, 3 Fehlschläge an der Zusicherung | 1 |
+| SQLite, volle Suite | 671 Tests, 8279 Zusicherungen, 0 übersprungen | 0 |
+| MariaDB, volle Suite | 671 Tests, 8277 Zusicherungen, 1 übersprungen | 0 |
+| PostgreSQL, volle Suite | 671 Tests, 8277 Zusicherungen, 1 übersprungen | 0 |
+| Python-Tests, die php/ oder ci/ lesen | 481 bestanden | 0 |
+| Prüfseite im Browser, gefälschte Antworten | vorher 1 von 4 rot, danach 4 von 4 grün, die acht älteren Fälle 8 von 8 grün | |
+
+- **Mutanten:** 4 von 5 rot, jeder zurückgesetzt. `n3-immer-zweimal` überlebt: Ohne fehlende Datei wartet der Lauf dann zwei Sekunden unnötig, das Ergebnis bleibt gleich.
+- Die drei vollen Läufe liefen gleichzeitig im selben Container, je mit eigener Datenbank und eigenem Datenordner. Tiefster freier Speicher 4184616 KiB.
+- **Nicht geprüft:** verteilter Dateicache und Replikate im Betrieb, Nextcloud 33 und 35 im Lauf, `review.spec.ts` im Browser-Stack. Der Fall der späten Antwort steht noch nicht in `review.spec.ts`.
