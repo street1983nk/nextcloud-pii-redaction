@@ -613,6 +613,38 @@ test('Prüfseite: nicht sichtbare Inhalte, Sprung zur Fundstelle, Kenntnisnahme 
 	await expect(page.locator('#pii-placeholder')).not.toHaveAttribute('aria-describedby', /./);
 	await hintShot(page, testInfo, 'hinweise-kenntnisnahme');
 
+	// hinweise-abgelaufen-409: the review ended while the page was open (forged
+	// 409 on hints/seen). Until the state is here the page advises nothing, then
+	// it shows the card of the end and the focus is on it (04-43-REVIEW, IN-05).
+	await page.unrouteAll({ behavior: 'wait' });
+	await forgeState(page, jobId, hintsForged(HINTS));
+	expect(await openReview(page, jobId)).toBe(200);
+	await expect(box).toBeEnabled();
+	await page.unrouteAll({ behavior: 'wait' });
+	await forgeStatus(page, jobId, { status: 'expired', reason: null });
+	let answer = (): void => {};
+	const held = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	await page.route(new RegExp(`/apps/pii_redaction/api/v1/jobs/${jobId}$`), async (route) => {
+		await held;
+		await route.fallback();
+	});
+	await page.route(new RegExp(`/apps/pii_redaction/review/${jobId}/hints/seen$`), async (route) => {
+		await route.fulfill({ status: 409, contentType: 'application/json', headers: { 'Cache-Control': 'private, no-store' }, body: JSON.stringify({ status: 'expired' }) });
+	});
+	const asked = page.waitForRequest((request) => new URL(request.url()).pathname.endsWith(`/api/v1/jobs/${jobId}`), { timeout: RESPONSE_TIMEOUT });
+	await page.locator(HINTS_SECTION).getByText(translated(testInfo, ACK_LABEL), { exact: true }).click();
+	await asked;
+	const tryAgain = page.locator('#pii-review .pii-note__text', { hasText: translated(testInfo, 'The confirmation could not be saved. Try again.') });
+	await expect(box).toBeDisabled();
+	await expect(tryAgain).toHaveCount(0);
+	answer();
+	await expect(page.locator(`${STATE} .pii-note__title`)).toHaveText(translated(testInfo, 'This review has expired'));
+	await expect(page.locator(STATE)).toBeFocused();
+	await expect(tryAgain).toHaveCount(0);
+	await expect(page.locator(HINTS_SECTION)).toHaveCount(0);
+
 	// hinweise-gesperrt-409: the box was ticked on an earlier list, the server
 	// holds the copy (forged 409 hintsPending) and reports the list as not
 	// acknowledged; the card of Gruppe 2 shows, the box opens again.
@@ -1428,4 +1460,42 @@ test('Kontrast-Selbsttest: Messung kalibriert, Theme-Bild wird verweigert', asyn
 	});
 	await expect(textContrast(page.locator('#pii-contrast-probe-text'))).rejects.toThrow('background image');
 	await page.evaluate(() => document.getElementById('pii-contrast-probe')?.remove());
+});
+
+/**
+ * The job ended while the page asked about the signature (forged 409), and the
+ * first look at the state fails: the page says that it tries again, so it has
+ * to, although confirm itself is not polled (second review of 04-43, N-IN-03).
+ */
+test('Prüfseite: in der Rückfrage wird ein gescheiterter Abruf wiederholt', async ({ page }, testInfo) => {
+	test.skip(!isFunctional(testInfo), 'one project is enough, nothing here depends on the width');
+	const who = projectUser(testInfo);
+	const jobId = await baseJob(who, testInfo);
+	await login(page, who);
+	await forgeState(page, jobId, { status: 'confirm' });
+	expect(await openReview(page, jobId)).toBe(200);
+	const proceed = page.locator('#pii-confirm');
+	await expect(proceed).toBeEnabled();
+
+	await page.unrouteAll({ behavior: 'wait' });
+	await forgeStatus(page, jobId, { status: 'cancelled', reason: 'original_deleted' });
+	let asked = 0;
+	await page.route(new RegExp(`/apps/pii_redaction/api/v1/jobs/${jobId}$`), async (route) => {
+		asked += 1;
+		if (asked === 1) {
+			await route.fulfill({ status: 500, contentType: 'application/json', body: '{}' });
+			return;
+		}
+		await route.fallback();
+	});
+	await page.route(new RegExp(`/apps/pii_redaction/review/${jobId}/confirm$`), async (route) => {
+		await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ status: 'cancelled' }) });
+	});
+	await proceed.click();
+
+	await expect(page.getByText(translated(testInfo, 'Status not updated. Retrying.'))).toBeVisible();
+	await expect(proceed).toHaveCount(0, { timeout: RESPONSE_TIMEOUT });
+	await expect(page.getByText(translated(testInfo, 'Status not updated. Retrying.'))).toHaveCount(0);
+	expect(asked).toBe(2);
+	await page.unrouteAll({ behavior: 'wait' });
 });

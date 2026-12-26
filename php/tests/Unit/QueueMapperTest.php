@@ -253,6 +253,17 @@ final class QueueMapperTest extends TestCase {
 		self::assertSame(2, $this->mapper->ahead($c));
 	}
 
+	/** A deleted folder asks for each of these files, so a file comes once. */
+	public function testAFileWithTwoOpenJobsIsListedOnce(): void {
+		$this->waiting(10);
+		$this->waiting(10, 'etag-2');
+		$this->waiting(11);
+
+		$ids = $this->mapper->openFileIds();
+		sort($ids);
+		self::assertSame([10, 11], $ids);
+	}
+
 	public function testFindOpenForMatchesOnlyTheSameEtag(): void {
 		$job = $this->waiting(10, 'etag-1');
 

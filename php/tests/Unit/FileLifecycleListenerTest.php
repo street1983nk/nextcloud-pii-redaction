@@ -13,14 +13,18 @@ use OCA\PiiRedaction\Model\Reason;
 use OCA\PiiRedaction\Model\Status;
 use OCA\PiiRedaction\Model\Task;
 use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\EventDispatcher\Event;
 use OCP\Files\Events\Node\BeforeNodeDeletedEvent;
+use OCP\Files\Events\Node\NodeDeletedEvent;
 use OCP\Files\Events\Node\NodeWrittenEvent;
 use OCP\Files\File;
 use OCP\Files\Folder;
-use OCP\Files\Mount\IMountPoint;
+use OCP\Files\Node;
+use OCP\Files\NotFoundException;
 use OCP\IDBConnection;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 
@@ -52,42 +56,36 @@ final class FileLifecycleListenerTest extends TestCase {
 		$logger->method('warning')->willReturnCallback(function (string $message, array $context = []): void {
 			$this->logged[] = [$message, $context];
 		});
-		return new FileLifecycleListener($mapper ?? $this->mapper, $this->service, $logger);
+		return new FileLifecycleListener($mapper ?? $this->mapper, $this->service, $this->access, $logger);
 	}
 
 	/**
-	 * A folder that knows these files below it, by id: the path and the mount
-	 * point of each, or what the lookup throws.
+	 * A folder of the user, and the file cache behind it: by id the storage
+	 * and the path in it.
 	 *
-	 * @param array<int, array{0: string, 1: string}|\Throwable> $files
+	 * @param array<int, array{0: int, 1: string}> $files
 	 */
-	private function folder(string $path, array $files, ?int &$lookups = 0): Folder {
+	private function folder(string $path, array $files): Folder {
 		$folder = $this->createMock(Folder::class);
 		$folder->method('getId')->willReturn(7);
-		$folder->method('getPath')->willReturn($path);
-		$folder->method('getMountPoint')->willReturn($this->mountedAt('/alice/'));
-		$folder->method('getById')->willReturnCallback(function (int $id) use ($files, &$lookups): array {
-			$lookups++;
-			$found = $files[$id] ?? null;
-			if ($found instanceof \Throwable) {
-				throw $found;
-			}
-			if ($found === null) {
-				return [];
-			}
-			$file = $this->createMock(File::class);
-			$file->method('getId')->willReturn($id);
-			$file->method('getPath')->willReturn($found[0]);
-			$file->method('getMountPoint')->willReturn($this->mountedAt($found[1]));
-			return [$file];
-		});
+		$folder->method('getPath')->willReturn('/alice/' . $path);
+		$this->cached = [7 => [1, $path]] + $files;
 		return $folder;
 	}
 
-	private function mountedAt(string $path): IMountPoint {
-		$mount = $this->createMock(IMountPoint::class);
-		$mount->method('getMountPoint')->willReturn($path);
-		return $mount;
+	/** What the server sends for a deletion that works: one event before, one after. */
+	private function delete(Node $node, ?FileLifecycleListener $listener = null): void {
+		$listener ??= $this->listener();
+		$listener->handle(new BeforeNodeDeletedEvent($node));
+		$listener->handle(new NodeDeletedEvent($this->gone($node)));
+	}
+
+	/** The second event names a missing file, for a folder too; only its path is taken from it. */
+	private function gone(Node $node): Node {
+		$gone = $this->createMock(File::class);
+		$gone->method('getPath')->willReturn($node->getPath());
+		$gone->method('getId')->willThrowException(new NotFoundException());
+		return $gone;
 	}
 
 	private function waiting(int $fileId, string $uid = 'alice'): Job {
@@ -97,6 +95,7 @@ final class FileLifecycleListenerTest extends TestCase {
 	private function original(int $id = 42): File {
 		$file = $this->createMock(File::class);
 		$file->method('getId')->willReturn($id);
+		$file->method('getPath')->willReturn('/alice/files/Bescheid.pdf');
 		return $file;
 	}
 
@@ -144,7 +143,7 @@ final class FileLifecycleListenerTest extends TestCase {
 		[$review, $queued] = $this->twoOpenJobs();
 		$before = count($this->sent);
 
-		$this->listener()->handle(new BeforeNodeDeletedEvent($this->original()));
+		$this->delete($this->original());
 
 		foreach ([$review, $queued] as $jobId) {
 			$job = $this->mapper->find($jobId);
@@ -165,12 +164,11 @@ final class FileLifecycleListenerTest extends TestCase {
 
 	public function testAWrittenFolderChangesNothing(): void {
 		[$review, $queued] = $this->twoOpenJobs();
-		$lookups = 0;
 
-		$this->listener()->handle(new NodeWrittenEvent($this->folder('/alice/files/Akten', [42 => ['/alice/files/Akten/Bescheid.pdf', '/alice/']], $lookups)));
+		$this->listener()->handle(new NodeWrittenEvent($this->folder('files/Akten', [42 => [1, 'files/Akten/Bescheid.pdf']])));
 
 		self::assertSame([Status::Review, Status::Queued], [$this->statusOf($review), $this->statusOf($queued)]);
-		self::assertSame(0, $lookups);
+		self::assertSame(0, $this->cacheReads);
 	}
 
 	public function testADeletedFolderCancelsTheJobsBelowItWithoutANotification(): void {
@@ -180,10 +178,11 @@ final class FileLifecycleListenerTest extends TestCase {
 		$outside = $this->waiting(44)->getId();
 		$before = $this->sent;
 
-		$this->listener()->handle(new BeforeNodeDeletedEvent($this->folder('/alice/files/Akten', [
-			42 => ['/alice/files/Akten/Bescheid.pdf', '/alice/'],
-			43 => ['/alice/files/Akten/2026/Antrag.pdf', '/alice/'],
-		])));
+		$this->delete($this->folder('files/Akten', [
+			42 => [1, 'files/Akten/Bescheid.pdf'],
+			43 => [1, 'files/Akten/2026/Antrag.pdf'],
+			44 => [1, 'files/Antrag.pdf'],
+		]));
 
 		foreach ([$review, $queued, $foreign, $deeper] as $jobId) {
 			$job = $this->mapper->find($jobId);
@@ -193,22 +192,23 @@ final class FileLifecycleListenerTest extends TestCase {
 		self::assertSame(Status::Queued, $this->statusOf($outside));
 		self::assertSame($before, $this->sent);
 		self::assertSame([], $this->logged);
+		self::assertSame(1, $this->cacheReads, 'one question for all files');
 	}
 
 	/** "Akten" begins like "Akte", and it is another folder. */
 	public function testAFolderWithALongerNameIsAnotherFolder(): void {
 		$job = $this->waiting(42)->getId();
 
-		$this->listener()->handle(new BeforeNodeDeletedEvent($this->folder('/alice/files/Akte', [42 => ['/alice/files/Akten/Bescheid.pdf', '/alice/']])));
+		$this->delete($this->folder('files/Akte', [42 => [1, 'files/Akten/Bescheid.pdf']]));
 
 		self::assertSame(Status::Queued, $this->statusOf($job));
 	}
 
-	/** A share mounted into the folder is not deleted with it. */
-	public function testAFileOfAMountBelowTheFolderStays(): void {
+	/** The home of another user has a folder of the same name. */
+	public function testAFileOfAnotherStorageStays(): void {
 		$job = $this->waiting(42)->getId();
 
-		$this->listener()->handle(new BeforeNodeDeletedEvent($this->folder('/alice/files/Akten', [42 => ['/alice/files/Akten/Team/Bescheid.pdf', '/alice/files/Akten/Team/']])));
+		$this->delete($this->folder('files/Akten', [42 => [2, 'files/Akten/Bescheid.pdf']]));
 
 		self::assertSame(Status::Queued, $this->statusOf($job));
 	}
@@ -224,32 +224,164 @@ final class FileLifecycleListenerTest extends TestCase {
 			return $this->db->getQueryBuilder();
 		});
 		$folder = $this->createMock(Folder::class);
-		$folder->expects(self::never())->method('getById');
-		$folder->expects(self::never())->method('getFirstNodeById');
-		$folder->expects(self::never())->method('getMountPoint');
+		$folder->method('getPath')->willReturn('/alice/files/Akten');
+		$folder->expects(self::never())->method('getId');
 
-		$this->listener(new JobMapper($db, $this->createMock(ITimeFactory::class)))->handle(new BeforeNodeDeletedEvent($folder));
+		$this->delete($folder, $this->listener(new JobMapper($db, $this->createMock(ITimeFactory::class))));
 
-		self::assertSame(1, $queries);
+		self::assertSame([1, 0], [$queries, $this->cacheReads]);
 		self::assertSame([], $this->logged);
 	}
 
-	public function testAFileThatCannotBeLookedUpKeepsNothingElseOpen(): void {
-		$first = $this->waiting(41)->getId();
-		$broken = $this->waiting(42)->getId();
-		$last = $this->waiting(43)->getId();
+	/** The user deletes on; the jobs end with the retention. */
+	public function testAFileCacheThatFailsStopsNoDeletion(): void {
+		$job = $this->waiting(42)->getId();
+		$folder = $this->folder('files/Akten', [42 => [1, 'files/Akten/Bescheid.pdf']]);
+		$this->cacheFails = new \RuntimeException('/alice/files/Akten/Bescheid.pdf');
 
-		$this->listener()->handle(new BeforeNodeDeletedEvent($this->folder('/alice/files/Akten', [
-			41 => ['/alice/files/Akten/A.pdf', '/alice/'],
-			42 => new \RuntimeException('/alice/files/Akten/Bescheid.pdf'),
-			43 => ['/alice/files/Akten/B.pdf', '/alice/'],
-		])));
+		$this->delete($folder);
 
-		self::assertSame(
-			[Status::Cancelled, Status::Queued, Status::Cancelled],
-			[$this->statusOf($first), $this->statusOf($broken), $this->statusOf($last)],
-		);
-		self::assertSame([['PII Redaction: file event not handled', ['fileId' => 42, 'class' => \RuntimeException::class]]], $this->logged);
+		self::assertSame(Status::Queued, $this->statusOf($job));
+		self::assertSame([['PII Redaction: file event not handled', ['class' => \RuntimeException::class]]], $this->logged);
+	}
+
+	/** The folder itself is unknown: its files stay open, and the log says so. */
+	public function testAFolderTheFileCacheDoesNotKnowIsLogged(): void {
+		$job = $this->waiting(42)->getId();
+		$folder = $this->folder('files/Akten', [42 => [1, 'files/Akten/Bescheid.pdf']]);
+		unset($this->cached[7]);
+
+		$this->delete($folder);
+
+		self::assertSame(Status::Queued, $this->statusOf($job));
+		self::assertSame([['PII Redaction: file event not handled', ['class' => NotFoundException::class]]], $this->logged);
+	}
+
+	/** The jobs of the second of three files cannot be read; the others end. */
+	public function testAFileWhoseJobsCannotBeReadKeepsNoOtherOpen(): void {
+		$jobs = array_map(fn (int $file): int => $this->waiting($file)->getId(), [42, 43, 44]);
+		$folder = $this->folder('files/Akten', [
+			42 => [1, 'files/Akten/a.pdf'],
+			43 => [1, 'files/Akten/b.pdf'],
+			44 => [1, 'files/Akten/c.pdf'],
+		]);
+		$asked = 0;
+		$db = $this->createMock(IDBConnection::class);
+		$db->method('getQueryBuilder')->willReturnCallback(function () use (&$asked): IQueryBuilder {
+			// The open files, then the jobs of each file.
+			if (++$asked === 3) {
+				throw new \RuntimeException('/alice/files/Akten/b.pdf');
+			}
+			return $this->db->getQueryBuilder();
+		});
+
+		$this->delete($folder, $this->listener(new JobMapper($db, $this->createMock(ITimeFactory::class))));
+
+		self::assertSame(4, $asked);
+		self::assertCount(1, $this->logged);
+		self::assertSame(['PII Redaction: file event not handled', \RuntimeException::class], [$this->logged[0][0], $this->logged[0][1]['class']]);
+		$left = array_filter($jobs, fn (int $id): bool => $this->statusOf($id) === Status::Queued);
+		self::assertSame([$this->logged[0][1]['fileId']], array_values(array_map(fn (int $id): int => $this->mapper->find($id)->getFileId(), $left)));
+	}
+
+	/** More files than one question to the database takes. */
+	public function testALongListIsAskedInParts(): void {
+		$last = $this->waiting(3000)->getId();
+		$folder = $this->folder('files/Akten', [3000 => [1, 'files/Akten/Bescheid.pdf']]);
+
+		$gone = $this->access->filesBelow($folder, [...range(1000, 2500), 3000]);
+
+		self::assertSame([[3000], 2], [$gone, $this->cacheReads]);
+		$this->delete($folder);
+		self::assertSame(Status::Cancelled, $this->statusOf($last));
+	}
+
+	// -- a deletion that fails (04-43-REVIEW, WR-01) ------------------------------
+
+	/** @return iterable<string, array{0: bool}> */
+	public static function kinds(): iterable {
+		yield 'a file' => [false];
+		yield 'a folder' => [true];
+	}
+
+	/** The server announces the deletion first and may then refuse it: a lock, the storage, another app. */
+	#[DataProvider('kinds')]
+	public function testAnAnnouncedDeletionAloneEndsNothing(bool $folder): void {
+		[$review, $queued] = $this->twoOpenJobs();
+		$node = $folder ? $this->folder('files/Akten', [42 => [1, 'files/Akten/Bescheid.pdf']]) : $this->original();
+		$listener = $this->listener();
+
+		$listener->handle(new BeforeNodeDeletedEvent($node));
+
+		self::assertSame([Status::Review, Status::Queued], [$this->statusOf($review), $this->statusOf($queued)]);
+		// Another node that is gone is not this one, and the second try counts.
+		$this->delete($this->elsewhere('/alice/files/Andere'), $listener);
+		self::assertSame([Status::Review, Status::Queued], [$this->statusOf($review), $this->statusOf($queued)]);
+		$this->delete($node, $listener);
+		self::assertSame([Status::Cancelled, Status::Cancelled], [$this->statusOf($review), $this->statusOf($queued)]);
+	}
+
+	/** What an earlier attempt found says nothing about the next one at the same path. */
+	public function testALaterDeletionAtTheSamePathStartsAnew(): void {
+		$job = $this->waiting(42)->getId();
+		$listener = $this->listener();
+		$folder = $this->folder('files/Akten', [42 => [1, 'files/Akten/Bescheid.pdf']]);
+		$listener->handle(new BeforeNodeDeletedEvent($folder));
+
+		// The file was moved away, then the empty folder goes; then the lookup fails.
+		$this->cached[42] = [1, 'files/Bescheid.pdf'];
+		$this->delete($folder, $listener);
+		self::assertSame(Status::Queued, $this->statusOf($job));
+
+		$this->cached[42] = [1, 'files/Akten/Bescheid.pdf'];
+		$listener->handle(new BeforeNodeDeletedEvent($folder));
+		$this->cacheFails = new \RuntimeException('gone');
+		$this->delete($folder, $listener);
+		self::assertSame(Status::Queued, $this->statusOf($job));
+	}
+
+	/** An app deletes something else while a deletion is announced. */
+	public function testDeletionsInsideEachOtherKeepApart(): void {
+		$inner = $this->waiting(42)->getId();
+		$outer = $this->waiting(43)->getId();
+		$folder = $this->folder('files/Akten', [43 => [1, 'files/Akten/Antrag.pdf']]);
+		$listener = $this->listener();
+
+		$listener->handle(new BeforeNodeDeletedEvent($folder));
+		$this->delete($this->original(), $listener);
+		self::assertSame([Status::Cancelled, Status::Queued], [$this->statusOf($inner), $this->statusOf($outer)]);
+		$listener->handle(new NodeDeletedEvent($this->gone($folder)));
+		self::assertSame(Status::Cancelled, $this->statusOf($outer));
+	}
+
+	/** The job of a second user that starts between the two events ends as well. */
+	public function testAJobStartedDuringTheDeletionEnds(): void {
+		$first = $this->waiting(42)->getId();
+		$folder = $this->folder('files/Akten', [42 => [1, 'files/Akten/Bescheid.pdf']]);
+		$listener = $this->listener();
+
+		$listener->handle(new BeforeNodeDeletedEvent($folder));
+		$second = $this->waiting(42, 'bob')->getId();
+		$listener->handle(new NodeDeletedEvent($this->gone($folder)));
+
+		self::assertSame([Status::Cancelled, Status::Cancelled], [$this->statusOf($first), $this->statusOf($second)]);
+	}
+
+	/** A long process may delete a lot: nothing of it stays in memory. */
+	public function testNothingIsRememberedAfterTheDeletion(): void {
+		$this->waiting(42);
+		$listener = $this->listener();
+		$this->delete($this->folder('files/Akten', [42 => [1, 'files/Akten/Bescheid.pdf']]), $listener);
+		$listener->handle(new BeforeNodeDeletedEvent($this->folder('files/Leer', [])));
+
+		self::assertSame([], (new \ReflectionProperty($listener, 'announced'))->getValue($listener));
+	}
+
+	private function elsewhere(string $path): File {
+		$file = $this->createMock(File::class);
+		$file->method('getId')->willReturn(99);
+		$file->method('getPath')->willReturn($path);
+		return $file;
 	}
 
 	public function testAnotherEventIsIgnored(): void {

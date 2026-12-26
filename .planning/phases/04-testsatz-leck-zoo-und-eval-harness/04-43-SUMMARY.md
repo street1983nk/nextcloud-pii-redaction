@@ -95,7 +95,7 @@ Nextcloud 34.0.7 (stable34, `3fee0da9c2c09443d93408c737d96457727204d9`), echte N
 
 Die Messung entspricht dem Plan, der Lösungsweg blieb unverändert.
 
-**Abfragen des Listeners je gelöschtem Ordner** (SQLite, Skript im Container):
+**Abfragen des Listeners je gelöschtem Ordner** (SQLite, Skript im Container; Stand vor dem Review, neue Werte in der Nachbesserung unten):
 
 | Offene Dateien | Abfragen | Dauer |
 |---|---|---|
@@ -187,14 +187,18 @@ Den fehlenden Schrägstrich fängt nur der Test mit nachgebildeten Ordnern: Der 
 
 ## Hinweis für Installationen
 
-Der Server liest `background-jobs` nur bei Installation oder Versionswechsel. Eine vorhandene Testinstanz mit 0.1.0 kennt den CleanupJob erst nach einer frischen Installation. Nie `occ app:remove` bei eingehängtem Ordner, es löscht den Ordner.
+Der Server liest `background-jobs` nur bei Installation oder Versionswechsel. Eine vorhandene Testinstanz mit 0.1.0 kennt den CleanupJob nach `occ app:disable` und `occ app:enable`, eine frische Installation ist nicht nötig (gemessen, IN-06). Nie `occ app:remove` bei eingehängtem Ordner, es löscht den Ordner.
 
 ## Restrisiken
 
 - **PublishJob, der gerade läuft:** Der Server entfernt seine Zeile vor dem Lauf, `has()` sieht sie dann nicht mehr. Startet nach langem Stillstand zugleich der CleanupJob in einem zweiten Prozess, bekommt die Kopie keine Schonfrist. Der bedingte Statuswechsel und das Zurücknehmen der Kopie aus 04-40 verhindern dann eine Kopie neben einem beendeten Auftrag, der Nutzer müsste aber neu starten. An 04-44 weitergegeben.
 - **Weitere Nutzer in einem Prozess:** Der Server sendet Dateiereignisse nur für den ersten Nutzer, den ein Prozess einrichtet (im Quelltext gelesen, nicht als Test). Löscht ein Programm nacheinander bei mehreren Nutzern, greift nur die Frist.
 - **Gate-Regel 21** (leerer Abruf liest nur) deckt `claim-purge` in `backend/tests/test_php_gates.py` noch nicht ab. Der PHPUnit-Fall dafür ist da, die Python-Datei gehört nicht zu diesem Plan.
-- T-04-145 bleibt wie entschieden: nach entzogener Freigabe oder gelöschtem Nutzer liegen die Zwischendaten bis zur Frist.
+- **Verstellte Uhr (IN-07):** Springt die Uhr des Servers um mehr als 14 Tage vor, enden alle offenen Aufträge auf einmal. Lief sie zeitweise vor, halten `updated_at` und `lease_until` aus der Zukunft einen Auftrag und unter Umständen den Arbeitsplatz bis zu diesem Zeitpunkt fest.
+- T-04-145 bleibt nach entzogener Freigabe wie entschieden: Die Zwischendaten liegen bis zur Frist. Bei einem gelöschten Nutzer enden Aufträge auf Dateien, die mit dem Konto verschwinden, mit dem nächsten Lauf des CleanupJob, auch die Aufträge anderer Nutzer auf diese Dateien. Seine Aufträge auf fremde Dateien enden erst mit der Frist. **Abweichung vom Owner-Entscheid ("nur die Frist"):** strenger, die Zwischendaten gehen früher. Dem Owner am 26.12.2026 genannt.
+- **Nur teilweise gelungenes Löschen (N-IN-01):** Meldet der Server das Löschen als gescheitert, sind aber einzelne Dateien schon weg, endet ihr Auftrag erst, wenn sie auch im Dateicache fehlen, spätestens mit der Frist.
+- **Externer Speicher:** Verschwindet dort eine Datei außerhalb von Nextcloud, endet ihr Auftrag erst nach dem nächsten Scan. Hinterlässt ein ausgehängtes Laufwerk einen leeren Ordner und läuft dann ein Scan, enden die Aufträge ebenfalls als "Datei gelöscht", obwohl die Dateien wiederkommen können. Verloren wären sie ohnehin, die Dateien bekommen neue IDs.
+- **Verteilter Dateicache:** Dauert das Verschieben zwischen zwei Shards länger als zwei Sekunden, kann der CleanupJob den Auftrag beenden (gelesen, nicht gemessen).
 
 ## Nicht geprüft
 
@@ -227,3 +231,126 @@ Keine neue Fläche außerhalb des Bedrohungsmodells. Die neue Route ist T-04-144
 ## Self-Check: PASSED
 
 Alle genannten Dateien und die sieben Commits sind vorhanden, die drei vollen Läufe enden mit `EXIT 0`.
+
+## Nachbesserung nach dem Code-Review
+
+Der Text oben beschreibt den Stand vor dem Review, außer wo er auf diesen Abschnitt verweist. Endstand des Codes: 86bb349.
+
+| Fund | Ergebnis | Commit |
+|---|---|---|
+| WR-01 | behoben: Aufträge enden erst, wenn die Datei wirklich weg ist, nicht schon bei der Ankündigung. Ein gescheitertes oder abgebrochenes Löschen beendet keinen Auftrag. | rot dfe9e9d, 56ef6f4 |
+| IN-01 | behoben: Suche in Blöcken über `IFileAccess::getByFileIds` | 56ef6f4 |
+| IN-03 | behoben: Ein Auftrag, der während seines Abrufs endet, startet keinen anderen | 86bb349 |
+| IN-04 | behoben: Ein abgelehnter Ablauf gibt keinen Platz frei | 86bb349 |
+| IN-05 | behoben: Die Prüfseite wartet auf den Zustand, bevor sie einen zweiten Versuch empfiehlt | rot 5a15495, 7292edb |
+| IN-06 | Hinweis für Installationen oben berichtigt | |
+| IN-07 | als Restrisiko aufgenommen | |
+| IN-08 | behoben: Kommentare und zwei fehlende Tests | dfe9e9d, 56ef6f4, 86bb349 |
+| IN-02, WR-02 | nicht hier: 04-42 und 04-44 | |
+
+### Messungen
+
+- **Ereignisse** (Server 34.0.7.2, SQLite): Ankündigung und Vollzug kommen für Ordner und Datei immer beide, mit und ohne Papierkorb, und erreichen dieselbe Listener-Instanz. Der Knoten des zweiten Ereignisses ist immer ein `NonExistingFile`, verlässlich ist daran nur der Pfad.
+- **Team-Ordner** (groupfolders 22.0.6): Ein gelöschter Unterordner beendet die Aufträge darin. Für den ganzen Team-Ordner stand hier dasselbe, das war falsch: `occ groupfolders:delete` sendet kein Ereignis, die Aufträge blieben offen. Berichtigt und behoben im Abschnitt "Zweite Nachbesserung".
+- **IN-06:** Neue Dateien über 0.1.0 gelegt: CleanupJob nicht eingetragen, nach `occ upgrade` ohne neue Version auch nicht, nach `occ app:disable` und `occ app:enable` einmal.
+
+| Offene Dateien | Abfragen |
+|---|---|
+| 0 | 1 |
+| 1 oder 100 außerhalb des Ordners | 2 |
+| 1100 außerhalb | 3 |
+| 1 im Ordner | 6 |
+| 100 im Ordner | 402 |
+
+### Läufe
+
+| Lauf | Ergebnis | Exit |
+|---|---|---|
+| betroffene Tests vor dem Fix | 288 Tests, 21 Fehler, 7 Fehlschläge (20 Fehler nur wegen des neuen Konstruktors) | 2 |
+| betroffene Tests nach dem Fix | 288 Tests, 4235 Zusicherungen | 0 |
+| SQLite, volle Suite | 643 Tests, 7851 Zusicherungen, 0 übersprungen | 0 |
+| MariaDB, volle Suite | 643 Tests, 7849 Zusicherungen, 1 übersprungen | 0 |
+| PostgreSQL, volle Suite | 643 Tests, 7849 Zusicherungen, 1 übersprungen | 0 |
+| Python-Gates (php_gates, php_schema, workflows) | 172 bestanden | 0 |
+| weitere Python-Tests, die php/ lesen | 170 bestanden | 0 |
+| Bundle im Browser mit gefälschten Antworten (IN-05) | vorher 5 von 8 rot, danach 8 von 8 grün | |
+
+- **Mutanten:** 35 von 35 rot, jeder zurückgesetzt, danach `git diff --exit-code` ohne Befund. Dazu 5 von 5 Mutanten der Oberfläche.
+- **Tests:** 643 statt 625. Drei Testmethoden aus 460071c gibt es so nicht mehr: `testADeletedFileIsAnnouncedOnceAndEndsItsJob` läuft jetzt mit und ohne Papierkorb, `testAFileOfAMountBelowTheFolderStays` und `testAFileThatCannotBeLookedUpKeepsNothingElseOpen` sind durch `testAFileOfAnotherStorageStays` und `testAFileCacheThatFailsStopsNoDeletion` ersetzt, weil die Suche nicht mehr Datei für Datei läuft.
+- **Speicher:** Frage des Koordinators vom 26.12.2026: "Darf der PII-Agent die PHP-Testcontainer für 04-43 und 04-44 auf deinem Rechner schon ab 4 GB freiem Speicher starten, mit höchstens 2 GB für den Container?", Antwort laut Koordinator: "ja". Der Schlusslauf startete bei 5031084 KiB frei, tiefster Wert danach 3670820 KiB. Abbruchgrenze 1572864 KiB nie erreicht.
+- **Nicht geprüft:** `review.spec.ts` (Block `hinweise-abgelaufen-409`) ist nur typgeprüft, ein Lauf braucht den Browser-Stack mit App-Abbild. Das unabhängige Review dieser Nachbesserung steht im nächsten Abschnitt.
+
+### Self-Check der Nachbesserung: PASSED
+
+Commits 5a15495, 7292edb, dfe9e9d, 56ef6f4 und 86bb349 vorhanden, die drei vollen Läufe enden mit `EXIT 0`, Arbeitsbaum danach sauber.
+
+## Zweite Nachbesserung nach dem zweiten Review
+
+Das unabhängige Review von 77a6968..4f0c75e fand nichts Kritisches, eine Warnung und drei Hinweise. Die sechs Funde der ersten Runde hat es als behoben bestätigt. Endstand des Codes: 4ebdbfa.
+
+| Fund | Ergebnis | Commit |
+|---|---|---|
+| N-WR-01 | behoben: Der stündliche CleanupJob beendet jeden offenen Auftrag, dessen Original nicht mehr im Dateicache steht, mit original_deleted und ohne Benachrichtigung. Zu gelöschten Nutzern siehe Restrisiken. | rot ea63f6f, f9d8cdf, 4ebdbfa |
+| N-IN-01 | als Restrisiko aufgenommen | |
+| N-IN-02 | behoben: Ein dem Dateicache unbekannter Ordner steht im Protokoll, der Fang je Datei hat wieder einen Test | ea63f6f, f9d8cdf |
+| N-IN-03 | behoben: Auch in der Rückfrage zur Signatur wird ein gescheiterter Abruf wiederholt | rot ea63f6f, a67fd82 |
+
+Ohne vollständige Antwort des Dateicaches endet nichts: Wirft eine der Abfragen, bleiben alle Aufträge offen, und die Frist läuft normal weiter. `getByFileIds` ist in stable33, stable34 und stable35 gleich gebaut (gelesen).
+
+### Messung am echten Server (34.0.7.2, SQLite, groupfolders 22.0.6)
+
+| Schritt | Aufträge im Team-Ordner | Auftrag auf eigene Datei |
+|---|---|---|
+| `occ groupfolders:delete` | beide queued | queued |
+| nächster Lauf des CleanupJob | beide cancelled, original_deleted | queued |
+
+Externer Speicher (files_external, lokal): berichtigt im Abschnitt "Dritte Nachbesserung", die erste Messung zeigte nicht, ob der Scan lief.
+
+### Läufe
+
+| Lauf | Ergebnis | Exit |
+|---|---|---|
+| betroffene Tests vor dem Fix | 92 Tests, 14 Fehlschläge, alle an der Zusicherung | 1 |
+| SQLite, volle Suite | 665 Tests, 8185 Zusicherungen, 0 übersprungen | 0 |
+| MariaDB, volle Suite | 665 Tests, 8183 Zusicherungen, 1 übersprungen | 0 |
+| PostgreSQL, volle Suite | 665 Tests, 8183 Zusicherungen, 1 übersprungen | 0 |
+| Python-Tests, die php/ oder ci/ lesen | 481 bestanden | 0 |
+| Prüfseite im Browser, gefälschte Antworten, Rückfrage | vorher 2 von 3 rot, danach 3 von 3 grün | |
+| Prüfseite im Browser, die acht Fälle der ersten Runde | 8 von 8 grün | |
+
+- **Mutanten:** 15 von 15 rot, jeder zurückgesetzt. `n1-lesefehler-stoppt` überlebte zuerst, der Test dafür kam mit 4ebdbfa dazu.
+- **Speicher:** Start bei 5436152 KiB frei, tiefster Wert 3963396 KiB.
+- **Nicht geprüft:** Nextcloud 33 und 35 im Lauf, Objektspeicher, `review.spec.ts` im Browser-Stack (nur typgeprüft).
+
+## Dritte Nachbesserung nach der Kurzprüfung
+
+Geprüft wurde 4f0c75e..f86c743: nichts Kritisches, eine Warnung, drei Hinweise. Endstand des Codes: 881fcca.
+
+| Fund | Ergebnis | Commit |
+|---|---|---|
+| N2-WR-01 | Aussage zu gelöschten Nutzern berichtigt, zwei Tests mit fremder Datei | dd5e636 |
+| N2-IN-01 | behoben: Ein Auftrag endet erst, wenn die Datei zweimal fehlt, beim zweiten Mal nach zwei Sekunden und in einer Transaktion (dann fragt der Server die primäre Datenbank) | rot dd5e636, 8541997 |
+| N2-IN-02 | neu gemessen, siehe unten, Restrisiken berichtigt | |
+| N2-IN-03 | behoben: Eine Antwort, die vor einer Aktion des Nutzers angefragt wurde, ändert den Zustand nicht mehr | 881fcca |
+
+**Externer Speicher**, mit sichtbarer Ausgabe von `occ files:scan`:
+
+| Lage | Auftrag |
+|---|---|
+| Ordner des Speichers fehlt, Scan | bleibt offen |
+| Datei fehlt, noch kein Scan | bleibt offen |
+| Datei fehlt, nach dem Scan | cancelled, original_deleted |
+| leerer Ordner statt des Speichers, nach dem Scan | cancelled, original_deleted |
+
+| Lauf | Ergebnis | Exit |
+|---|---|---|
+| CleanupJobTest vor dem Fix | 51 Tests, 3 Fehlschläge an der Zusicherung | 1 |
+| SQLite, volle Suite | 671 Tests, 8279 Zusicherungen, 0 übersprungen | 0 |
+| MariaDB, volle Suite | 671 Tests, 8277 Zusicherungen, 1 übersprungen | 0 |
+| PostgreSQL, volle Suite | 671 Tests, 8277 Zusicherungen, 1 übersprungen | 0 |
+| Python-Tests, die php/ oder ci/ lesen | 481 bestanden | 0 |
+| Prüfseite im Browser, gefälschte Antworten | vorher 1 von 4 rot, danach 4 von 4 grün, die acht älteren Fälle 8 von 8 grün | |
+
+- **Mutanten:** 4 von 5 rot, jeder zurückgesetzt. `n3-immer-zweimal` überlebt: Ohne fehlende Datei wartet der Lauf dann zwei Sekunden unnötig, das Ergebnis bleibt gleich.
+- Die drei vollen Läufe liefen gleichzeitig im selben Container, je mit eigener Datenbank und eigenem Datenordner. Tiefster freier Speicher 4184616 KiB.
+- **Nicht geprüft:** verteilter Dateicache und Replikate im Betrieb, Nextcloud 33 und 35 im Lauf, `review.spec.ts` im Browser-Stack. Der Fall der späten Antwort steht noch nicht in `review.spec.ts`.

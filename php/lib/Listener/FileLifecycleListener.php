@@ -11,9 +11,11 @@ use OCA\PiiRedaction\Service\JobService;
 use OCP\EventDispatcher\Event;
 use OCP\EventDispatcher\IEventListener;
 use OCP\Files\Events\Node\BeforeNodeDeletedEvent;
+use OCP\Files\Events\Node\NodeDeletedEvent;
 use OCP\Files\Events\Node\NodeWrittenEvent;
 use OCP\Files\File;
 use OCP\Files\Folder;
+use OCP\Files\Node;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -22,53 +24,85 @@ use Psr\Log\LoggerInterface;
  * A write turns every open job on the file stale(original_changed); the
  * review would otherwise show a version that no longer exists. A deletion
  * cancels them as original_deleted, without a notification (the user did it
- * themselves). The deletion is caught before it happens, while the file id
- * is still readable (Findling pattern). The copy this app writes has its own
- * file id and touches no job.
+ * themselves). The copy this app writes has its own file id and touches no
+ * job.
  *
- * A deleted folder is announced once, for itself and not for the files in it
- * (measured, OriginalGoneTest), so the files with an open job are looked up in
- * the folder. A share that is left or withdrawn and a deleted user are not
- * announced at all; those jobs end with the retention (CleanupJob).
+ * The server sends two events for a deletion (measured, OriginalGoneTest).
+ * Before it, the file ids are still readable, but it may yet be refused:
+ * somebody reads a file in the folder, the storage says no, another app
+ * aborts. After it, and only when it worked, nothing tells any more what was
+ * in a folder, or that it was one. So the files are remembered by path at the
+ * first event and their jobs end at the second one; the server hands both to
+ * the same instance. Without a second event nothing ends here.
+ *
+ * A deleted folder is announced once, for itself and not for the files in it,
+ * so the files with an open job are looked up below it. A share that is left
+ * or withdrawn, a deleted user and a whole team folder that is deleted are not
+ * announced at all. CleanupJob ends what is missed: with its next run when the
+ * file is gone, with the retention when it is only out of reach.
  *
  * A file operation of the user must never fail because of this app: every
  * exception is logged with its class and swallowed.
  *
- * @template-implements IEventListener<NodeWrittenEvent|BeforeNodeDeletedEvent>
+ * @template-implements IEventListener<NodeWrittenEvent|BeforeNodeDeletedEvent|NodeDeletedEvent>
  */
 final class FileLifecycleListener implements IEventListener {
+	/** @var array<string, list<int>> the files of an announced deletion, by the path of its node */
+	private array $announced = [];
+
 	public function __construct(
 		private JobMapper $jobs,
 		private JobService $service,
+		private FileAccess $files,
 		private LoggerInterface $logger,
 	) {
 	}
 
 	public function handle(Event $event): void {
-		$deleted = $event instanceof BeforeNodeDeletedEvent;
-		if (!$deleted && !$event instanceof NodeWrittenEvent) {
-			return;
-		}
-
 		try {
-			$node = $event->getNode();
-			if ($node instanceof File) {
-				$this->endJobs($node->getId(), $deleted);
-			} elseif ($deleted && $node instanceof Folder) {
-				$this->endJobsBelow($node);
+			if ($event instanceof NodeWrittenEvent) {
+				$node = $event->getNode();
+				if ($node instanceof File) {
+					$this->endJobs($node->getId(), false);
+				}
+			} elseif ($event instanceof BeforeNodeDeletedEvent) {
+				$this->remember($event->getNode());
+			} elseif ($event instanceof NodeDeletedEvent) {
+				$this->endAnnounced($event->getNode()->getPath());
 			}
 		} catch (\Throwable $e) {
 			$this->logger->warning('PII Redaction: file event not handled', ['class' => $e::class]);
 		}
 	}
 
+	private function remember(Node $node): void {
+		$path = $node->getPath();
+		// Of an earlier attempt that was refused: what it found may be moved.
+		unset($this->announced[$path]);
+		$fileIds = $node instanceof Folder ? $this->openFilesBelow($node) : [$node->getId()];
+		if ($fileIds !== []) {
+			$this->announced[$path] = $fileIds;
+		}
+	}
+
+	/**
+	 * Every folder a user deletes comes by here, almost always for nothing:
+	 * without an open job this is one query.
+	 *
+	 * @return list<int>
+	 */
+	private function openFilesBelow(Folder $folder): array {
+		$fileIds = $this->jobs->openFileIds();
+		return $fileIds === [] ? [] : $this->files->filesBelow($folder, $fileIds);
+	}
+
 	/** Every file for itself: one that fails keeps none of the others open. */
-	private function endJobsBelow(Folder $folder): void {
-		foreach ($this->jobs->openFileIds() as $fileId) {
+	private function endAnnounced(string $path): void {
+		$fileIds = $this->announced[$path] ?? [];
+		unset($this->announced[$path]);
+		foreach ($fileIds as $fileId) {
 			try {
-				if (FileAccess::goesWithFolder($folder, $fileId)) {
-					$this->endJobs($fileId, true);
-				}
+				$this->endJobs($fileId, true);
 			} catch (\Throwable $e) {
 				$this->logger->warning('PII Redaction: file event not handled', ['fileId' => $fileId, 'class' => $e::class]);
 			}
