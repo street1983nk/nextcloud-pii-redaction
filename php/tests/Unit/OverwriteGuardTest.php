@@ -11,9 +11,11 @@ use OCA\PiiRedaction\Model\Status;
 use OCA\PiiRedaction\Service\OverwriteGuard;
 use OCP\Files\File;
 use OCP\Files\Folder;
+use OCP\Files\GenericFileException;
 use OCP\Files\IRootFolder;
 use OCP\Files\ISetupManager;
 use OCP\Files\Node;
+use OCP\Lock\ILockingProvider;
 use OCP\Lock\LockedException;
 use OCP\Server;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -149,6 +151,33 @@ final class OverwriteGuardTest extends TestCase {
 	}
 
 	/** Others write too while the copy is written: their files, and the copy as soon as it is there. */
+	/**
+	 * The storage throws when it closes the file, and the server never closes
+	 * our stream then. That it took bytes from it still shows the write.
+	 */
+	public function testAWriteThatBreaksWasOurs(): void {
+		$folder = $this->newExternalFolder();
+		$this->storage->breaks = new GenericFileException();
+		$guard = Server::get(OverwriteGuard::class);
+		foreach (['small' => self::BYTES, 'large' => str_repeat('x', 9 * 1024 * 1024)] as $name => $bytes) {
+			$body = fopen('php://temp/maxmemory:8388608', 'w+b');
+			self::assertIsResource($body);
+			fwrite($body, $bytes);
+			rewind($body);
+			$thrown = null;
+			try {
+				$guard->create($folder->getPath() . '/' . $name, $body, static fn (): File => $folder->newFile($name, $body));
+			} catch (GenericFileException $e) {
+				$thrown = $e;
+			}
+
+			self::assertNotNull($thrown);
+			self::assertIsResource($body);
+			self::assertTrue($guard->began(), $name);
+		}
+		Server::get(ILockingProvider::class)->releaseAll();
+	}
+
 	public function testOthersMayWriteDuringTheWrite(): void {
 		$folder = $this->newUser();
 		$other = $folder->newFile('Notiz.txt', 'before');
