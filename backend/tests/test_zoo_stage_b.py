@@ -66,13 +66,17 @@ NEUTRAL_PINS: dict[str, tuple[str, int]] = {
 # with deu and eng since 22f5357, and there the channel DOES give a verdict (measured in run
 # 50449309977, where exactly this case went red for it). The reason that holds the file back
 # is therefore a reason per ENVIRONMENT, not per machine, and held_back_problems() below
-# judges it that way. The entry itself stays with plan 04-18, because the figures an entry
+# judges it that way. The entry itself is due with plan 04-38 (before 26.12.2026: 04-18), because the figures an entry
 # rests on have to rest on the pinned engine of the test stage and not on the unpinned one of
 # the runner; that line is drawn by the comment of 22f5357 in .github/workflows/python.yml
 # itself. A file in the tree without a pin would be unproved after a checkout (T-04-32), so it
 # is pinned here, where its own test says why it stands outside the fragment.
 HELD_BACK_PINS: dict[str, tuple[str, int]] = {
-    "docx_cropped_image.docx": ("d6f4fff5f4779116a325d580b95d6ad4a763707045783b4d4b3a9cd3262e39df", 24920),
+    # Rebuilt on 26.12.2026 by plan 04-37 (Word 16.0.20625.20254): the build of 18.12.2026
+    # (d6f4fff5...) cut 19.433 percent instead of 45 and showed the marker line, and its
+    # author fields carried the producer account. tests/test_zoo_cropped_image.py holds the
+    # geometry and the author fields of this file without any engine.
+    "docx_cropped_image.docx": ("ad4194ee6e2fbebe4dfea5a2dd34bb56dd005f66c482f3501d92b7e4cf2b4552", 24924),
     # The counter file of Z19, written by Acrobat in the same session and from the same
     # document as pdf_acrobat_sanitize.pdf (plan 04-15, round of 22.12.2026): the version
     # where the redaction mark was applied and the document sanitised afterwards. It
@@ -83,7 +87,7 @@ HELD_BACK_PINS: dict[str, tuple[str, int]] = {
 }
 # What the recipe section of a held back class has to carry: where its limit lies and which plan
 # writes the entry once that limit falls. Two tests hold these words, so neither can go quietly.
-HELD_BACK_RECIPE_WORDS = ("Grenze", "04-18")
+HELD_BACK_RECIPE_WORDS = ("Grenze", "04-38")
 # Not every pinned file is a held back CLASS. A counter file carries no class at all: it is
 # the second half of a round, frozen because the class table is closed and does not grow, and
 # its name is therefore no key of that table. The two cases are judged differently and are

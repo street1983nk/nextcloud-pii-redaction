@@ -23,6 +23,9 @@ Dieser Satz Dateien wurde einmalig erzeugt:
 | Datum | 2026-12-18 |
 | Erzeuger | `ci/zoo/build_windows.ps1` (Windows PowerShell 5.1, COM) |
 
+Ausnahme: Z07 `docx_cropped_image.docx` ist am 2026-12-26 mit Build 16.0.20625.20254
+neu gebaut (Plan 04-37, Abschnitt Z07 unten).
+
 ## Keine Byte-Gleichheit, sondern Klassennachweis
 
 Word schreibt bei jedem Speichern andere `rsid`-Werte, eine andere `docId` und neue
@@ -343,10 +346,67 @@ als Nothing. Kein Handgriff in der Oberflaeche und kein nachgebautes XML.
 ## Z07 `docx_cropped_image`: beschnittenes Bild
 
 - **Werkzeug:** Word, `InlineShapes.AddPicture` und `PictureFormat.CropBottom`.
-- **Schritte:** ein PNG von 1400 x 420 Pixeln wird mit `System.Drawing` gezeichnet,
-  der Marker steht im unteren Streifen; Word fuegt es ein und schneidet 45 Prozent der
-  Hoehe unten ab. `word/media/image1.png` enthaelt danach jedes Pixel, auch das
-  abgeschnittene.
+- **Neu gebaut am 2026-12-26 (Plan 04-37):** Word Build **16.0.20625.20254**, Microsoft
+  Windows 11 Pro 10.0.26200.0, Erzeuger `ci/zoo/build_windows.ps1 -Only docx_cropped_image`
+  in einen eigenen leeren Bauordner, mit der Zeitgrenze des Erzeugers (180 s je Klasse,
+  gebraucht 5,9 s). Die übrigen Dateien dieser Stufe behalten ihren Bau vom 18.12.2026
+  mit 16.0.20625.20232; nur diese eine Datei ist ersetzt, sha256 aller anderen Dateien
+  unter `ci/zoo/files/` ist vor und nach dem Lauf gleich. Neuer Pin
+  `ad4194ee6e2fbebe4dfea5a2dd34bb56dd005f66c482f3501d92b7e4cf2b4552`, 24924 Byte.
+- **Ersetzt:** der Bau vom 18.12.2026 mit dem Pin
+  `d6f4fff5f4779116a325d580b95d6ad4a763707045783b4d4b3a9cd3262e39df` (24920 Byte).
+  Grund (Befund A aus 04-37, vom Ausführer am 26.12.2026 unabhängig nachgemessen): die
+  Datei hatte `a:srcRect b="19433"`, nicht 45 Prozent. Die Schnittlinie lag bei Bildzeile
+  338,4 von 420; die Markerzeile (Zeilen 310 bis 344) stand mit 28,4 ihrer 35 Zeilen im
+  **sichtbaren** Teil. Wer die alte Datei in Word öffnete, las die Kanarie, die Klasse
+  "Kanarie im abgeschnittenen Rand" war mit ihr nicht gezeigt. Dazu Befund B: beide
+  Autorfelder trugen den Kontonamen des Erzeugerrechners.
+- **Ursache der falschen 45-Prozent-Angabe:** der alte Erzeuger setzte
+  `CropBottom = $shape.Height * 0.45`. `Height` ist die angezeigte Höhe, schon auf die
+  Seitenbreite verkleinert (43,19 Prozent der Originalgröße); Word rechnet `CropBottom`
+  aber in Punkten der **Originalgröße**. 45 Prozent der verkleinerten Höhe sind 19,433
+  Prozent der Originalhöhe. Der neue Erzeuger nimmt die Originalhöhe aus Pixelhöhe und
+  Auflösung des PNG (420 Pixel bei 96 dpi, 315,04 pt) und schneidet davon 45 Prozent ab.
+  Nicht aus `ScaleHeight`: Word meldet `ScaleHeight` auf ganze Prozent gerundet (43,00
+  statt 43,19), und diese Rundung allein schob den Schnitt im ersten Bau dieses Plans auf
+  `b="45193"` (gemessen, Bau verworfen).
+- **Schritte:** ein PNG von 1400 x 420 Pixeln wird mit `System.Drawing` gezeichnet, oben
+  eine Textzeile ohne Marker, im unteren Streifen der Marker; Word fügt es ein und
+  schneidet 45 Prozent der Originalhöhe unten ab. `word/media/image1.png` enthält danach
+  jedes Pixel, auch das abgeschnittene.
+- **Gemessener Zuschnitt der neuen Datei:** `a:srcRect b="45000"`, Schnittlinie bei
+  Bildzeile 231; obere Textzeile (Zeilen 50 bis 90) ganz sichtbar, Markerzeile (Zeilen
+  310 bis 344) ganz abgeschnitten, 79 Bildzeilen Abstand zwischen Schnittlinie und
+  Markerzeile. Das Seitenverhältnis von `wp:extent` (5760720 zu 950310) weicht vom
+  Verhältnis des beschnittenen Bildes um 0,022 Prozent ab: Word zeigt wirklich diesen
+  Ausschnitt. `backend/tests/test_zoo_cropped_image.py` hält das in jedem Lauf fest, ohne
+  Leseengine und ohne `ci/zoo/proof.py`, aus den Pixeln und `srcRect`, mit
+  Positivkontrollen an gefälschten Bildern (eines wie die alte Datei).
+- **Neutraler Autor:** `dc:creator` und `cp:lastModifiedBy` tragen
+  `Sachbearbeitung Fachbereich 3`, denselben Namen wie die Acrobat-Runden (AR-04-02);
+  `Company` in `docProps/app.xml` ist leer. Word nimmt den Autor aus der Anmeldung bei
+  Office und nicht aus den lokalen Benutzerangaben, solange `Options.UseLocalUserInfo`
+  nicht gesetzt ist. Der Erzeuger liest deshalb `UserName`, `UserInitials` und
+  `Options.UseLocalUserInfo`, hält die Werte nur im Speicher, setzt
+  `UseLocalUserInfo = true` und den neutralen Namen vor `Documents.Add` und stellt alle
+  drei im `finally` zurück; ausgegeben oder in eine Datei geschrieben wird der alte Wert
+  nie. Nachgemessen in der gebauten Datei (core.xml und app.xml), nicht aus der
+  Einstellung geschlossen; danach ist `UserName` im Profil wieder der alte Wert (gemessen
+  an der Länge, nicht am Wert). Restwirkung: wird der Kindprozess hart beendet, bleibt der
+  neutrale Name im Word-Profil stehen, bis jemand ihn zurücksetzt; das ändert keine Datei.
+- **Erzeugerprotokoll vom 2026-12-26, ohne Autorwert:**
+
+```text
+{"tool":"Microsoft Word","steps":["a PNG of 1400x420 pixels, the canary drawn into the lower strip, no Word help","InlineShapes.AddPicture: shown height 136.05 pt at ScaleHeight 43.00 percent (rounded by Word)","original height 315.04 pt from 420 pixels at the resolution of the PNG","PictureFormat.CropBottom = 141.77 pt, 45 percent of the ORIGINAL height","Options.UseLocalUserInfo, UserName and UserInitials set to the neutral name, put back afterwards","SaveAs2(wdFormatXMLDocument): word/media/image1.png keeps every pixel"],"key":"docx_cropped_image","version":"16.0.20625.20254","recipe":"recipes/stage_b.md","os":"Microsoft Windows 11 Pro 10.0.26200.0","status":"built","elapsed":5.9,"built":"2026-12-26","file":"docx_cropped_image.docx"}
+{"key":"total","entries":1,"built":1,"timeout":0,"failed":0}
+{"key":"options","status":"restored"}
+```
+
+- **Owner-Entscheid:** AR-04-08 (25.12.2026) hat die Lücke FP-2 nicht angenommen und
+  einen Folgeplan vor Phase 5 verlangt. Zum Neubau fragte die Hauptsitzung am 25.12.2026
+  "Nimmst du die Empfehlung so an: Fassung 3 freigeben, A1 und B1?", der Owner antwortete
+  wörtlich "ja". A1 ist dieser Neubau; B1 (die übrigen Dateien der Stufe B mit neutralem
+  Namen) setzt Plan 04-41 um.
 - **Nachweis:** `embedded_image_ocr` auf `word/media/image1.png`.
 - **Grenze dieses Rechners:** Tesseract liegt hier unter
   `C:\Program Files\Tesseract-OCR` (5.4.0), steht nicht im Suchpfad und hat nur
@@ -359,31 +419,29 @@ als Nothing. Kein Handgriff in der Oberflaeche und kein nachgebautes XML.
   UMGEBUNG und nicht je Rechner. Die Datei liegt gebaut und
   mit sha256 festgenagelt im Baum, ist aber **nicht** in `manifest.stage_b.json`
   eingetragen.
+- **Wo der Eintrag fällig ist:** bei Plan **04-38** (seit dem 26.12.2026, vorher 04-18).
+  Die Zahlen, auf denen ein Eintrag ruht, misst der Containerfall
+  `backend/tests/test_container_zoo_cropped.py` mit der gepinnten Engine des Testabbilds
+  (Tesseract 5.5.0, Plan 04-37 Task 3, Messschlüssel `l_04_zoo_z07`); 04-38 schreibt den
+  Eintrag samt Eintragstests, 04-39 belegt ihn am echten Runner. Bis dahin hält der Pin in
+  `HELD_BACK_PINS` die Datei am Korpustor.
 - **Warum kein Eintrag, nachgemessen am 18.12.2026 nach dem Bau (nicht vermutet):** mit
   einem Eintrag laufen drei Faelle rot, zwei davon an derselben Ursache. `probe` gibt
   auf der fertigen Datei `missing = ['cropped_margin']` und
   `refused = ['tesseract is not available, so this channel gives no verdict']` zurueck.
   Rot werden dadurch
   `tests/test_zoo_class_proof.py::test_every_delivered_entry_proves_its_class_through_its_own_channels[docx_cropped_image]`
-  an `assert sorted(result.missing) == []` (Zeile 877, danach stuende `refused == ()`
-  an) und
+  an `assert sorted(result.missing) == []` und
   `tests/test_zoo_stage_b.py::test_every_frozen_class_proves_itself_through_its_own_channels[docx_cropped_image]`
-  an `assert sorted(result.missing) == []` (Zeile 223, Stand 18.12.2026 nach dem Umbau
-  des Korpustors; die frueher hier genannte Zeile 209 war falsch zitiert). Dritter Fall,
-  aus der Zeile gelesen und nicht gemessen, weil ein Probeeintrag das Manifest aendern
-  wuerde: `test_every_held_back_file_still_has_the_reason_that_holds_it_back` schliesst
-  mit `assert key not in entries()` (Zeile 303), und genau diese Zusicherung faellt,
-  sobald der Schluessel im Fragment steht. Ohne den Eintrag ist der ganze
-  Satz gruen. Die aeltere Lesart "Z07 ist nicht baubar" ist damit ueberholt: die Klasse
-  ist gebaut, nur ihr Nachweis ist auf diesem Rechner nicht zu fuehren. Der Eintrag
-  gehoert nachgezogen, sobald `tesseract-ocr` samt `tesseract-ocr-deu` in der Pruefstufe
-  steht (Plan 04-18) oder der Eintragstest Verweigerungen als Containerfall behandelt.
-  Nachtrag 19.12.2026: der Eintrag bleibt bei Plan 04-18, weil seine Zahlenaussage die
-  gepinnte Engine der Pruefstufe braucht und nicht die ungepinnte des Runners (die Linie
-  zieht der Kommentar von `22f5357` in `.github/workflows/python.yml` selbst). Der
-  Eintragstest behandelt Verweigerungen seit heute je Umgebung und verlangt dort, wo ein
-  Urteil faellt, die volle Klassenzusicherung statt eines Fehlschlags; stumm geschaltet
-  ist damit nichts.
+  an `assert sorted(result.missing) == []`. Dritter Fall, aus der Zeile gelesen und nicht
+  gemessen, weil ein Probeeintrag das Manifest aendern wuerde:
+  `test_every_held_back_file_still_has_the_reason_that_holds_it_back` beanstandet
+  `entry`, sobald der Schluessel im Fragment steht. Ohne den Eintrag ist der ganze Satz
+  gruen. Nachtrag 19.12.2026: die Zahlenaussage des Eintrags braucht die gepinnte Engine
+  der Pruefstufe und nicht die ungepinnte des Runners (die Linie zieht der Kommentar von
+  `22f5357` in `.github/workflows/python.yml` selbst). Der Eintragstest behandelt
+  Verweigerungen je Umgebung und verlangt dort, wo ein Urteil faellt, die volle
+  Klassenzusicherung statt eines Fehlschlags; stumm geschaltet ist damit nichts.
 - **Am Korpustor:** Diese Datei liegt eingecheckt im Baum und hat keinen
   Manifesteintrag, kommt an `backend/tests/test_ci_corpus.py` also nur ueber ihren Pin
   in `HELD_BACK_PINS` vorbei (Abschnitt "Gegenkontrolle derselben Bauart", Entscheid vom

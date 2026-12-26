@@ -90,6 +90,18 @@ $wdTypeAutoText = 2
 # (measured on 16.0.20625.20232 against seven other forms, see recipes/stage_b.md).
 $nothing = [System.Runtime.InteropServices.DispatchWrapper]::new([object] $null)
 
+# The identity Word writes into dc:creator and cp:lastModifiedBy of a class built with it.
+# Word takes that name from the Office sign-in and not from the local user info unless
+# Options.UseLocalUserInfo is set, so a class that writes a person field sets both and
+# puts the old values back in its finally block. The old values are held in memory only
+# and never written out: they are the name of the producer account, and the repository is
+# public (plan 04-37, Befund B). The name is the one of the Acrobat rounds (AR-04-02).
+$neutralAuthor = 'Sachbearbeitung Fachbereich 3'
+$neutralInitials = 'SF3'
+# Z07: the share of the ORIGINAL picture height Word shall cut away at the bottom. Word
+# counts PictureFormat.CropBottom in points of the original size, not of the shown one.
+$z07CropShare = 0.45
+
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 if (-not $Out) { $Out = Join-Path $here 'files' }
 if (-not $Classes) { $Classes = Join-Path $here 'classes.json' }
@@ -248,31 +260,70 @@ function pdf_page_labels {
 }
 
 function docx_cropped_image {
-    <#  Z07: the canary stands in the cut away margin of the embedded picture. #>
+    <#  Z07: the canary stands in the cut away margin of the embedded picture.
+
+        Word counts PictureFormat.CropBottom in points of the ORIGINAL picture size. The
+        build of 18.12.2026 multiplied the shown height, already scaled down to the page
+        width, and so cut away 19.433 percent instead of 45 percent: the marker line stood
+        to 81 percent in the visible part (plan 04-37, Befund A). The original height
+        comes from the pixel height and the resolution of the PNG itself and not from
+        ScaleHeight: Word reports ScaleHeight rounded to a whole percent (43.00 for a true
+        43.19, measured 26.12.2026 on 16.0.20625.20254), and that rounding alone moved the
+        cut from 45 to 45.193 percent in the first build of plan 04-37.
+    #>
     param($Word, [string] $Out)
     $marker = Read-Markers 'docx_cropped_image'
     $picture = Join-Path $env:TEMP 'zoo-z07-source.png'
     New-TextPicture -Path $picture -Top 'Zoo picture Z07' -Bottom $marker.cropped_margin
-    $doc = $Word.Documents.Add()
+    $source = [System.Drawing.Image]::FromFile($picture)
     try {
+        $pixelHeight = [int] $source.Height
+        $originalHeight = $pixelHeight / [double] $source.VerticalResolution * 72.0
+    }
+    finally { $source.Dispose() }
+    # The identity of the producer, held in memory only and never written anywhere.
+    $priorName = $Word.UserName
+    $priorInitials = $Word.UserInitials
+    $priorLocal = [bool] $Word.Options.UseLocalUserInfo
+    $doc = $null
+    try {
+        $Word.Options.UseLocalUserInfo = $true
+        $Word.UserName = $neutralAuthor
+        $Word.UserInitials = $neutralInitials
+        $doc = $Word.Documents.Add()
         $doc.Content.InsertAfter('Zoo file Z07: the picture below is cropped.')
         $tail = $doc.Content
         $tail.Collapse($wdCollapseEnd)
         $shape = Add-ZooPicture -Document $doc -Path $picture -Range $tail
-        $shape.PictureFormat.CropBottom = $shape.Height * 0.45
+        $shownHeight = [double] $shape.Height
+        $scale = [double] $shape.ScaleHeight
+        $cropPoints = $originalHeight * $z07CropShare
+        $shape.PictureFormat.CropBottom = $cropPoints
         $file = 'docx_cropped_image.docx'
         Save-ZooDocx -Document $doc -Path (Join-Path $Out $file)
     }
     finally {
-        $doc.Close($wdDoNotSaveChanges)
+        if ($null -ne $doc) { $doc.Close($wdDoNotSaveChanges) }
+        $Word.UserName = $priorName
+        $Word.UserInitials = $priorInitials
+        $Word.Options.UseLocalUserInfo = $priorLocal
+        $priorName = $null
+        $priorInitials = $null
         Remove-Item -LiteralPath $picture -Force -ErrorAction SilentlyContinue
     }
+    $culture = [System.Globalization.CultureInfo]::InvariantCulture
     return @{
         key   = 'docx_cropped_image'
         file  = $file
         steps = @(
             'a PNG of 1400x420 pixels, the canary drawn into the lower strip, no Word help',
-            'InlineShapes.AddPicture, PictureFormat.CropBottom = 45 percent of the height',
+            ('InlineShapes.AddPicture: shown height ' + $shownHeight.ToString('0.00', $culture) +
+                ' pt at ScaleHeight ' + $scale.ToString('0.00', $culture) + ' percent (rounded by Word)'),
+            ('original height ' + $originalHeight.ToString('0.00', $culture) + ' pt from ' + $pixelHeight +
+                ' pixels at the resolution of the PNG'),
+            ('PictureFormat.CropBottom = ' + $cropPoints.ToString('0.00', $culture) + ' pt, ' +
+                ($z07CropShare * 100).ToString('0', $culture) + ' percent of the ORIGINAL height'),
+            'Options.UseLocalUserInfo, UserName and UserInitials set to the neutral name, put back afterwards',
             'SaveAs2(wdFormatXMLDocument): word/media/image1.png keeps every pixel'
         )
     }
