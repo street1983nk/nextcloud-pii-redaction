@@ -1,9 +1,9 @@
 ---
 phase: 04-testsatz-leck-zoo-und-eval-harness
 plan: 42
-reviewed: 2026-12-26T13:41:07Z
+reviewed: 2026-12-26T14:23:44Z
 depth: deep
-diff: c939903..9cf2988, zweiter Durchgang 0e2ab5c..9692194 (backend)
+diff: c939903..9cf2988, zweiter Durchgang 0e2ab5c..9692194, dritter Durchgang b1ba3d2..20ec0fd (backend)
 files_reviewed: 13
 files_reviewed_list:
   - backend/src/pii_redaction_backend/logs.py
@@ -21,9 +21,9 @@ files_reviewed_list:
   - backend/tests/test_runner.py
 findings:
   critical: 0
-  warning: 1
+  warning: 0
   info: 5
-  total: 6
+  total: 5
   necessity: 0
 status: issues_found
 ---
@@ -32,7 +32,7 @@ status: issues_found
 
 **Geprüft:** 26.12.2026
 **Tiefe:** gründlich, über Dateigrenzen (dazu gelesen: `main.py`, `companion.py`, `config.py`, `store/`, `workers/child.py`, `workers/placeholder.py`, `api/`, `QueueController.php`, `JobMapper.php`, `JobService.php`)
-**Status:** Funde vorhanden, keiner kritisch. Der Kopf zählt den offenen Stand nach dem zweiten Durchgang, die Abschnitte bis dorthin zeigen den ersten.
+**Status:** Funde vorhanden, keiner kritisch. Der Kopf zählt den offenen Stand nach dem dritten Durchgang, die Abschnitte darunter zeigen den Stand ihres Durchgangs.
 
 ## Zusammenfassung
 
@@ -302,4 +302,52 @@ Die Regel prüft nur, was vor der Marke steht. Drei Schreibaufrufe auf dem Leerl
 ---
 
 _Zweiter Durchgang: 26.12.2026_
+_Prüfer: Claude (gsd-code-reviewer)_
+
+---
+
+## Dritter Durchgang: Zeitregel (b1ba3d2..20ec0fd)
+
+**Geprüft:** 26.12.2026, nur der Unterschied und seine Wirkung.
+
+**Urteil:** 0 kritisch, 0 Warnungen, 5 offene Hinweise, davon 2 neu. Die Regel ist einfacher und trägt.
+
+| Fund | Stand | Beleg (Gegenbeispiele erneut gefahren) |
+|---|---|---|
+| WR-04 | geschlossen | Der wartende Auftrag behält seinen Ordner, auch wenn der erste 7 Stunden läuft und seine Rückmeldung verloren geht |
+| IN-10 | geschlossen | Speicher knapp, alle 5 Stunden ein Löschauftrag: der alte Ordner geht |
+| IN-11 | geschlossen | Alle acht Schreibaufrufe an den echten PHP-Dateien fallen auf, auch in den Leerzweigen und in `nextCandidate` |
+| IN-03, IN-08, IN-09 | offen | Restrisiken, im SUMMARY richtig beschrieben |
+
+**Die Ergänzung zum Stillstand trägt:**
+
+- **Ruhezustand und angehaltener Container:** Die 6 Stunden beginnen danach neu, ein wartender Auftrag wird nicht getroffen. Beides nachgestellt.
+- **Uhr springt vor:** zählt wie ein Start, verschiebt also nur. **Uhr springt zurück:** ändert nichts an den 6 Stunden, nachgestellt.
+- **Lange Analyse:** Die Frist beginnt an ihrem Ende. **Langer Löschauftrag:** verschiebt nichts, am Code gelesen.
+
+### IN-12: Ein Bürorechner räumt womöglich nie auf, die geplante README-Zeile stimmt dort nicht
+
+**Datei:** `backend/src/pii_redaction_backend/runner/runner.py:103`; `04-42-SUMMARY.md`, Restrisiken; README-Satz E3 (kommt mit 04-45)
+
+**Ablauf:** Der Rechner ist 10 Stunden am Tag an und schläft nachts. Einmal am Tag läuft mittags eine Analyse, cron steht. Weder davor noch danach kommen 6 ruhige Stunden zusammen. Nachgestellt über 8 Tage: Der alte Ordner bleibt.
+
+Das SUMMARY nennt nur zwei einzelne Fälle: nie 6 Stunden am Stück an, oder öfter als alle 6 Stunden eine Analyse. Hier trifft keiner von beiden zu, erst die Mischung verhindert das Aufräumen.
+
+**Verletzte Zusage:** "Andernfalls löscht das Backend die Zwischendaten selbst, 45 Tage nachdem es zuletzt daran gearbeitet hat." Der Owner hat diesem Satz zugestimmt. Genannt wurde ihm dabei nur, dass ein ausgeschalteter Container erst nach dem nächsten Start löscht.
+
+**Vorschlag:** `SWEEP_AFTER_SECONDS` auf 1 Stunde senken und den Stillstand auf 10 Minuten. Die längste Reservierung dauert 300 Sekunden, WR-04 bleibt also geschlossen. Preis: Ein Auftrag über 45 Tage geht verloren, wenn er schon 1 statt 6 Stunden nach dem Start nicht abgeholt werden kann. Bleiben die 6 Stunden, das Restrisiko richtig beschreiben und den README-Satz vor 04-45 dem Owner noch einmal vorlegen.
+
+### IN-13: Ist `state.db` unlesbar, löscht die zweite Linie nie
+
+**Datei:** `backend/src/pii_redaction_backend/runner/runner.py`, `_sweep_work`
+
+`repo.connect` wirft, bevor ein Ordner angesehen ist. Im Protokoll steht stündlich "cleanup failed", gelöscht wird nichts. Nachgestellt: nach 140 Stunden liegt der Ordner noch da. Ist die PHP-App ebenfalls weg, bleibt der Klartext-Index unbegrenzt liegen. Der Fall fehlt in den Restrisiken.
+
+**Vorschlag:** bei `sqlite3.DatabaseError` das Alter aus der Zeit des Ordners nehmen, wie bei einer fehlenden Zeile. Sonst als Restrisiko eintragen.
+
+**Grenzen:** nur Windows, kein Docker, kein echter Ruhezustand, keine ganze Suite, keine neuen Mutanten.
+
+---
+
+_Dritter Durchgang: 26.12.2026_
 _Prüfer: Claude (gsd-code-reviewer)_
