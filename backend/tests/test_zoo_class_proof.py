@@ -43,6 +43,7 @@ from typing import Any, Final
 
 import pytest
 
+from tests import zoo_engine
 from tests.conftest import CI_ROOT, REPO_ROOT, ci_module
 from tests.zoo_markers import classes, fingerprint, marker
 
@@ -1717,9 +1718,7 @@ def audited_file(key: str) -> Path:
         return finding_file(key)
     held = Path(os.environ.get(ZOO_ENV) or ZOO) / "files" / f"{key}.{classes()[key]['format']}"
     if key not in files and classes()[key]["stage"] == "B" and held.is_file():
-        pytest.skip(
-            f"{key}: frozen without an entry and without a finding, held back and judged in test_zoo_stage_b.py"
-        )
+        pytest.fail(f"{key}: frozen in the tree without an entry and without a finding, so nobody answers for it")
     return file_of(key, files)
 
 
@@ -1727,8 +1726,11 @@ def channel_verdict(key: str, index: int, path: Path, named: Mapping[str, Any] |
     """One channel of one class at one file, the judgment both halves of the audit share.
 
     A channel passes when it finds every slot the table names for it and refuses nothing.
-    The one other way to pass is a named open finding: then the channel has to miss exactly
-    the slots the list names, so the list is measured here and never believed.
+    One other way to pass is a named open finding: then the channel has to miss exactly
+    the slots the list names, so the list is measured here and never believed. The last one
+    is a picture channel where no engine can read and none is demanded: then its refusal is
+    judged and said out loud as a warning (tests/zoo_engine.py). In the container the engine
+    is demanded, so the half of stage A never gets past a refusal.
     """
     entry = classes()[key]
     channel = entry["proof"][index]
@@ -1740,10 +1742,11 @@ def channel_verdict(key: str, index: int, path: Path, named: Mapping[str, Any] |
         pytest.fail(f"{key}: the entry got no verdict at all ({'; '.join(result.refused)})")
     answer = result.channels[index]
 
+    problems = zoo_engine.judge(proof(), key, entry, result, only=index, expected=expected)
+
     assert answer.label == label
-    assert answer.refused == (), f"{key} {label}"
-    assert sorted(answer.missing) == expected, f"{key} {label}"
-    assert sorted(answer.found) == sorted(set(channel["slots"]) - set(expected)), f"{key} {label}"
+    assert answer.slots == tuple(channel["slots"]), f"{key} {label}"
+    assert problems == [], f"{key} {label}: {problems}"
 
 
 @pytest.mark.parametrize(("key", "index"), channel_cases())
@@ -1754,8 +1757,9 @@ def test_every_channel_of_every_class_file_finds_every_slot_it_names(key: str, i
     time, and four of twenty were mute behind a channel that did find the slot. This case
     asks the same question on every run, for the classes of stage B at their frozen files;
     channel_verdict() is the judgment. A class without an entry and without a finding is
-    skipped with its reason (a class no plan delivered yet, a class held back by the engine
-    of the environment). The classes of stage A have their case below.
+    skipped with its reason only while its file is not in the tree (a class no plan delivered
+    yet); a frozen file nobody answers for is a failure. The classes of stage A have their
+    case below.
     """
     channel_verdict(key, index, audited_file(key), open_findings().get(key))
 
@@ -2075,9 +2079,9 @@ def test_every_delivered_entry_proves_its_class_through_its_own_channels(key: st
     path = file_of(key, delivered())
 
     result = proof().probe(entry, path.read_bytes())
+    problems = zoo_engine.judge(proof(), key, entry, result)
 
-    assert sorted(result.missing) == []
-    assert result.refused == ()
+    assert problems == [], f"{key}: {problems}"
 
 
 # -- the same three questions for the files of stage A, in the run that built them -----------------

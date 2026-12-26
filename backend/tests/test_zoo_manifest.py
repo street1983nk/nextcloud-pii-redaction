@@ -768,12 +768,12 @@ def test_the_usage_line_answers_a_wrong_call() -> None:
 # -- the phase gate (plan 04-21) ---------------------------------------------------------------
 
 # The entries of the REAL zoo the strict run may name as open, each with the register entry where
-# the owner decides about it. Measured on 25.12.2026 in plan 04-21: exactly one, decided the same day (not accepted,
-# a small follow-up plan before phase 5 writes its entry). Z07 has its file
-# built, frozen and pinned (HELD_BACK_PINS in tests/test_zoo_stage_b.py), and no fragment entry.
+# the owner decides about it. On 25.12.2026 (plan 04-21) it was exactly one, Z07 docx_cropped_image
+# under AR-04-08, not accepted by the owner. Empty since plan 04-38 of 26.12.2026: the class has its
+# entry, measured with the pinned engine by plan 04-37, and the strict run ends with exit 0.
 # A key leaves this table in the same commit that writes its entry; any other open entry, and a
 # finding of any kind, turns the gate red, so a gap torn open later cannot pass unnoticed (T-04-56).
-OPEN_WITH_OWNER_DECISION = {"docx_cropped_image": "AR-04-08"}
+OPEN_WITH_OWNER_DECISION: dict[str, str] = {}
 GATE_REPORT = REPO_ROOT / ".planning" / "phases" / "04-testsatz-leck-zoo-und-eval-harness" / "04-GATE.md"
 OPEN_LINE = re.compile(r"^open: (?P<key>[a-z0-9_]+) \(")
 

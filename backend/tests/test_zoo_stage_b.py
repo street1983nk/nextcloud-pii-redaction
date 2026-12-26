@@ -12,7 +12,8 @@ values, another docId and new timestamps on every save. The proof is this module
                     day and the recipe, because "built with Word" without a build
                     number is worth nothing six months later (T-04-30)
     the class       every entry proves its slots through exactly the channels its
-                    class names in ci/zoo/classes.json
+                    class names in ci/zoo/classes.json; what a picture channel owes
+                    where no engine can read is the rule of tests/zoo_engine.py
     the counter     the same channels find nothing in the neutral file of the same
                     build, and that neutral file is proved to be really built and
                     really read through the same machinery, so an empty result is
@@ -27,13 +28,13 @@ is the gate), and ci/zoo/proof.py is loaded as a file, not as a package.
 
 import hashlib
 import json
-import shutil
-import subprocess
+from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from tests import zoo_engine
 from tests.conftest import REPO_ROOT
 from tests.test_zoo_class_proof import leaky_zoo_asserts, proof
 from tests.zoo_markers import classes, fingerprint
@@ -58,25 +59,12 @@ NEUTRAL_PINS: dict[str, tuple[str, int]] = {
     "stage_b_neutral.docx": ("2c8e781e8d3a36d1c9b50223c0c63988269aca9b61bae984ae618d743f0596af", 13488),
     "stage_b_neutral.pdf": ("d512cd959986273b050914634f450d9d5706a6acadfd834fd2f5529ac5233389", 27425),
 }
-# Built, frozen and pinned, and still without a manifest entry: the proof channel of this
-# class is embedded_image_ocr with deu+eng, and on the producer machine the engine stands
-# outside the search path and without deu, so probe answers with missing and with a refusal
-# there (measured 18.12.2026 and again 19.12.2026). In the runner it is the other way round:
-# the ubuntu-24.04 image still brings no engine, but the job gates installs tesseract-ocr
-# with deu and eng since 22f5357, and there the channel DOES give a verdict (measured in run
-# 50449309977, where exactly this case went red for it). The reason that holds the file back
-# is therefore a reason per ENVIRONMENT, not per machine, and held_back_problems() below
-# judges it that way. The entry itself is due with plan 04-38 (before 26.12.2026: 04-18), because the figures an entry
-# rests on have to rest on the pinned engine of the test stage and not on the unpinned one of
-# the runner; that line is drawn by the comment of 22f5357 in .github/workflows/python.yml
-# itself. A file in the tree without a pin would be unproved after a checkout (T-04-32), so it
-# is pinned here, where its own test says why it stands outside the fragment.
+# Frozen files without a manifest entry, pinned here because nothing else would hold them after
+# a checkout (T-04-32): a counter file (COUNTER_PINS) or a class with a named open finding
+# (OPEN_FINDING_PINS), and no third kind. Until 26.12.2026 the file of Z07 stood here as well,
+# held back by the engine of the environment. Since plan 04-38 manifest.stage_b.json pins it,
+# and tests/zoo_engine.py says what its picture channel owes where no engine can read.
 HELD_BACK_PINS: dict[str, tuple[str, int]] = {
-    # Rebuilt on 26.12.2026 by plan 04-37 (Word 16.0.20625.20254): the build of 18.12.2026
-    # (d6f4fff5...) cut 19.433 percent instead of 45 and showed the marker line, and its
-    # author fields carried the producer account. tests/test_zoo_cropped_image.py holds the
-    # geometry and the author fields of this file without any engine.
-    "docx_cropped_image.docx": ("ad4194ee6e2fbebe4dfea5a2dd34bb56dd005f66c482f3501d92b7e4cf2b4552", 24924),
     # The counter file of Z19, written by Acrobat in the same session and from the same
     # document as pdf_acrobat_sanitize.pdf (plan 04-15, round of 22.12.2026): the version
     # where the redaction mark was applied and the document sanitised afterwards. It
@@ -85,29 +73,19 @@ HELD_BACK_PINS: dict[str, tuple[str, int]] = {
     # tests/test_zoo_acrobat.py: no channel of Z19 finds the value in it any more.
     "acrobat_sanitized.pdf": ("164aa9e761cc67610f1816d951f4ff32b7a400701c3d5e7f213594f72b7f71ad", 4221),
 }
-# What the recipe section of a held back class has to carry: where its limit lies and which plan
-# writes the entry once that limit falls. Two tests hold these words, so neither can go quietly.
-HELD_BACK_RECIPE_WORDS = ("Grenze", "04-38")
 # Not every pinned file is a held back CLASS. A counter file carries no class at all: it is
 # the second half of a round, frozen because the class table is closed and does not grow, and
 # its name is therefore no key of that table. The two cases are judged differently and are
 # listed apart here, so neither can slip into the other by accident. Each counter file names
 # the module that proves what it is for; a pin without such a proof is a file nobody watches.
 COUNTER_PINS = {"acrobat_sanitized.pdf": "backend/tests/test_zoo_acrobat.py"}
-# And not every held back class is held back by the engine. A class of the list of named open
-# findings is held back by a channel that cannot find one of its slots, whatever the machine;
-# the engine question below has no answer for it, and its own question is asked where the
-# channels are (tests/test_zoo_class_proof.py). The names are a constant, because pytest reads
-# a parametrisation at import, and a test below holds them against the list.
+# The other kind is a class of the list of named open findings, held back by a channel that
+# cannot find one of its slots, whatever the machine; its question is asked where the channels
+# are (tests/test_zoo_class_proof.py). The names are a constant, and a test below holds them
+# against the list.
 # Empty since 23.12.2026: Z01 has its entry again, and the file of Z04 comes from Acrobat now.
 OPEN_FINDING_PINS: tuple[str, ...] = ()
 FINDINGS = ZOO / "open_findings.json"
-# What is held back by the engine of the environment, and by nothing else.
-ENGINE_HELD = sorted(set(HELD_BACK_PINS) - set(COUNTER_PINS) - set(OPEN_FINDING_PINS))
-# How long the language question to the engine may take before it counts as no answer at all.
-LIST_LANGS_TIMEOUT_S = 30.0
-# What a refusal may not claim while the engine does stand in the search path.
-ENGINE_ABSENT_CLAIM = "is not available"
 # What plan 04-11 was given to build, and what became of it. A class that Word cannot
 # write is named here instead of being invented; the recipe carries the measurement.
 PLAN_KEYS = (
@@ -316,10 +294,11 @@ def test_every_frozen_class_proves_itself_through_its_own_channels(key: str) -> 
     blob = (ZOO / entries()[key]["file"]).read_bytes()
 
     result = proof().probe(entry, blob)
+    problems = zoo_engine.judge(proof(), key, entry, result)
 
-    assert sorted(result.missing) == []
-    assert result.refused == ()
-    assert sorted(result.found) == sorted(entry["markers"])
+    assert problems == [], f"{key}: {problems}"
+    # Every slot of the class was asked for: a slot no channel names would be in neither set.
+    assert sorted(result.found | result.missing) == sorted(entry["markers"])
 
 
 @pytest.mark.parametrize("key", entry_keys())
@@ -368,136 +347,60 @@ def test_every_neutral_file_is_pinned_here_because_it_carries_no_manifest_entry(
     assert found_hash == wanted_hash
 
 
-# -- the reason that holds a file back, measured per environment -------------------------------
+# -- the frozen files without an entry -----------------------------------------------------------
 
 
-def engine_state() -> tuple[str | None, frozenset[str]]:
-    """The OCR engine of THIS environment, asked of the tool itself and not of our channel.
+def test_every_held_back_file_is_pinned_here_too() -> None:
+    """A frozen file without a fragment entry is pinned here, or nothing holds it at all.
 
-    This is the measurement from the other direction (owner rule: never counter check
-    with the pattern of the implementation). ci/zoo/proof.py answers out of its own
-    verdict; shutil.which and `tesseract --list-langs` answer out of the tool. Only
-    that makes a refusal in an environment that CAN read stand out, instead of
-    passing for a reason: the lesson of 18.12.2026 is a skipif test on a missing tool
-    that slept in CI for two months.
+    One case for all of them and none per file: the table may run empty one day, and an
+    empty parametrisation is a skip nobody asked for.
     """
-    name = str(proof().TESSERACT)
-    path = shutil.which(name)
-    if path is None:
-        return None, frozenset()
-    try:
-        answer = subprocess.run(  # noqa: S603 - the path comes from shutil.which, the pattern of ci/zoo/proof.py
-            [path, "--list-langs"],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=LIST_LANGS_TIMEOUT_S,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return path, frozenset()
-    if answer.returncode != 0:
-        return path, frozenset()
-    # Tesseract 5 writes the list to stdout, older builds to stderr; in both the first line is
-    # the headline of the list and every line after it is one language.
-    written = answer.stdout if answer.stdout.strip() else answer.stderr
-    return path, frozenset(line.strip().lower() for line in written.splitlines()[1:] if line.strip())
+    absent = sorted(name for name in HELD_BACK_PINS if not (FILES / name).is_file())
+    changed = sorted(name for name, pin in HELD_BACK_PINS.items() if name not in absent and digest(FILES / name) != pin)
+
+    assert absent == []
+    assert changed == []
 
 
-def held_back_problems(
-    entry: dict[str, Any],
-    result: Any,
-    *,
-    delivered: bool,
-    engine: str | None,
-    langs: frozenset[str],
-) -> list[str]:
-    """Why a held back class would not be held back any more, by complaint; empty is clean.
+def unheld(names: Collection[str], entered: Collection[str], findings: Collection[str]) -> list[str]:
+    """The frozen files nobody answers for: no entry, no named open finding, no counter pin, no neutral file.
 
-    Two branches, told apart by the engine of the environment and not by the machine.
-    Where the engine reads every language the channel asks for, a verdict is a duty
-    and the class has to prove itself in full. Where it does not, a refusal is the
-    reason, it has to name the engine, and it may not claim the engine is absent
-    while it stands in the search path. No marker value and no found value goes into
-    a complaint, only slot names and fixed words (T-04-04).
+    names are file names of ci/zoo/files/, entered the ones a fragment names, and findings
+    the keys of the list of named open findings.
     """
-    problems: list[str] = []
-    if delivered:
-        problems.append("entry")
-    wanted = [part for part in str(proof().OCR_LANGUAGES).split("+") if part]
-    spoken = [text for text in result.refused if text.strip()]
-    if engine is not None and all(part in langs for part in wanted):
-        if result.refused != ():
-            problems.append("refused_though_the_engine_reads")
-        if sorted(result.missing) != []:
-            problems.append("missing")
-        if sorted(result.found) != sorted(entry["markers"]):
-            problems.append("found")
-        return problems
-    if not spoken or (engine is None and not any(str(proof().TESSERACT) in text for text in spoken)):
-        problems.append("silent_refusal")
-    if engine is not None and any(ENGINE_ABSENT_CLAIM in text for text in spoken):
-        problems.append("engine_called_absent")
-    return problems
+    held = {*entered, *COUNTER_PINS, *NEUTRAL_PINS}
+    return sorted(name for name in names if name not in held and Path(name).stem not in findings)
 
 
-def recipe_problems(text: str, key: str) -> list[str]:
-    """The words HELD_BACK_RECIPE_WORDS the recipe section of one class does not carry."""
-    section = _section(text, key)
-    return [word for word in HELD_BACK_RECIPE_WORDS if word not in section]
+def test_no_frozen_file_lies_in_the_tree_without_an_entry_a_finding_or_a_counter_pin() -> None:
+    """What the hold on Z07 leaves behind since plan 04-38: no class is held back quietly any more.
 
-
-@pytest.mark.parametrize("name", sorted(set(HELD_BACK_PINS) - set(COUNTER_PINS)))
-def test_every_held_back_file_is_pinned_here_too(name: str) -> None:
-    """A frozen file without a fragment entry is pinned here, or nothing holds it at all."""
-    path = FILES / name
-    if not path.is_file():
-        pytest.fail(f"{name} is pinned in this module and not in the tree")
-    wanted_hash, wanted_size = HELD_BACK_PINS[name]
-
-    found_hash, found_size = digest(path)
-
-    assert found_size == wanted_size
-    assert found_hash == wanted_hash
-
-
-@pytest.mark.parametrize("name", ENGINE_HELD)
-def test_every_held_back_file_still_has_the_reason_that_holds_it_back(name: str) -> None:
-    """The reason is measured on every run, per ENVIRONMENT and never remembered from a note.
-
-    Where no engine stands in the search path the channel has to refuse and the
-    refusal has to name the engine: that refusal IS the reason the file stands
-    outside the fragment, and a silent no-marker is no reason at all.
-
-    Where the engine reads there is no such reason, so the very same case does not
-    fall silent but asks for MORE than before: a verdict is a duty, nothing may be
-    missing, and the slots found have to be exactly the slots of the class. That is
-    the whole class assurance an entry carries, only without the figures an entry
-    rests on, which nobody can measure on an unpinned engine.
-
-    Which branch holds is measured from the other direction (engine_state), so this
-    case can sleep in no environment.
+    A frozen class whose entry got lost would else be a skip in the entry test ("has not
+    built it yet"), and a pin alone would even excuse it at the corpus gate.
     """
-    key = Path(name).stem
-    entry = classes()[key]
-    engine, langs = engine_state()
+    frozen = sorted(path.name for path in FILES.iterdir() if path.is_file())
+    records = [
+        record
+        for path in sorted(ZOO.glob("manifest.*.json"))
+        for record in json.loads(path.read_text(encoding="utf-8"))["entries"]
+    ]
+    entered = {Path(record["file"]).name for record in records}
+    findings = {item["key"] for item in json.loads(FINDINGS.read_text(encoding="utf-8"))["entries"]}
+    cropped = "docx_cropped_image.docx"
 
-    result = proof().probe(entry, (FILES / name).read_bytes())
-    problems = held_back_problems(entry, result, delivered=key in entries(), engine=engine, langs=langs)
-
-    assert problems == [], f"{key}: {problems}"
+    assert unheld(frozen, entered, findings) == []
+    # Positive control: the entry of Z07 gone, the same file is named; a finding would answer for it.
+    assert cropped in frozen
+    assert unheld(frozen, entered - {cropped}, findings) == [cropped]
+    assert unheld(frozen, entered - {cropped}, {*findings, "docx_cropped_image"}) == []
 
 
 def test_every_pinned_file_is_either_a_held_back_class_or_a_named_counter_file() -> None:
-    """No third kind: a pin whose name is neither is a file that nothing watches.
-
-    The two tests above walk the held back classes and ask the channel of each for the
-    refusal that holds it back. A counter file has no class and no channel of its own, so
-    that question has no answer for it; without this split it would have been asked all
-    the same and the gate would have died on a KeyError instead of judging.
-    """
+    """No third kind: a pin whose name is neither is a file that nothing watches."""
     table = classes()
 
-    strays = sorted(name for name in HELD_BACK_PINS if Path(name).stem not in table and name not in COUNTER_PINS)
+    strays = sorted(name for name in HELD_BACK_PINS if name not in COUNTER_PINS and name not in OPEN_FINDING_PINS)
     # Every counter file really is one: no class of the table carries its name.
     miscast = sorted(name for name in COUNTER_PINS if Path(name).stem in table)
     # Every counter file is pinned, really lies in the tree, and names a module that proves it.
@@ -513,7 +416,7 @@ def test_every_pinned_file_is_either_a_held_back_class_or_a_named_counter_file()
 
 
 def test_every_class_held_open_by_a_mute_channel_is_pinned_listed_and_without_an_entry() -> None:
-    """The third kind of pin: a class of the list of named open findings.
+    """The second kind of pin: a class of the list of named open findings.
 
     Its file is frozen like any other, so it is pinned here and the corpus gate excuses
     it. It carries no entry, because a class with a mute channel is not proved. And the
@@ -538,71 +441,6 @@ def test_every_class_held_open_by_a_mute_channel_is_pinned_listed_and_without_an
     assert with_entry == []
     assert without_limit == []
     assert unnamed == []
-    assert [name for name in ENGINE_HELD if name in OPEN_FINDING_PINS] == []
-
-
-def test_the_held_back_rule_names_every_way_it_can_be_broken() -> None:
-    """The positive control of that judgment, on forged results instead of the real file.
-
-    The real file reaches exactly one of the two branches per machine, so the other
-    one would never be tried. Every complaint is therefore fired on its own here. The
-    forged entry carries a slot name and no value of the table (T-04-04).
-    """
-    made = proof().ProbeResult
-    entry = {"markers": {"cropped_margin": "forged, no value of the table"}}
-    absent = f"{proof().TESSERACT} is not available, so this channel gives no verdict"
-    unread = f"{proof().TESSERACT} read nothing from word/media/image1.png"
-    slot = frozenset({"cropped_margin"})
-    refused = made(frozenset(), {}, frozenset(), slot, (absent,))
-    silent = made(frozenset(), {}, frozenset(), slot, ())
-    proved = made(slot, {}, frozenset(), frozenset(), ())
-    blind = {"engine": None, "langs": frozenset()}
-    reading = {"engine": "/usr/bin/tesseract", "langs": frozenset({"deu", "eng"})}
-    half = {"engine": "/opt/tesseract", "langs": frozenset({"eng"})}
-
-    clean_without_engine = held_back_problems(entry, refused, delivered=False, **blind)
-    clean_without_language = held_back_problems(
-        entry, made(frozenset(), {}, frozenset(), slot, (unread,)), delivered=False, **half
-    )
-    clean_while_reading = held_back_problems(entry, proved, delivered=False, **reading)
-    with_an_entry = held_back_problems(entry, refused, delivered=True, **blind)
-    without_a_word = held_back_problems(entry, silent, delivered=False, **blind)
-    calling_it_absent = held_back_problems(entry, refused, delivered=False, **half)
-    refusing_while_reading = held_back_problems(
-        entry, made(slot, {}, frozenset(), frozenset(), (unread,)), delivered=False, **reading
-    )
-    still_missing = held_back_problems(entry, made(slot, {}, frozenset(), slot, ()), delivered=False, **reading)
-    other_slots = held_back_problems(
-        entry, made(frozenset({"elsewhere"}), {}, frozenset(), frozenset(), ()), delivered=False, **reading
-    )
-
-    assert clean_without_engine == []
-    assert clean_without_language == []
-    assert clean_while_reading == []
-    assert with_an_entry == ["entry"]
-    assert without_a_word == ["silent_refusal"]
-    assert calling_it_absent == ["engine_called_absent"]
-    assert refusing_while_reading == ["refused_though_the_engine_reads"]
-    assert still_missing == ["missing"]
-    assert other_slots == ["found"]
-
-
-@pytest.mark.parametrize("name", ENGINE_HELD)
-def test_the_recipe_of_every_held_back_class_names_its_limit_and_where_the_entry_is_due(name: str) -> None:
-    """A held back class says in the recipe where its limit lies and which plan writes the entry.
-
-    That keeps the place of the due entry written down even on the day no test goes
-    red over it any more (the strong branch above only falls where an engine reads).
-    """
-    text = RECIPE.read_text(encoding="utf-8")
-    key = Path(name).stem
-
-    problems = recipe_problems(text, key)
-    # Positive control: on a text without that section the same helper names both words.
-    blind = recipe_problems(f"## nothing about {key} stands here\n", key)
-
-    assert problems == []
-    assert blind == list(HELD_BACK_RECIPE_WORDS)
 
 
 # -- the hygiene of this module itself ---------------------------------------------------------

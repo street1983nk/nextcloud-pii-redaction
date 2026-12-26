@@ -31,6 +31,7 @@ import functools
 import hashlib
 import importlib.util
 import io
+import json
 import os
 import platform
 import re
@@ -62,9 +63,10 @@ DOCUMENT: Final = "word/document.xml"
 # ci/ through the place sandbox.yml names (see CI_ROOT in tests/conftest.py).
 ZOO_FILE: Final = CI_ROOT / "zoo" / "files" / f"{CLASS}.docx"
 READER: Final = CI_ROOT / "zoo" / "reading_z07.py"
+FRAGMENT: Final = CI_ROOT / "zoo" / "manifest.stage_b.json"
 DOCKERFILE: Final = BACKEND_ROOT / "Dockerfile"
 SANDBOX: Final = REPO_ROOT / ".github" / "workflows" / "sandbox.yml"
-# The pin of plan 04-37, task 2; a case without a container holds it equal to HELD_BACK_PINS.
+# The pin of plan 04-37, task 2; a case without a container holds it equal to the manifest entry.
 PIN: Final = ("ad4194ee6e2fbebe4dfea5a2dd34bb56dd005f66c482f3501d92b7e4cf2b4552", 24924)
 # The pin of backend/Dockerfile; a case without a container holds both equal to it.
 ENGINE_VERSION: Final = "5.5.0"
@@ -346,10 +348,10 @@ def reading_module() -> ModuleType:
     return module
 
 
-def test_the_pin_of_this_module_is_the_pin_of_the_stage_b_module() -> None:
-    from tests.test_zoo_stage_b import HELD_BACK_PINS
+def test_the_pin_of_this_module_is_the_pin_of_the_manifest_entry() -> None:
+    entries = json.loads(FRAGMENT.read_text(encoding="utf-8"))["entries"]
 
-    assert HELD_BACK_PINS[f"{CLASS}.docx"] == PIN
+    assert [(entry["sha256"], entry["bytes"]) for entry in entries if entry["key"] == CLASS] == [PIN]
 
 
 def test_the_engine_pins_are_the_pins_of_the_dockerfile_and_of_the_reading_step() -> None:

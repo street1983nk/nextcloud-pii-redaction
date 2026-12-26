@@ -10,7 +10,7 @@ looks from three sides:
 
     where the cases run   every case of the table has exactly one place: the
                           container run for stage A, the tree for stage B, and by
-                          name the one class that is held back. Nothing is counted
+                          name a class that is held back (none). Nothing is counted
                           from a list of this module; the cases come from the
                           table and the places from the gate itself.
     the forged run        the container half in a pytest process of its own, with
@@ -52,11 +52,12 @@ GATE: Final = Path(gate.__file__)
 CONTAINER_CASE: Final = "test_every_channel_of_every_stage_a_file_of_this_run_finds_every_slot_it_names"
 TREE_CASE: Final = "test_every_channel_of_every_class_file_finds_every_slot_it_names"
 COUNT_CASE: Final = "test_the_stage_a_half_of_the_audit_has_a_case_for_every_channel_in_this_run"
-# The one class of stage B the audit skips in every environment: frozen in the tree without an
-# entry and without a finding, held back by the engine of the environment and judged in
-# tests/test_zoo_stage_b.py (ENGINE_HELD there, plan 04-18 writes its entry). Named here so the
-# number of sleeping cases is a counted one: a second class that starts to skip turns this red.
-HELD_BACK: Final = ("docx_cropped_image",)
+# The classes of stage B that are frozen in the tree and judged somewhere else than in the audit.
+# None since plan 04-38: Z07 stood here while the engine of the environment held it back, and
+# with its entry its cases run in the tree like the other nineteen channels and thirteen entries.
+# Where no engine reads they are green with the warning EngineRefusal (tests/zoo_engine.py) and
+# not skipped. A class that starts to sleep again turns the two counts below red.
+HELD_BACK: Final[tuple[str, ...]] = ()
 # What ends a case without a verdict.
 SILENCERS: Final = ("skip", "skipif", "xfail", "importorskip")
 RUN_TIMEOUT_S: Final = 300.0
@@ -114,14 +115,28 @@ def places() -> dict[str, str]:
 
 
 def test_every_case_of_the_audit_has_a_place_where_it_runs() -> None:
-    """49 cases, and none of them sleeps without a name: 29 in the container, 19 in the tree, 1 held back."""
+    """49 cases, and none of them sleeps without a name: 29 in the container and 20 in the tree."""
     found = places()
     held = sorted({table_cases()[name][0] for name, place in found.items() if place == "held back"})
 
     assert sorted(name for name, place in found.items() if place == "nowhere") == []
-    assert Counter(found.values()) == {"container": 29, "tree": 19, "held back": 1}
+    assert Counter(found.values()) == {"container": 29, "tree": 20}
     assert held == list(HELD_BACK)
     assert len(found) == 49
+
+
+def test_a_frozen_file_nobody_answers_for_is_a_failure_of_the_audit_and_never_a_skip(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The way Z07 slept until plan 04-38: frozen, without an entry, and its case a skip."""
+    files = gate.delivered()
+    whole = outcome(lambda: gate.audited_file("docx_cropped_image"))
+    del files["docx_cropped_image"]
+    monkeypatch.setattr(gate, "delivered", lambda: files)
+
+    assert whole == "passed"
+    assert outcome(lambda: gate.audited_file("docx_cropped_image")) == "failed"
+    assert [place for name, place in places().items() if "docx_cropped_image" in name] == ["nowhere"]
 
 
 def test_the_marker_hook_runs_the_container_half_in_the_container_and_only_there() -> None:
@@ -293,7 +308,7 @@ def test_nothing_on_the_way_of_the_container_case_can_skip() -> None:
     assert silent_ways(source, CONTAINER_CASE) == []
     # Positive control on the real file: the half of stage B does skip, and the search follows
     # its calls to where that happens.
-    assert silent_ways(source, TREE_CASE) == ["audited_file: skip", "file_of: skip", "finding_file: skip"]
+    assert silent_ways(source, TREE_CASE) == ["file_of: skip", "finding_file: skip"]
     assert silent_ways(forged, "case") == ["case: skipif", "deep: skip"]
     assert silent_ways(forged, "clean") == []
 
@@ -523,10 +538,11 @@ def entry_places() -> dict[tuple[str, str], str]:
 
 
 def test_every_case_of_the_two_listed_entry_tests_has_a_place_where_it_runs() -> None:
-    """57 cases, and none of them sleeps without a name: 43 in the container, 13 in the tree, 1 judged elsewhere.
+    """57 cases, and none of them sleeps without a name: 43 in the container and 14 in the tree.
 
     Until 23.12.2026 it was 13 in the tree and 47 skipped, 41 of them for a file of stage A
-    that stands in no tree and was asked for in no container run.
+    that stands in no tree and was asked for in no container run. The fourteenth in the tree
+    is Z07, judged in test_zoo_stage_b.py until plan 04-38 wrote its entry.
     """
     found = entry_places()
     kinds = Counter(kind for kind, _ in found)
@@ -535,9 +551,9 @@ def test_every_case_of_the_two_listed_entry_tests_has_a_place_where_it_runs() ->
     handed_over = sorted(key for kind, key in elsewhere if key in gate.open_findings())
 
     assert sorted(case for case, place in found.items() if place == "nowhere") == []
-    assert Counter(found.values()) == {"container": 43, "tree": 13, "judged elsewhere": 1}
+    assert Counter(found.values()) == {"container": 43, "tree": 14}
     assert kinds == {ENTRY: 30, COUNTERPART: 27}
-    assert elsewhere == [(ENTRY, "docx_cropped_image")]
+    assert elsewhere == []
     assert [key for _, key in elsewhere if key not in handed_over] == list(HELD_BACK)
     # No case of the counterpart test has a place in the tree: every counterpart is a file of stage A.
     assert {place for (kind, _), place in found.items() if kind == COUNTERPART} == {"container"}

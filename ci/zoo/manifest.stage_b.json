@@ -295,6 +295,38 @@
       "licence": "written for this repository, AGPL-3.0-or-later like the repository",
       "personal_data": "none (no real person, invented text only)",
       "normalise": true
+    },
+    {
+      "key": "docx_cropped_image",
+      "file": "files/docx_cropped_image.docx",
+      "sha256": "ad4194ee6e2fbebe4dfea5a2dd34bb56dd005f66c482f3501d92b7e4cf2b4552",
+      "bytes": 24924,
+      "markers": {
+        "cropped_margin": "PIIKANARIE7Q4XZ9ZCROPIM"
+      },
+      "proof": [
+        {
+          "kind": "embedded_image_ocr",
+          "dpi": 300,
+          "members": [
+            "word/media/image1.png"
+          ],
+          "slots": [
+            "cropped_margin"
+          ]
+        }
+      ],
+      "origin": {
+        "stage": "B",
+        "tool": "Microsoft Word",
+        "version": "16.0.20625.20254",
+        "os": "Microsoft Windows 11 Pro 10.0.26200.0",
+        "built": "2026-12-26",
+        "recipe": "recipes/stage_b.md"
+      },
+      "licence": "written for this repository, AGPL-3.0-or-later like the repository",
+      "personal_data": "none (no real person, invented text only; both author fields carry the neutral name of the producer)",
+      "normalise": true
     }
   ]
 }

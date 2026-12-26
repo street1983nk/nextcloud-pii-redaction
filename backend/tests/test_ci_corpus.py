@@ -221,10 +221,10 @@ def test_every_checked_in_document_of_the_zoo_stands_in_its_manifest() -> None:
     another name: it carries no checksum, no recipe and no class, so nothing
     would notice it growing. The manifests of stage B are the first entry, and
     since the owner decision of 2026-12-18, choice (c), a pin in
-    tests/test_zoo_stage_b.py is the second: three frozen files of stage B have no
-    manifest entry, because check_manifest.py only knows keys of the closed class
-    table and two of those names do not stand in it, while the third is held back
-    on purpose. Those names are read out of the pin module here, not written down
+    tests/test_zoo_stage_b.py is the second: three frozen files have no manifest
+    entry, because check_manifest.py only knows keys of the closed class table and
+    none of those names stands in it (two neutral files and the counter file of Z19;
+    Z07 left the pins with its entry in plan 04-38). Those names are read out of the pin module here, not written down
     a second time, so there is one source for one truth and a struck pin reddens
     this gate instead of quietly widening it.
 
@@ -238,9 +238,10 @@ def test_every_checked_in_document_of_the_zoo_stands_in_its_manifest() -> None:
       and test_every_held_back_file_is_pinned_here_too freeze sha256 and byte count
       of every excused file, so a corpus cannot grow under an excused name;
       test_every_frozen_file_stays_under_the_size_budget holds every exception
-      under 200 kB; test_every_held_back_file_still_has_the_reason_that_holds_it_back
-      measures the refusal that holds a file back instead of recalling it from a
-      note; and test_the_recipe_names_a_limit_for_every_class_the_fragment_does_not_carry
+      under 200 kB;
+      test_every_pinned_file_is_either_a_held_back_class_or_a_named_counter_file asks
+      every pin for the module that proves its file; and
+      test_the_recipe_names_a_limit_for_every_class_the_fragment_does_not_carry
       demands a measured limit in the recipe for every class without an entry.
     """
     pins = pinned_zoo_files()
