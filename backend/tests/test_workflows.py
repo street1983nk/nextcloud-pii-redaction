@@ -2336,3 +2336,66 @@ def test_self_the_step_log_rule_fires_on_an_upload_of_the_folder(workflow: str) 
     assert leaked != source
 
     assert f"{workflow}: an upload step names the folder of the step logs" in step_log_findings(leaked, workflow)
+
+
+# -- php.yml: the PHPUnit suite on SQLite and on MariaDB (plan 04-40) --------------
+
+PHPUNIT_LEGS = {"sqlite": "", "mariadb": "testHoldingAJobWritesItsRow"}
+# The classes that ask the real database or real files; a leg without them proves nothing.
+DATABASE_CLASSES = ("NotificationRaceTest", "JobServiceTest", "PublishWithdrawalTest", "QueueMapperTest")
+_MARIADB_IMAGE = re.compile(r"'(mariadb:[^']+)'")
+
+
+def phpunit_findings(source: str, deploy: str) -> list[str]:
+    source = _without_comments(source)
+    job = job_text(source, "phpunit")
+    findings = []
+    legs = dict(re.findall(r"^ {10}- database: (\w+)\n {12}skipped: '(\w*)'$", job, re.MULTILINE))
+    if legs != PHPUNIT_LEGS:
+        findings.append(f"the suite runs on {legs}")
+    images = _MARIADB_IMAGE.findall(job)
+    if len(images) != 1 or not re.fullmatch(r"mariadb:[0-9.]+@sha256:[0-9a-f]{64}", images[0]):
+        findings.append("the MariaDB service is not pinned by digest")
+    elif images != _MARIADB_IMAGE.findall(_without_comments(deploy)):
+        findings.append("php.yml and deploy-harp.yml use another MariaDB")
+    if "--database=mysql" not in job or 'test "$(./occ config:system:get dbtype)" = "mysql"' not in job:
+        findings.append("the MariaDB leg does not install on MariaDB")
+    proof = [step for step in steps_of(job) if "EXPECTED_SKIPPED" in step and "exit($failed ? 1 : 0);" in step]
+    if len(proof) != 1 or "if:" in proof[0] or "continue-on-error" in job:
+        findings.append("nothing proves that the database tests ran")
+    findings += [f"{name} is not asked for" for name in DATABASE_CLASSES if not proof or f'"{name}"' not in proof[0]]
+    if "--filter" in job or "--exclude" in job:
+        findings.append("the suite does not run whole")
+    rights = re.findall(r"^permissions:\n((?: {2}.*\n)+)", source, re.MULTILINE)
+    if "secrets." in source or "permissions:" in job or rights != ["  contents: read\n"]:
+        findings.append("php.yml reaches further than reading the repository")
+    return findings
+
+
+def php_source() -> str:
+    return (WORKFLOWS / "php.yml").read_text(encoding="utf-8")
+
+
+def test_the_phpunit_suite_runs_on_sqlite_and_on_mariadb() -> None:
+    assert phpunit_findings(php_source(), deploy_source()) == []
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "finding"),
+    [
+        ("- database: mariadb", "- database: sqlite", "the suite runs on"),
+        ("skipped: 'testHoldingAJobWritesItsRow'", "skipped: ''", "the suite runs on"),
+        ("@sha256:c4124d1a", "@sha256:0", "the MariaDB service is not pinned by digest"),
+        ("@sha256:c4124d1a", "@sha256:c4124d1b", "php.yml and deploy-harp.yml use another MariaDB"),
+        ("--database=mysql", "--database=sqlite", "the MariaDB leg does not install on MariaDB"),
+        ("exit($failed ? 1 : 0);", "exit(0);", "nothing proves that the database tests ran"),
+        ('"NotificationRaceTest", ', "", "NotificationRaceTest is not asked for"),
+        ("--log-junit", "--filter SuffixTest --log-junit", "the suite does not run whole"),
+        ("  contents: read\n", "  contents: write\n", "php.yml reaches further than reading the repository"),
+    ],
+)
+def test_self_the_phpunit_rule_fires(old: str, new: str, finding: str) -> None:
+    source = php_source()
+    assert old in source
+
+    assert any(found.startswith(finding) for found in phpunit_findings(source.replace(old, new), deploy_source()))
