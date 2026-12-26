@@ -264,6 +264,17 @@ final class QueueMapperTest extends TestCase {
 		self::assertSame([10, 11], $ids);
 	}
 
+	/** Nothing to store is no reason to skip the question for the state. */
+	public function testAJobWithoutAChangeIsOnlyAskedForItsState(): void {
+		$job = $this->reload($this->waiting(1));
+
+		self::assertTrue($this->mapper->updateFrom($job, ['queued', 'analyzing']));
+		self::assertFalse($this->mapper->updateFrom($job, ['analyzing']));
+		self::assertFalse($this->mapper->updateFrom($job, ['queued'], true), 'the job is not due');
+		$this->now += JobMapper::RETENTION;
+		self::assertTrue($this->mapper->updateFrom($job, ['queued'], true));
+	}
+
 	public function testFindOpenForMatchesOnlyTheSameEtag(): void {
 		$job = $this->waiting(10, 'etag-1');
 

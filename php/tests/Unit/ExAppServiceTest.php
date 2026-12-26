@@ -75,8 +75,10 @@ final class ExAppServiceTest extends TestCase {
 		self::assertSame(120.0, $this->calls[0]['timeout']);
 	}
 
-	public function testAFailedOutputIsNull(): void {
-		self::assertNull($this->service(self::INFO, fn () => $this->response(404, ''))->output(9, 'alice'));
+	/** A refusal is not the same as no answer: only the second is worth another attempt. */
+	public function testARefusedOutputIsFalseAndNoAnswerIsNull(): void {
+		self::assertFalse($this->service(self::INFO, fn () => $this->response(404, ''))->output(9, 'alice'));
+		self::assertNull($this->service(self::INFO, fn () => $this->response(503, ''))->output(9, 'alice'));
 		self::assertNull($this->service(self::INFO, fn () => ['error' => 'refused'])->output(9, 'alice'));
 	}
 

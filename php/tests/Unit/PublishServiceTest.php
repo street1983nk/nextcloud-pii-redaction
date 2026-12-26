@@ -6,6 +6,7 @@ namespace OCA\PiiRedaction\Tests\Unit;
 
 use OCA\PiiRedaction\Db\Job;
 use OCA\PiiRedaction\Model\Status;
+use OCA\PiiRedaction\Service\ExAppService;
 use OCA\PiiRedaction\Service\PublishService;
 use OCA\PiiRedaction\Service\ReaderContext;
 use OCP\Files\NotPermittedException;
@@ -13,6 +14,7 @@ use OCP\Http\Client\IResponse;
 use OCP\IUserManager;
 use OCP\IUserSession;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 
@@ -23,6 +25,7 @@ use Psr\Log\LoggerInterface;
  */
 #[CoversClass(PublishService::class)]
 final class PublishServiceTest extends TestCase {
+	use ExAppServiceFactory;
 	use JobServiceFactory;
 
 	private const BYTES = '%PDF-1.7 placeholder without any original content';
@@ -37,10 +40,10 @@ final class PublishServiceTest extends TestCase {
 		parent::tearDown();
 	}
 
-	private function publisher(): PublishService {
+	private function publisher(?ExAppService $exApp = null): PublishService {
 		return new PublishService(
 			$this->service,
-			$this->exApp,
+			$exApp ?? $this->exApp,
 			$this->access,
 			new ReaderContext($this->createMock(IUserSession::class), $this->createMock(IUserManager::class)),
 			$this->createMock(LoggerInterface::class),
@@ -122,8 +125,9 @@ final class PublishServiceTest extends TestCase {
 		self::assertSame('check_error', $after->getReason());
 	}
 
+	/** More than the container reported: not the file it checked. */
 	public function testAnotherSizeFailsTheJob(): void {
-		$job = $this->verified(null, strlen(self::BYTES) + 1);
+		$job = $this->verified(null, strlen(self::BYTES) - 1);
 		$this->serving(self::BYTES);
 
 		$this->publisher()->publish($job);
@@ -198,14 +202,64 @@ final class PublishServiceTest extends TestCase {
 		self::assertSame('download_blocked', $this->reloaded($job)->getReason());
 	}
 
-	public function testAContainerWithoutAnAnswerFailsTheJob(): void {
+	/** @return iterable<string, array{0: mixed}> what comes back for the output, a number being a status */
+	public static function noAnswer(): iterable {
+		yield 'no connection' => [['error' => 'Connection refused']];
+		yield 'AppAPI refuses to ask' => [null];
+		yield 'the call fails' => ['throws'];
+		foreach ([500, 502, 503, 504, 302, 204] as $status) {
+			yield "status {$status}" => [$status];
+		}
+	}
+
+	/** The container is away or in between somebody else answers: the reviewed copy is still there later. */
+	#[DataProvider('noAnswer')]
+	public function testAContainerThatIsAwayKeepsTheJob(mixed $answer): void {
 		$job = $this->verified();
-		$this->outputResponse = null;
+		$before = $this->reloaded($job);
+
+		$this->publisher($this->answering($answer))->publish($job);
+
+		self::assertSame([], $this->created);
+		self::assertEquals($before, $this->reloaded($job));
+	}
+
+	/** @return iterable<string, array{0: int}> */
+	public static function refusals(): iterable {
+		foreach ([400, 403, 404, 410] as $status) {
+			yield "status {$status}" => [$status];
+		}
+	}
+
+	/** The container answered that it does not have the copy: waiting would not help. */
+	#[DataProvider('refusals')]
+	public function testARefusalOfTheContainerFailsTheJob(int $status): void {
+		$job = $this->verified();
+
+		$this->publisher($this->answering($status))->publish($job);
+
+		self::assertSame([], $this->created);
+		self::assertSame([Status::Failed->value, 'backend_unavailable'], [$this->reloaded($job)->getStatus(), $this->reloaded($job)->getReason()]);
+	}
+
+	/** The container stopped in the middle of the copy: that is no wrong copy. */
+	public function testACopyThatBreaksOffKeepsTheJob(): void {
+		$job = $this->verified();
+		$before = $this->reloaded($job);
+		$this->serving(substr(self::BYTES, 0, -1));
 
 		$this->publisher()->publish($job);
 
 		self::assertSame([], $this->created);
-		self::assertSame('backend_unavailable', $this->reloaded($job)->getReason());
+		self::assertEquals($before, $this->reloaded($job));
+	}
+
+	private function answering(mixed $answer): ExAppService {
+		return $this->service(null, fn (): mixed => match (true) {
+			$answer === 'throws' => throw new \RuntimeException('no route'),
+			is_int($answer) => $this->response($answer, 'not a copy'),
+			default => $answer,
+		});
 	}
 
 	public function testAJobThatIsNotVerifiedIsLeftAlone(): void {

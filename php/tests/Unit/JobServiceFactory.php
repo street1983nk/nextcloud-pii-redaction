@@ -90,6 +90,8 @@ trait JobServiceFactory {
 	private ExAppService $exApp;
 	/** What ExAppService::output() returns. */
 	private ?IResponse $outputResponse = null;
+	/** Runs once while the copy is fetched: its background job is at work. */
+	private ?\Closure $fetching = null;
 	/** The folder of file 42: writable, names already taken, files created. */
 	private bool $folderWritable = true;
 	/** @var list<string> */
@@ -140,7 +142,14 @@ trait JobServiceFactory {
 			$this->pageCalls[] = [$jobId, $n, $uid];
 			return $this->pagePng;
 		});
-		$exApp->method('output')->willReturnCallback(fn (int $jobId, string $uid): ?IResponse => $this->outputResponse);
+		$exApp->method('output')->willReturnCallback(function (int $jobId, string $uid): ?IResponse {
+			$fetching = $this->fetching;
+			$this->fetching = null;
+			if ($fetching !== null) {
+				$fetching();
+			}
+			return $this->outputResponse;
+		});
 		$this->exApp = $exApp;
 
 		$users = $this->createMock(IUserManager::class);

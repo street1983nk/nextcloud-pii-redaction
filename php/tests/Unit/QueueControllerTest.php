@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OCA\PiiRedaction\Tests\Unit;
 
 use OCA\PiiRedaction\AppInfo\Application;
+use OCA\PiiRedaction\BackgroundJob\PublishJob;
 use OCA\PiiRedaction\Controller\QueueController;
 use OCA\PiiRedaction\Db\Job;
 use OCA\PiiRedaction\Db\JobEventMapper;
@@ -19,6 +20,7 @@ use OCP\AppFramework\Http\DataResponse;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\BackgroundJob\IJobList;
 use OCP\IRequest;
+use OCP\Server;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -37,6 +39,10 @@ final class QueueControllerTest extends TestCase {
 
 	/** @var list<array{0: mixed, 1: mixed}> */
 	private array $queued = [];
+	/** Queues in place of the double when set. */
+	private ?\Closure $adding = null;
+	/** Runs at the second look of the controller at the clock, see endsWhileStored(). */
+	private ?\Closure $atTheSecondLook = null;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -45,6 +51,7 @@ final class QueueControllerTest extends TestCase {
 	}
 
 	protected function tearDown(): void {
+		Server::get(IJobList::class)->remove(PublishJob::class);
 		$this->cleanTables();
 		parent::tearDown();
 	}
@@ -55,9 +62,16 @@ final class QueueControllerTest extends TestCase {
 			static fn (string $name): string => $name === 'EX-APP-ID' ? $callerAppId : '',
 		);
 		$time = $this->createMock(ITimeFactory::class);
-		$time->method('getTime')->willReturnCallback(fn (): int => $this->clock);
+		$looks = 0;
+		$time->method('getTime')->willReturnCallback(function () use (&$looks): int {
+			if (++$looks === 2 && $this->atTheSecondLook !== null) {
+				($this->atTheSecondLook)();
+				$this->atTheSecondLook = null;
+			}
+			return $this->clock;
+		});
 		$jobList = $this->createMock(IJobList::class);
-		$jobList->method('add')->willReturnCallback(function (mixed $job, mixed $argument = null): void {
+		$jobList->method('add')->willReturnCallback($this->adding ?? function (mixed $job, mixed $argument = null): void {
 			$this->queued[] = [$job, $argument];
 		});
 
@@ -323,6 +337,60 @@ final class QueueControllerTest extends TestCase {
 		self::assertSame(1, $job->getPagesDone());
 		self::assertSame(3, $job->getPagesTotal());
 		self::assertGreaterThan($before, $job->getLeaseUntil());
+	}
+
+	/**
+	 * The job ends after its lease was extended and before the progress is
+	 * stored: the ended job keeps what it has, above all no lease that would
+	 * hold back its purge (04-40, IN-01).
+	 */
+	public function testProgressForAJobThatEndsMeanwhileIs409(): void {
+		$claim = $this->claimedAnalyze();
+		$this->clock += 5;
+		$ended = $this->endsWhileStored($claim['jobId']);
+
+		$response = $this->controller()->progress($claim['jobId'], $claim['token'], 'rendering', 1, 3);
+
+		self::assertNull($this->atTheSecondLook);
+		self::assertSame(Http::STATUS_CONFLICT, $response->getStatus());
+		self::assertSame($ended->rows, $this->stored());
+		self::assertSame('purge', self::data($this->controller()->claim())['task']);
+	}
+
+	/** Two equal reports in one second: the second changes nothing and is no failure. */
+	public function testTheSameProgressTwiceInASecondIsTakenTwice(): void {
+		$claim = $this->claimedAnalyze();
+		foreach ([1, 2] as $time) {
+			$response = $this->controller()->progress($claim['jobId'], $claim['token'], 'rendering', 1, 3);
+			self::assertSame(Http::STATUS_OK, $response->getStatus(), "report {$time}");
+		}
+		self::assertSame(['rendering', 1], [$this->job($claim['jobId'])->getStage(), $this->job($claim['jobId'])->getPagesDone()]);
+	}
+
+	/** Nothing to store does not mean that the job is still there. */
+	public function testTheSameProgressForAJobThatEndsMeanwhileIs409(): void {
+		$claim = $this->claimedAnalyze();
+		self::assertSame(Http::STATUS_OK, $this->controller()->progress($claim['jobId'], $claim['token'], 'rendering', 1, 3)->getStatus());
+		$ended = $this->endsWhileStored($claim['jobId']);
+
+		$response = $this->controller()->progress($claim['jobId'], $claim['token'], 'rendering', 1, 3);
+
+		self::assertNull($this->atTheSecondLook);
+		self::assertSame(Http::STATUS_CONFLICT, $response->getStatus());
+		self::assertSame($ended->rows, $this->stored());
+	}
+
+	/**
+	 * The next progress looks at the clock for the second time when the lease
+	 * is extended and nothing is stored yet: the user deletes the file then.
+	 */
+	private function endsWhileStored(int $jobId): object {
+		$ended = new \stdClass();
+		$this->atTheSecondLook = function () use ($jobId, $ended): void {
+			self::assertTrue($this->service->toCancelled($this->job($jobId), Reason::OriginalDeleted));
+			$ended->rows = $this->stored();
+		};
+		return $ended;
 	}
 
 	public function testProgressAfterTheLeaseRanOutIs409(): void {
@@ -659,6 +727,42 @@ final class QueueControllerTest extends TestCase {
 		self::assertSame(self::SHA, $job->getOutputSha256());
 		self::assertSame(2048, $job->getOutputSize());
 		self::assertSame([['OCA\\PiiRedaction\\BackgroundJob\\PublishJob', ['jobId' => $claim['jobId']]]], $this->queued);
+	}
+
+	/**
+	 * State and background job are stored together: without the background job
+	 * the container has to report again, or nobody would ever place the copy.
+	 */
+	public function testAPublishJobThatCannotBeQueuedTakesTheVerifiedStateBack(): void {
+		$claim = $this->claimedApply();
+		$before = $this->stored();
+		$actions = $this->actions($claim['jobId']);
+		$fails = new \RuntimeException('no job list');
+		$jobList = Server::get(IJobList::class);
+		$this->adding = static function (mixed $job, mixed $argument) use ($jobList, &$fails): void {
+			$jobList->add($job, $argument);
+			if ($fails !== null) {
+				throw $fails;
+			}
+		};
+		$ack = fn (): DataResponse => $this->controller()->ack($claim['jobId'], $claim['token'], 'verified', null, null, null, null, ['sha256' => self::SHA, 'size' => 2048]);
+
+		$caught = null;
+		try {
+			$ack();
+		} catch (\RuntimeException $caught) {
+		}
+
+		// Not caught by the app, so the server answers 500 (ocs/v1.php).
+		self::assertSame($fails, $caught);
+		self::assertSame($before, $this->stored());
+		self::assertSame($actions, $this->actions($claim['jobId']));
+		self::assertFalse($jobList->has(PublishJob::class, ['jobId' => $claim['jobId']]));
+
+		$fails = null;
+		self::assertSame(Http::STATUS_OK, $ack()->getStatus());
+		self::assertSame(Status::Verified, $this->job($claim['jobId'])->getStatusEnum());
+		self::assertCount(1, [...$jobList->getJobsIterator(PublishJob::class, null, 0)]);
 	}
 
 	public function testAckPurgedEndsThePurgeTask(): void {
