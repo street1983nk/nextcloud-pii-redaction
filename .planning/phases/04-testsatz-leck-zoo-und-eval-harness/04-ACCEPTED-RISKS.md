@@ -17,7 +17,7 @@ Messquellen, wenn nicht anders genannt: `04-MEASUREMENTS.json` (Containerbelege 
 | AR-04-05 | Vorschaumodell `gemini-3.1-pro-preview` kann verschwinden | T-04-46, T-04-55 | annehmen | entschieden 25.12. |
 | AR-04-06 | Stufe C fehlt: keine echten Scans, keine echten Behördendateien im Maßstab | T-04-12, T-04-13, T-04-25 | annehmen nur bis zum harten Release-Tor (Phase 15) | entschieden 25.12. |
 | AR-04-07 | Kosten der Fremdmodell-Messung | T-04-47 | annehmen | entschieden 25.12. |
-| AR-04-08 | Z07 beschnittenes Bild ohne Manifest-Eintrag | T-04-05, T-04-56 | nicht angenommen: Folgeplan vor Phase 5 | entschieden 25.12., Folgeplan |
+| AR-04-08 | Z07 beschnittenes Bild ohne Manifest-Eintrag | T-04-05, T-04-56 | nicht angenommen: Folgeplan vor Phase 5 | entschieden 25.12.; erledigt durch 04-37 und 04-38, Runner-Beleg mit 04-39 |
 
 ---
 
@@ -154,3 +154,12 @@ Messquellen, wenn nicht anders genannt: `04-MEASUREMENTS.json` (Containerbelege 
 - **Bedingung für Neubewertung:** Der Eintrag wird geschrieben (dann verlässt Z07 `OPEN_WITH_OWNER_DECISION` im selben Commit), oder Phase 5 beginnt.
 - **Vorschlag:** Kein dauerhaftes Annehmen, sondern ein kleiner Folgeplan vor Phase 5: Containerfall mit der gepinnten Engine messen, Eintrag in `manifest.stage_b.json` schreiben, die Eintragstests behandeln eine fehlende Engine wie den heutigen Haltefall (benannte Verweigerung statt rot), danach ist der strenge Lauf ohne offene Klasse (Exit 0). Phase 4 darf bis dahin mit diesem einen benannten Punkt schließen. **Begründung:** Der Beleg ist im Runner und lokal schon grün, es fehlt nur die Form; Phase 5 muss Recall 100 % je Leckklasse zeigen und braucht Z07 dafür im Manifest.
 - **Owner-Entscheid 25.12.2026: nicht annehmen, Folgeplan vor Phase 5.** Wortlaut des Owners: "Ok", als gemeinsame Antwort auf die Sammelvorlage (siehe AR-04-01). Z07 bekommt seinen Eintrag in einem kleinen Folgeplan vor Phase 5 (Containerfall mit der gepinnten Engine, Eintrag in `manifest.stage_b.json`, Eintragstests mit benannter Verweigerung statt rot, wo keine Engine steht); Phase 4 schließt mit diesem benannten Punkt (FP-2 in `04-GATE.md`). Bis dahin hält `OPEN_WITH_OWNER_DECISION` in `test_zoo_manifest.py` Z07 als einzige erlaubte offene Klasse.
+- **Nachtrag 26.12.2026: erledigt durch 04-37 und 04-38, der Runner-Beleg folgt mit 04-39.** Die Zeilen darüber bleiben als Stand vom 25.12.2026 stehen.
+  - **Befund A (04-37):** Die Datei vom 18.12.2026 zeigte ihre Klasse nicht. Der Zuschnitt lag bei 19,433 statt 45 Prozent, die Schnittlinie bei Bildzeile 338,38, und die Markerzeile stand mit 28,4 ihrer 35 Zeilen im sichtbaren Teil. Neu gebaut mit Word 16.0.20625.20254: Zuschnitt 45 Prozent, Schnittlinie bei Zeile 231, 79 Zeilen Abstand zur Markerzeile.
+  - **Befund B (04-37):** 23 fremde Autorfelder in 11 Dateien unter `ci/zoo/files/`, davon 2 in Z07. In der neuen Datei sind beide neutral; die übrigen Dateien gehören zu 04-41.
+  - **Owner-Entscheid aus 04-37 Task 1 (25.12.2026):** Frage der Hauptsitzung "Nimmst du die Empfehlung so an: Fassung 3 freigeben, A1 und B1?", Antwort des Owners wörtlich "ja". A1 ist der Neubau von Z07, B1 der eigene Folgeplan 04-41 für die übrigen Dateien.
+  - **Messwert mit der gepinnten Engine** (`z07_container_lokal` in `04-MEASUREMENTS.json`, Testabbild, amd64, Tesseract 5.5.0): stored_exact true, probe_found 1, probe_missing 0, probe_refused 0, cropped_exact false, cropped_fuzzy false, cropped_top_text true, control_found true. arm64 ist nicht gemessen, das leistet 04-39 am Runner.
+  - **Eintrag:** Commit `aab5461`, sha256 `ad4194ee6e2fbebe4dfea5a2dd34bb56dd005f66c482f3501d92b7e4cf2b4552`, 24924 Byte. Im selben Commit ist `OPEN_WITH_OWNER_DECISION` leer geworden und der Haltepin entfallen.
+  - **Strenger Lauf:** `ZOO-MANIFEST entries=30 findings=0 open=0 strict=ja`, Exit 0.
+  - **Eintragstests:** `backend/tests/zoo_engine.py` (Commit `f1d9944`). Ohne Engine im Suchpfad 389 Fälle grün mit der Warnung `EngineRefusal` an den drei Z07-Fällen, keiner davon übersprungen; mit `PII_OCR_REQUIRED=1` ohne Engine genau diese drei rot; mit lokaler Engine (Tesseract 5.4.0, deu und eng) alle grün ohne Warnung.
+  - **Restwirkung:** Auf einem Rechner ohne Engine ist Z07 nicht belegt, sondern benannt verweigert. Den Beleg tragen der Testschritt von `python.yml` und der Container, dort ist eine Verweigerung rot.

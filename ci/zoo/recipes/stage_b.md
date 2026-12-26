@@ -68,6 +68,16 @@ CI-Auftrag: der Schritt "Tests" des Auftrags `gates` in `.github/workflows/pytho
 ruft `uv run pytest -q -rs -m "not container"` ueber den ganzen Satz auf, also in einem
 Lauf.
 
+**Nachtrag 26.12.2026 (Plan 04-38):** `docx_cropped_image.docx` steht seitdem in
+`manifest.stage_b.json`, ihr Pin in `HELD_BACK_PINS` ist entfallen. Ohne Manifesteintrag
+liegen noch drei Dateien im Baum: die beiden neutralen Dateien dieser Stufe und
+`acrobat_sanitized.pdf`, die Gegenkontrolle von Z19. Den Test
+`test_every_held_back_file_still_has_the_reason_that_holds_it_back` gibt es nicht mehr; an
+seiner Stelle verlangt
+`test_no_frozen_file_lies_in_the_tree_without_an_entry_a_finding_or_a_counter_pin`, dass
+keine eingefrorene Datei ohne Eintrag, ohne offenen Befund und ohne Gegenstück-Pin im
+Baum liegt. Der Absatz darüber ist der Stand vom 18.12.2026.
+
 ## Der Abbruch dieses Laufs: die PSObject-Huelle von Join-Path
 
 Mitten in der Herstellung hat `SaveAs2` auf diesem Rechner aufgehoert zurueckzukehren.
@@ -153,6 +163,7 @@ keinen Manifesteintrag tragen. Offen bleiben zwei Schluessel dieses Plans: Z03
 (Seitenlabels, dieser Word-Build schreibt kein `/PageLabels`) und Z07 (beschnittenes
 Bild, gebaut und eingefroren, aber der Nachweiskanal verweigert hier das Urteil). Was
 beide zurueckhaelt, steht gemessen in ihrem eigenen Abschnitt weiter unten.
+Nachtrag 26.12.2026: Z07 ist nicht mehr offen, der Eintrag steht seit Plan 04-38.
 
 Die neu gebaute `stage_b_neutral.pdf` ist die behaltene: ihr Pin wurde auf den neuen
 Stand gezogen, statt die alte Datei zurueckzuholen. Der Grund ist der Zweck dieser
@@ -408,7 +419,24 @@ als Nothing. Kein Handgriff in der Oberflaeche und kein nachgebautes XML.
   wörtlich "ja". A1 ist dieser Neubau; B1 (die übrigen Dateien der Stufe B mit neutralem
   Namen) setzt Plan 04-41 um.
 - **Nachweis:** `embedded_image_ocr` auf `word/media/image1.png`.
-- **Grenze dieses Rechners:** Tesseract liegt hier unter
+- **Eintrag seit 26.12.2026 (Plan 04-38):** `docx_cropped_image` steht in
+  `manifest.stage_b.json`, mit dem Pin oben, dem Build und dem Datum aus dem Protokoll
+  oben und Markern und Nachweis gleich der Klassentabelle. Der Eintrag ruht auf der
+  Messung mit der gepinnten Engine des Testabbilds (Tesseract 5.5.0, amd64, Abschnitt
+  `z07_container_lokal` in `04-MEASUREMENTS.json`): Kanarie im gespeicherten Bild gelesen,
+  nach wirklich angewendetem Zuschnitt nicht mehr, in der Kontrolle über denselben Weg
+  wieder. Der strenge Manifestlauf endet mit Exit 0 (`entries=30 findings=0 open=0`).
+- **Was die Eintragstests ohne Engine tun:** `backend/tests/zoo_engine.py` urteilt je
+  Umgebung. Liest die Engine `deu` und `eng`, oder verlangt die Umgebung sie
+  (`PII_OCR_REQUIRED=1` im Testschritt von `python.yml`, `PII_IN_CONTAINER=1` im
+  Container), dann ist der volle Klassenbeleg verlangt und jede Verweigerung rot. Sonst
+  muss der Kanal mit dem Namen der Engine verweigern; der Fall ist dann grün und steht als
+  Warnung `EngineRefusal` im Bericht von pytest. Übersprungen wird nichts. Wer Z07 auf dem
+  eigenen Rechner wirklich lesen will, braucht Tesseract mit `deu` und `eng` im Suchpfad.
+- **Geschichte: warum die Datei vom 18.12. bis 26.12.2026 zurückgehalten war.** Die
+  folgenden Punkte bis "Am Korpustor" beschreiben diesen früheren Stand. Sie bleiben
+  stehen, damit niemand den Weg neu herausfinden muss.
+- **Grenze dieses Rechners (Stand 18.12.2026):** Tesseract liegt hier unter
   `C:\Program Files\Tesseract-OCR` (5.4.0), steht nicht im Suchpfad und hat nur
   `eng` und `osd`, nicht `deu`. Der Kanal verlangt `deu+eng` und verweigert deshalb
   das Urteil. Das Abbild von `ubuntu-24.04` auf GitHub bringt Tesseract gar nicht mit
@@ -419,13 +447,13 @@ als Nothing. Kein Handgriff in der Oberflaeche und kein nachgebautes XML.
   UMGEBUNG und nicht je Rechner. Die Datei liegt gebaut und
   mit sha256 festgenagelt im Baum, ist aber **nicht** in `manifest.stage_b.json`
   eingetragen.
-- **Wo der Eintrag fällig ist:** bei Plan **04-38** (seit dem 26.12.2026, vorher 04-18).
+- **Wo der Eintrag fällig war:** bei Plan **04-38** (seit dem 26.12.2026, vorher 04-18).
   Die Zahlen, auf denen ein Eintrag ruht, misst der Containerfall
   `backend/tests/test_container_zoo_cropped.py` mit der gepinnten Engine des Testabbilds
   (Tesseract 5.5.0, Plan 04-37 Task 3, Messschlüssel `l_04_zoo_z07`); 04-38 schreibt den
   Eintrag samt Eintragstests, 04-39 belegt ihn am echten Runner. Bis dahin hält der Pin in
   `HELD_BACK_PINS` die Datei am Korpustor.
-- **Warum kein Eintrag, nachgemessen am 18.12.2026 nach dem Bau (nicht vermutet):** mit
+- **Warum damals kein Eintrag, nachgemessen am 18.12.2026 nach dem Bau (nicht vermutet):** mit
   einem Eintrag laufen drei Faelle rot, zwei davon an derselben Ursache. `probe` gibt
   auf der fertigen Datei `missing = ['cropped_margin']` und
   `refused = ['tesseract is not available, so this channel gives no verdict']` zurueck.
@@ -442,7 +470,10 @@ als Nothing. Kein Handgriff in der Oberflaeche und kein nachgebautes XML.
   `22f5357` in `.github/workflows/python.yml` selbst). Der Eintragstest behandelt
   Verweigerungen je Umgebung und verlangt dort, wo ein Urteil faellt, die volle
   Klassenzusicherung statt eines Fehlschlags; stumm geschaltet ist damit nichts.
-- **Am Korpustor:** Diese Datei liegt eingecheckt im Baum und hat keinen
+- **Am Korpustor:** Seit 04-38 nennt das Manifest diese Datei, und der Haltepin in
+  `HELD_BACK_PINS` ist entfallen; das Tor `backend/tests/test_ci_corpus.py` lässt sie über
+  ihren Eintrag durch wie jede andere Klassendatei.
+- **Am Korpustor, Stand bis 26.12.2026:** Diese Datei liegt eingecheckt im Baum und hat keinen
   Manifesteintrag, kommt an `backend/tests/test_ci_corpus.py` also nur ueber ihren Pin
   in `HELD_BACK_PINS` vorbei (Abschnitt "Gegenkontrolle derselben Bauart", Entscheid vom
   18.12.2026). Wer den Pin streicht, bevor der Eintrag nachgezogen ist, faerbt das

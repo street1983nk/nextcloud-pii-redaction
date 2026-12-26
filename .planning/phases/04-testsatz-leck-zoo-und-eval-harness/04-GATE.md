@@ -198,3 +198,15 @@ Phase 5 kalibriert den Leck-Prüfer `leakcheck/` am Zoo und verlangt Prüfer-Rec
 - Auf die Rückfrage des Owners "Empfehlst du sie anzunehmen?" hat die Hauptsitzung alle Vorschläge empfohlen und AR-04-06 nachgeschärft. Frage: "Soll ich AR-04-06 so als hartes Release-Tor festschreiben lassen?" Antwort des Owners, wörtlich: **"Ja"**.
 - Umgesetzt in diesem Plan: der Entscheid je Eintrag in `04-ACCEPTED-RISKS.md`; das Release-Tor als Erfolgskriterium 6 von Phase 15 in `ROADMAP.md` ("Kein Store-Release ohne bestandene lokale Messung mit echtem Material", Leckrate 0, im Repo nur als Zählung) und als Bezug bei REL-05 in `REQUIREMENTS.md`. Kein echtes Material wurde dafür berührt.
 - Damit ist kein Entscheid der Phase mehr offen. Offen bleiben die benannten Folgepunkte FP-1 bis FP-4 (Abschnitt 6).
+
+## 8. Nachtrag: FP-2 geschlossen (26.12.2026)
+
+Die Abschnitte 0 bis 7 bleiben als Stand vom 25.12.2026 stehen. Seitdem gilt für Z07 `docx_cropped_image` (AR-04-08):
+
+- **Neubau (04-37):** `03eca0c`, weil der Zuschnitt der alten Datei die Markerzeile zu 28,4 von 35 Zeilen sichtbar ließ. Pin `ad4194ee6e2fbebe4dfea5a2dd34bb56dd005f66c482f3501d92b7e4cf2b4552`, 24924 Byte, Word 16.0.20625.20254.
+- **Messung mit der gepinnten Engine (04-37):** Tesseract 5.5.0 im Testabbild, amd64, Abschnitt `z07_container_lokal` in `04-MEASUREMENTS.json`: 1 von 1 Slot gefunden, 0 fehlend, 0 Verweigerungen; nach dem Zuschnitt nicht mehr lesbar, in der Kontrolle wieder.
+- **Regel für die Eintragstests (04-38):** `808f46e` (rot) und `f1d9944`. Eine fehlende Engine ist eine benannte Verweigerung mit Warnung und kein Skip; wo die Engine liest oder verlangt ist (`python.yml`, Container), gilt der volle Klassenbeleg.
+- **Eintrag (04-38):** `aab5461`. Im selben Commit verlässt Z07 `OPEN_WITH_OWNER_DECISION` und `HELD_BACK_PINS`.
+- **Strenger Lauf, lokal am 26.12.2026:** `ZOO-MANIFEST entries=30 findings=0 open=0 strict=ja`, Exit 0. Phase 5 liest damit 30 Schlüssel, und alle 23 Leckklassen haben einen Manifest-Eintrag.
+- **Noch offen:** der Beleg am echten Runner auf amd64 und arm64, mit 04-39. Bis dahin ist die gepinnte Messung lokal und nur auf amd64 erbracht.
+- **LEAK-04 bleibt Partial:** der Prüfer-Recall je Leckklasse wird in Phase 5 gemessen (Owner 25.12.2026).
