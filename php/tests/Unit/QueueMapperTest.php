@@ -133,6 +133,31 @@ final class QueueMapperTest extends TestCase {
 		self::assertSame($next->getId(), $claim['job']->getId());
 	}
 
+	/** The way for a container that has no memory for any other task. */
+	public function testTheClaimOfAPurgeHandsOutNothingElse(): void {
+		$queued = $this->waiting(10);
+		$approved = $this->waiting(11);
+		$approved->setStatus(Status::Approved->value);
+		$approved->setTask(Task::Apply->value);
+		$this->mapper->update($approved);
+		$before = [$this->reload($queued), $this->reload($approved)];
+
+		self::assertNull($this->mapper->claimPurgeOnly());
+
+		self::assertEquals($before, [$this->reload($queued), $this->reload($approved)]);
+		$ended = $this->waiting(12);
+		$ended->setStatus(Status::Cancelled->value);
+		$ended->setTask(Task::Purge->value);
+		$this->mapper->update($ended);
+
+		$claim = $this->mapper->claimPurgeOnly();
+
+		self::assertNotNull($claim);
+		self::assertSame([$ended->getId(), JobMapper::LEASE_PURGE], [$claim['job']->getId(), $claim['lease']]);
+		self::assertSame($claim['token'], $this->reload($ended)->getClaimToken());
+		self::assertNull($this->mapper->claimPurgeOnly(), 'the same purge was handed out twice');
+	}
+
 	public function testApplyGoesBeforeAnalyze(): void {
 		$this->waiting(10);
 		$approved = $this->waiting(11);
