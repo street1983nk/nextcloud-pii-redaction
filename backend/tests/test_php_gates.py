@@ -256,6 +256,18 @@ def guard_problems(sources: dict[str, str]) -> list[str]:
     return problems
 
 
+def rule1_problems(sources: dict[str, str]) -> list[str]:
+    """Rule 1 as a whole: every route is judged, every judged route is guarded, and the guard holds."""
+    return [
+        *(
+            f"{name}: {method} is not guarded"
+            for name, text in sources.items()
+            for method in unguarded_exapp_methods(text)
+        ),
+        *guard_problems(sources),
+    ]
+
+
 def proxy_problems(sources: dict[str, str]) -> list[str]:
     """Rule 3: one call, in ExAppService.php, nowhere else."""
     problems = misplaced(sources, PROXY_CALL, PROXY_HOME)
@@ -728,6 +740,59 @@ def test_self_rule1_fires_on_a_weaker_guard_and_on_a_second_one() -> None:
     assert guard_problems({"php/lib/Controller/XController.php": route}) == [
         f"{GUARD_HOME} does not declare the guard exactly once"
     ]
+
+
+_CONTROLLER = "php/lib/Controller/XController.php"
+_NAMED = "\t#[\\OCP\\AppFramework\\Http\\Attribute\\ExAppRequired]\n"
+_OPEN_ROUTE = "\n" + _NAMED + "\tpublic function open(): DataResponse {\n\t\treturn new DataResponse([]);\n\t}\n"
+_ALIAS = "use OCP\\AppFramework\\Http\\Attribute\\ExAppRequired as Backend;\n"
+_OWN_GUARD = "\n\tprivate function {}(): ?DataResponse {{\n\t\treturn null;\n\t}}\n"
+
+
+def _staged(extra: str = "", *, before: str = "", home: tuple[str, str] = ("", "")) -> dict[str, str]:
+    """The guard and one guarded controller, with the violation added."""
+    route = (
+        before + "final class XController extends OCSController {\n\tuse BackendOnly;\n" + GUARDED_ROUTE + extra + "}\n"
+    )
+    return {GUARD_HOME: (REPO_ROOT / GUARD_HOME).read_text(encoding="utf-8").replace(*home), _CONTROLLER: route}
+
+
+@pytest.mark.parametrize(
+    "sources",
+    [
+        # The server reads the annotation as well as the attribute
+        # (ControllerMethodReflector::hasAnnotationOrAttribute, 33 to 35), in any case.
+        pytest.param(_staged(_OPEN_ROUTE.replace(_NAMED, "\t/**\n\t * @ExAppRequired\n\t */\n")), id="annotation"),
+        pytest.param(_staged(_OPEN_ROUTE.replace(_NAMED, "\t/**\n\t * @Exapprequired\n\t */\n")), id="annotation_case"),
+        pytest.param(
+            _staged(_OPEN_ROUTE.replace(_NAMED, _NAMED + "\t#[ApiRoute(\n\t\tverb: 'GET',\n\t\turl: '/x',\n\t)]\n")),
+            id="attribute_over_several_lines",
+        ),
+        pytest.param(
+            _staged(_OPEN_ROUTE.replace(_NAMED, _NAMED + "\t/**\n\t * What it does.\n\t */\n")), id="docblock_between"
+        ),
+        pytest.param(_staged(_OPEN_ROUTE.replace(_NAMED, _NAMED + "\n")), id="blank_line_between"),
+        pytest.param(_staged(_OPEN_ROUTE.replace("public function", "final public function")), id="final_method"),
+        pytest.param(_staged(_OPEN_ROUTE.replace("public function", "function")), id="no_visibility"),
+        pytest.param(_staged(_OPEN_ROUTE.replace(_NAMED, "\t#[Backend]\n"), before=_ALIAS), id="alias"),
+        pytest.param(_staged(_OPEN_ROUTE.replace("ExAppRequired", "exapprequired")), id="attribute_case"),
+        # PHP ignores the case of a method name, and the class wins over the trait.
+        pytest.param(_staged(_OWN_GUARD.format("rejectforeigncaller")), id="own_guard_case"),
+        pytest.param(_staged(_OWN_GUARD.format("rejectForeignCaller ")), id="own_guard_space"),
+        pytest.param(
+            _staged(home=("\t\treturn new DataResponse(", "\t\treturn NULL;\n\t\treturn new DataResponse(")),
+            id="second_way_through_case",
+        ),
+        pytest.param(
+            _staged(home=("\t\treturn new DataResponse(", "\t\treturn $none ?? new DataResponse(")),
+            id="another_answer",
+        ),
+    ],
+)
+def test_self_rule1_fires_on_every_other_spelling(sources: dict[str, str]) -> None:
+    assert rule1_problems(_staged()) == []
+    assert sources != _staged()
+    assert rule1_problems(sources) != []
 
 
 def test_self_rule2_fires_on_a_public_page_attribute() -> None:
