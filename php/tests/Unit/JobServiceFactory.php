@@ -35,7 +35,11 @@ use Psr\Log\LoggerInterface;
  *
  * The file tree knows one file, id 42, owned by alice. Its etag, mime type,
  * readability and the share download switch are fields the tests change.
- * Every notification that is sent or removed lands in $sent and $dismissed.
+ * Every notification that is sent or removed lands in $sent and $dismissed;
+ * $shown is what the user still sees afterwards: like the notifications app,
+ * a sent one adds an entry, and removing a job takes all its entries of that
+ * user. $rival runs once, after the sender dismissed and before its own entry
+ * is stored: the place where a second process gets in between.
  */
 trait JobServiceFactory {
 	private IDBConnection $db;
@@ -80,6 +84,9 @@ trait JobServiceFactory {
 	private array $sent = [];
 	/** @var list<string> */
 	private array $dismissed = [];
+	/** @var list<array{user: string, object: string, subject: string}> */
+	private array $shown = [];
+	private ?\Closure $rival = null;
 
 	private function setUpJobService(): void {
 		$this->db = Server::get(IDBConnection::class);
@@ -225,14 +232,27 @@ trait JobServiceFactory {
 		$manager = $this->createMock(IManager::class);
 		$manager->method('createNotification')->willReturnCallback(fn (): INotification => $this->notification());
 		$manager->method('notify')->willReturnCallback(function (INotification $notification): void {
-			$this->sent[] = [
+			$rival = $this->rival;
+			$this->rival = null;
+			if ($rival !== null) {
+				$rival();
+			}
+			$entry = [
 				'user' => $notification->getUser(),
 				'object' => $notification->getObjectType() . ':' . $notification->getObjectId(),
 				'subject' => $notification->getSubject(),
 			];
+			$this->sent[] = $entry;
+			$this->shown[] = $entry;
 		});
 		$manager->method('markProcessed')->willReturnCallback(function (INotification $notification): void {
-			$this->dismissed[] = $notification->getObjectType() . ':' . $notification->getObjectId();
+			$user = $notification->getUser();
+			$object = $notification->getObjectType() . ':' . $notification->getObjectId();
+			$this->dismissed[] = $object;
+			$this->shown = array_values(array_filter(
+				$this->shown,
+				static fn (array $entry): bool => $entry['user'] !== $user || $entry['object'] !== $object,
+			));
 		});
 		return $manager;
 	}
@@ -277,6 +297,12 @@ trait JobServiceFactory {
 	/** @return list<string> */
 	private function subjects(): array {
 		return array_map(static fn (array $sent): string => $sent['subject'], $this->sent);
+	}
+
+	/** @return list<string> the subjects the user still sees for this job */
+	private function shownFor(int $jobId): array {
+		$own = array_filter($this->shown, static fn (array $entry): bool => $entry['object'] === 'job:' . $jobId);
+		return array_values(array_map(static fn (array $entry): string => $entry['subject'], $own));
 	}
 
 	/** @return list<string> */

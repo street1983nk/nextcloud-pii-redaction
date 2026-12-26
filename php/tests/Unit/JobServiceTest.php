@@ -724,6 +724,29 @@ final class JobServiceTest extends TestCase {
 		$this->service->toStale($this->reload($job));
 	}
 
+	/**
+	 * The ack of the container read the job while it was analyzing, then the
+	 * file changed and the job ended as stale, and only now does the ack go on
+	 * with its old copy of the row. The stale job has to stay stale, and the
+	 * user must not be told that a review is ready. Whether the late step is
+	 * refused with an exception or in silence is left open here.
+	 */
+	public function testALateReviewDoesNotReviveAJobThatWentStale(): void {
+		$late = $this->claimed();
+		$this->service->toStale($this->reload($late));
+		self::assertSame(['job_stale'], $this->shownFor($late->getId()));
+
+		try {
+			$this->service->toReview($late, 3, 992, 1403);
+		} catch (\LogicException) {
+		}
+
+		self::assertSame(
+			['status' => Status::Stale, 'shown' => ['job_stale']],
+			['status' => $this->reload($late)->getStatusEnum(), 'shown' => $this->shownFor($late->getId())],
+		);
+	}
+
 	public function testAGivenUpJobIsNotifiedOnceOnTheFirstView(): void {
 		$job = $this->started();
 		$job->setStatus(Status::Failed->value);
