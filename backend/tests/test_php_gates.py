@@ -835,6 +835,11 @@ READ_FIRST_CLAIM = """
 		$claim->executeStatement();
 		return null;
 	}
+
+	private function nextCandidate(int $now): ?Job {
+		$jobs = $this->findEntities($qb);
+		return $jobs[0] ?? null;
+	}
 """
 QUIET_ROUTE = """
 	public function claim(): DataResponse {
@@ -870,6 +875,7 @@ def test_self_rule21_fires_on_a_write_before_the_candidate_check() -> None:
         "JobMapper::claimNext missing",
         "JobMapper::claimPurge missing",
         "JobMapper::claimPurgeOnly missing",
+        "JobMapper::nextCandidate missing",
         "QueueController::claim missing",
         "QueueController::claimPurge missing",
         "QueueController::handOut missing",
@@ -883,6 +889,10 @@ def test_self_rule21_fires_on_a_write_before_the_candidate_check() -> None:
         ("JobMapper::claimPurge", "\t\t$candidates = $this->findEntities($qb);\n"),
         # Between the read and the look at what it found is still before a candidate.
         ("JobMapper::claimPurge", "\t\tif ($candidates === []) {\n"),
+        # Nothing was found: the branch that ends the idle claim (IN-11).
+        ("JobMapper::claimPurge", "\t\t\treturn null;\n\t\t}\n\t\t$claim->executeStatement();\n"),
+        ("JobMapper::claimNext", "\t\t\treturn null;\n\t\t}\n\t\t$this->ensureSlot();\n"),
+        ("JobMapper::nextCandidate", "\t\t$jobs = $this->findEntities($qb);\n"),
         ("JobMapper::claimPurgeOnly", "\t\treturn $this->claimPurge($this->time->getTime(), self::newToken());\n"),
         ("QueueController::claim", "\t\treturn $this->handOut($this->jobs->claimNext());\n"),
         ("QueueController::claimPurge", "\t\treturn $this->handOut($this->jobs->claimPurgeOnly());\n"),
@@ -895,6 +905,13 @@ def test_self_rule21_fires_on_a_write_in_every_place_of_both_claims(method: str,
     changed = [source.replace(line, write + line) for source in sources]
     assert sum(source.count(line) for source in sources) == 1
     assert idle_claim_writes(*changed) == [f"{method}: {call}"]
+
+
+def test_self_rule21_leaves_the_writes_behind_the_empty_branch_alone() -> None:
+    # Positive control: the reservation itself is the first statement after it.
+    for line in ("\t\t$claim->executeStatement();\n", "\t\t$this->ensureSlot();\n"):
+        assert READ_FIRST_CLAIM.count("\t\t}\n" + line) == 1
+        assert idle_claim_writes(READ_FIRST_CLAIM.replace(line, line + "\t\t$job->update($x);\n"), QUIET_ROUTE) == []
 
 
 def test_self_rule21_wants_the_look_at_the_purge_candidates() -> None:
