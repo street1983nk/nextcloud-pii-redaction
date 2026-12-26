@@ -95,7 +95,7 @@ Nextcloud 34.0.7 (stable34, `3fee0da9c2c09443d93408c737d96457727204d9`), echte N
 
 Die Messung entspricht dem Plan, der Lösungsweg blieb unverändert.
 
-**Abfragen des Listeners je gelöschtem Ordner** (SQLite, Skript im Container):
+**Abfragen des Listeners je gelöschtem Ordner** (SQLite, Skript im Container; Stand vor dem Review, neue Werte in der Nachbesserung unten):
 
 | Offene Dateien | Abfragen | Dauer |
 |---|---|---|
@@ -187,13 +187,14 @@ Den fehlenden Schrägstrich fängt nur der Test mit nachgebildeten Ordnern: Der 
 
 ## Hinweis für Installationen
 
-Der Server liest `background-jobs` nur bei Installation oder Versionswechsel. Eine vorhandene Testinstanz mit 0.1.0 kennt den CleanupJob erst nach einer frischen Installation. Nie `occ app:remove` bei eingehängtem Ordner, es löscht den Ordner.
+Der Server liest `background-jobs` nur bei Installation oder Versionswechsel. Eine vorhandene Testinstanz mit 0.1.0 kennt den CleanupJob nach `occ app:disable` und `occ app:enable`, eine frische Installation ist nicht nötig (gemessen, IN-06). Nie `occ app:remove` bei eingehängtem Ordner, es löscht den Ordner.
 
 ## Restrisiken
 
 - **PublishJob, der gerade läuft:** Der Server entfernt seine Zeile vor dem Lauf, `has()` sieht sie dann nicht mehr. Startet nach langem Stillstand zugleich der CleanupJob in einem zweiten Prozess, bekommt die Kopie keine Schonfrist. Der bedingte Statuswechsel und das Zurücknehmen der Kopie aus 04-40 verhindern dann eine Kopie neben einem beendeten Auftrag, der Nutzer müsste aber neu starten. An 04-44 weitergegeben.
 - **Weitere Nutzer in einem Prozess:** Der Server sendet Dateiereignisse nur für den ersten Nutzer, den ein Prozess einrichtet (im Quelltext gelesen, nicht als Test). Löscht ein Programm nacheinander bei mehreren Nutzern, greift nur die Frist.
 - **Gate-Regel 21** (leerer Abruf liest nur) deckt `claim-purge` in `backend/tests/test_php_gates.py` noch nicht ab. Der PHPUnit-Fall dafür ist da, die Python-Datei gehört nicht zu diesem Plan.
+- **Verstellte Uhr (IN-07):** Springt die Uhr des Servers um mehr als 14 Tage vor, enden alle offenen Aufträge auf einmal. Lief sie zeitweise vor, halten `updated_at` und `lease_until` aus der Zukunft einen Auftrag und unter Umständen den Arbeitsplatz bis zu diesem Zeitpunkt fest.
 - T-04-145 bleibt wie entschieden: nach entzogener Freigabe oder gelöschtem Nutzer liegen die Zwischendaten bis zur Frist.
 
 ## Nicht geprüft
@@ -228,6 +229,54 @@ Keine neue Fläche außerhalb des Bedrohungsmodells. Die neue Route ist T-04-144
 
 Alle genannten Dateien und die sieben Commits sind vorhanden, die drei vollen Läufe enden mit `EXIT 0`.
 
-## Nachbesserung nach dem Code-Review: nicht abgeschlossen
+## Nachbesserung nach dem Code-Review
 
-Der Text oben beschreibt den Stand vor dem Review. WR-01, IN-01, IN-03, IN-04, IN-05 und IN-08 sind behoben (Commits 5a15495 bis 86bb349). Die volle Suite und 15 von 35 Mutanten sind nach dem Fix nicht gelaufen, IN-06 und IN-07 sind hier noch nicht eingearbeitet. Stand, Messwerte und nächste Schritte: `04-43-HANDOFF.md`.
+Der Text oben beschreibt den Stand vor dem Review, außer wo er auf diesen Abschnitt verweist. Endstand des Codes: 86bb349.
+
+| Fund | Ergebnis | Commit |
+|---|---|---|
+| WR-01 | behoben: Aufträge enden erst, wenn die Datei wirklich weg ist, nicht schon bei der Ankündigung. Ein gescheitertes oder abgebrochenes Löschen beendet keinen Auftrag. | rot dfe9e9d, 56ef6f4 |
+| IN-01 | behoben: Suche in Blöcken über `IFileAccess::getByFileIds` | 56ef6f4 |
+| IN-03 | behoben: Ein Auftrag, der während seines Abrufs endet, startet keinen anderen | 86bb349 |
+| IN-04 | behoben: Ein abgelehnter Ablauf gibt keinen Platz frei | 86bb349 |
+| IN-05 | behoben: Die Prüfseite wartet auf den Zustand, bevor sie einen zweiten Versuch empfiehlt | rot 5a15495, 7292edb |
+| IN-06 | Hinweis für Installationen oben berichtigt | |
+| IN-07 | als Restrisiko aufgenommen | |
+| IN-08 | behoben: Kommentare und zwei fehlende Tests | dfe9e9d, 56ef6f4, 86bb349 |
+| IN-02, WR-02 | nicht hier: 04-42 und 04-44 | |
+
+### Messungen
+
+- **Ereignisse** (Server 34.0.7.2, SQLite): Ankündigung und Vollzug kommen für Ordner und Datei immer beide, mit und ohne Papierkorb, und erreichen dieselbe Listener-Instanz. Der Knoten des zweiten Ereignisses ist immer ein `NonExistingFile`, verlässlich ist daran nur der Pfad.
+- **Team-Ordner** (groupfolders 22.0.6): Unterordner und ganzer Team-Ordner gelöscht: die Aufträge darin enden, die daneben bleiben offen.
+- **IN-06:** Neue Dateien über 0.1.0 gelegt: CleanupJob nicht eingetragen, nach `occ upgrade` ohne neue Version auch nicht, nach `occ app:disable` und `occ app:enable` einmal.
+
+| Offene Dateien | Abfragen |
+|---|---|
+| 0 | 1 |
+| 1 oder 100 außerhalb des Ordners | 2 |
+| 1100 außerhalb | 3 |
+| 1 im Ordner | 6 |
+| 100 im Ordner | 402 |
+
+### Läufe
+
+| Lauf | Ergebnis | Exit |
+|---|---|---|
+| betroffene Tests vor dem Fix | 288 Tests, 21 Fehler, 7 Fehlschläge (20 Fehler nur wegen des neuen Konstruktors) | 2 |
+| betroffene Tests nach dem Fix | 288 Tests, 4235 Zusicherungen | 0 |
+| SQLite, volle Suite | 643 Tests, 7851 Zusicherungen, 0 übersprungen | 0 |
+| MariaDB, volle Suite | 643 Tests, 7849 Zusicherungen, 1 übersprungen | 0 |
+| PostgreSQL, volle Suite | 643 Tests, 7849 Zusicherungen, 1 übersprungen | 0 |
+| Python-Gates (php_gates, php_schema, workflows) | 172 bestanden | 0 |
+| weitere Python-Tests, die php/ lesen | 170 bestanden | 0 |
+| Bundle im Browser mit gefälschten Antworten (IN-05) | vorher 5 von 8 rot, danach 8 von 8 grün | |
+
+- **Mutanten:** 35 von 35 rot, jeder zurückgesetzt, danach `git diff --exit-code` ohne Befund. Dazu 5 von 5 Mutanten der Oberfläche.
+- **Tests:** 643 statt 625. Drei Testmethoden aus 460071c gibt es so nicht mehr: `testADeletedFileIsAnnouncedOnceAndEndsItsJob` läuft jetzt mit und ohne Papierkorb, `testAFileOfAMountBelowTheFolderStays` und `testAFileThatCannotBeLookedUpKeepsNothingElseOpen` sind durch `testAFileOfAnotherStorageStays` und `testAFileCacheThatFailsStopsNoDeletion` ersetzt, weil die Suche nicht mehr Datei für Datei läuft.
+- **Speicher:** Frage des Koordinators vom 26.12.2026: "Darf der PII-Agent die PHP-Testcontainer für 04-43 und 04-44 auf deinem Rechner schon ab 4 GB freiem Speicher starten, mit höchstens 2 GB für den Container?", Antwort laut Koordinator: "ja". Der Schlusslauf startete bei 5031084 KiB frei, tiefster Wert danach 3670820 KiB. Abbruchgrenze 1572864 KiB nie erreicht.
+- **Nicht geprüft:** `review.spec.ts` (Block `hinweise-abgelaufen-409`) ist nur typgeprüft, ein Lauf braucht den Browser-Stack mit App-Abbild. Das unabhängige Review dieser Nachbesserung steht noch aus.
+
+### Self-Check der Nachbesserung: PASSED
+
+Commits 5a15495, 7292edb, dfe9e9d, 56ef6f4 und 86bb349 vorhanden, die drei vollen Läufe enden mit `EXIT 0`, Arbeitsbaum danach sauber.
