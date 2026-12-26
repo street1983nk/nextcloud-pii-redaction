@@ -104,3 +104,6 @@ setzt nur `PII_TESSDATA_DIR` auf einen leeren Ordner. `missing_ocr_data` sucht a
 liegt. Gemessen: mit der Variablen rot, mit und ohne Engine im Suchpfad; ohne die Variable ist
 das ganze Modul grün (105 bestanden, Exit 0). Plan 04-38 hat weder den Test noch
 `ci/corpus/build_testset.py` geändert. Zu tun: der Test räumt `TESSDATA_PREFIX` selbst weg.
+
+Erledigt am 26.12.2026: Der Test räumt `TESSDATA_PREFIX` weg und lenkt den Standardordner um. Vorher rot, danach
+das ganze Modul grün (105 bestanden, 2 übersprungen, Exit 0) mit gesetzter Variable; `build_testset.py` unverändert.

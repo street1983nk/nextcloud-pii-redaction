@@ -843,6 +843,10 @@ def test_a_missing_ocr_language_blocks_the_scan_cells_and_names_the_file(
     """
     module = builder()
     monkeypatch.setenv(module.TESSDATA_ENV, str(tmp_path))
+    # The search also looks in TESSDATA_PREFIX and in the default folder. Both belong to the
+    # machine, and a French model lying there would answer in place of the empty folder.
+    monkeypatch.delenv("TESSDATA_PREFIX", raising=False)
+    monkeypatch.setattr(module, "DEFAULT_TESSDATA", str(tmp_path))
     (tmp_path / "eng.traineddata").write_bytes(b"not a real model, only its name")
     assert module.missing_ocr_data("en") == ""
     missing = module.missing_ocr_data("fr")
