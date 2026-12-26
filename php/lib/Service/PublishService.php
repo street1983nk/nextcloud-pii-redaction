@@ -25,6 +25,11 @@ use Psr\Log\LoggerInterface;
  * from Suffix and from the collision rule of the server, so an existing file
  * is never overwritten.
  *
+ * The job may end while the copy is being written, or refuse to be stored.
+ * Then nobody would hear of the copy, so it is deleted again, but only as long
+ * as it is provably the file of this call and untouched (withdraw()). In doubt
+ * it stays: a copy too many is harmless, a deleted file of the user is not.
+ *
  * backend/tests/test_php_gates.py (rule 18) holds file creation to this file.
  */
 final class PublishService {
@@ -77,7 +82,7 @@ final class PublishService {
 			}
 			rewind($temp);
 
-			$this->place($job, $uid, $temp);
+			$this->place($job, $uid, $temp, $sha256, $size);
 		} finally {
 			// newFile() hands the stream to the server, which closes it after
 			// the copy; fclose() on a closed stream is a TypeError since PHP 8.
@@ -92,24 +97,24 @@ final class PublishService {
 	 *
 	 * @param resource $temp
 	 */
-	private function place(Job $job, string $uid, $temp): void {
+	private function place(Job $job, string $uid, $temp, string $sha256, int $size): void {
 		$original = $this->files->resolve($uid, $job->getFileId());
 		if ($original === null) {
 			$this->jobs->toCancelled($job, Reason::OriginalDeleted);
 			return;
 		}
 
-		/** @var array{0: ?Reason, 1: bool, 2: ?File} $outcome */
+		/** @var array{0: Reason, 1: null}|array{0: null, 1: array{id: int, path: string, etag: string}} $outcome */
 		$outcome = $this->readerContext->actAs($uid, function () use ($job, $original, $temp): array {
 			if ($original->getEtag() !== $job->getFileEtag()) {
-				return [Reason::OriginalChanged, false, null];
+				return [Reason::OriginalChanged, null];
 			}
 			if ($this->files->downloadBlocked($original)) {
-				return [Reason::DownloadBlocked, false, null];
+				return [Reason::DownloadBlocked, null];
 			}
 			$folder = $original->getParent();
 			if (!$folder->isCreatable()) {
-				return [Reason::TargetNotWritable, false, null];
+				return [Reason::TargetNotWritable, null];
 			}
 			$name = $folder->getNonExistingName(
 				Suffix::outputName($original->getName(), $job->getModeEnum(), $job->getLangEnum()),
@@ -117,22 +122,83 @@ final class PublishService {
 			try {
 				$created = $folder->newFile($name, $temp);
 			} catch (NotPermittedException) {
-				return [Reason::TargetNotWritable, false, null];
+				return [Reason::TargetNotWritable, null];
 			}
-			return [null, true, $created];
+			return [null, ['id' => $created->getId(), 'path' => $created->getPath(), 'etag' => $created->getEtag()]];
 		});
 
-		[$reason, $written, $created] = $outcome;
+		[$reason, $copy] = $outcome;
 		if ($reason === Reason::OriginalChanged) {
 			$this->jobs->toStale($job);
 			return;
 		}
-		if ($reason !== null || !$written || !$created instanceof File) {
-			$this->fail($job, $reason ?? Reason::CheckError);
+		if ($reason !== null) {
+			$this->fail($job, $reason);
 			return;
 		}
 
-		$this->jobs->toPublished($job, $created->getId());
+		try {
+			$published = $this->jobs->toPublished($job, $copy['id']);
+		} catch (\Throwable $e) {
+			$this->withdraw($job->getId(), $uid, $copy, $sha256, $size);
+			// PublishJob ends the job.
+			throw $e;
+		}
+		if (!$published) {
+			$this->withdraw($job->getId(), $uid, $copy, $sha256, $size);
+		}
+	}
+
+	/**
+	 * Deletes the copy of this call as its initiator, a normal deletion with
+	 * the trash bin of the server. No transaction is open here, and a failure
+	 * leaves the copy where it is and the job as it was.
+	 *
+	 * @param array{id: int, path: string, etag: string} $copy as it was right after the write
+	 */
+	private function withdraw(int $jobId, string $uid, array $copy, string $sha256, int $size): void {
+		try {
+			// toPublished() can fail after it stored the job, with the
+			// notification: then the copy belongs to a published job.
+			if ($this->jobs->hasPublished($jobId, $copy['id'])) {
+				return;
+			}
+			$deleted = $this->readerContext->actAs($uid, function () use ($uid, $copy, $sha256, $size): bool {
+				// The bytes first, they take the longest; id, path and etag
+				// are looked up again right before the deletion.
+				$file = $this->files->resolve($uid, $copy['id']);
+				if ($file === null || !self::holds($file, $sha256, $size)) {
+					return false;
+				}
+				$file = $this->files->resolve($uid, $copy['id']);
+				if ($file === null || $file->getPath() !== $copy['path'] || $file->getEtag() !== $copy['etag']) {
+					return false;
+				}
+				$file->delete();
+				return true;
+			});
+			if ($deleted) {
+				$this->logger->info('PII Redaction: copy of an ended job deleted', ['jobId' => $jobId]);
+			} else {
+				$this->logger->warning('PII Redaction: copy of an ended job kept, it was changed', ['jobId' => $jobId]);
+			}
+		} catch (\Throwable $e) {
+			$this->logger->warning('PII Redaction: copy of an ended job not deleted', ['jobId' => $jobId, 'class' => $e::class]);
+		}
+	}
+
+	/** Whether the storage holds exactly these bytes under $file now. */
+	private static function holds(File $file, string $sha256, int $size): bool {
+		$stream = $file->fopen('rb');
+		if (!is_resource($stream)) {
+			return false;
+		}
+		try {
+			$hash = hash_init('sha256');
+			return hash_update_stream($hash, $stream, $size + 1) === $size && hash_equals($sha256, hash_final($hash));
+		} finally {
+			fclose($stream);
+		}
 	}
 
 	/**

@@ -49,7 +49,15 @@ if (!is_file($serverBootstrap)) {
 	exit(1);
 }
 
+/**
+ * The bootstrap of the server loads every app of its apps directory, also
+ * those that were never installed. Their tables are missing, and the first
+ * test that sets up the files of a real user ends in files_external. So only
+ * the enabled apps are loaded, as on a running server.
+ */
+putenv('TEST_DONT_LOAD_APPS=1');
 require_once $serverBootstrap;
+\OCP\Server::get(\OCP\App\IAppManager::class)->loadApps();
 
 /**
  * The autoloader of this app, second on purpose: it adds OCA\PiiRedaction

@@ -21,6 +21,9 @@ final class EntryTableApp implements IDeferrableApp {
 	/** Runs before an entry is stored, so between the dismiss and the notify. */
 	public static ?\Closure $beforeEntry = null;
 
+	/** The manager cannot forget an app: without its table this one is silent. */
+	private static bool $gone = false;
+
 	public function __construct(
 		private IDBConnection $db,
 	) {
@@ -29,9 +32,11 @@ final class EntryTableApp implements IDeferrableApp {
 	public static function createTable(IDBConnection $db): void {
 		self::dropTable($db);
 		$db->executeStatement('CREATE TABLE `*PREFIX*' . self::TABLE . '` (`entry` VARCHAR(32) NOT NULL PRIMARY KEY, `uid` VARCHAR(64) NOT NULL, `object` VARCHAR(64) NOT NULL, `subject` VARCHAR(64) NOT NULL)');
+		self::$gone = false;
 	}
 
 	public static function dropTable(IDBConnection $db): void {
+		self::$gone = true;
 		$db->executeStatement('DROP TABLE IF EXISTS `*PREFIX*' . self::TABLE . '`');
 	}
 
@@ -52,6 +57,9 @@ final class EntryTableApp implements IDeferrableApp {
 	}
 
 	public function markProcessed(INotification $notification): void {
+		if (self::$gone) {
+			return;
+		}
 		$qb = $this->db->getQueryBuilder();
 		$qb->delete(self::TABLE)
 			->where($qb->expr()->eq('uid', $qb->createNamedParameter($notification->getUser())))

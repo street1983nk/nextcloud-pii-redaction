@@ -498,6 +498,12 @@ final class JobService {
 		return $this->finish($job, $from, Status::Published, $job->getInitiatorUid(), Subject::CopyCreated);
 	}
 
+	/** Whether the job is stored as published with this very file. */
+	public function hasPublished(int $jobId, int $fileId): bool {
+		$job = $this->jobs->find($jobId);
+		return $job->getStatusEnum() === Status::Published && $job->getOutputFileId() === $fileId;
+	}
+
 	/**
 	 * The container confirmed that it deleted everything of this job. The
 	 * state stays; only the task ends. There is no event: "purged" is not a
