@@ -56,10 +56,14 @@ final class QueueControllerTest extends TestCase {
 		parent::tearDown();
 	}
 
-	private function controller(string $callerAppId = Application::BACKEND_APP_ID): QueueController {
+	private function controller(string $callerAppId = Application::BACKEND_APP_ID, string $cookie = ''): QueueController {
 		$request = $this->createMock(IRequest::class);
 		$request->method('getHeader')->willReturnCallback(
-			static fn (string $name): string => $name === 'EX-APP-ID' ? $callerAppId : '',
+			static fn (string $name): string => match (strtoupper($name)) {
+				'EX-APP-ID' => $callerAppId,
+				'COOKIE' => $cookie,
+				default => '',
+			},
 		);
 		$time = $this->createMock(ITimeFactory::class);
 		$looks = 0;
@@ -282,6 +286,46 @@ final class QueueControllerTest extends TestCase {
 		self::assertArrayNotHasKey('token', self::data($response));
 		self::assertSame($before, $this->stored());
 		self::assertSame($ended->getId(), self::data($this->controller()->claimPurge())['jobId']);
+	}
+
+	/** @return iterable<string, array{0: string, 1: string, 2: string}> */
+	public static function refusedCalls(): iterable {
+		foreach (['claim', 'claimPurge', 'progress', 'ack'] as $route) {
+			yield $route . ' by another ExApp' => [$route, 'other_app', ''];
+			yield $route . ' by another ExApp with its session' => [$route, 'other_app', 'ocinstance=abc; oc_sessionPassphrase=def'];
+			// AppAPI keeps "this is an ExApp" in the session and does not take
+			// it back when the next request brings a wrong secret: with a
+			// session the app id header proves nothing.
+			yield $route . ' under the id of the backend with a session' => [$route, Application::BACKEND_APP_ID, 'ocinstance=abc; oc_sessionPassphrase=def'];
+			yield $route . ' under the id of the backend with any cookie' => [$route, Application::BACKEND_APP_ID, 'x'];
+		}
+	}
+
+	#[DataProvider('refusedCalls')]
+	public function testOnlyTheBackendWithoutASessionReachesARoute(string $route, string $caller, string $cookie): void {
+		// Work for each of the two claims, a running analysis for the two reports.
+		$claim = in_array($route, ['progress', 'ack'], true) ? $this->claimedAnalyze() : null;
+		if ($claim === null) {
+			self::assertNotNull($this->service->start('alice', 42)['job']);
+		}
+		$this->ended();
+		$call = static fn (QueueController $controller): DataResponse => match ($route) {
+			'claim' => $controller->claim(),
+			'claimPurge' => $controller->claimPurge(),
+			'progress' => $controller->progress((int)$claim['jobId'], (string)$claim['token'], 'fetching'),
+			'ack' => $controller->ack((int)$claim['jobId'], (string)$claim['token'], 'failed', 'render_failed'),
+		};
+		$before = $this->stored();
+
+		$response = $call($this->controller($caller, $cookie));
+
+		self::assertSame(Http::STATUS_FORBIDDEN, $response->getStatus());
+		self::assertSame(['error' => 'This route is reserved for the PII Redaction backend.'], $response->getData());
+		self::assertSame($before, $this->stored());
+
+		// The control: the same call of the backend itself does its work.
+		self::assertSame(Http::STATUS_OK, $call($this->controller())->getStatus());
+		self::assertNotSame($before, $this->stored());
 	}
 
 	/** Same attributes as the claim: signed by AppAPI, no page of a browser. */

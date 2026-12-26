@@ -43,10 +43,14 @@ final class HandshakeControllerTest extends TestCase {
 		return $value;
 	}
 
-	private function controller(string $callerAppId): HandshakeController {
+	private function controller(string $callerAppId, string $cookie = ''): HandshakeController {
 		$request = $this->createMock(IRequest::class);
 		$request->method('getHeader')->willReturnCallback(
-			static fn (string $name): string => $name === 'EX-APP-ID' ? $callerAppId : '',
+			static fn (string $name): string => match (strtoupper($name)) {
+				'EX-APP-ID' => $callerAppId,
+				'COOKIE' => $cookie,
+				default => '',
+			},
 		);
 
 		return new HandshakeController($request, $this->appManager, $this->logger);
@@ -87,6 +91,18 @@ final class HandshakeControllerTest extends TestCase {
 
 		self::assertSame(Http::STATUS_FORBIDDEN, $response->getStatus());
 		self::assertSame(self::FORBIDDEN, $response->getData());
+	}
+
+	/** A session AppAPI accepted once proves nothing about this request. */
+	public function testTheIdOfTheBackendWithACookieIsRefused(): void {
+		$this->appManager->expects(self::never())->method('getAppVersion');
+
+		foreach (['ocinstance=abc; oc_sessionPassphrase=def', 'x'] as $cookie) {
+			$response = $this->controller($this->backendAppId(), $cookie)->handshake();
+
+			self::assertSame(Http::STATUS_FORBIDDEN, $response->getStatus());
+			self::assertSame(self::FORBIDDEN, $response->getData());
+		}
 	}
 
 	public function testTheRefusalIsLoggedWithTheCallerAppIdAndWithNothingElse(): void {

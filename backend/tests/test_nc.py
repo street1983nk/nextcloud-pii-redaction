@@ -1,15 +1,19 @@
 """nc.py: the queue client and the job bound source download, against a fake transport.
 
-No request leaves the process: every test hands in an ``httpx.AsyncClient`` on
-an ``httpx.MockTransport`` that records what the container sent and answers
-like the PHP app would (OCS envelope, ``X-Pii-Etag``, 409 for a changed file).
+No request leaves the computer: a test hands in an ``httpx.AsyncClient`` on an
+``httpx.MockTransport`` that records what the container sent and answers like
+the PHP app would (OCS envelope, ``X-Pii-Etag``, 409 for a changed file). Only
+the cookie test uses the real client, against a server on the loopback.
 """
 
 import base64
 import hashlib
 import json
 import logging
-from collections.abc import Callable
+import threading
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import httpx
@@ -93,6 +97,56 @@ def test_the_client_never_follows_a_redirect() -> None:
     client = nc.new_client()
 
     assert client.follow_redirects is False
+
+
+@contextmanager
+def _server_with_a_session(seen: list[tuple[str, str | None]]) -> Iterator[str]:
+    """A Nextcloud on the loopback that opens a session with every answer, like the real one."""
+
+    class Handler(BaseHTTPRequestHandler):
+        def _answer(self) -> None:
+            self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            seen.append((self.path.split("?")[0].rsplit("/", 1)[-1], self.headers.get("Cookie")))
+            body = json.dumps({"ocs": {"meta": {"status": "ok"}, "data": {"version": "0.1.0"}}}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Set-Cookie", "ocinstance=abc; path=/; HttpOnly; SameSite=Lax")
+            self.send_header("Set-Cookie", "oc_sessionPassphrase=def; path=/; HttpOnly; SameSite=Lax")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        do_GET = do_POST = _answer
+
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002 - the name of the base class
+            """Quiet."""
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(5)
+
+
+async def test_the_client_never_sends_a_cookie_back(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The PHP app refuses a request with a cookie: a session proves an earlier request, not this one."""
+    seen: list[tuple[str, str | None]] = []
+    with _server_with_a_session(seen) as address:
+        monkeypatch.setenv("NEXTCLOUD_URL", address)
+        async with nc.new_client() as client:
+            await nc.claim(client)
+            await nc.claim_purge(client)
+            assert await nc.progress(client, _claim(), Stage.FETCHING, None, None)
+            await nc.fetch_source(client, _claim(), tmp_path / "source.pdf", max_bytes=1024)
+            assert await nc.ack(client, _claim(), AckResult.PURGED)
+            assert await nc.fetch_handshake(client) == (200, "0.1.0")
+            await nc.claim(client)
+
+    assert seen == [(name, None) for name in ("claim", "claim-purge", "progress", "7", "ack", "handshake", "claim")]
 
 
 # -- claim -----------------------------------------------------------------------

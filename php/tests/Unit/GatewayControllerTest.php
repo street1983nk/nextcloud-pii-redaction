@@ -13,6 +13,7 @@ use OCP\AppFramework\Http\StreamResponse;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 
@@ -38,10 +39,14 @@ final class GatewayControllerTest extends TestCase {
 		parent::tearDown();
 	}
 
-	private function controller(string $callerAppId = Application::BACKEND_APP_ID): GatewayController {
+	private function controller(string $callerAppId = Application::BACKEND_APP_ID, string $cookie = ''): GatewayController {
 		$request = $this->createMock(IRequest::class);
 		$request->method('getHeader')->willReturnCallback(
-			static fn (string $name): string => $name === 'EX-APP-ID' ? $callerAppId : '',
+			static fn (string $name): string => match (strtoupper($name)) {
+				'EX-APP-ID' => $callerAppId,
+				'COOKIE' => $cookie,
+				default => '',
+			},
 		);
 		$time = $this->createMock(ITimeFactory::class);
 		$time->method('getTime')->willReturnCallback(fn (): int => $this->clock);
@@ -89,6 +94,29 @@ final class GatewayControllerTest extends TestCase {
 		self::assertInstanceOf(DataResponse::class, $response);
 		self::assertSame(Http::STATUS_FORBIDDEN, $response->getStatus());
 		self::assertSame([], $this->openedAs);
+	}
+
+	/** @return iterable<string, array{0: string}> */
+	public static function cookies(): iterable {
+		yield 'a session' => ['ocinstance=abc; oc_sessionPassphrase=def'];
+		yield 'any other cookie' => ['x'];
+	}
+
+	/**
+	 * A session AppAPI accepted once stays accepted, even when this request
+	 * brings a wrong secret; so the id of the backend counts without one only.
+	 */
+	#[DataProvider('cookies')]
+	public function testTheIdOfTheBackendWithACookieGets403(string $cookie): void {
+		$claim = $this->claimed();
+		$this->withContent();
+
+		$response = $this->controller(cookie: $cookie)->file($claim['jobId'], $claim['token']);
+
+		self::assertInstanceOf(DataResponse::class, $response);
+		self::assertSame(Http::STATUS_FORBIDDEN, $response->getStatus());
+		self::assertSame([], $this->openedAs);
+		self::assertInstanceOf(StreamResponse::class, $this->controller()->file($claim['jobId'], $claim['token']));
 	}
 
 	public function testAForeignTokenGets404(): void {
