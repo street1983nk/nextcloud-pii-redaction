@@ -362,6 +362,8 @@ const naturalSize = reactive<Record<number, { width: number, height: number }>>(
 let timer: ReturnType<typeof setTimeout> | null = null
 let failures = 0
 let stopped = false
+/** Counts the changes the user makes, see change(). */
+let changes = 0
 
 const isOpen = computed(() => !unavailable.value && !blocked.value && OPEN.includes(job.status))
 const isReady = computed(() => !unavailable.value && !blocked.value && job.status === 'review')
@@ -645,8 +647,13 @@ async function poll(): Promise<void> {
 	if (stopped || jobId === 0) {
 		return
 	}
+	const asked = changes
 	try {
 		const response = await axios.get(generateUrl('/apps/pii_redaction/api/v1/jobs/{jobId}', { jobId }))
+		if (asked !== changes) {
+			schedule(POLL_MS)
+			return
+		}
 		apply((response.data ?? {}) as Record<string, unknown>)
 		pollFailed.value = false
 		failures = 0
@@ -684,6 +691,19 @@ function onVisibility(): void {
 
 // -- actions ----------------------------------------------------------------
 
+/**
+ * A change by the user. What poll() asked before or during it answers with the
+ * state from before, which would bring back a question already answered.
+ */
+async function change(url: string): Promise<{ data: unknown }> {
+	changes += 1
+	try {
+		return await axios.post(url)
+	} finally {
+		changes += 1
+	}
+}
+
 async function requestCopy(): Promise<void> {
 	if (posting.value) {
 		return
@@ -692,7 +712,7 @@ async function requestCopy(): Promise<void> {
 	postFailed.value = false
 	hintsRefused.value = false
 	try {
-		const response = await axios.post(generateUrl('/apps/pii_redaction/review/{jobId}/placeholder', { jobId }))
+		const response = await change(generateUrl('/apps/pii_redaction/review/{jobId}/placeholder', { jobId }))
 		const status = text((response.data as Record<string, unknown> | null)?.status)
 		job.status = status ?? 'approved'
 		job.stage = 'waiting'
@@ -741,7 +761,7 @@ async function decide(answer: 'confirm' | 'decline'): Promise<void> {
 		const url = answer === 'confirm'
 			? generateUrl('/apps/pii_redaction/review/{jobId}/confirm', { jobId })
 			: generateUrl('/apps/pii_redaction/review/{jobId}/decline', { jobId })
-		const response = await axios.post(url)
+		const response = await change(url)
 		const status = text((response.data as Record<string, unknown> | null)?.status)
 		job.status = status ?? (answer === 'confirm' ? 'queued' : 'cancelled')
 		if (job.status === 'cancelled') {
@@ -782,7 +802,7 @@ async function acknowledge(value: unknown): Promise<void> {
 	acknowledging.value = true
 	ackFailed.value = false
 	try {
-		await axios.post(generateUrl('/apps/pii_redaction/review/{jobId}/hints/seen', { jobId }))
+		await change(generateUrl('/apps/pii_redaction/review/{jobId}/hints/seen', { jobId }))
 		hintsAcknowledged.value = true
 		hintsRefused.value = false
 	} catch (error) {
