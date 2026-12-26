@@ -288,6 +288,9 @@ trait JobServiceFactory {
 		});
 		$folder->method('nodeExists')->willReturnCallback(fn (string $name): bool => in_array($name, $this->takenNames, true));
 		$folder->method('get')->willThrowException(new \OCP\Files\NotFoundException());
+		// Said here because the interface of Nextcloud 33 names no return type:
+		// the double would answer null, which no folder of the server does.
+		$folder->method('getDirectoryListing')->willReturn([]);
 		$folder->method('newFile')->willReturnCallback(function (string $name, mixed $content = null): File {
 			if ($this->newFileFails !== null) {
 				throw $this->newFileFails;
