@@ -183,6 +183,7 @@ final class PublishServiceTest extends TestCase {
 		$before = $this->reloaded($job);
 		$this->serving(self::BYTES);
 		$this->readable = false;
+		$this->cached = [42 => [1, 'files/Bescheid.pdf']];
 		$this->cacheReads = 0;
 		$this->cacheMissesAt = 1;
 

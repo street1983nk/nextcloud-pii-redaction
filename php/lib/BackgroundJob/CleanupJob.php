@@ -11,7 +11,7 @@ use OCA\PiiRedaction\Model\Reason;
 use OCA\PiiRedaction\Model\Status;
 use OCA\PiiRedaction\Service\FileAccess;
 use OCA\PiiRedaction\Service\JobService;
-use OCP\AppFramework\Db\TTransactional;
+
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\BackgroundJob\IJobList;
 use OCP\BackgroundJob\TimedJob;
@@ -43,7 +43,6 @@ use Psr\Log\LoggerInterface;
  * again while its row is held.
  */
 final class CleanupJob extends TimedJob {
-	use TTransactional;
 
 	public const PAGE_SIZE = 100;
 	private const INTERVAL_SECONDS = 3600;
@@ -51,8 +50,6 @@ final class CleanupJob extends TimedJob {
 	private const EXTRA_SECONDS = 86400;
 	/** How long a copy stands still before it is queued again, longer than any run of PublishJob. */
 	private const IDLE_COPY_SECONDS = 3600;
-	/** Before a missing file is asked for again. */
-	private const SECOND_LOOK_SECONDS = 2;
 
 	public function __construct(
 		ITimeFactory $time,
@@ -78,20 +75,10 @@ final class CleanupJob extends TimedJob {
 		$this->endDue();
 	}
 
-	/**
-	 * No answer ends nothing: only a complete one says that a file is gone,
-	 * and only twice. With a file cache spread over shards the row of a moved
-	 * file is nowhere for a moment, and a replica may lag behind; inside a
-	 * transaction the server asks the primary database.
-	 */
+	/** No answer ends nothing: only a complete one says that a file is gone. */
 	private function endWithoutOriginal(): void {
 		try {
 			$gone = $this->files->gone($this->jobs->openFileIds());
-			if ($gone === []) {
-				return;
-			}
-			sleep(self::SECOND_LOOK_SECONDS);
-			$gone = $this->atomic(fn (): array => $this->files->gone($gone), $this->db);
 		} catch (\Throwable $e) {
 			$this->logger->error('PII Redaction: missing originals not looked up', ['class' => $e::class]);
 			return;

@@ -927,7 +927,7 @@ final class CleanupJobTest extends TestCase {
 			new OverwriteGuard(),
 			$this->logger(),
 		);
-		$publish = new PublishJob($this->time(), $publisher, $this->mapper, $this->service, $this->logger());
+		$publish = new PublishJob($this->time(), $publisher, $this->mapper, $this->service, $this->logger(), Server::get(IUserSession::class), Server::get(IUserManager::class));
 		if ($listed !== null) {
 			$publish->setId($listed);
 		}

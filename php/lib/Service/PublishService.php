@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OCA\PiiRedaction\Service;
 
 use OCA\PiiRedaction\Db\Job;
+use OCA\PiiRedaction\Db\JobMapper;
 use OCA\PiiRedaction\Model\Reason;
 use OCA\PiiRedaction\Model\Status;
 use OCP\Files\File;
@@ -24,14 +25,20 @@ use Psr\Log\LoggerInterface;
  * versions and quota answer as for an upload of that user. The original must
  * still be the version the job was started on, readable and not under a
  * download block, and its folder must allow creating files. The name comes
- * from Suffix and from the collision rule of the server, and OverwriteGuard
+ * from Suffix, with a number behind it when it is taken, and OverwriteGuard
  * stops the write when a file of that name appeared since, so an existing file
  * is never overwritten.
+ *
+ * What may pass leaves the job verified, for CleanupJob to queue again until
+ * its limit: no answer from the container, a storage that fails, an original
+ * out of reach that is not deleted, a file somebody has locked.
  *
  * A process can die between the write and the publishing of the job. The next
  * attempt looks for the copy in the folder first and takes a file that has the
  * very bytes of the copy and belongs to no other job, instead of writing a
- * second one.
+ * second one. A write that broke off leaves a part of the copy; it is deleted
+ * right away, but only when OverwriteGuard heard this call create it and its
+ * bytes are the beginning of the copy.
  *
  * The job may end while the copy is being written, or refuse to be stored.
  * Then nobody would hear of the copy, so it is deleted again, but only as long
@@ -74,18 +81,15 @@ final class PublishService {
 			// Away for a moment: CleanupJob queues the copy again.
 			return;
 		}
-		if ($response === false) {
-			$this->fail($job, Reason::BackendUnavailable);
-			return;
-		}
 
 		$temp = fopen(self::TEMP_IN_MEMORY, 'w+b');
-		if ($temp === false) {
-			$this->fail($job, Reason::CheckError);
-			return;
-		}
 		try {
-			$copied = self::copyHashed($response->getBody(), $temp);
+			$copied = $temp === false ? false : self::copyHashed($response->getBody(), $temp);
+			if ($temp === false || $copied === false) {
+				// The temporary folder is full.
+				$this->logger->warning('PII Redaction: copy not buffered, trying again later', ['jobId' => $jobId]);
+				return;
+			}
 			if ($copied === null) {
 				$this->fail($job, Reason::CheckError);
 				return;
@@ -104,8 +108,6 @@ final class PublishService {
 
 			$this->place($job, $uid, $temp, $sha256, $size);
 		} finally {
-			// newFile() hands the stream to the server, which closes it after
-			// the copy; fclose() on a closed stream is a TypeError since PHP 8.
 			if (is_resource($temp)) {
 				fclose($temp);
 			}
@@ -119,10 +121,10 @@ final class PublishService {
 	 */
 	private function place(Job $job, string $uid, $temp, string $sha256, int $size): void {
 		$outcome = $this->attempt($job, $uid, $temp, $sha256, $size);
-		if ($outcome === null && $this->guard->startOver()) {
+		if ($outcome === false && $this->guard->startOver()) {
 			$outcome = $this->attempt($job, $uid, $temp, $sha256, $size);
 		}
-		if ($outcome === null) {
+		if (!is_array($outcome)) {
 			// CleanupJob queues it again, for another process.
 			$this->logger->warning('PII Redaction: copy not written now, trying again later', ['jobId' => $job->getId()]);
 			return;
@@ -146,7 +148,7 @@ final class PublishService {
 		try {
 			$published = $this->jobs->toPublished($job, $copy['id']);
 		} finally {
-			// Also when it throws; PublishJob ends the job then.
+			// Also when it throws; the next attempt writes it anew.
 			if (!$published) {
 				$this->withdraw($job->getId(), $uid, $copy, $written, $sha256, $size);
 			}
@@ -155,21 +157,25 @@ final class PublishService {
 
 	/**
 	 * The checks on the original and the write, as the initiator. The file of
-	 * the copy comes with whether this very call wrote it. Null when nothing
-	 * was written and a later attempt may do better: the write would not have
-	 * been guarded, or somebody holds a lock on one of the files.
+	 * the copy comes with whether this very call wrote it. False when the write
+	 * would not have been guarded and nothing was written; null when a later
+	 * attempt may do better, and the copy may even lie there already.
 	 *
 	 * @param resource $temp
-	 * @return array{0: Reason, 1: null, 2: false}|array{0: null, 1: array{id: int, path: string, etag: string}, 2: bool}|null
+	 * @return array{0: Reason, 1: null, 2: false}|array{0: null, 1: array{id: int, path: string, etag: string}, 2: bool}|false|null
 	 */
-	private function attempt(Job $job, string $uid, $temp, string $sha256, int $size): ?array {
+	private function attempt(Job $job, string $uid, $temp, string $sha256, int $size): array|false|null {
 		$original = $this->files->resolve($uid, $job->getFileId());
 		if ($original === null) {
-			return [Reason::OriginalDeleted, null, false];
+			if ($this->files->gone([$job->getFileId()]) !== []) {
+				return [Reason::OriginalDeleted, null, false];
+			}
+			// Its storage may be back in an hour, a withdrawn share will not.
+			return $job->getAttempts() < JobMapper::MAX_ATTEMPTS ? null : [Reason::NotReadable, null, false];
 		}
 
 		try {
-			return $this->readerContext->actAs($uid, function () use ($job, $original, $temp, $sha256, $size): ?array {
+			return $this->readerContext->actAs($uid, function () use ($job, $uid, $original, $temp, $sha256, $size): array|false|null {
 				if ($original->getEtag() !== $job->getFileEtag()) {
 					return [Reason::OriginalChanged, null, false];
 				}
@@ -187,7 +193,7 @@ final class PublishService {
 						return [null, self::describe($found), false];
 					}
 				}
-				return $this->guard->hears($original) ? $this->write($job->getId(), $folder, $name, $temp) : null;
+				return $this->guard->hears($original) ? $this->write($job->getId(), $uid, $original, $folder, $name, $temp, $size) : false;
 			});
 		} catch (LockedException) {
 			return null;
@@ -196,14 +202,22 @@ final class PublishService {
 
 	/**
 	 * @param resource $temp
-	 * @return array{0: Reason, 1: null, 2: false}|array{0: null, 1: array{id: int, path: string, etag: string}, 2: bool}
+	 * @return array{0: Reason, 1: null, 2: false}|array{0: null, 1: array{id: int, path: string, etag: string}, 2: bool}|null
 	 */
-	private function write(int $jobId, Folder $folder, string $name, $temp): array {
-		try {
-			for ($names = 0; $names < self::MAX_NAMES; $names++) {
-				$free = $folder->getNonExistingName($name);
-				rewind($temp);
-				$created = $this->guard->create($folder->getPath() . '/' . $free, $temp, static fn (): File => $folder->newFile($free, $temp));
+	private function write(int $jobId, string $uid, File $original, Folder $folder, string $name, $temp, int $size): ?array {
+		$path = $original->getPath();
+		for ($names = 0; $names < self::MAX_NAMES; $names++) {
+			if (self::isFull($folder, $size)) {
+				return [Reason::StorageFull, null, false];
+			}
+			$free = self::freeName($folder, $name);
+			$body = self::duplicate($temp, $size);
+			if ($body === null) {
+				return null;
+			}
+			$refused = null;
+			try {
+				$created = $this->guard->create($folder->getPath() . '/' . $free, $body, static fn (): File => $folder->newFile($free, $body));
 				if ($created === null) {
 					continue;
 				}
@@ -212,11 +226,110 @@ final class PublishService {
 					// Then the file may have been there before.
 					$this->logger->warning('PII Redaction: copy written without protection', ['jobId' => $jobId]);
 				}
-				return [null, self::describe($file), $guarded];
+				// Not every server says that it stored only a part. Other
+				// bytes come from somebody who changed the copy already.
+				if ($file->getSize() >= $size || !self::begins($temp, $file, $size)) {
+					return [null, self::describe($file), $guarded];
+				}
+			} catch (\Throwable $e) {
+				$refused = $e;
+			} finally {
+				// The server closes it after the write; fclose() on a closed
+				// stream is a TypeError since PHP 8.
+				if (is_resource($body)) {
+					fclose($body);
+				}
 			}
-		} catch (NotPermittedException) {
+
+			// Without a word of the guard and without a file from the server
+			// nothing was written, and a file of that name is somebody else's.
+			$left = $refused === null || $this->guard->began() ? $this->clear($jobId, $uid, $folder, $free, $temp, $size) : null;
+			if ($refused !== null && !$refused instanceof NotPermittedException) {
+				throw $refused;
+			}
+			if ($left === $size) {
+				// All of it is there, the next attempt takes it.
+				return null;
+			}
+			if (self::isFull($folder, $size)) {
+				return [Reason::StorageFull, null, false];
+			}
+			if ($left !== null || $refused === null || $this->files->resolve($uid, $original->getId())?->getPath() !== $path) {
+				// It broke off, or the folder moved in between.
+				return null;
+			}
+			break;
 		}
 		return [Reason::TargetNotWritable, null, false];
+	}
+
+	/**
+	 * The size of what a failed write left under this name, null when nothing
+	 * is there. A part of the copy is deleted when this call provably made it.
+	 *
+	 * @param resource $temp
+	 */
+	private function clear(int $jobId, string $uid, Folder $folder, string $name, $temp, int $size): ?int {
+		try {
+			$file = $folder->nodeExists($name) ? $folder->get($name) : null;
+			if (!$file instanceof File) {
+				return null;
+			}
+			$left = (int)$file->getSize();
+			if ($left < $size) {
+				$gone = $this->guard->began()
+					&& $this->remove($uid, self::describe($file), static fn (File $part): bool => self::begins($temp, $part, $size)) === true;
+				if ($gone) {
+					$this->logger->info('PII Redaction: incomplete copy deleted', ['jobId' => $jobId]);
+				} else {
+					$this->logger->warning('PII Redaction: incomplete copy not deleted', ['jobId' => $jobId]);
+				}
+			}
+			return $left;
+		} catch (\Throwable $e) {
+			$this->logger->warning('PII Redaction: incomplete copy not deleted', ['jobId' => $jobId, 'class' => $e::class]);
+			return null;
+		}
+	}
+
+	/** Whether the storage is known to have less room than that. */
+	private static function isFull(Folder $folder, int $size): bool {
+		$free = $folder->getFreeSpace();
+		return is_numeric($free) && $free >= 0 && $free < $size;
+	}
+
+	/**
+	 * The number stands behind the suffix. The rule of the server raises any
+	 * number in the name, and the copy of "Akte (3).pdf" would be named like
+	 * the copy of "Akte (4).pdf".
+	 */
+	private static function freeName(Folder $folder, string $name): string {
+		$free = $name;
+		for ($number = 2; $folder->nodeExists($free); $number++) {
+			$free = Suffix::numbered($name, $number);
+		}
+		return $free;
+	}
+
+	/**
+	 * The server closes the stream it writes from, and a failed write needs
+	 * the bytes again.
+	 *
+	 * @param resource $temp
+	 * @return resource|null
+	 */
+	private static function duplicate($temp, int $size) {
+		$body = fopen(self::TEMP_IN_MEMORY, 'w+b');
+		if ($body === false) {
+			return null;
+		}
+		rewind($temp);
+		if (stream_copy_to_stream($temp, $body) !== $size) {
+			fclose($body);
+			return null;
+		}
+		rewind($body);
+		return $body;
 	}
 
 	/**
@@ -225,14 +338,8 @@ final class PublishService {
 	 */
 	private function findAgain(Folder $folder, string $name, int $originalId, string $sha256, int $size): ?File {
 		// The process may have died before the server knew of its file. Asking
-		// for it by name lets the server look at the storage: the first name,
-		// and the one before the next free name.
-		$folder->nodeExists($name);
-		$folder->nodeExists((string)preg_replace_callback(
-			'/\((\d+)\)(?!.*\(\d+\))/s',
-			static fn (array $number): string => '(' . ((int)$number[1] - 1) . ')',
-			$folder->getNonExistingName($name),
-		));
+		// for the free name lets the server look for every one before it.
+		self::freeName($folder, $name);
 		foreach ($folder->getDirectoryListing() as $node) {
 			if ($node instanceof File && $node->getId() !== $originalId && $node->getSize() === $size
 				&& !$this->jobs->isOutput($node->getId()) && self::holds($node, $sha256, $size)) {
@@ -267,34 +374,50 @@ final class PublishService {
 				$this->logger->info('PII Redaction: copy stays, its job was not published', ['jobId' => $jobId]);
 				return;
 			}
-			$gone = $this->readerContext->actAs($uid, function () use ($uid, $copy, $sha256, $size): ?bool {
-				// The bytes first, they take the longest; id, path and etag
-				// are looked up again right before the deletion.
-				$file = $this->files->resolve($uid, $copy['id']);
-				if ($file === null || !self::holds($file, $sha256, $size)) {
-					return null;
-				}
-				$file = $this->files->resolve($uid, $copy['id']);
-				if ($file === null || $file->getPath() !== $copy['path'] || $file->getEtag() !== $copy['etag']) {
-					return null;
-				}
-				$folder = $file->getParent();
-				$name = $file->getName();
-				$file->delete();
-				// A listener can stop the deletion, and the server does not
-				// say so. A failing question ends in the catch below.
-				return !$folder->nodeExists($name);
-			});
+			$gone = $this->readerContext->actAs($uid, fn (): ?bool => $this->remove(
+				$uid,
+				$copy,
+				static fn (File $file): bool => self::holds($file, $sha256, $size),
+			));
 			if ($gone === true) {
 				$this->logger->info('PII Redaction: copy of an ended job deleted', ['jobId' => $jobId]);
 			} elseif ($gone === false) {
 				$this->logger->warning('PII Redaction: copy of an ended job not deleted', ['jobId' => $jobId]);
 			} else {
-				$this->logger->warning('PII Redaction: copy of an ended job kept, it was changed', ['jobId' => $jobId]);
+				// Changed, renamed, taken by another job or gone already.
+				$this->logger->warning('PII Redaction: copy of an ended job not touched, it is not as this app left it', ['jobId' => $jobId]);
 			}
 		} catch (\Throwable $e) {
 			$this->logger->warning('PII Redaction: copy of an ended job not deleted', ['jobId' => $jobId, 'class' => $e::class]);
 		}
+	}
+
+	/**
+	 * Deletes a file of this call, null when it is not that file any more or
+	 * belongs to a job, false when it is still there afterwards.
+	 *
+	 * @param array{id: int, path: string, etag: string} $copy
+	 * @param \Closure(File): bool $untouched whether it has the bytes of this call
+	 */
+	private function remove(string $uid, array $copy, \Closure $untouched): ?bool {
+		// The bytes first, they take the longest; everything else is looked
+		// up again right before the deletion.
+		$file = $this->files->resolve($uid, $copy['id']);
+		if ($file === null || !$untouched($file)) {
+			return null;
+		}
+		$file = $this->files->resolve($uid, $copy['id']);
+		if ($file === null || $file->getPath() !== $copy['path'] || $file->getEtag() !== $copy['etag']) {
+			return null;
+		}
+		$folder = $file->getParent();
+		$name = $file->getName();
+		if ($this->jobs->isOutput($copy['id'])) {
+			return null;
+		}
+		$file->delete();
+		// A listener can stop the deletion, and the server does not say so.
+		return !$folder->nodeExists($name);
 	}
 
 	/** Whether the storage holds exactly these bytes under $file now. */
@@ -312,20 +435,44 @@ final class PublishService {
 	}
 
 	/**
-	 * Copies a body (stream or string) into $temp, at most MAX_OUTPUT_BYTES,
-	 * and returns [sha256, size] of what arrived, or null when it is larger or
-	 * no body at all.
+	 * Whether the file has the first bytes of the copy and no others.
 	 *
 	 * @param resource $temp
-	 * @return array{0: string, 1: int}|null
 	 */
-	private static function copyHashed(mixed $body, $temp): ?array {
+	private static function begins($temp, File $part, int $size): bool {
+		$stream = $part->fopen('rb');
+		if (!is_resource($stream)) {
+			return false;
+		}
+		try {
+			[$found, $wanted] = [hash_init('sha256'), hash_init('sha256')];
+			$length = hash_update_stream($found, $stream, $size);
+			rewind($temp);
+			return $length < $size && hash_update_stream($wanted, $temp, $length) === $length
+				&& hash_equals(hash_final($wanted), hash_final($found));
+		} finally {
+			fclose($stream);
+		}
+	}
+
+	/**
+	 * Copies a body (stream or string) into $temp, at most MAX_OUTPUT_BYTES,
+	 * and returns [sha256, size] of what arrived, null when it is larger or no
+	 * body at all, false when $temp did not take it.
+	 *
+	 * @param resource $temp
+	 * @return array{0: string, 1: int}|false|null
+	 */
+	private static function copyHashed(mixed $body, $temp): array|false|null {
 		$hash = hash_init('sha256');
 		$size = 0;
 		if (is_string($body)) {
 			$size = strlen($body);
-			if ($size > self::MAX_OUTPUT_BYTES || fwrite($temp, $body) !== $size) {
+			if ($size > self::MAX_OUTPUT_BYTES) {
 				return null;
+			}
+			if (fwrite($temp, $body) !== $size) {
+				return false;
 			}
 			hash_update($hash, $body);
 			return [hash_final($hash), $size];
@@ -345,7 +492,7 @@ final class PublishService {
 				return null;
 			}
 			if ($chunk !== '' && fwrite($temp, $chunk) !== strlen($chunk)) {
-				return null;
+				return false;
 			}
 			hash_update($hash, $chunk);
 		}

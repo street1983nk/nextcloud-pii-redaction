@@ -444,6 +444,11 @@ function failure(reason: string | null): [string, string] {
 		return [t('pii_redaction', 'Intermediate data missing'), t('pii_redaction', 'The backend was reset. Analyse the file again.')]
 	case 'target_not_writable':
 		return [t('pii_redaction', 'Copy not created'), t('pii_redaction', 'The folder of the original is not writable. Analyse again afterwards.')]
+	// 04-44: the copy found no room, or nobody may read the original any more.
+	case 'storage_full':
+		return [t('pii_redaction', 'Copy not created'), t('pii_redaction', 'There is not enough storage space. Free some up, then analyse the file again.')]
+	case 'not_readable':
+		return [t('pii_redaction', 'The original cannot be read'), t('pii_redaction', 'You have no access to it any more, or its storage is not available. Analyse it again once it can be opened.')]
 	case 'unsupported_format':
 		return [t('pii_redaction', 'Format not supported'), t('pii_redaction', 'Only PDF, DOCX and ODT can be analysed.')]
 	case 'e2e_encrypted':

@@ -42,6 +42,8 @@ final class ShakyStorage extends Temporary implements IMountProvider {
 		if ($user->getUID() !== $this->uid) {
 			return [];
 		}
+		// A real one is built anew for every mount and asks for its owner then.
+		$this->owner = null;
 		$storage = $this->away ? new FailedStorage(['exception' => new StorageNotAvailableException('/secret/share')]) : $this;
 		return [new MountPoint($storage, "/{$this->uid}/files/NAS", null, $loader)];
 	}

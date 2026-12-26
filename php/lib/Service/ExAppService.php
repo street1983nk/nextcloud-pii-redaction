@@ -218,16 +218,14 @@ class ExAppService {
 	}
 
 	/**
-	 * The finished copy of a job as a stream response, false when the backend
-	 * refuses it (4xx), or null when it gave no answer: not reachable, or a
-	 * status that is not the word of the backend on this copy. After null
-	 * another attempt is worth it, after false it is not. The caller
-	 * (PublishService) checks size and sha256 against what the container
-	 * reported in its ack.
+	 * The finished copy of a job as a stream response, or null when it did not
+	 * come. A 4xx is no last word either: a proxy in between answers 403 or
+	 * 404 as well while it restarts. The caller (PublishService) checks size
+	 * and sha256 against what the container reported in its ack.
 	 */
-	public function output(int $jobId, string $uid): IResponse|false|null {
+	public function output(int $jobId, string $uid): ?IResponse {
 		if ($jobId <= 0) {
-			return false;
+			return null;
 		}
 		try {
 			$response = $this->proxyRequest(
@@ -248,8 +246,8 @@ class ExAppService {
 		}
 		$status = $response->getStatusCode();
 		if ($status !== 200) {
-			$this->logger->info('PII Redaction: output refused by the backend', ['jobId' => $jobId, 'status' => $status]);
-			return $status >= 400 && $status < 500 ? false : null;
+			$this->logger->info('PII Redaction: output refused', ['jobId' => $jobId, 'status' => $status]);
+			return null;
 		}
 
 		return $response;

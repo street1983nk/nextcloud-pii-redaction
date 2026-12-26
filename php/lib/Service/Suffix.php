@@ -36,6 +36,11 @@ final class Suffix {
 		return is_string($normalized) ? $normalized : $name;
 	}
 
+	/** The name for a further copy: "Akte (3)_redacted (2).pdf". */
+	public static function numbered(string $outputName, int $number): string {
+		return substr($outputName, 0, -strlen('.pdf')) . " ({$number}).pdf";
+	}
+
 	/**
 	 * The name without its last extension. A name without a dot stays
 	 * whole, and a leading dot (".hidden") is no extension.

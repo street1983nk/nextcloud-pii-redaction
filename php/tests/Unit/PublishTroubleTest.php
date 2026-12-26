@@ -271,7 +271,7 @@ final class PublishTroubleTest extends TestCase {
 		$after = $this->place($job);
 
 		self::assertSame(['Bescheid.pdf' => 'the original'], self::files($folder));
-		self::assertSame(['/NAS/' . self::COPY], $this->trashOf($this->users[0]));
+		self::assertSame(['NAS/' . self::COPY], $this->trashOf($this->users[0]));
 		self::assertSame([Status::Failed, 'storage_full'], [$after->getStatusEnum(), $after->getReason()]);
 		self::assertSame(['job_failed'], $this->announced);
 	}
@@ -338,7 +338,7 @@ final class PublishTroubleTest extends TestCase {
 
 		self::assertSame(Status::Stale, $after->getStatusEnum());
 		self::assertSame(['Bescheid.pdf' => 'the original'], self::files($folder));
-		self::assertSame(['/NAS/' . self::COPY], $this->trashOf($this->users[0]));
+		self::assertSame(['NAS/' . self::COPY], $this->trashOf($this->users[0]));
 		self::assertSame(['PII Redaction: copy of an ended job deleted'], $this->saidOfTheCopy());
 	}
 
@@ -419,6 +419,7 @@ final class PublishTroubleTest extends TestCase {
 
 	/** The background job as cron starts it, after the server took it off the list. */
 	private function place(Job $job): Job {
+		\OC_Util::tearDownFS();
 		$publish = new PublishJob(Server::get(ITimeFactory::class), $this->publisher(), $this->jobs, $this->jobService(), $this->logger(), Server::get(IUserSession::class), Server::get(IUserManager::class));
 		$publish->setArgument(['jobId' => $job->getId()]);
 		$publish->start(Server::get(IJobList::class));

@@ -41,6 +41,7 @@ final class OverwriteGuard {
 	private static $content = null;
 	private static bool $heard = false;
 	private static bool $created = false;
+	private static bool $began = false;
 	private static bool $stopped = false;
 
 	public function __construct(
@@ -93,12 +94,20 @@ final class OverwriteGuard {
 		}
 	}
 
+	/**
+	 * Whether the server went on to write the file of the last create(), which
+	 * did not exist until then. After a failure it may hold a part.
+	 */
+	public function began(): bool {
+		return self::$began;
+	}
+
 	private function listen(string $path): void {
 		foreach (['read' => 'onRead', 'create' => 'onCreate', 'write' => 'onWrite'] as $signal => $slot) {
 			Util::connectHook('OC_Filesystem', $signal, self::class, $slot);
 		}
 		self::$path = preg_replace(self::USER_FOLDER, '', $path);
-		self::$heard = self::$created = self::$stopped = false;
+		self::$heard = self::$created = self::$began = self::$stopped = false;
 	}
 
 	/** @param array<string, mixed> $arguments */
@@ -124,6 +133,7 @@ final class OverwriteGuard {
 		if (self::$created) {
 			// For one write only.
 			self::$created = false;
+			self::$began = true;
 			return;
 		}
 		self::$stopped = true;

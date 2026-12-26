@@ -343,6 +343,7 @@ final class JobServiceTest extends TestCase {
 		yield 'not_readable' => ['not_readable'];
 		yield 'download_blocked' => ['download_blocked'];
 		yield 'target_not_writable' => ['target_not_writable'];
+		yield 'storage_full' => ['storage_full'];
 		yield 'backend_unavailable' => ['backend_unavailable'];
 		yield 'backend_state_lost' => ['backend_state_lost'];
 		yield 'out_of_memory' => ['out_of_memory'];

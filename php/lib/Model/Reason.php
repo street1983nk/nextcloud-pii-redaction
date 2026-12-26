@@ -45,6 +45,8 @@ enum Reason: string {
 	case TooManyConversions = 'too_many_conversions';
 	// Phase 3: the index child failed; an error of the run, it notifies.
 	case IndexFailed = 'index_failed';
+	// Phase 4 (04-44): no room for the copy, neither the file nor the backend is wrong.
+	case StorageFull = 'storage_full';
 
 	/**
 	 * True for the words the pre-check of the container answers for a file
