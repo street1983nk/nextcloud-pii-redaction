@@ -69,6 +69,7 @@ __all__ = [
     "ack",
     "app_api_headers",
     "claim",
+    "claim_purge",
     "close_nc",
     "fetch_handshake",
     "fetch_source",
@@ -115,6 +116,8 @@ async def nc_app() -> AsyncIterator[AsyncNextcloudApp]:
 
 API_BASE: Final = "/ocs/v2.php/apps/pii_redaction/api/v1"
 CLAIM_PATH: Final = API_BASE + "/queue/claim"
+# Hands out purge tasks alone (plan 04-43); an older PHP app answers 404.
+PURGE_CLAIM_PATH: Final = API_BASE + "/queue/claim-purge"
 PROGRESS_PATH: Final = API_BASE + "/queue/{job_id}/progress"
 ACK_PATH: Final = API_BASE + "/queue/{job_id}/ack"
 FILES_PATH: Final = "/ocs/v2.php/apps/pii_redaction/api/v1/files/{job_id}"
@@ -386,6 +389,24 @@ async def claim(client: httpx.AsyncClient) -> Claim | None:
             raise CompanionGone(response.status_code)
         return None
     return _parse_claim(_ocs_data(response))
+
+
+async def claim_purge(client: httpx.AsyncClient) -> Claim | None:
+    """Ask for one purge task, the only kind a runner without memory may take (plan 04-42).
+
+    None for an empty queue, every status but 200 and an answer outside its
+    shape. A PHP app without this route has nothing to do here and is not gone,
+    so there is no CompanionGone. A task of another kind is discarded: it could
+    start a child, and the memory guard has just said no to that.
+    """
+    response = await _post(client, PURGE_CLAIM_PATH, {})
+    if response is None or response.status_code != _OK:
+        return None
+    claimed = _parse_claim(_ocs_data(response))
+    if claimed is not None and claimed.task is not Task.PURGE:
+        LOGGER.warning("claim answer discarded", extra={"reason": "task"})
+        return None
+    return claimed
 
 
 def _count(value: int | None) -> int | None:

@@ -2,7 +2,9 @@
 
 The profile directory lives at /tmp/lo-<job_id> (instances with a shared
 profile block each other and keep state between jobs) and is deleted after
-the run. Before the start the server fills it with a fresh copy of the
+the run; what a killed container left there goes with the purge of the job and
+at the next start (remove_profile, sweep_profiles, plan 04-42). Before the
+start of LibreOffice the server fills it with a fresh copy of the
 profile template the image build made (PROFILE_TEMPLATE, plan 02-16): with an
 empty profile LibreOffice initialises it and restarts itself once, and in the
 jail the second process cannot get past the pipe socket of the first (sandbox
@@ -36,6 +38,8 @@ from typing import Final
 from pii_redaction_backend.workers.child import SOFFICE_TAIL_LINES, run_child
 
 PROFILE_ROOT: Final = "/tmp"  # noqa: S108 - one throwaway profile per job, deleted in finally
+# The whole name of a job profile (job_profile below): nothing else in /tmp is ours to delete.
+PROFILE_NAME: Final = re.compile(r"lo-[0-9]+")
 DEFAULT_TIMEOUT_S: Final = 120.0
 SOFFICE: Final = "/usr/bin/soffice"
 # sal/osl/unx/pipe.cxx: OSL_PIPE_<user ident>_<pipe name>, pipe name SingleOfficeIPC_<md5>.
@@ -163,6 +167,37 @@ def _drop(path: Path) -> None:
             path.unlink()
         else:
             shutil.rmtree(path)
+
+
+def remove_profile(path: Path) -> None:
+    """Remove as much of a leftover profile as goes, without an error; a link goes as a link.
+
+    The caller looks whether the path is gone: one entry that cannot be
+    deleted must not keep the rest of the document parts beside it.
+    """
+    if path.is_symlink() or not path.is_dir():
+        with contextlib.suppress(OSError):
+            path.unlink()
+    else:
+        shutil.rmtree(path, ignore_errors=True)
+
+
+def sweep_profiles() -> None:
+    """Delete every lo-<digits> folder directly in PROFILE_ROOT; only while no conversion runs.
+
+    convert() deletes its own profile, but not when the process is killed; the
+    profile holds copies of the document (its tmp folder, the recovery files).
+    Files, links and every other name stay, and a link is never followed.
+    """
+    try:
+        with os.scandir(PROFILE_ROOT) as entries:
+            found = [entry for entry in entries if PROFILE_NAME.fullmatch(entry.name)]
+    except OSError:
+        return
+    for entry in found:
+        with contextlib.suppress(OSError):
+            if entry.is_dir(follow_symlinks=False):
+                remove_profile(Path(entry.path))
 
 
 def prepare_profile(job_id: str) -> tuple[Path, dict[str, str]]:

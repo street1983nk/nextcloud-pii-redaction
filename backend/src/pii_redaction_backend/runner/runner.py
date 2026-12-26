@@ -5,7 +5,9 @@ two rounds never work at the same time (the PHP app enforces the same with its
 slot row). A round asks for work only while the PHP app answered the handshake
 (``companion.may_work``) and the memory guard admits the largest child of a
 task (``admit("soffice")``, the format is unknown before the download). A job
-that cannot start for lack of memory stays visibly in the queue. When the
+that cannot start for lack of memory stays visibly in the queue; only purge
+tasks go on then, over a route of their own (``nc.claim_purge``), because they
+start no child and a document must not outlive its job (plan 04-42). When the
 queue route answers 403 or 404 (the PHP app was disabled or removed), the
 round asks the handshake at once (``companion.check_once``), so the container
 reports the companion missing within one round and claims nothing more,
@@ -32,7 +34,9 @@ Tasks (01-SKELETON.md):
   them again (T-02-15, T-02-49, T-03-32, T-03-34).
 - ``apply``: the placeholder PDF without any source, ``ack(verified)`` with
   hash and size.
-- ``purge``: delete ``work/<job>`` and the state row, ``ack(purged)``.
+- ``purge``: delete ``work/<job>``, a leftover LibreOffice profile of the job
+  and the state row, then ``ack(purged)``. While a folder is still there,
+  nothing is reported and the PHP app hands the task out again.
 
 Everything that touches a foreign file runs in a child (workers/child.py).
 While a task runs, a heartbeat repeats the current stage every 30 s, which
@@ -339,6 +343,7 @@ class Runner:
         *,
         client_factory: Callable[[], Any] = nc.new_client,
         claim: Callable[[Client], Awaitable[nc.Claim | None]] = nc.claim,
+        claim_purge: Callable[[Client], Awaitable[nc.Claim | None]] = nc.claim_purge,
         progress: Callable[..., Awaitable[nc.Outcome]] = nc.progress_outcome,
         ack: Callable[..., Awaitable[nc.Outcome]] = nc.ack_outcome,
         fetch_source: Callable[..., Awaitable[nc.FetchResult]] = nc.fetch_source,
@@ -358,6 +363,7 @@ class Runner:
         self._slot = asyncio.Semaphore(1)
         self._client_factory = client_factory
         self._claim = claim
+        self._claim_purge = claim_purge
         self._progress = progress
         self._ack = ack
         self._fetch = fetch_source
@@ -383,6 +389,8 @@ class Runner:
         """Rounds until ``stop`` is set: 1 s after work, doubling up to 10 s while idle."""
         self._client = self._client_factory()
         try:
+            # No conversion of this container runs yet, so every profile is a leftover of a killed one.
+            await asyncio.to_thread(soffice.sweep_profiles)
             while not stop.is_set():
                 try:
                     worked = await self.run_once()
@@ -403,13 +411,14 @@ class Runner:
         async with self._slot:
             if not self._may_work():
                 return False
+            ask = self._claim
             if not self._admit("soffice"):
                 LOGGER.info("not enough memory to take a task", extra={"reason": "out_of_memory"})
-                return False
+                ask = self._claim_purge
             if self._client is None:
                 self._client = self._client_factory()
             try:
-                claimed = await self._claim(self._client)
+                claimed = await ask(self._client)
             except nc.CompanionGone:
                 # The handshake decides; while it says missing, may_work is
                 # false and the next round asks for nothing.
@@ -868,7 +877,17 @@ class Runner:
     # -- purge --------------------------------------------------------------------
 
     async def _purge(self, job: nc.Claim, stage: "_StageBox") -> None:
-        await asyncio.to_thread(_remove, self._work_dir(job.job_id))
+        folder = self._work_dir(job.job_id)
+        profile = soffice.job_profile(str(job.job_id))
+        await asyncio.to_thread(_remove, folder)
+        await asyncio.to_thread(soffice.remove_profile, profile)
+        folder_gone = await asyncio.to_thread(_is_gone, folder)
+        profile_gone = await asyncio.to_thread(_is_gone, profile)
+        if not (folder_gone and profile_gone):
+            # No report and the row stays: the PHP app hands the purge out again once the lease ran out.
+            reason = "profile" if folder_gone else "folder"
+            LOGGER.warning("purge incomplete", extra={"job_id": job.job_id, "reason": reason})
+            return
         await self._db(lambda db: repo.delete_job(db, job.job_id))
         await self._close(job, stage, AckResult.PURGED)
 
@@ -929,6 +948,17 @@ def _ensure_folder(folder: Path) -> None:
 
 def _remove(folder: Path) -> None:
     shutil.rmtree(folder, ignore_errors=True)
+
+
+def _is_gone(path: Path) -> bool:
+    """True only when nothing of this name exists, not even a link; an error on the way is no proof."""
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return False
 
 
 def page_file(n: int) -> str:

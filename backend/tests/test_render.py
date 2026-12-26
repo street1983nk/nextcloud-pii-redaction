@@ -253,7 +253,7 @@ def test_the_sweep_takes_every_profile_and_nothing_else(profiles: Path) -> None:
     for name in ("lo-5", "lo-0", "lo-1234567890"):
         _profile(profiles, name)
     # One character beside the rule each; the last one ends in a digit that is not ASCII.
-    others = {"lo-abc", "lo-5x", "xlo-5", "lo-", "lo-5.old", "LO-5", "lo--5", "other", "lo-\u0665"}
+    others = {"lo-abc", "lo-5x", "xlo-5", "lo-", "lo-5.old", "LO-6", "lo--5", "other", "lo-\u0665"}
     for name in others:
         _profile(profiles, name)
     _profile(profiles / "other", "lo-6")
