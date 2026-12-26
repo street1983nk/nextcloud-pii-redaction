@@ -7,6 +7,7 @@ namespace OCA\PiiRedaction\Tests\Unit;
 use Doctrine\DBAL\Exception\RetryableException;
 use OCA\PiiRedaction\Db\Job;
 use OCA\PiiRedaction\Db\JobEventMapper;
+use OCA\PiiRedaction\Db\JobMapper;
 use OCA\PiiRedaction\Model\Lang;
 use OCA\PiiRedaction\Model\Mode;
 use OCA\PiiRedaction\Model\Reason;
@@ -935,6 +936,68 @@ final class JobServiceTest extends TestCase {
 		self::assertSame(Status::Stale, $this->reload($listener)->getStatusEnum());
 		self::assertSame(Task::Purge, $this->reload($listener)->getTaskEnum());
 		self::assertSame(['job_stale'], $this->shownFor($listener->getId()));
+	}
+
+	/**
+	 * The listener read the job while it was waiting, then the container
+	 * claimed it: the token of that claim is not in the job of the listener,
+	 * and the slot has to be free all the same (04-40, IN-02).
+	 */
+	public function testAnEndGivesBackTheClaimItNeverRead(): void {
+		$waiting = $this->started();
+		$read = $this->reload($waiting);
+		self::assertNotNull($this->mapper->claimNext());
+
+		self::assertTrue($this->service->toCancelled($read, Reason::OriginalDeleted));
+
+		$stored = $this->reload($waiting);
+		self::assertSame([null, 0], [$stored->getClaimToken(), $stored->getLeaseUntil()]);
+		$this->assertTheSlotIsFree();
+	}
+
+	/** After a lock everything runs again, the slot is given back once more. */
+	public function testALockedEndGivesTheSlotBack(): void {
+		$job = $this->claimed();
+		$calls = 0;
+
+		self::assertTrue($this->service->toReview($job, 3, 992, 1403, static function () use (&$calls): void {
+			if (++$calls === 1) {
+				throw new class ('database is locked') extends \RuntimeException implements RetryableException {
+				};
+			}
+		}));
+
+		self::assertSame(2, $calls);
+		$this->assertTheSlotIsFree();
+	}
+
+	/** A step that came too late gives back its own claim, never another one. */
+	public function testALateStepLeavesTheClaimOfAnotherAlone(): void {
+		$late = $this->claimed();
+		$this->clock += JobMapper::LEASE_ANALYZE;
+		$again = $this->mapper->claimNext();
+		self::assertNotNull($again);
+		self::assertTrue($this->service->toReview($again['job'], 3, 992, 1403));
+		self::assertTrue($this->service->toApproved($this->reload($late), 'alice'));
+		$apply = $this->mapper->claimNext();
+		self::assertNotNull($apply);
+
+		self::assertFalse($this->service->toReview($late, 3, 992, 1403));
+
+		self::assertSame($apply['token'], $this->reload($late)->getClaimToken());
+		$this->mapper->enqueue(43, 'alice', 'etag-1', Mode::Redact, Lang::En);
+		self::assertNull($this->mapper->claimNext(), 'the slot was taken from the running task');
+	}
+
+	/** What a waiting job gets from the next claims: first the purge, then the slot. */
+	private function assertTheSlotIsFree(): void {
+		$next = $this->mapper->enqueue(43, 'alice', 'etag-1', Mode::Redact, Lang::En);
+		$claim = $this->mapper->claimNext();
+		if ($claim !== null && $claim['job']->getTaskEnum() === Task::Purge) {
+			$claim = $this->mapper->claimNext();
+		}
+		self::assertNotNull($claim, 'the slot is still taken');
+		self::assertSame($next->getId(), $claim['job']->getId());
 	}
 
 	/** Two readers of a changed file, one is faster: both see it as ended. */
