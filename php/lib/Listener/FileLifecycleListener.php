@@ -6,12 +6,14 @@ namespace OCA\PiiRedaction\Listener;
 
 use OCA\PiiRedaction\Db\JobMapper;
 use OCA\PiiRedaction\Model\Reason;
+use OCA\PiiRedaction\Service\FileAccess;
 use OCA\PiiRedaction\Service\JobService;
 use OCP\EventDispatcher\Event;
 use OCP\EventDispatcher\IEventListener;
 use OCP\Files\Events\Node\BeforeNodeDeletedEvent;
 use OCP\Files\Events\Node\NodeWrittenEvent;
 use OCP\Files\File;
+use OCP\Files\Folder;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -23,6 +25,11 @@ use Psr\Log\LoggerInterface;
  * themselves). The deletion is caught before it happens, while the file id
  * is still readable (Findling pattern). The copy this app writes has its own
  * file id and touches no job.
+ *
+ * A deleted folder is announced once, for itself and not for the files in it
+ * (measured, OriginalGoneTest), so the files with an open job are looked up in
+ * the folder. A share that is left or withdrawn and a deleted user are not
+ * announced at all; those jobs end with the retention (CleanupJob).
  *
  * A file operation of the user must never fail because of this app: every
  * exception is logged with its class and swallowed.
@@ -45,20 +52,34 @@ final class FileLifecycleListener implements IEventListener {
 
 		try {
 			$node = $event->getNode();
-			if (!$node instanceof File) {
-				return;
+			if ($node instanceof File) {
+				$this->endJobs($node->getId(), $deleted);
+			} elseif ($deleted && $node instanceof Folder) {
+				$this->endJobsBelow($node);
 			}
-			$fileId = $node->getId();
-			if ($fileId <= 0) {
-				return;
-			}
-			$open = $this->jobs->findOpenByFile($fileId);
 		} catch (\Throwable $e) {
 			$this->logger->warning('PII Redaction: file event not handled', ['class' => $e::class]);
+		}
+	}
+
+	/** Every file for itself: one that fails keeps none of the others open. */
+	private function endJobsBelow(Folder $folder): void {
+		foreach ($this->jobs->openFileIds() as $fileId) {
+			try {
+				if (FileAccess::goesWithFolder($folder, $fileId)) {
+					$this->endJobs($fileId, true);
+				}
+			} catch (\Throwable $e) {
+				$this->logger->warning('PII Redaction: file event not handled', ['fileId' => $fileId, 'class' => $e::class]);
+			}
+		}
+	}
+
+	private function endJobs(int $fileId, bool $deleted): void {
+		if ($fileId <= 0) {
 			return;
 		}
-
-		foreach ($open as $job) {
+		foreach ($this->jobs->findOpenByFile($fileId) as $job) {
 			try {
 				if ($deleted) {
 					$this->service->toCancelled($job, Reason::OriginalDeleted);

@@ -93,13 +93,16 @@ final class JobMapper extends QBMapper {
 	 * before, so an ended job never comes back. False when the job has moved
 	 * on; nothing is stored then.
 	 *
+	 * The lease is left alone: it belongs to the claim, and the claim may be a
+	 * newer one than $job knows. Only release() takes it away.
+	 *
 	 * @param list<string> $from
 	 */
 	public function updateFrom(Job $job, array $from): bool {
 		$qb = $this->db->getQueryBuilder();
 		$qb->update(self::TABLE_NAME);
 		foreach (array_keys($job->getUpdatedFields()) as $property) {
-			if ($property === 'id') {
+			if (in_array($property, ['id', 'claimToken', 'leaseUntil'], true)) {
 				continue;
 			}
 			$value = $job->{'get' . ucfirst($property)}();
@@ -159,6 +162,33 @@ final class JobMapper extends QBMapper {
 			->andWhere($qb->expr()->in('status', $qb->createNamedParameter(Status::openValues(), IQueryBuilder::PARAM_STR_ARRAY)))
 			->orderBy('id', 'ASC');
 		return $this->findEntities($qb);
+	}
+
+	/**
+	 * The files that have an open job, each once: a deleted folder is asked
+	 * for these instead of being walked. One query, almost always empty.
+	 *
+	 * @return list<int>
+	 */
+	public function openFileIds(): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->selectDistinct('file_id')
+			->from(self::TABLE_NAME)
+			->where($qb->expr()->in('status', $qb->createNamedParameter(Status::openValues(), IQueryBuilder::PARAM_STR_ARRAY)));
+		$result = $qb->executeQuery();
+		$ids = array_map(static fn (mixed $id): int => (int)$id, $result->fetchAll(\PDO::FETCH_COLUMN));
+		$result->closeCursor();
+		return array_values($ids);
+	}
+
+	/**
+	 * The token of the claim stored for this job, or null. A caller that has
+	 * just updated the row in its transaction reads a token no other process
+	 * can replace before that transaction ends.
+	 */
+	public function storedToken(int $id): ?string {
+		$token = $this->find($id)->getClaimToken();
+		return $token === '' ? null : $token;
 	}
 
 	/**

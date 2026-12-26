@@ -566,8 +566,13 @@ final class JobService {
 		$transaction = new RetriedTransaction($this->db, $this->logger);
 		$done = $transaction->run(function () use ($job, $token, $from, $uid, $status, $record): bool {
 			$stored = $this->jobs->updateFrom($job, $from);
-			if ($token !== null && $token !== '') {
-				$this->jobs->release($job, $token);
+			// The container may have claimed the job, or claimed it again,
+			// since the caller read it. The update holds the row, so the token
+			// in it is the one to give back now. A caller that came too late
+			// gives back the claim it knows, never the one of somebody else.
+			$held = $stored ? $this->jobs->storedToken($job->getId()) : $token;
+			if ($held !== null && $held !== '') {
+				$this->jobs->release($job, $held);
 			}
 			if ($stored) {
 				$this->events->record($job->getId(), $uid, $status->value);
