@@ -605,7 +605,8 @@ final class JobService {
 			// since the caller read it. The update holds the row, so the token
 			// in it is the one to give back now. A caller that came too late
 			// gives back the claim it knows, never the one of somebody else.
-			$held = $stored ? $this->jobs->storedToken($job->getId()) : $token;
+			// A job that is not due is not late but at work: nothing to give back.
+			$held = $stored ? $this->jobs->storedToken($job->getId()) : ($due ? null : $token);
 			if ($held !== null && $held !== '') {
 				$this->jobs->release($job, $held);
 			}

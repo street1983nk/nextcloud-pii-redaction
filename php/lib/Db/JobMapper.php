@@ -90,9 +90,9 @@ final class JobMapper extends QBMapper {
 		$job->setUpdatedAt($now);
 		// 0: the job ends RETENTION after its last change. Any other value is
 		// the moment it ends instead; today only a finished copy that waits
-		// for cron gets one (postpone). due() is the one place that reads it.
-		// 0 equals the entity default, so the INSERT skips it and the database
-		// default 0 of the migration fills it.
+		// for cron gets one, once (postpone, CleanupJob). When a job ends is
+		// decided in due() alone. 0 equals the entity default, so the INSERT
+		// skips it and the database default 0 of the migration fills it.
 		$job->setExpiresAt(0);
 		return $this->insert($job);
 	}
@@ -104,7 +104,8 @@ final class JobMapper extends QBMapper {
 	 * on; nothing is stored then.
 	 *
 	 * The lease is left alone: it belongs to the claim, and the claim may be a
-	 * newer one than $job knows. Only release() takes it away.
+	 * newer one than $job knows. release() takes it away, and giveUp() after
+	 * the last attempt.
 	 *
 	 * With $due the stored job also has to be due at this moment, in the same
 	 * WHERE: a claim of the container and a click of the user move updated_at,
@@ -338,8 +339,11 @@ final class JobMapper extends QBMapper {
 			if ($claimed !== null) {
 				return $claimed;
 			}
-			// Lost to a parallel caller on the job row; that caller cannot
-			// hold the slot as well, so the next candidate is tried.
+			// Another process was faster on the job row. If it ended the job
+			// with our token already in it, the slot went back with the job
+			// (release), so no further job may start under this token. The
+			// container asks again within seconds.
+			break;
 		}
 
 		$this->freeSlot($token);
@@ -598,7 +602,10 @@ final class JobMapper extends QBMapper {
 			->set('lease_until', $slot->createNamedParameter($now + $lease, IQueryBuilder::PARAM_INT))
 			->where($slot->expr()->eq('id', $slot->createNamedParameter(self::SLOT_ID, IQueryBuilder::PARAM_INT)))
 			->andWhere($slot->expr()->eq('claim_token', $slot->createNamedParameter($token)));
-		$slot->executeStatement();
+		if ($slot->executeStatement() !== 1) {
+			// The job ended after we read it back, and the slot is free again.
+			return null;
+		}
 
 		return ['job' => $won, 'token' => $token, 'lease' => $lease];
 	}
