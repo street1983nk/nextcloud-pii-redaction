@@ -338,6 +338,8 @@ PLACES: Final = {
     # The question to one language alone, and behind it the reading with all of them.
     "ci/zoo/proof.py": {"language": ONE, "OCR_LANGUAGES": SEVERAL},
     "backend/tests/test_container_soffice.py": {"OCR_LANGUAGE": ONE},
+    # The question to one language alone and the reading of Z07 with all of them (plan 04-37).
+    "backend/tests/test_container_zoo_cropped.py": {"language": ONE, "LANGUAGES": SEVERAL},
     "backend/tests/test_container_zoo_mrc.py": {"LANGUAGES": SEVERAL},
     # An expectation about the call of tests/test_container_soffice.py, no call of its own.
     "backend/tests/test_soffice_risks.py": {"diag.OCR_LANGUAGE": ONE},
@@ -347,13 +349,16 @@ SPELLED: Final = {
     ("ci/soffice_gate.py", "OCR_LANGUAGE"): "deu",
     ("backend/tests/test_container_soffice.py", "OCR_LANGUAGE"): "deu",
     ("ci/zoo/proof.py", "OCR_LANGUAGES"): "deu+eng",
+    ("backend/tests/test_container_zoo_cropped.py", "LANGUAGES"): "deu+eng",
     ("backend/tests/test_container_zoo_mrc.py", "LANGUAGES"): "deu+eng",
 }
 # The readers of several languages: the one function of each file that may start such a reading,
 # and the name that has to stand in it before the reading (the question in the channel module)
-# or anywhere in it (the line of stderr in the second reader, which can only be read afterwards).
+# or anywhere in it (the line of stderr in the two readers of the container tests, which can only
+# be read afterwards).
 READERS: Final = {
     "ci/zoo/proof.py": ("ocr", "unloadable_languages"),
+    "backend/tests/test_container_zoo_cropped.py": ("read_png", "LANGUAGE_LOST"),
     "backend/tests/test_container_zoo_mrc.py": ("read_picture", "LANGUAGE_LOST"),
 }
 # The one place of the product that reads pictures: MuPDF's built in engine, no call of the tool.
@@ -446,7 +451,7 @@ def test_a_reading_with_several_languages_stands_in_one_named_function_behind_th
     word = {name: next(word for word, kind in PLACES[name].items() if kind == SEVERAL) for name in several}
     found = {name: readers_of(texts[name], word[name]) for name in several}
     channel, question = READERS["ci/zoo/proof.py"]
-    second, line = READERS["backend/tests/test_container_zoo_mrc.py"]
+    afterwards = {name: READERS[name] for name in several if name != "ci/zoo/proof.py"}
     forged = (
         "def read(p):\n    ask()\n    return run([tool, '-l', LANGS])\n\n\n"
         "def blind(p):\n    return run([tool, '-l', LANGS])\n"
@@ -458,8 +463,10 @@ def test_a_reading_with_several_languages_stands_in_one_named_function_behind_th
     }
     # The channel module asks before it reads: the question stands above the reading.
     assert question in found["ci/zoo/proof.py"][channel]
-    # The second reader can only judge by the line of the reading itself, so the name stands behind the call.
-    assert line in texts["backend/tests/test_container_zoo_mrc.py"].split(f"def {second}(")[1].split("\ndef ")[0]
+    # The other readers can only judge by the line of the reading itself, so the name stands behind the call.
+    assert len(afterwards) == 2
+    for name, (reader, line) in afterwards.items():
+        assert line in texts[name].split(f"def {reader}(")[1].split("\ndef ")[0], name
     # Positive control on a forged source: a reader that asks first, and one that does not.
     assert readers_of(forged, "LANGS") == {"read": ["ask"], "blind": []}
 
