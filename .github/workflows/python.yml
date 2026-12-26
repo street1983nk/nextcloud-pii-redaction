@@ -109,7 +109,13 @@ jobs:
       # pyproject.toml) rides along, so a feature without tests fails here.
       # The output also goes into the step logs, which the last step searches for the
       # canary (plan 04-30); pipefail keeps a red pytest red behind the tee.
+      # The step demands the engine (plan 04-38): it is installed right above, so a
+      # picture channel that refuses here is a broken installation and no reason to
+      # hold a class back. tests/zoo_engine.py reads the demand and turns such a
+      # refusal red; without it the case would pass with a warning.
       - name: Tests
+        env:
+          PII_OCR_REQUIRED: "1"
         run: |
           set -euo pipefail
           mkdir -p "${RUNNER_TEMP}/step-logs"

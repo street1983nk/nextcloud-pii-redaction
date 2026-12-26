@@ -51,7 +51,7 @@ PRODUCT = "pii_redaction_backend"
 # The folders of the phase, named and not discovered (see the docstring).
 FOLDERS = ("zoo", "eval", "corpus", "annotate")
 # The harness modules of the zoo under backend/tests.
-TEST_GLOBS = ("zoo_markers.py", "test_zoo_*.py")
+TEST_GLOBS = ("zoo_markers.py", "zoo_engine.py", "test_zoo_*.py")
 PROOF = REPO_ROOT / "ci" / "zoo" / "proof.py"
 E2_SCAN = REPO_ROOT / "ci" / "eval" / "e2_scan.py"
 THIS_FILE = Path(__file__)

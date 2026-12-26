@@ -302,7 +302,8 @@ def test_the_rule_knows_the_picture_channel_of_the_table_by_its_name() -> None:
 
 def test_nothing_in_the_rule_can_skip_a_case() -> None:
     def silent(source: str) -> list[str]:
-        return [node.attr for node in ast.walk(ast.parse(source)) if getattr(node, "attr", "") in SILENCERS]
+        attributes = [node.attr for node in ast.walk(ast.parse(source)) if isinstance(node, ast.Attribute)]
+        return [name for name in attributes if name in SILENCERS]
 
     rule()
 
