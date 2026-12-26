@@ -36,7 +36,7 @@ key-files:
 decisions:
   - "Owner 26.12.2026: E1 bis E5 wie empfohlen, Antwort wörtlich 'Ja'"
   - "E5: 45 Tage, WORK_MAX_AGE_SECONDS"
-  - "Zweite Linie erst nach 6 Stunden ohne Analyse oder Anwendung, ein Stillstand über 1 Stunde zählt wie ein Start (WR-02, WR-04)"
+  - "Zweite Linie erst nach 1 Stunde ohne Analyse oder Anwendung, ein Stillstand über 10 Minuten zählt wie ein Start (WR-02, WR-04, IN-12)"
   - "Neuer Protokollschlüssel count (nur eine Zahl) für das Aufräumen"
 metrics:
   duration: 55 min
@@ -57,6 +57,11 @@ rework_2:
   commits: 4  # gemessen vor dem Abschluss-Commit
   head_before: b1ba3d2
   head_after: b97fbb3
+rework_3:
+  reason: Code-Review 04-42-REVIEW.md, dritter Durchgang
+  commits: 2  # gemessen vor dem Abschluss-Commit
+  head_before: 9d418d4
+  head_after: bd333e6
 ---
 
 # Phase 4 Plan 42: Arbeitsdateien im Backend Summary
@@ -181,13 +186,13 @@ Summe: 1752 + 1752 + 1751 = 5255, gleich der Zahl gesammelter Fälle (5255 von 5
 - "Leer" bleibt für spätere Runden stehen: Es fehlte ein Fall, ergänzt in ea437b4, danach rot.
 - Der Abruf nur für Löschaufträge weckt denselben Zweifel: Die Bedingung dagegen war überflüssig, sie hätte das Aufräumen nur um 10 Minuten verschoben. Entfernt in 3b745ba, der Mutant entfällt damit.
 
-Geänderte bestehende Fälle: Sieben Fälle zur Anwendung legen jetzt einen Index an. `test_an_idle_round_deletes_folders_over_the_limit` heißt jetzt `test_six_quiet_hours_delete_folders_over_the_limit`, der Teil ohne PHP-App steht in `test_without_any_answer_the_limit_holds_after_six_hours`. `test_the_running_job_is_never_swept` ist mit dem Parameter entfallen, der zugehörige Mutant aus Task 4 ebenso.
+Geänderte bestehende Fälle: Sieben Fälle zur Anwendung legen jetzt einen Index an. `test_an_idle_round_deletes_folders_over_the_limit` heißt jetzt `test_a_quiet_hour_deletes_folders_over_the_limit`, der Teil ohne PHP-App steht in `test_without_any_answer_the_limit_holds_after_an_hour`. `test_the_running_job_is_never_swept` ist mit dem Parameter entfallen, der zugehörige Mutant aus Task 4 ebenso.
 
 ## Zweite Nachbesserung: eine einzige Zeitregel (26.12.2026)
 
 Grundlage: Abschnitt "Zweiter Durchgang" im Review (WR-04, IN-10, IN-11) und die Entscheidung der Hauptsitzung für die Zeitregel mit Ergänzung.
 
-**Die Regel:** Die zweite Linie räumt höchstens stündlich auf, sobald seit dem Start und seit dem Ende der letzten Analyse oder Anwendung 6 Stunden vergangen sind (monotone Uhr). Ob die PHP-App antwortet, spielt keine Rolle.
+**Die Regel (Zeiten durch die Schlusskorrektur unten ersetzt, jetzt 1 Stunde und 10 Minuten):** Die zweite Linie räumt höchstens stündlich auf, sobald seit dem Start und seit dem Ende der letzten Analyse oder Anwendung 6 Stunden vergangen sind (monotone Uhr). Ob die PHP-App antwortet, spielt keine Rolle.
 
 - **WR-04:** "Leer" beweist nichts, die PHP-App sagt es auch bei belegtem Platz. `Queue.EMPTY`, der Zweifel nach verlorenem Abruf und der Abgleich mit den PHP-Reservierungen sind samt Tests entfallen.
 - **IN-10:** Löschaufträge zählen nicht mit und verschieben nichts.
@@ -211,12 +216,31 @@ Summe: 1757 + 1757 + 1756 = 5270, gleich der Zahl gesammelter Fälle (5270 von 5
 
 Umfang seit b1ba3d2: Produkt 46 Zeilen dazu, 51 weg. Tests 220 dazu, 90 weg.
 
+## Schlusskorrektur (26.12.2026)
+
+Grundlage: Abschnitt "Dritter Durchgang" im Review, IN-12 und IN-13. Beide Wege verletzten die Zusage "45 Tage" (E5).
+
+- **IN-12:** Wartezeit 1 Stunde statt 6, Stillstand ab 10 Minuten statt 1 Stunde. Die längste Reservierung der PHP-App dauert 300 Sekunden, WR-04, langsamer Start und Ruhezustand bleiben geschlossen (Fälle weiter grün). Neuer Fall: Rechner mit 10 Stunden am Tag und täglicher Analyse.
+- **Runden ohne Arbeit:** httpx begrenzt nur jeden einzelnen Leseschritt (60 Sekunden), nicht die ganze Antwort. Eine tröpfelnde Antwort hätte jede Runde zum Stillstand gemacht. Abruf und Nachfrage nach der PHP-App dürfen deshalb zusammen höchstens 5 Minuten dauern, dazu kommen 10 Sekunden Pause. Das bleibt unter den 10 Minuten, ein Test hält es fest.
+- **IN-13:** Ist `state.db` beschädigt (`SQLITE_CORRUPT`, `SQLITE_NOTADB`), zählt die Zeit des Ordners, wie bei einer fehlenden Zeile. Jeder andere Fehler, auch eine Sperre, wartet auf die nächste Stunde. Während des Aufräumens läuft kein Auftrag, und jede Arbeit ändert die Zeit des Ordners.
+
+Setzungen, keine Messungen: 1 Stunde, 10 Minuten, 5 Minuten.
+
+| Lauf | Ergebnis | Exit |
+|---|---|---|
+| Rot, `test_runner.py` | 19 rot, 350 grün, 3 übersprungen; ein Teil nur wegen der geänderten Zeiten | 1 |
+| Betroffene Module (sieben) | 640 bestanden, 3 übersprungen | 0 |
+| ruff, ruff format, pyright (`latest`), vulture | sauber | je 0 |
+
+Mutanten: 10, alle rot, danach `git diff --exit-code` 0. Die ganze Suite lief danach nicht noch einmal, sie gehört in den Schlusslauf 04-45. `_idle_rounds` in den Tests zählt jetzt auch Runden, die mit einem Fehler enden. Umfang: Produkt 44 Zeilen dazu, 29 weg, Tests 123 dazu, 25 weg.
+
 ### Restrisiken
 
-- **Rechner, die nie 6 Stunden am Stück laufen:** Der Container räumt dort nicht selbst auf, auch bei erreichbarer PHP-App. Es bleiben die Löschaufträge der PHP-App. Fehlt sie ebenfalls, bleiben die Ordner liegen. Dasselbe gilt, wenn öfter als alle 6 Stunden eine Analyse oder Anwendung endet.
-- **Auftrag über 45 Tage, der auch 6 Stunden nach dem Start nicht abgeholt werden kann** (Speicher knapp, PHP-App nicht erreichbar): Sein Ordner geht. Er endet sichtbar mit `backend_state_lost`, nie als `verified`. Läuft cron, gibt es solche Aufträge nach der Frist aus 04-43 (14 Tage) nicht mehr.
+- **Rechner ohne eine ruhige Stunde am Stück:** Kommt zwischen Start oder Aufwachen, Analysen und Ausschalten nie 1 Stunde zusammen, räumt der Container nicht selbst auf. Es bleiben die Löschaufträge der PHP-App. Fehlt sie ebenfalls, bleiben die Ordner liegen.
+- **Auftrag über 45 Tage, der nach dem Start länger als 1 Stunde nicht abholbar ist** (Speicher knapp, PHP-App nicht erreichbar): Sein Ordner geht. Er endet sichtbar mit `backend_state_lost`, nie als `verified`. Läuft cron, gibt es solche Aufträge nach der Frist aus 04-43 (14 Tage) nicht mehr.
+- **`state.db` dauerhaft gesperrt oder nicht zu öffnen:** Es wird nicht aufgeräumt, stündlich steht "cleanup failed" im Protokoll.
 - **Stillstand mitten in einem Löschauftrag** ist von einem langen Löschauftrag nicht zu unterscheiden und zählt nicht als Start.
-- **Uhrsprünge (IN-03):** Ein Rücksprung der Wanduhr löscht nichts. Stand die Uhr beim Schreiben weit vorn, bleibt ein Ordner entsprechend länger. Stand sie weit zurück und wird gestellt, gilt ein frischer Prüfzustand als alt und geht frühestens 6 Stunden später. Kandidat für secure-phase.
+- **Uhrsprünge (IN-03):** Ein Rücksprung der Wanduhr löscht nichts. Stand die Uhr beim Schreiben weit vorn, bleibt ein Ordner entsprechend länger. Stand sie weit zurück und wird gestellt, gilt ein frischer Prüfzustand als alt und geht frühestens 1 Stunde später. Kandidat für secure-phase.
 - **Geduld der Rückmeldung (IN-08):** Drei Versuche in etwa 6 Sekunden. In einem längeren Wartungsmodus geht die Rückmeldung verloren, der Auftrag beginnt neu, nach drei Ausgaben endet er als `repeatedly_stuck`. Eine Gesamtgrenze je Versuch fehlt, der Fall einer tröpfelnden Antwort ist nicht nachgestellt.
 - **Zustandszeile ohne Ordner (IN-09):** bleibt nach entferntem Ordner und entfernter PHP-App stehen, mit Prüfsumme der Quelle, ohne Dokumenttext.
 
