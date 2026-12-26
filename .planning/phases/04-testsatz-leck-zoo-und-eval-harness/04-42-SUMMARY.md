@@ -36,7 +36,7 @@ key-files:
 decisions:
   - "Owner 26.12.2026: E1 bis E5 wie empfohlen, Antwort wörtlich 'Ja'"
   - "E5: 45 Tage, WORK_MAX_AGE_SECONDS"
-  - "Zweite Linie erst nach glaubhaft leerer Warteschlange, sonst nach 6 Stunden ohne Antwort (WR-02)"
+  - "Zweite Linie erst nach 6 Stunden ohne Analyse oder Anwendung, ein Stillstand über 1 Stunde zählt wie ein Start (WR-02, WR-04)"
   - "Neuer Protokollschlüssel count (nur eine Zahl) für das Aufräumen"
 metrics:
   duration: 55 min
@@ -52,6 +52,11 @@ rework:
   commits: 6  # gemessen vor dem Abschluss-Commit
   head_before: 0e2ab5c
   head_after: 3b745ba
+rework_2:
+  reason: Code-Review 04-42-REVIEW.md, zweiter Durchgang
+  commits: 4  # gemessen vor dem Abschluss-Commit
+  head_before: b1ba3d2
+  head_after: b97fbb3
 ---
 
 # Phase 4 Plan 42: Arbeitsdateien im Backend Summary
@@ -156,11 +161,7 @@ Grundlage: `04-42-REVIEW.md`, 0 kritisch, 3 Warnungen, 9 Hinweise. Jeder Fund wu
 
 ### WR-02: Wann die zweite Linie aufräumen darf
 
-1. **Sofort nach einer leeren Warteschlange.** `nc.claim` unterscheidet jetzt "leer" (`Queue.EMPTY`) von "keine brauchbare Antwort". Nur "leer" beweist, dass kein Auftrag wartet. Es gilt nur für die eigene Runde.
-2. **"Leer" zählt erst 10 Minuten nach dem Start oder nach einem verlorenen Abruf.** Bei der Umsetzung gefunden, steht nicht im Review: Geht die Antwort auf einen Abruf verloren, hält die PHP-App den Auftrag bis zu 300 Sekunden reserviert und meldet solange "leer". Dasselbe nach einem Neustart direkt nach dem Abruf. Ein Gate vergleicht die 10 Minuten mit den Reservierungen im PHP-Code.
-3. **Ohne solche Antwort nach 6 Stunden.** Fällt die PHP-App ganz aus, kommt nie ein "leer", und nur Zeit unterscheidet das von einem langsamen Start. So greift E5 weiter. 6 Stunden sind länger als ein Update des Servers und kurz genug für Rechner, die nachts aus sind. Das ist eine Setzung, keine Messung.
-
-Eine reine Wartezeit ab dem Start hätte den Auftrag bei länger knappem Speicher oder langsamem Start weiter getroffen. Eine reine Bedingung ohne Rückfall hätte E5 gebrochen.
+Die erste Lösung (aufräumen nach einer glaubhaft leeren Warteschlange) ist ersetzt. Es gilt die Zeitregel aus "Zweite Nachbesserung" unten.
 
 ### Belege
 
@@ -180,15 +181,44 @@ Summe: 1752 + 1752 + 1751 = 5255, gleich der Zahl gesammelter Fälle (5255 von 5
 - "Leer" bleibt für spätere Runden stehen: Es fehlte ein Fall, ergänzt in ea437b4, danach rot.
 - Der Abruf nur für Löschaufträge weckt denselben Zweifel: Die Bedingung dagegen war überflüssig, sie hätte das Aufräumen nur um 10 Minuten verschoben. Entfernt in 3b745ba, der Mutant entfällt damit.
 
-Geänderte bestehende Fälle: Sieben Fälle zur Anwendung legen jetzt einen Index an. `test_an_idle_round_deletes_folders_over_the_limit` heißt `test_an_empty_queue_deletes_folders_over_the_limit`, der Teil ohne PHP-App steht in `test_without_any_answer_the_limit_holds_after_six_hours`. `test_the_running_job_is_never_swept` ist mit dem Parameter entfallen, der zugehörige Mutant aus Task 4 ebenso.
+Geänderte bestehende Fälle: Sieben Fälle zur Anwendung legen jetzt einen Index an. `test_an_idle_round_deletes_folders_over_the_limit` heißt jetzt `test_six_quiet_hours_delete_folders_over_the_limit`, der Teil ohne PHP-App steht in `test_without_any_answer_the_limit_holds_after_six_hours`. `test_the_running_job_is_never_swept` ist mit dem Parameter entfallen, der zugehörige Mutant aus Task 4 ebenso.
+
+## Zweite Nachbesserung: eine einzige Zeitregel (26.12.2026)
+
+Grundlage: Abschnitt "Zweiter Durchgang" im Review (WR-04, IN-10, IN-11) und die Entscheidung der Hauptsitzung für die Zeitregel mit Ergänzung.
+
+**Die Regel:** Die zweite Linie räumt höchstens stündlich auf, sobald seit dem Start und seit dem Ende der letzten Analyse oder Anwendung 6 Stunden vergangen sind (monotone Uhr). Ob die PHP-App antwortet, spielt keine Rolle.
+
+- **WR-04:** "Leer" beweist nichts, die PHP-App sagt es auch bei belegtem Platz. `Queue.EMPTY`, der Zweifel nach verlorenem Abruf und der Abgleich mit den PHP-Reservierungen sind samt Tests entfallen.
+- **IN-10:** Löschaufträge zählen nicht mit und verschieben nichts.
+- **Ergänzung, nicht im Review:** Schläft der Rechner oder wird der Container angehalten, liegen die 6 Stunden vor dem Stillstand, und ein wartender Auftrag würde nach dem Aufwachen getroffen. Liegt zwischen zwei Runden nach der Wanduhr mehr als 1 Stunde, zählt das deshalb wie ein Start. Die Dauer eines Auftrags gilt nicht als Stillstand.
+- **IN-11:** Gate-Regel 21 prüft `claimNext` und `claimPurge` bis zum Ende des Leerzweigs, dazu `nextCandidate` ganz. Schreibaufrufe dahinter, etwa die Reservierung, meldet sie nicht.
+
+Die 6 Stunden und die 1 Stunde sind Setzungen, keine Messungen.
+
+| Lauf | Ergebnis | Exit |
+|---|---|---|
+| Regel 21 rot | 7 rot, 62 grün | 1 |
+| Zeitregel rot, `test_runner.py` | 11 rot, 351 grün, 3 übersprungen; darunter WR-04, IN-10 und der angehaltene Container | 1 |
+| Ganze Suite, Teil 1 | 1722 bestanden, 35 übersprungen | 0 |
+| Ganze Suite, Teil 2 | 1740 bestanden, 17 übersprungen | 0 |
+| Ganze Suite, Teil 3 | 1726 bestanden, 30 übersprungen | 0 |
+| ruff, ruff format, pyright (`latest`), vulture | sauber | je 0 |
+
+Summe: 1757 + 1757 + 1756 = 5270, gleich der Zahl gesammelter Fälle (5270 von 5571 ohne Containermarker). Gemessen auf b97fbb3, ein Teil nach dem anderen, vor jedem mindestens 4 GB frei. Der Ruhezustand war im roten Lauf schon grün, weil die erste Lösung ihn abdeckte. Auch der lange Löschauftrag und der Sprung der Wanduhr waren schon grün. Dass diese Fälle die neue Regel prüfen, belegen die Mutanten.
+
+**Mutanten: 18, alle rot, danach `git diff --exit-code` 0.** 14 zur Zeitregel (Wartezeit, Grenze in beide Richtungen, Löschaufträge, Ende und Start, Stillstand, Wahl der Uhr, Rücksprung), 4 zu Regel 21, davon 3 an der echten `JobMapper.php`. Zwei Gegenproben mit erlaubten Schreibaufrufen bleiben ohne Fund. Mutanten der ersten Nachbesserung zur leeren Warteschlange sind mit dem Code entfallen.
+
+Umfang seit b1ba3d2: Produkt 46 Zeilen dazu, 51 weg. Tests 220 dazu, 90 weg.
 
 ### Restrisiken
 
-- **Uhrsprünge (IN-03):** Stand die Uhr beim Schreiben weit vorn, bleibt ein Ordner entsprechend länger. Stand sie weit zurück und wird gestellt, gilt ein frischer Prüfzustand als alt. Betroffen ist nur die zweite Linie. Kandidat für secure-phase.
+- **Rechner, die nie 6 Stunden am Stück laufen:** Der Container räumt dort nicht selbst auf, auch bei erreichbarer PHP-App. Es bleiben die Löschaufträge der PHP-App. Fehlt sie ebenfalls, bleiben die Ordner liegen. Dasselbe gilt, wenn öfter als alle 6 Stunden eine Analyse oder Anwendung endet.
+- **Auftrag über 45 Tage, der auch 6 Stunden nach dem Start nicht abgeholt werden kann** (Speicher knapp, PHP-App nicht erreichbar): Sein Ordner geht. Er endet sichtbar mit `backend_state_lost`, nie als `verified`. Läuft cron, gibt es solche Aufträge nach der Frist aus 04-43 (14 Tage) nicht mehr.
+- **Stillstand mitten in einem Löschauftrag** ist von einem langen Löschauftrag nicht zu unterscheiden und zählt nicht als Start.
+- **Uhrsprünge (IN-03):** Ein Rücksprung der Wanduhr löscht nichts. Stand die Uhr beim Schreiben weit vorn, bleibt ein Ordner entsprechend länger. Stand sie weit zurück und wird gestellt, gilt ein frischer Prüfzustand als alt und geht frühestens 6 Stunden später. Kandidat für secure-phase.
 - **Geduld der Rückmeldung (IN-08):** Drei Versuche in etwa 6 Sekunden. In einem längeren Wartungsmodus geht die Rückmeldung verloren, der Auftrag beginnt neu, nach drei Ausgaben endet er als `repeatedly_stuck`. Eine Gesamtgrenze je Versuch fehlt, der Fall einer tröpfelnden Antwort ist nicht nachgestellt.
 - **Zustandszeile ohne Ordner (IN-09):** bleibt nach entferntem Ordner und entfernter PHP-App stehen, mit Prüfsumme der Quelle, ohne Dokumenttext.
-- **Zweite Linie:** Wartet ein Auftrag über 45 Tage und ist der Speicher nach dem Start länger als 6 Stunden knapp, trifft ihn das Aufräumen doch. Er endet dann sichtbar mit `backend_state_lost`, nie als `verified`. Nach der Frist aus 04-43 (14 Tage) sollte es solche Aufträge nicht mehr geben.
-- **Ohne PHP-App und nie 6 Stunden am Stück an:** Dann löscht die zweite Linie nicht.
 
 ## Nicht geprüft
 
