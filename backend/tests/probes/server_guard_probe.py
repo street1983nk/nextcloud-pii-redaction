@@ -209,7 +209,7 @@ async def _product_calls(foreign_port: int) -> dict[str, object]:
     return {
         "handshake_status": status,
         "handshake_version": version,
-        "claim_ok": isinstance(claim, nc.Claim) and claim.job_id == CLAIM["jobId"],
+        "claim_ok": claim is not None and claim.job_id == CLAIM["jobId"],
         "foreign_outcome": foreign,
     }
 

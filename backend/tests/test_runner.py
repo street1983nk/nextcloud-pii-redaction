@@ -214,13 +214,13 @@ class Fake:
     def state_db(self) -> Path:
         return self.root / "state.db"
 
-    async def claim(self, _client: object) -> Any:
+    async def claim(self, _client: object) -> nc.Claim | None:
         self.claim_calls += 1
         if self.claim_gone is not None:
             raise nc.CompanionGone(self.claim_gone)
         if self.claim_unanswered:
             return None
-        return self.claims.pop(0) if self.claims else nc.Queue.EMPTY
+        return self.claims.pop(0) if self.claims else None
 
     async def claim_purge(self, _client: object) -> nc.Claim | None:
         self.purge_claim_calls += 1

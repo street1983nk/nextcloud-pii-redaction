@@ -112,21 +112,9 @@ async def test_a_full_answer_is_a_claim() -> None:
     assert request.headers["EX-APP-ID"] == "pii_redaction_backend"
 
 
-@pytest.mark.parametrize("data", [{}, []])
-async def test_an_empty_queue_says_so(data: object) -> None:
-    # Not the same as no answer: only this shows that no job waits (plan 04-42, WR-02).
+@pytest.mark.parametrize("data", [{}, [], None, "no"])
+async def test_an_empty_answer_is_no_claim(data: object) -> None:
     async with Recorder(lambda _request: _ocs(data)).client() as client:
-        assert await nc.claim(client) is nc.Queue.EMPTY
-
-
-@pytest.mark.parametrize("data", [None, "no", "", 0, False])
-async def test_an_answer_that_is_no_task_is_no_empty_queue(data: object) -> None:
-    async with Recorder(lambda _request: _ocs(data)).client() as client:
-        assert await nc.claim(client) is None
-
-
-async def test_a_page_of_a_proxy_is_no_empty_queue() -> None:
-    async with Recorder(lambda _request: httpx.Response(200, text="<html></html>")).client() as client:
         assert await nc.claim(client) is None
 
 
@@ -225,7 +213,7 @@ async def test_a_missing_confirmed_is_false() -> None:
     async with Recorder(lambda _request: _ocs(answer)).client() as client:
         claim = await nc.claim(client)
 
-    assert isinstance(claim, nc.Claim)
+    assert claim is not None
     assert claim.confirmed is False
 
 

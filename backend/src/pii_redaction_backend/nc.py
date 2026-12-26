@@ -47,7 +47,7 @@ from base64 import b64encode
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from enum import Enum, StrEnum
+from enum import StrEnum
 from pathlib import Path
 from typing import Any, BinaryIO, Final, Literal
 from urllib.parse import urlsplit
@@ -66,7 +66,6 @@ __all__ = [
     "CompanionGone",
     "FetchResult",
     "NextcloudException",
-    "Queue",
     "ack",
     "app_api_headers",
     "claim",
@@ -379,17 +378,9 @@ _GONE_STATUS: Final = frozenset({403, 404})
 _NO_ROUTE: Final = frozenset({404, 405})
 
 
-class Queue(Enum):
-    """What the claim route says when it has no task."""
+async def claim(client: httpx.AsyncClient) -> Claim | None:
+    """Ask for one task. None for an empty queue, an error, or an answer outside its shape.
 
-    EMPTY = "empty"
-
-
-async def claim(client: httpx.AsyncClient) -> Claim | Queue | None:
-    """Ask for one task. ``Queue.EMPTY`` when the PHP app says that none waits.
-
-    None for an error or an answer outside its shape, which says nothing about
-    the queue; the runner cleans up old folders by that difference (WR-02).
     Raises CompanionGone when the queue route answers 403 or 404.
     """
     response = await _post(client, CLAIM_PATH, {})
@@ -400,11 +391,7 @@ async def claim(client: httpx.AsyncClient) -> Claim | Queue | None:
         if response.status_code in _GONE_STATUS:
             raise CompanionGone(response.status_code)
         return None
-    data = _ocs_data(response)
-    # PHP renders an empty object as {} or [].
-    if isinstance(data, (dict, list)) and not data:
-        return Queue.EMPTY
-    return _parse_claim(data)
+    return _parse_claim(_ocs_data(response))
 
 
 async def claim_purge(client: httpx.AsyncClient) -> Claim | None:

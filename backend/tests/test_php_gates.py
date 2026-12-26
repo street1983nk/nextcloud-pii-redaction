@@ -49,7 +49,6 @@ from pathlib import Path
 
 import pytest
 
-from pii_redaction_backend.runner import runner
 from tests.conftest import REPO_ROOT
 
 PHP_ROOT = REPO_ROOT / "php"
@@ -931,15 +930,6 @@ def test_self_rule21_wants_the_look_at_the_purge_candidates() -> None:
         "JobMapper::claimPurge has no candidate check",
         "JobMapper::claimPurge: executeStatement(",
     ]
-
-
-def test_the_runner_doubts_an_empty_queue_longer_than_any_lease() -> None:
-    # Plan 04-42, WR-02: a claim whose answer got lost holds its job this long,
-    # plus the longest wait for that answer.
-    mapper = (LIB / "Db" / "JobMapper.php").read_text(encoding="utf-8")
-    leases = [int(value) for value in re.findall(r"const LEASE_[A-Z]+ = (\d+);", mapper)]
-    assert len(leases) == 3
-    assert max(leases) + 60 <= runner.CLAIM_DOUBT_SECONDS
 
 
 # -- job events live as long as their job (JOB-05, plan 02-11) ------------------------

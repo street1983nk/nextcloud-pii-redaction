@@ -49,10 +49,10 @@ Who may delete ``work/<job>`` (plan 04-42): the purge task; an analysis until
 its first ack goes out, because it always starts over with an empty folder; an
 apply after its ack ``failed`` was taken; and as the second line the runner
 itself, once an hour while idle, for folders nobody worked on for
-WORK_MAX_AGE_SECONDS (the PHP app is gone or its cron stands), but only when
-the queue has just said that no job waits or has said nothing for
-SILENCE_SECONDS. Nobody else: a refused or lost report of an apply may mean
-that the job is handed out again, and it needs its index.
+WORK_MAX_AGE_SECONDS (the PHP app is gone or its cron stands), but only after
+SWEEP_AFTER_SECONDS without an analysis or an apply. Nobody else: a refused or
+lost report of an apply may mean that the job is handed out again, and it
+needs its index.
 Logs carry ids, words and numbers.
 """
 
@@ -98,13 +98,11 @@ HEARTBEAT_SECONDS: Final = 30.0
 # the container, three times 14 days: review, hints confirmed, approved, claimed.
 WORK_MAX_AGE_SECONDS: Final = 45 * 24 * 60 * 60
 SWEEP_EVERY_SECONDS: Final = 3600.0
-# Without an answer from the queue the second line waits this long: longer than
-# an update of the server takes, short enough for a host that is off every night.
-SILENCE_SECONDS: Final = 6 * 60 * 60.0
-# While a lease runs the PHP app says "empty" although that job comes back. The
-# answer to a claim may be lost and the container started again right after one,
-# so "empty" counts only this long after: twice the longest lease (JobMapper::LEASE_APPLY).
-CLAIM_DOUBT_SECONDS: Final = 600.0
+# The second line waits for this long without an analysis or an apply: by then every
+# job that waited has been claimed, and next to 45 days it does not matter.
+SWEEP_AFTER_SECONDS: Final = 6 * 60 * 60.0
+# More wall clock than this between two rounds (10 s apart) means that nothing ran.
+STANDSTILL_SECONDS: Final = 3600
 # The names config.work_dir gives, within the integers SQLite takes.
 _JOB_FOLDER: Final = re.compile(r"[1-9][0-9]{0,17}")
 # Every child runs within the wall clock of its jail profile (sandbox/profiles.py);
@@ -360,7 +358,7 @@ class Runner:
         self,
         *,
         client_factory: Callable[[], Any] = nc.new_client,
-        claim: Callable[[Client], Awaitable[nc.Claim | nc.Queue | None]] = nc.claim,
+        claim: Callable[[Client], Awaitable[nc.Claim | None]] = nc.claim,
         claim_purge: Callable[[Client], Awaitable[nc.Claim | None]] = nc.claim_purge,
         progress: Callable[..., Awaitable[nc.Outcome]] = nc.progress_outcome,
         ack: Callable[..., Awaitable[nc.Outcome]] = nc.ack_outcome,
@@ -399,11 +397,10 @@ class Runner:
         self._work_dir = work_dir
         self._client: Any = None
         self._swept_at: float | None = None
-        # The last "empty" that counted or the end of the last task, before both the start of the loop.
-        self._answered_at = 0.0
-        self._queue_empty = False
-        # Until then a job may be leased to a claim this process knows nothing of.
-        self._doubt_until = 0.0
+        # The end of the last analysis or apply, before the first one the start (monotonic clock).
+        self._idle_since = 0.0
+        # When the loop was last seen running (wall clock).
+        self._seen_at = 0
         # The purges already logged as incomplete, by job and what was left.
         self._incomplete: set[tuple[int, str]] = set()
         self.busy = False
@@ -414,18 +411,22 @@ class Runner:
     async def run(self, stop: asyncio.Event) -> None:
         """Rounds until ``stop`` is set: 1 s after work, doubling up to 10 s while idle."""
         self._client = self._client_factory()
-        self._answered_at = self._clock()
-        self._doubt_until = self._answered_at + CLAIM_DOUBT_SECONDS
+        self._idle_since = self._clock()
+        self._seen_at = self._now()
         try:
             # No conversion of this container runs yet, so every profile is a leftover of a killed one.
             await asyncio.to_thread(soffice.sweep_profiles)
             while not stop.is_set():
+                self._note_standstill()
                 try:
                     worked = await self.run_once()
                 except Exception as exc:  # the loop must outlive any single round
                     LOGGER.error("runner round failed", extra={"exc_type": type(exc).__name__})
                     worked = False
-                if not worked:
+                if worked:
+                    self._seen_at = self._now()  # the time of a task is no standstill
+                else:
+                    self._note_standstill()
                     await self._tidy()
                 self.delay = next_delay(worked, self.delay)
                 with contextlib.suppress(TimeoutError):
@@ -436,13 +437,24 @@ class Runner:
             if closer is not None:
                 await closer()
 
+    def _note_standstill(self) -> None:
+        """Count a host that slept or a paused container like a start.
+
+        Its quiet hours lie before the pause, and a job approved meanwhile or
+        shortly before still waits. Only the wall clock shows a pause in both
+        cases; one that jumps back changes nothing here.
+        """
+        now = self._now()
+        if now - self._seen_at > STANDSTILL_SECONDS:
+            self._idle_since = self._clock()
+        self._seen_at = now
+
     async def run_once(self) -> bool:
         """One round: True when a task was claimed and handled."""
         async with self._slot:
-            self._queue_empty = False
             if not self._may_work():
                 return False
-            ask: Callable[[Client], Awaitable[nc.Claim | nc.Queue | None]] = self._claim
+            ask = self._claim
             if not self._admit("soffice"):
                 LOGGER.info("not enough memory to take a task", extra={"reason": "out_of_memory"})
                 ask = self._claim_purge
@@ -456,32 +468,28 @@ class Runner:
                 await self._recheck_companion()
                 return False
             if claimed is None:
-                self._doubt_until = self._clock() + CLAIM_DOUBT_SECONDS
-            elif claimed is nc.Queue.EMPTY and self._clock() >= self._doubt_until:
-                self._queue_empty = True
-                self._answered_at = self._clock()
-            if not isinstance(claimed, nc.Claim):
                 return False
             self.busy = True
             try:
                 await self._handle(claimed)
             finally:
                 self.busy = False
-                self._answered_at = self._clock()
+                if claimed.task is not Task.PURGE:
+                    self._idle_since = self._clock()
             return True
 
     async def _tidy(self) -> None:
         """The second line, at most once an hour: old work folders, then leftover profiles.
 
         A job over the limit may still wait in the queue, after a long time off
-        for example: the first rounds may not ask at all (the handshake is open,
-        memory is short) or get no usable answer. So the cleanup runs right after
-        the queue said it is empty and no lost claim can be behind that
-        (CLAIM_DOUBT_SECONDS). A PHP app that is gone never says it; then
-        SILENCE_SECONDS without such an answer have to do (owner decision E5).
+        for example, and no answer of the PHP app proves the opposite: it also
+        says "nothing" while its one slot is taken. So only time counts, whether
+        or not the PHP app answers (owner decision E5): SWEEP_AFTER_SECONDS
+        without an analysis or an apply. Purge tasks put nothing off, one that
+        cannot go comes back every minute.
         """
         now = self._clock()
-        if not self._queue_empty and now - self._answered_at < SILENCE_SECONDS:
+        if now - self._idle_since < SWEEP_AFTER_SECONDS:
             return
         if self._swept_at is not None and now - self._swept_at < SWEEP_EVERY_SECONDS:
             return
