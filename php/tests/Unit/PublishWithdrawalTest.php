@@ -202,6 +202,7 @@ final class PublishWithdrawalTest extends TestCase {
 		self::assertContains(self::COPY, $this->names());
 		self::assertSame(self::BYTES, $this->copy()->getContent());
 		self::assertSame([], $this->trashOf($this->uid));
+		self::assertSame([], $this->saidOfTheCopy(), 'nothing happened to it');
 	}
 
 	/** Another job takes the copy while this call still compares its bytes. */

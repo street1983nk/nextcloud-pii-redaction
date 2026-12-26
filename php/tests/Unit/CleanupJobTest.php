@@ -641,13 +641,15 @@ final class CleanupJobTest extends TestCase {
 		self::assertSame([$before, []], [$this->row($id), $this->logged]);
 	}
 
-	/** Nothing missing, nothing asked again. */
+	/** Nothing missing, nothing asked again and no waiting. */
 	public function testNothingMissingIsOneQuestion(): void {
 		$this->job(Status::Review);
+		$start = hrtime(true);
 
 		$this->runCleanup();
 
 		self::assertSame(1, $this->cacheReads);
+		self::assertLessThan(2, (hrtime(true) - $start) / 1e9);
 	}
 
 	/** The second look fails: the first alone ends nothing. */
