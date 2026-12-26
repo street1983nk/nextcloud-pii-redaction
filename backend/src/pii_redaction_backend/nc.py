@@ -47,7 +47,7 @@ from base64 import b64encode
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from enum import StrEnum
+from enum import Enum, StrEnum
 from pathlib import Path
 from typing import Any, BinaryIO, Final, Literal
 from urllib.parse import urlsplit
@@ -66,6 +66,7 @@ __all__ = [
     "CompanionGone",
     "FetchResult",
     "NextcloudException",
+    "Queue",
     "ack",
     "app_api_headers",
     "claim",
@@ -73,6 +74,7 @@ __all__ = [
     "close_nc",
     "fetch_handshake",
     "fetch_source",
+    "is_refusal",
     "nc_app",
     "new_client",
     "nextcloud_target",
@@ -373,11 +375,21 @@ class CompanionGone(Exception):
 # The answers of the claim route that mean the PHP app is not there for us; the
 # same two the handshake reads as missing (companion._MISSING_STATUS).
 _GONE_STATUS: Final = frozenset({403, 404})
+# The answers of a PHP app that does not know the route for purge tasks yet.
+_NO_ROUTE: Final = frozenset({404, 405})
 
 
-async def claim(client: httpx.AsyncClient) -> Claim | None:
-    """Ask for one task. None for an empty queue, an error, or an answer outside its shape.
+class Queue(Enum):
+    """What the claim route says when it has no task."""
 
+    EMPTY = "empty"
+
+
+async def claim(client: httpx.AsyncClient) -> Claim | Queue | None:
+    """Ask for one task. ``Queue.EMPTY`` when the PHP app says that none waits.
+
+    None for an error or an answer outside its shape, which says nothing about
+    the queue; the runner cleans up old folders by that difference (WR-02).
     Raises CompanionGone when the queue route answers 403 or 404.
     """
     response = await _post(client, CLAIM_PATH, {})
@@ -388,7 +400,11 @@ async def claim(client: httpx.AsyncClient) -> Claim | None:
         if response.status_code in _GONE_STATUS:
             raise CompanionGone(response.status_code)
         return None
-    return _parse_claim(_ocs_data(response))
+    data = _ocs_data(response)
+    # PHP renders an empty object as {} or [].
+    if isinstance(data, (dict, list)) and not data:
+        return Queue.EMPTY
+    return _parse_claim(data)
 
 
 async def claim_purge(client: httpx.AsyncClient) -> Claim | None:
@@ -396,11 +412,17 @@ async def claim_purge(client: httpx.AsyncClient) -> Claim | None:
 
     None for an empty queue, every status but 200 and an answer outside its
     shape. A PHP app without this route has nothing to do here and is not gone,
-    so there is no CompanionGone. A task of another kind is discarded: it could
+    so there is no CompanionGone and no line for 404 and 405. Any other refusal
+    leaves one, because then every deletion waits; its words differ from those
+    of ``claim``, which deploy-harp.yml counts. A task of another kind is discarded: it could
     start a child, and the memory guard has just said no to that.
     """
     response = await _post(client, PURGE_CLAIM_PATH, {})
-    if response is None or response.status_code != _OK:
+    if response is None:
+        return None
+    if response.status_code != _OK:
+        if response.status_code not in _NO_ROUTE:
+            LOGGER.info("purge claim refused", extra={"http_status": response.status_code})
         return None
     claimed = _parse_claim(_ocs_data(response))
     if claimed is not None and claimed.task is not Task.PURGE:
@@ -438,7 +460,8 @@ class Outcome(StrEnum):
 _TRY_AGAIN: Final = frozenset({408, 429})
 
 
-def _is_refusal(status: int) -> bool:
+def is_refusal(status: int) -> bool:
+    """The PHP app decided against the request; every other status but 200 decided nothing."""
     return 400 <= status < 500 and status not in _TRY_AGAIN
 
 
@@ -448,7 +471,7 @@ async def _report(client: httpx.AsyncClient, path: str, job: Claim, body: dict[s
         return Outcome.UNREACHABLE
     if response.status_code == _OK:
         return Outcome.OK
-    if _is_refusal(response.status_code):
+    if is_refusal(response.status_code):
         LOGGER.info("queue report refused", extra={"job_id": job.job_id, "http_status": response.status_code})
         return Outcome.REFUSED
     LOGGER.info("queue report not taken", extra={"job_id": job.job_id, "http_status": response.status_code})
@@ -470,7 +493,8 @@ async def progress_outcome(
     ``refused`` when the PHP app answered 409 (the token is no longer the one of
     the job, the lease ran out or the job left its state) or any other refusal;
     the runner then stops working on the job. ``unreachable`` when no answer
-    came or the server answered for the PHP app (5xx). A value outside its list raises before anything is sent.
+    came or somebody else answered for the PHP app (5xx, 408, 429, a redirect).
+    A value outside its list raises before anything is sent.
     """
     body: dict[str, object] = {
         "token": claim.token,

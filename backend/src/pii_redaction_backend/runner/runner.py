@@ -49,8 +49,10 @@ Who may delete ``work/<job>`` (plan 04-42): the purge task; an analysis until
 its first ack goes out, because it always starts over with an empty folder; an
 apply after its ack ``failed`` was taken; and as the second line the runner
 itself, once an hour while idle, for folders nobody worked on for
-WORK_MAX_AGE_SECONDS (the PHP app is gone or its cron stands). Nobody else: a refused or lost report
-of an apply may mean that the job is handed out again, and it needs its index.
+WORK_MAX_AGE_SECONDS (the PHP app is gone or its cron stands), but only when
+the queue has just said that no job waits or has said nothing for
+SILENCE_SECONDS. Nobody else: a refused or lost report of an apply may mean
+that the job is handed out again, and it needs its index.
 Logs carry ids, words and numbers.
 """
 
@@ -96,6 +98,13 @@ HEARTBEAT_SECONDS: Final = 30.0
 # the container, three times 14 days: review, hints confirmed, approved, claimed.
 WORK_MAX_AGE_SECONDS: Final = 45 * 24 * 60 * 60
 SWEEP_EVERY_SECONDS: Final = 3600.0
+# Without an answer from the queue the second line waits this long: longer than
+# an update of the server takes, short enough for a host that is off every night.
+SILENCE_SECONDS: Final = 6 * 60 * 60.0
+# While a lease runs the PHP app says "empty" although that job comes back. The
+# answer to a claim may be lost and the container started again right after one,
+# so "empty" counts only this long after: twice the longest lease (JobMapper::LEASE_APPLY).
+CLAIM_DOUBT_SECONDS: Final = 600.0
 # The names config.work_dir gives, within the integers SQLite takes.
 _JOB_FOLDER: Final = re.compile(r"[1-9][0-9]{0,17}")
 # Every child runs within the wall clock of its jail profile (sandbox/profiles.py);
@@ -116,7 +125,7 @@ CLEAN_STEM: Final = "src-clean"
 # D-02-08), checked after rendering with its own word too_many_pages.
 MAX_PAGES: Final = 100_000
 MAX_SIDE: Final = 100_000
-_SERVER_ERROR: Final = 500
+_HTTP_OK: Final = 200
 # The child gave up because a layer of the jail was offered but could not be
 # loaded (sandbox/jail.py EXIT_LAYER_FAILED); the admin has to see it (D-02-11).
 _EXIT_LAYER_FAILED: Final = 71
@@ -351,7 +360,7 @@ class Runner:
         self,
         *,
         client_factory: Callable[[], Any] = nc.new_client,
-        claim: Callable[[Client], Awaitable[nc.Claim | None]] = nc.claim,
+        claim: Callable[[Client], Awaitable[nc.Claim | nc.Queue | None]] = nc.claim,
         claim_purge: Callable[[Client], Awaitable[nc.Claim | None]] = nc.claim_purge,
         progress: Callable[..., Awaitable[nc.Outcome]] = nc.progress_outcome,
         ack: Callable[..., Awaitable[nc.Outcome]] = nc.ack_outcome,
@@ -390,6 +399,13 @@ class Runner:
         self._work_dir = work_dir
         self._client: Any = None
         self._swept_at: float | None = None
+        # The last "empty" that counted or the end of the last task, before both the start of the loop.
+        self._answered_at = 0.0
+        self._queue_empty = False
+        # Until then a job may be leased to a claim this process knows nothing of.
+        self._doubt_until = 0.0
+        # The purges already logged as incomplete, by job and what was left.
+        self._incomplete: set[tuple[int, str]] = set()
         self.busy = False
         self.delay = IDLE_MIN_SECONDS
 
@@ -398,6 +414,8 @@ class Runner:
     async def run(self, stop: asyncio.Event) -> None:
         """Rounds until ``stop`` is set: 1 s after work, doubling up to 10 s while idle."""
         self._client = self._client_factory()
+        self._answered_at = self._clock()
+        self._doubt_until = self._answered_at + CLAIM_DOUBT_SECONDS
         try:
             # No conversion of this container runs yet, so every profile is a leftover of a killed one.
             await asyncio.to_thread(soffice.sweep_profiles)
@@ -421,9 +439,10 @@ class Runner:
     async def run_once(self) -> bool:
         """One round: True when a task was claimed and handled."""
         async with self._slot:
+            self._queue_empty = False
             if not self._may_work():
                 return False
-            ask = self._claim
+            ask: Callable[[Client], Awaitable[nc.Claim | nc.Queue | None]] = self._claim
             if not self._admit("soffice"):
                 LOGGER.info("not enough memory to take a task", extra={"reason": "out_of_memory"})
                 ask = self._claim_purge
@@ -436,40 +455,52 @@ class Runner:
                 # false and the next round asks for nothing.
                 await self._recheck_companion()
                 return False
-            if claimed is None:
+            if claimed is None and ask is self._claim:
+                self._doubt_until = self._clock() + CLAIM_DOUBT_SECONDS
+            elif claimed is nc.Queue.EMPTY and self._clock() >= self._doubt_until:
+                self._queue_empty = True
+                self._answered_at = self._clock()
+            if not isinstance(claimed, nc.Claim):
                 return False
             self.busy = True
             try:
                 await self._handle(claimed)
             finally:
                 self.busy = False
+                self._answered_at = self._clock()
             return True
 
     async def _tidy(self) -> None:
         """The second line, at most once an hour: old work folders, then leftover profiles.
 
-        Called after a round without work, so an approved job over the limit is
-        claimed before anything is cleaned up, and whether or not the PHP app
-        answers. The slot keeps every task out while folders are deleted.
+        A job over the limit may still wait in the queue, after a long time off
+        for example: the first rounds may not ask at all (the handshake is open,
+        memory is short) or get no usable answer. So the cleanup runs right after
+        the queue said it is empty and no lost claim can be behind that
+        (CLAIM_DOUBT_SECONDS). A PHP app that is gone never says it; then
+        SILENCE_SECONDS without such an answer have to do (owner decision E5).
         """
         now = self._clock()
+        if not self._queue_empty and now - self._answered_at < SILENCE_SECONDS:
+            return
         if self._swept_at is not None and now - self._swept_at < SWEEP_EVERY_SECONDS:
             return
         self._swept_at = now
         async with self._slot:
             try:
-                await asyncio.to_thread(self._sweep_work, self._now(), None)
+                await asyncio.to_thread(self._sweep_work, self._now())
             except Exception as exc:  # the loop must outlive any single cleanup
                 LOGGER.error("cleanup failed", extra={"exc_type": type(exc).__name__})
             await asyncio.to_thread(soffice.sweep_profiles)
 
-    def _sweep_work(self, now: int, running: int | None) -> int:
+    def _sweep_work(self, now: int) -> int:
         """Delete the folder and then the row of every job nobody worked on for WORK_MAX_AGE_SECONDS.
 
         The age comes from the state row, without one from the time of the
-        folder. The job ``running`` stays whatever its age. Returns how many went.
+        folder. No task runs meanwhile: the loop does one thing after the other
+        and the caller holds the slot. Returns how many went.
         """
-        jobs = [job for job in _job_folders(self._work_dir(1).parent) if job[0] != running]
+        jobs = _job_folders(self._work_dir(1).parent)
         if not jobs:
             return 0
         gone = left = 0
@@ -633,8 +664,11 @@ class Runner:
                 await asyncio.to_thread(_remove, folder)
                 return
             if not fetched.ok:
-                if fetched.http_status is None or fetched.http_status >= _SERVER_ERROR:
-                    # No usable answer: the lease runs out and the job is handed out again.
+                status = fetched.http_status
+                if status is None or (status != _HTTP_OK and not nc.is_refusal(status)):
+                    # Nobody decided about the file, the same rule as for every report: the lease
+                    # runs out and the job is handed out again, three times at most, and then the
+                    # PHP app ends it as repeatedly_stuck. A 200 came without a usable file.
                     await asyncio.to_thread(_remove, folder)
                     return
                 raise _Fail(Reason.NOT_READABLE)
@@ -908,8 +942,13 @@ class Runner:
         folder = self._work_dir(job.job_id)
         output = folder / OUTPUT_FILE
         try:
-            await asyncio.to_thread(_ensure_folder, folder)
             await self._report(job, stage, Stage.RENDERING, None, None)
+            # An earlier run may have left its output; the route serves none until this one is hashed.
+            await self._db(lambda db: repo.clear_output(db, job.job_id, now=self._now()))
+            await asyncio.to_thread(output.unlink, missing_ok=True)
+            if not await asyncio.to_thread((folder / INDEX_DIR).is_dir):
+                # A new folder would hide that the state of the review is lost (IN-05).
+                raise _Fail(Reason.BACKEND_STATE_LOST)
             args = child.python_child("placeholder", str(output), str(job.job_id))
             run = self._run_child(args, profile="render", cwd=folder, write=(str(folder),))
             await self._timed("placeholder", run)
@@ -917,6 +956,9 @@ class Runner:
         except _Abort:
             # Nothing is deleted: the lease may only have run out, and the
             # apply runs again on this index. A job that ended gets its purge.
+            return
+        except _Fail as failure:
+            await self._fail(job, stage, failure.reason)
             return
         except (child.ChildTimeout, child.ChildFailed, OSError) as exc:
             self._note_jail(exc)
@@ -940,15 +982,21 @@ class Runner:
     async def _purge(self, job: nc.Claim, stage: "_StageBox") -> None:
         folder = self._work_dir(job.job_id)
         profile = soffice.job_profile(str(job.job_id))
+        # The PHP app takes no heartbeat of a purge, the job has ended; that must not stop it.
+        stage.closing = True
         await asyncio.to_thread(_remove, folder)
         await asyncio.to_thread(soffice.remove_profile, profile)
         folder_gone = await asyncio.to_thread(_is_gone, folder)
         profile_gone = await asyncio.to_thread(_is_gone, profile)
         if not (folder_gone and profile_gone):
             # No report and the row stays: the PHP app hands the purge out again once the lease ran out.
+            # That is every minute without end, so one line per job and reason is enough.
             reason = "profile" if folder_gone else "folder"
-            LOGGER.warning("purge incomplete", extra={"job_id": job.job_id, "reason": reason})
+            if (job.job_id, reason) not in self._incomplete:
+                self._incomplete.add((job.job_id, reason))
+                LOGGER.warning("purge incomplete", extra={"job_id": job.job_id, "reason": reason})
             return
+        self._incomplete -= {(job.job_id, "folder"), (job.job_id, "profile")}
         await self._db(lambda db: repo.delete_job(db, job.job_id))
         await self._close(job, stage, AckResult.PURGED)
 
@@ -983,7 +1031,8 @@ class Runner:
 class _StageBox:
     """The stage the heartbeat repeats, shared between the task and its heartbeat.
 
-    ``closing`` is set right before the first ack goes out and never taken back.
+    ``closing`` is set right before the first ack goes out, for a purge at its
+    start, and never taken back.
     """
 
     value: Stage
@@ -1084,8 +1133,10 @@ def _remove_document(folder: Path) -> None:
     """Everything of the document in the folder of a failed job.
 
     A failed job never shows its pages (pageImage only in review): the source,
-    the index, the answers, the page images and meta.json (D-03-03, plan 03-13).
+    the index, the answers, the page images and meta.json (D-03-03, plan 03-13)
+    and an output nobody verified.
     """
+    (folder / OUTPUT_FILE).unlink(missing_ok=True)
     _remove_sources(folder)
     _remove_index(folder)
 

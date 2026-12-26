@@ -75,3 +75,11 @@ def set_output(connection: sqlite3.Connection, job_id: int, *, sha256: str, size
         "UPDATE jobs SET output_sha256 = ?, output_bytes = ?, updated_at = ? WHERE job_id = ?",
         (sha256, size, now, job_id),
     )
+
+
+def clear_output(connection: sqlite3.Connection, job_id: int, *, now: int) -> None:
+    """Forget the output of an earlier run; /jobs/{id}/output serves nothing until the next set_output."""
+    connection.execute(
+        "UPDATE jobs SET output_sha256 = NULL, output_bytes = NULL, updated_at = ? WHERE job_id = ?",
+        (now, job_id),
+    )
