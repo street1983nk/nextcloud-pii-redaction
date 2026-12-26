@@ -55,6 +55,7 @@ def test_reason_is_the_skeleton_list() -> None:
         "protection_broken",
         "too_many_conversions",
         "index_failed",
+        "storage_full",
     ]
 
 

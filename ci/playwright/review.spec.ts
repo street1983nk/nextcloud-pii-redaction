@@ -172,6 +172,10 @@ const FAILURE_REASONS = [
 	// Plan 03-08/03-16: the index child failed after the start, a card of its
 	// own (03-TEXTS.md Gruppe 5), so its sentences stand in REFUSAL_TEXTS too.
 	'index_failed',
+	// 04-44: nothing is wrong with the file or the backend, so the general
+	// sentence would send the user to the administrators for nothing.
+	'storage_full',
+	'not_readable',
 ] as const;
 
 // The refusals of the pre-check that are forged (L-02-18). wrong_type is not
@@ -189,8 +193,9 @@ const REFUSAL_REASONS = [
 
 // Title and remedy of each card as released in 02-TEXTS.md. The English source
 // is the key of the catalogue, so translated() finds the sentence the user of
-// the project reads; the eight refusals plus protection_broken and
-// index_failed, no more and no fewer (test_playwright_contract.py).
+// the project reads; the eight refusals plus protection_broken, index_failed,
+// storage_full and not_readable, no more and no fewer
+// (test_playwright_contract.py).
 const REFUSAL_TEXTS: Record<string, [string, string]> = {
 	encrypted_pdf: ['The PDF is password-protected', 'Remove the password and analyse the file again.'],
 	encrypted_document: ['The document is password-protected', 'Save it without a password and analyse the file again.'],
@@ -208,6 +213,8 @@ const REFUSAL_TEXTS: Record<string, [string, string]> = {
 		'A protection for the analysis could not be started. Tell your administrators and analyse the file again afterwards.',
 	],
 	index_failed: ['The document could not be read completely', 'Analyse the file again. If it persists, tell your administrators.'],
+	storage_full: ['Copy not created', 'There is not enough storage space. Free some up, then analyse the file again.'],
+	not_readable: ['The original cannot be read', 'You have no access to it any more, or its storage is not available. Analyse it again once it can be opened.'],
 };
 
 /**

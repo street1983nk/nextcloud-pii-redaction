@@ -551,6 +551,30 @@ final class CleanupJobTest extends TestCase {
 		self::assertCount(1, $this->created);
 	}
 
+	/** Every start of the copy counts as a change, so only every second run finds it idle. */
+	public function testACopyThatNeverArrivesEndsAfterEightHours(): void {
+		$id = $this->lost();
+		$list = Server::get(IJobList::class);
+		$list->add(PublishJob::class, ['jobId' => $id]);
+		$queued = [];
+
+		for ($hour = 0; $hour < 24 && $this->mapper->find($id)->getStatusEnum() === Status::Verified; $hour++) {
+			$this->runCleanup();
+			if ($this->queued($id) > 0) {
+				// Cron takes it off the list five minutes later, and nothing comes of it.
+				$queued[] = $hour;
+				$list->remove(PublishJob::class, ['jobId' => $id]);
+				$this->clock += 300;
+				self::assertTrue($this->mapper->startCopy($id));
+				$this->clock -= 300;
+			}
+			$this->clock += 3600;
+		}
+
+		self::assertSame([[0, 2, 4, 6], 8], [$queued, $hour - 1]);
+		self::assertSame([Status::Failed, Reason::RepeatedlyStuck], [$this->mapper->find($id)->getStatusEnum(), $this->mapper->find($id)->getReasonEnum()]);
+	}
+
 	// -- originals that are gone without an event (second review of 04-43) ---------------
 
 	/** @return iterable<string, array{0: Status}> */

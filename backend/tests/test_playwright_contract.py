@@ -153,6 +153,9 @@ EXPANDED: dict[str, tuple[str, ...]] = {
         "protection_broken",
         # Plan 03-16: the failure of the index child (03-TEXTS.md Gruppe 5).
         "index_failed",
+        # Plan 04-44: the copy that found no room, and the original out of reach.
+        "storage_full",
+        "not_readable",
         # Plan 02-39: the forged refusals of the pre-check (REFUSAL_REASONS).
         "`abgelehnt-${reason}`",
         "encrypted_pdf",
@@ -331,7 +334,7 @@ def render_timeout_fr_check_problems(spec: str) -> list[str]:
 
 
 # The refusals of the pre-check that are forged (wrong_type stays a real run), and the
-# one failure word with a card of its own; together the keys of REFUSAL_TEXTS.
+# failure words with a card of their own; together the keys of REFUSAL_TEXTS.
 REFUSAL_WANTED = (
     "encrypted_pdf",
     "encrypted_document",
@@ -342,7 +345,7 @@ REFUSAL_WANTED = (
     "unsupported_format",
     "protection_missing",
 )
-OWN_CARD_FAILURES = ("protection_broken", "index_failed")
+OWN_CARD_FAILURES = ("protection_broken", "index_failed", "storage_full", "not_readable")
 CATALOGUE_FILES = ("de_DE.json", "fr.json", "de.json")
 TITLE_ASSERTION = "await expect(page.locator(`${STATE} .pii-note__title`)).toHaveText(translated(testInfo, title));"
 REMEDY_ASSERTION = (

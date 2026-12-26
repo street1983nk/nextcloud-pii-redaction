@@ -74,6 +74,7 @@ CLOSED_LISTS = {
         "protection_broken",
         "too_many_conversions",
         "index_failed",
+        "storage_full",
     ],
     "Stage": ["waiting", "fetching", "checking", "converting", "rendering", "indexing", "reading_images", "done"],
     "Task": ["analyze", "apply", "purge"],

@@ -138,6 +138,7 @@ trait JobServiceFactory {
 			new ReaderContext($this->createMock(IUserSession::class), $this->createMock(IUserManager::class)),
 			$this->createMock(LoggerInterface::class),
 			$this->fileCache(),
+			$this->db,
 		);
 
 		$exApp = $this->createMock(ExAppService::class);
@@ -282,6 +283,8 @@ trait JobServiceFactory {
 			$dot = strrpos($name, '.');
 			return $dot === false ? $name . ' (2)' : substr($name, 0, $dot) . ' (2)' . substr($name, $dot);
 		});
+		$folder->method('nodeExists')->willReturnCallback(fn (string $name): bool => in_array($name, $this->takenNames, true));
+		$folder->method('get')->willThrowException(new \OCP\Files\NotFoundException());
 		$folder->method('newFile')->willReturnCallback(function (string $name, mixed $content = null): File {
 			if ($this->newFileFails !== null) {
 				throw $this->newFileFails;
@@ -300,6 +303,7 @@ trait JobServiceFactory {
 			}
 			$copy = $this->createMock(File::class);
 			$copy->method('getId')->willReturn(99);
+			$copy->method('getSize')->willReturn(strlen($this->created[array_key_last($this->created)]['bytes']));
 			return $copy;
 		});
 		return $folder;

@@ -21,6 +21,7 @@ use OCA\PiiRedaction\Service\PublishService;
 use OCA\PiiRedaction\Service\ReaderContext;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\EventDispatcher\IEventDispatcher;
+use OCP\Files\Config\IMountProviderCollection;
 use OCP\Files\File;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
@@ -29,6 +30,7 @@ use OCP\IDBConnection;
 use OCP\IUserManager;
 use OCP\L10N\IFactory as IL10NFactory;
 use OCP\Notification\IManager;
+use OCP\Notification\INotification;
 use OCP\Server;
 use Psr\Log\LoggerInterface;
 
@@ -54,6 +56,9 @@ trait RealFiles {
 	private array $listeners = [];
 	/** @var list<string> */
 	private array $users = [];
+	private ShakyStorage $storage;
+	/** @var list<string> the subjects of the notifications */
+	private array $announced = [];
 
 	private function setUpRealFiles(): void {
 		$this->db = Server::get(IDBConnection::class);
@@ -87,9 +92,24 @@ trait RealFiles {
 		return $folder;
 	}
 
+	/** The external storage of a new user, with the original in it. */
+	private function newExternalFolder(): Folder {
+		$uid = 'pii-copy-' . bin2hex(random_bytes(4));
+		$this->storage = new ShakyStorage(['uid' => $uid]);
+		// The server finds a file by its id only below a mount whose root it knows.
+		$this->storage->getScanner()->scan('');
+		Server::get(IMountProviderCollection::class)->registerProvider($this->storage);
+		self::assertNotFalse(Server::get(IUserManager::class)->createUser($uid, bin2hex(random_bytes(16))));
+		$this->users[] = $uid;
+		$folder = Server::get(IRootFolder::class)->getUserFolder($uid)->get('NAS');
+		self::assertInstanceOf(Folder::class, $folder);
+		$folder->newFile('Bescheid.pdf', 'the original');
+		return $folder;
+	}
+
 	/** A verified job of the user on the original in this folder. */
-	private function verifiedJob(string $uid, Folder $folder, Lang $lang = Lang::En): Job {
-		$original = $folder->get('Bescheid.pdf');
+	private function verifiedJob(string $uid, Folder $folder, Lang $lang = Lang::En, string $name = 'Bescheid.pdf'): Job {
+		$original = $folder->get($name);
 		return $this->store($this->jobs->enqueue($original->getId(), $uid, $original->getEtag(), Mode::Redact, $lang), Status::Verified, 0);
 	}
 
@@ -129,6 +149,19 @@ trait RealFiles {
 		$time->method('getTime')->willReturnCallback(fn (): int => $this->clockFails === null ? time() : throw $this->clockFails);
 		$manager = $this->createMock(IManager::class);
 		$manager->method('defer')->willReturnCallback(fn (): bool => $this->notifyFails === null ? true : throw $this->notifyFails);
+		$notification = $this->createMock(INotification::class);
+		foreach (['setApp', 'setUser', 'setObject', 'setDateTime'] as $setter) {
+			$notification->method($setter)->willReturnSelf();
+		}
+		$subject = '';
+		$notification->method('setSubject')->willReturnCallback(static function (string $set) use (&$subject, $notification): INotification {
+			$subject = $set;
+			return $notification;
+		});
+		$manager->method('createNotification')->willReturn($notification);
+		$manager->method('notify')->willReturnCallback(function () use (&$subject): void {
+			$this->announced[] = $subject;
+		});
 		return new JobService(
 			$this->jobs,
 			Server::get(JobEventMapper::class),

@@ -204,6 +204,31 @@ final class PublishWithdrawalTest extends TestCase {
 		self::assertSame([], $this->trashOf($this->uid));
 	}
 
+	/** Another job takes the copy while this call still compares its bytes. */
+	public function testACopyAnotherJobTakesDuringTheComparisonStays(): void {
+		$other = $this->store($this->jobs->enqueue(4711, 'somebody else', 'etag', Mode::Redact, Lang::En), Status::Published, 0);
+		$takes = fn () => $this->hasOutput($other, $this->copy());
+		$this->listenTo(BeforeNodeReadEvent::class, function (BeforeNodeReadEvent $event) use (&$takes): void {
+			if ($event->getNode()->getName() === self::COPY) {
+				$this->turn($takes);
+			}
+		});
+
+		$this->stale(null);
+
+		self::assertNull($takes, 'the copy was never compared');
+		self::assertSame(['Bescheid.pdf', self::COPY], $this->names());
+		self::assertSame([], $this->trashOf($this->uid));
+	}
+
+	/** The log says only what the app knows: the copy is neither kept nor deleted by it. */
+	public function testTheLogDoesNotGuessWhatBecameOfTheCopy(): void {
+		$this->stale(fn () => $this->copy()->delete());
+
+		self::assertSame(['Bescheid.pdf'], $this->names());
+		self::assertSame(['PII Redaction: copy of an ended job not touched, it is not as this app left it'], $this->saidOfTheCopy());
+	}
+
 	// -- the process died after the copy was written, and the job is tried again ---------
 
 	public function testTheCopyOfADeadProcessIsFoundAgain(): void {

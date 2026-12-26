@@ -105,7 +105,7 @@ final class PublishServiceTest extends TestCase {
 		self::assertSame("Bescheid_geschw\u{00E4}rzt.pdf", $this->created[0]['name'] ?? null);
 	}
 
-	public function testATakenNameGetsTheNameOfTheServerInstead(): void {
+	public function testATakenNameGetsANumber(): void {
 		$job = $this->verified();
 		$this->serving(self::BYTES);
 		$this->takenNames = ['Bescheid_redacted.pdf'];
@@ -164,6 +164,8 @@ final class PublishServiceTest extends TestCase {
 		$job = $this->verified();
 		$this->serving(self::BYTES);
 		$this->readable = false;
+		$this->cached = [];
+		$this->cacheReadInTransaction = [];
 
 		$this->publisher()->publish($job);
 
@@ -171,6 +173,24 @@ final class PublishServiceTest extends TestCase {
 		self::assertSame(Status::Cancelled, $after->getStatusEnum());
 		self::assertSame('original_deleted', $after->getReason());
 		self::assertNotContains('copy_created', $this->subjects());
+		// Asked twice, and the second time the primary database.
+		self::assertSame([false, true], $this->cacheReadInTransaction);
+	}
+
+	/** On its way to another shard, or not on the replica yet. */
+	public function testAnOriginalMissingForAMomentKeepsTheJob(): void {
+		$job = $this->verified();
+		$before = $this->reloaded($job);
+		$this->serving(self::BYTES);
+		$this->readable = false;
+		$this->cacheReads = 0;
+		$this->cacheMissesAt = 1;
+
+		$this->publisher()->publish($job);
+
+		self::assertSame(2, $this->cacheReads);
+		self::assertSame([], $this->created);
+		self::assertEquals($before, $this->reloaded($job));
 	}
 
 	public function testAFolderThatIsNotWritableFailsTheJob(): void {
@@ -210,7 +230,7 @@ final class PublishServiceTest extends TestCase {
 		yield 'no connection' => [['error' => 'Connection refused']];
 		yield 'AppAPI refuses to ask' => [null];
 		yield 'the call fails' => ['throws'];
-		foreach ([500, 502, 503, 504, 302, 204] as $status) {
+		foreach ([500, 502, 503, 504, 302, 204, 400, 403, 404, 410] as $status) {
 			yield "status {$status}" => [$status];
 		}
 	}
@@ -227,23 +247,6 @@ final class PublishServiceTest extends TestCase {
 		self::assertEquals($before, $this->reloaded($job));
 	}
 
-	/** @return iterable<string, array{0: int}> */
-	public static function refusals(): iterable {
-		foreach ([400, 403, 404, 410] as $status) {
-			yield "status {$status}" => [$status];
-		}
-	}
-
-	/** The container answered that it does not have the copy: waiting would not help. */
-	#[DataProvider('refusals')]
-	public function testARefusalOfTheContainerFailsTheJob(int $status): void {
-		$job = $this->verified();
-
-		$this->publisher($this->answering($status))->publish($job);
-
-		self::assertSame([], $this->created);
-		self::assertSame([Status::Failed->value, 'backend_unavailable'], [$this->reloaded($job)->getStatus(), $this->reloaded($job)->getReason()]);
-	}
 
 	/** The container stopped in the middle of the copy: that is no wrong copy. */
 	public function testACopyThatBreaksOffKeepsTheJob(): void {
