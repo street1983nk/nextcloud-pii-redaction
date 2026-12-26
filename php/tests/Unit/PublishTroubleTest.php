@@ -378,6 +378,19 @@ final class PublishTroubleTest extends TestCase {
 		self::assertSame([self::SECOND => self::BYTES, self::COPY => substr(self::BYTES, 0, 20)], array_slice(self::files($folder), 1));
 	}
 
+	/** The bytes to compare with are cut off themselves: then nobody can tell either. */
+	public function testAPartIsNoOthersFileWhenTheTemporaryBytesAreGone(): void {
+		$part = $this->newUser()->newFile('part', substr(self::BYTES, 0, 20));
+		$begins = new \ReflectionMethod(PublishService::class, 'begins');
+		foreach ([self::BYTES => true, substr(self::BYTES, 0, 10) => null, str_repeat('x', 30) => false] as $bytes => $expected) {
+			$temp = tmpfile();
+			self::assertIsResource($temp);
+			fwrite($temp, $bytes);
+
+			self::assertSame($expected, $begins->invoke(null, $temp, $part, strlen(self::BYTES)));
+		}
+	}
+
 	/** @return iterable<string, array{0: bool}> */
 	public static function throwsDuringTheWrite(): iterable {
 		yield 'before the server knows of the file' => [false];

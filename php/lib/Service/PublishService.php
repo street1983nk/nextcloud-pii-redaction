@@ -227,8 +227,9 @@ final class PublishService {
 					$this->logger->warning('PII Redaction: copy written without protection', ['jobId' => $jobId]);
 				}
 				// Not every server says that it stored only a part. Other
-				// bytes come from somebody who changed the copy already.
-				if ($file->getSize() >= $size || !self::begins($temp, $file, $size)) {
+				// bytes come from somebody who changed the copy already, and
+				// a short file nobody can look into is no copy.
+				if ($file->getSize() >= $size || self::begins($temp, $file, $size) === false) {
 					return [null, self::describe($file), $guarded];
 				}
 			} catch (\Throwable $e) {
@@ -266,6 +267,8 @@ final class PublishService {
 	/**
 	 * The size of what a failed write left under this name, null when nothing
 	 * is there. A part of the copy is deleted when this call provably made it.
+	 * Without a byte in it nothing proves that, an empty file may be one of the
+	 * user.
 	 *
 	 * @param resource $temp
 	 */
@@ -277,8 +280,8 @@ final class PublishService {
 			}
 			$left = (int)$file->getSize();
 			if ($left < $size) {
-				$gone = $this->guard->began()
-					&& $this->remove($uid, self::describe($file), static fn (File $part): bool => self::begins($temp, $part, $size)) === true;
+				$gone = $left > 0 && $this->guard->began()
+					&& $this->remove($uid, self::describe($file), static fn (File $part): bool => self::begins($temp, $part, $size) === true) === true;
 				if ($gone) {
 					$this->logger->info('PII Redaction: incomplete copy deleted', ['jobId' => $jobId]);
 				} else {
@@ -435,21 +438,24 @@ final class PublishService {
 	}
 
 	/**
-	 * Whether the file has the first bytes of the copy and no others.
+	 * Whether the file has the first bytes of the copy and no others, null
+	 * when nobody can tell now.
 	 *
 	 * @param resource $temp
 	 */
-	private static function begins($temp, File $part, int $size): bool {
+	private static function begins($temp, File $part, int $size): ?bool {
 		$stream = $part->fopen('rb');
 		if (!is_resource($stream)) {
-			return false;
+			return null;
 		}
 		try {
 			[$found, $wanted] = [hash_init('sha256'), hash_init('sha256')];
 			$length = hash_update_stream($found, $stream, $size);
 			rewind($temp);
-			return $length < $size && hash_update_stream($wanted, $temp, $length) === $length
-				&& hash_equals(hash_final($wanted), hash_final($found));
+			if (hash_update_stream($wanted, $temp, $length) !== $length) {
+				return null;
+			}
+			return $length < $size && hash_equals(hash_final($wanted), hash_final($found));
 		} finally {
 			fclose($stream);
 		}
