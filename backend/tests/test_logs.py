@@ -59,6 +59,8 @@ SKELETON_EXTRA = frozenset(
         # und die Nummer des Fehlers; seine Klasse steht in exc_type, sein Text nirgends.
         "lost_at",
         "errno",
+        # Plan 04-42: how many old work folders one cleanup took or had to leave, a number.
+        "count",
     }
 )
 

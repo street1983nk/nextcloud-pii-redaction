@@ -47,7 +47,9 @@ answer to the ack counts (plan 04-42).
 
 Who may delete ``work/<job>`` (plan 04-42): the purge task; an analysis until
 its first ack goes out, because it always starts over with an empty folder; an
-apply after its ack ``failed`` was taken. Nobody else: a refused or lost report
+apply after its ack ``failed`` was taken; and as the second line the runner
+itself, once an hour while idle, for folders nobody worked on for
+WORK_MAX_AGE_SECONDS (the PHP app is gone or its cron stands). Nobody else: a refused or lost report
 of an apply may mean that the job is handed out again, and it needs its index.
 Logs carry ids, words and numbers.
 """
@@ -59,6 +61,7 @@ import itertools
 import json
 import logging
 import os
+import re
 import shutil
 import stat
 import time
@@ -89,6 +92,12 @@ LOGGER = logging.getLogger(__name__)
 IDLE_MIN_SECONDS: Final = 1.0
 IDLE_MAX_SECONDS: Final = 10.0
 HEARTBEAT_SECONDS: Final = 30.0
+# 45 days (owner 2026-12-26, E5): longer than the longest chain without contact to
+# the container, three times 14 days: review, hints confirmed, approved, claimed.
+WORK_MAX_AGE_SECONDS: Final = 45 * 24 * 60 * 60
+SWEEP_EVERY_SECONDS: Final = 3600.0
+# The names config.work_dir gives, within the integers SQLite takes.
+_JOB_FOLDER: Final = re.compile(r"[1-9][0-9]{0,17}")
 # Every child runs within the wall clock of its jail profile (sandbox/profiles.py);
 # the runner names no time limit of its own.
 RENDER_DPI: Final = 120
@@ -380,6 +389,7 @@ class Runner:
         self._state_db = state_db
         self._work_dir = work_dir
         self._client: Any = None
+        self._swept_at: float | None = None
         self.busy = False
         self.delay = IDLE_MIN_SECONDS
 
@@ -397,6 +407,8 @@ class Runner:
                 except Exception as exc:  # the loop must outlive any single round
                     LOGGER.error("runner round failed", extra={"exc_type": type(exc).__name__})
                     worked = False
+                if not worked:
+                    await self._tidy()
                 self.delay = next_delay(worked, self.delay)
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(stop.wait(), timeout=self.delay)
@@ -432,6 +444,55 @@ class Runner:
             finally:
                 self.busy = False
             return True
+
+    async def _tidy(self) -> None:
+        """The second line, at most once an hour: old work folders, then leftover profiles.
+
+        Called after a round without work, so an approved job over the limit is
+        claimed before anything is cleaned up, and whether or not the PHP app
+        answers. The slot keeps every task out while folders are deleted.
+        """
+        now = self._clock()
+        if self._swept_at is not None and now - self._swept_at < SWEEP_EVERY_SECONDS:
+            return
+        self._swept_at = now
+        async with self._slot:
+            try:
+                await asyncio.to_thread(self._sweep_work, self._now(), None)
+            except Exception as exc:  # the loop must outlive any single cleanup
+                LOGGER.error("cleanup failed", extra={"exc_type": type(exc).__name__})
+            await asyncio.to_thread(soffice.sweep_profiles)
+
+    def _sweep_work(self, now: int, running: int | None) -> int:
+        """Delete the folder and then the row of every job nobody worked on for WORK_MAX_AGE_SECONDS.
+
+        The age comes from the state row, without one from the time of the
+        folder. The job ``running`` stays whatever its age. Returns how many went.
+        """
+        jobs = [job for job in _job_folders(self._work_dir(1).parent) if job[0] != running]
+        if not jobs:
+            return 0
+        gone = left = 0
+        connection = repo.connect(self._state_db())
+        try:
+            for job_id, folder, changed in jobs:
+                row = repo.get_job(connection, job_id)
+                worked_at = changed if row is None else row["updated_at"]
+                if now - worked_at < WORK_MAX_AGE_SECONDS:
+                    continue
+                _remove(folder)
+                if _is_gone(folder):
+                    repo.delete_job(connection, job_id)
+                    gone += 1
+                else:
+                    left += 1
+        finally:
+            connection.close()
+        if gone:
+            LOGGER.info("old work folders deleted", extra={"count": gone})
+        if left:
+            LOGGER.warning("old work folders not deleted", extra={"count": left})
+        return gone
 
     # -- one task -----------------------------------------------------------------
 
@@ -948,6 +1009,18 @@ def _ensure_folder(folder: Path) -> None:
 
 def _remove(folder: Path) -> None:
     shutil.rmtree(folder, ignore_errors=True)
+
+
+def _job_folders(root: Path) -> list[tuple[int, Path, int]]:
+    """(job id, folder, time of its last change) of every job folder directly in root; links are none."""
+    found: list[tuple[int, Path, int]] = []
+    # Missing: no job yet, or one that went in this moment; the next hour sees the rest.
+    with contextlib.suppress(FileNotFoundError), os.scandir(root) as entries:
+        for entry in entries:
+            if _JOB_FOLDER.fullmatch(entry.name) and entry.is_dir(follow_symlinks=False):
+                changed = int(entry.stat(follow_symlinks=False).st_mtime)
+                found.append((int(entry.name), Path(entry.path), changed))
+    return found
 
 
 def _is_gone(path: Path) -> bool:
