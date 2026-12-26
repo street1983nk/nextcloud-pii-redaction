@@ -10,12 +10,14 @@ stages and acks.
 import ast
 import asyncio
 import contextlib
+import functools
 import hashlib
 import io
 import json
 import logging
 import os
 import shutil
+import sqlite3
 import sys
 import threading
 import zipfile
@@ -1690,8 +1692,8 @@ async def test_an_ack_answered_with_503_is_repeated_and_taken(fake: Fake) -> Non
 NOW = 1_800_000_000
 # Written out by hand, not taken from the runner: 45 days.
 LIMIT = 45 * 24 * 60 * 60
-# As well: 6 hours without an analysis or an apply.
-SILENCE = 6 * 60 * 60.0
+# As well: 1 hour without an analysis or an apply.
+SILENCE = 60 * 60.0
 
 
 def _old_job(fake: Fake, job_id: int, age: int, *, row: bool = True) -> Path:
@@ -1757,7 +1759,7 @@ async def _idle_rounds(fake: Fake, worker: runner.Runner, monkeypatch: pytest.Mo
 
 
 @pytest.mark.parametrize("row", [True, False])
-async def test_six_quiet_hours_delete_folders_over_the_limit(
+async def test_a_quiet_hour_deletes_folders_over_the_limit(
     fake: Fake, monkeypatch: pytest.MonkeyPatch, row: bool, caplog: pytest.LogCaptureFixture
 ) -> None:
     old = [_old_job(fake, 7, LIMIT, row=row), _old_job(fake, 8, LIMIT * 3, row=row)]
@@ -1765,7 +1767,7 @@ async def test_six_quiet_hours_delete_folders_over_the_limit(
     with caplog.at_level(logging.INFO, logger="pii_redaction_backend"):
         clock = Clock()
         await _idle_rounds(fake, fake.runner(may_work=clock.step(SILENCE - 1), clock=clock), monkeypatch, 1)
-        assert [_is_dir(folder) for folder in old] == [True, True], "one second below the six hours"
+        assert [_is_dir(folder) for folder in old] == [True, True], "one second below the hour"
         clock = Clock()
         await _idle_rounds(fake, fake.runner(may_work=clock.step(SILENCE), clock=clock), monkeypatch, 1)
 
@@ -1806,7 +1808,7 @@ async def test_a_job_that_only_waits_to_be_claimed_keeps_its_folder(
 
     def may_work() -> bool:
         rounds[0] += 1
-        clock.now += 5000.0
+        clock.now += 1100.0
         if rounds[0] == 4:
             _obstruct(fake, obstacle, there=False)
         return fake.companion
@@ -1820,7 +1822,7 @@ async def test_a_job_that_only_waits_to_be_claimed_keeps_its_folder(
 
 
 @pytest.mark.parametrize("obstacle", OBSTACLES)
-async def test_without_any_answer_the_limit_holds_after_six_hours(
+async def test_without_any_answer_the_limit_holds_after_an_hour(
     fake: Fake, monkeypatch: pytest.MonkeyPatch, obstacle: str
 ) -> None:
     # The PHP app is gone for good (E5): only time tells that from a slow start.
@@ -1881,7 +1883,7 @@ async def test_a_job_behind_an_occupied_slot_keeps_its_folder(fake: Fake, monkey
 
 @pytest.mark.parametrize("held", [True, False], ids=["the-same-purge", "other-purges"])
 async def test_purge_tasks_do_not_put_the_cleanup_off(fake: Fake, monkeypatch: pytest.MonkeyPatch, held: bool) -> None:
-    # IN-10: memory stays short and a purge comes every 2 hours, maybe always the one that cannot go.
+    # IN-10: memory stays short and a purge comes every 20 minutes, maybe always the one that cannot go.
     old = _old_job(fake, 7, LIMIT)
     fake.memory = False
     clock, seen = Clock(), []
@@ -1890,7 +1892,7 @@ async def test_purge_tasks_do_not_put_the_cleanup_off(fake: Fake, monkeypatch: p
         seen.append(_is_dir(old))
         # Every other round has a purge, the ones between have nothing.
         if len(seen) % 2 == 0:
-            clock.now += 2 * 3600.0
+            clock.now += 1200.0
             fake.purge_claims = [_claim(Task.PURGE, 9 if held else 100 + len(seen))]
         return True
 
@@ -1901,8 +1903,8 @@ async def test_purge_tasks_do_not_put_the_cleanup_off(fake: Fake, monkeypatch: p
     assert fake.claim_calls == 0
 
 
-async def test_the_six_hours_start_after_the_last_task(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
-    # A task longer than the six hours puts the cleanup off by its end, not for ever.
+async def test_the_quiet_hour_starts_after_the_last_task(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
+    # A task longer than that hour puts the cleanup off by its end, not for ever.
     old = _old_job(fake, 8, LIMIT * 2)
     fake.claims = [_claim()]
     clock, wall, seen = Clock(), [NOW], []
@@ -1958,7 +1960,7 @@ async def test_a_long_purge_does_not_put_the_cleanup_off(fake: Fake, monkeypatch
 async def test_a_standstill_counts_as_a_start(
     fake: Fake, monkeypatch: pytest.MonkeyPatch, monotonic_goes_on: bool, when: str, then: str
 ) -> None:
-    # The container was quiet for more than six hours, then stood still for 50
+    # The container was quiet for more than an hour, then stood still for 50
     # days. A job that was approved shortly before still waits, and the first
     # round after it does not get it.
     folder = _old_job(fake, 7, 60)
@@ -1998,7 +2000,7 @@ async def test_a_standstill_counts_as_a_start(
     assert (folder / "index" / "units.bin").is_file()
 
 
-async def test_six_hours_after_a_standstill_the_limit_holds_again(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_an_hour_after_a_standstill_the_limit_holds_again(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
     old = _old_job(fake, 7, 60)
     clock, wall, seen = Clock(), [NOW], []
 
@@ -2014,6 +2016,67 @@ async def test_six_hours_after_a_standstill_the_limit_holds_again(fake: Fake, mo
 
     await _idle_rounds(fake, fake.runner(may_work=may_work, clock=clock, now=lambda: wall[0]), monkeypatch, 4)
     assert seen == [True, True, True, False]
+
+
+@pytest.mark.parametrize(("gap", "kept"), [(600, False), (601, True)])
+async def test_a_standstill_is_longer_than_ten_minutes(
+    fake: Fake, monkeypatch: pytest.MonkeyPatch, gap: int, kept: bool
+) -> None:
+    old = _old_job(fake, 7, LIMIT)
+    clock, wall = Clock(), [NOW]
+
+    def may_work() -> bool:
+        clock.now += SILENCE
+        wall[0] += gap
+        return True
+
+    await _idle_rounds(fake, fake.runner(may_work=may_work, clock=clock, now=lambda: wall[0]), monkeypatch, 1)
+    assert _is_dir(old) is kept
+
+
+async def test_an_office_computer_with_one_analysis_a_day_cleans_up(
+    fake: Fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # IN-12: on for 10 hours, asleep at night, one analysis at noon, no purge task ever comes.
+    old, waiting = _old_job(fake, 7, LIMIT), _old_job(fake, 8, 24 * 3600)
+    clock, wall, rounds = Clock(), [NOW], [0]
+    a_day = 10 * 3600 // 500
+
+    def may_work() -> bool:
+        if rounds[0] % a_day == 0 and rounds[0]:
+            wall[0] += 14 * 3600  # the night, the monotonic clock stands
+        rounds[0] += 1
+        clock.now += 500.0
+        wall[0] += 500
+        if rounds[0] % a_day == a_day // 2:
+            fake.claims = [_claim(job_id=100 + rounds[0])]
+        return True
+
+    worker = fake.runner(may_work=may_work, clock=clock, now=lambda: wall[0])
+    await _idle_rounds(fake, worker, monkeypatch, 2 * a_day)
+    assert [ack[1] for ack in fake.acks()] == ["review"] * 2
+    assert (_is_dir(old), _is_dir(waiting)) == (False, True)
+
+
+@pytest.mark.parametrize("hangs", ["claim", "handshake"])
+async def test_an_answer_that_never_ends_does_not_put_the_cleanup_off(
+    fake: Fake, monkeypatch: pytest.MonkeyPatch, hangs: str
+) -> None:
+    # httpx limits each read, not the whole answer. A round without a task must
+    # stay shorter than a standstill, or every round would count as a start.
+    assert runner.ASK_SECONDS + runner.IDLE_MAX_SECONDS < runner.STANDSTILL_SECONDS
+    monkeypatch.setattr(runner, "ASK_SECONDS", 0.02)
+    old = _old_job(fake, 7, LIMIT)
+    clock = Clock()
+
+    async def for_ever(*_args: object) -> None:
+        await asyncio.Event().wait()
+
+    fake.claim_gone = 404
+    seams = {"claim": for_ever} if hangs == "claim" else {"recheck_companion": for_ever}
+    worker = fake.runner(may_work=clock.step(SILENCE), clock=clock, **seams)
+    await _idle_rounds(fake, worker, monkeypatch, 1)
+    assert not _is_dir(old)
 
 
 async def test_a_wall_clock_that_jumps_deletes_nothing(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -2118,19 +2181,53 @@ async def test_a_claimed_job_over_the_limit_keeps_its_folder(fake: Fake, monkeyp
     assert (folder / "index" / "units.bin").is_file()
 
 
-async def test_a_failing_sweep_does_not_end_the_loop(
+def _aged(folder: Path, age: int) -> Path:
+    os.utime(folder, (NOW - age, NOW - age))
+    return folder
+
+
+async def test_a_locked_state_makes_the_sweep_wait_and_does_not_end_the_loop(
     fake: Fake, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    _old_job(fake, 7, LIMIT)
-    fake.state_db().write_bytes(b"no database at all" * 100)
+    # Whoever holds the lock may be working: the time of the folder is no answer to that.
+    old = _aged(_old_job(fake, 7, LIMIT), LIMIT)
+    monkeypatch.setattr(sqlite3, "connect", functools.partial(sqlite3.connect, timeout=0.05))
+    other = sqlite3.connect(fake.state_db(), isolation_level=None)
+    other.execute("PRAGMA journal_mode = DELETE")
+    other.execute("BEGIN EXCLUSIVE")
+    clock = Clock()
+    try:
+        with caplog.at_level(logging.INFO, logger="pii_redaction_backend"):
+            await _idle_rounds(fake, fake.runner(may_work=clock.step(SILENCE), clock=clock), monkeypatch, 2)
+    finally:
+        other.close()
+    assert fake.claim_calls == 2
+    failed = [record for record in caplog.records if record.getMessage() == "cleanup failed"]
+    assert [record.__dict__["exc_type"] for record in failed] == ["OperationalError"] * 2
+    assert _is_dir(old)
+
+    assert fake.runner()._sweep_work(NOW) == 1
+    assert not _is_dir(old)
+
+
+@pytest.mark.parametrize("damage", ["whole file", "one page"])
+def test_a_damaged_state_leaves_the_time_of_the_folder(
+    fake: Fake, damage: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    # IN-13: otherwise nothing is ever deleted again.
+    old, young = _aged(_old_job(fake, 7, LIMIT), LIMIT), _aged(_old_job(fake, 8, LIMIT), LIMIT - 1)
+    data = bytearray(fake.state_db().read_bytes())
+    start = 0 if damage == "whole file" else 4096
+    data[start:] = b"\xa5" * (len(data) - start)
+    fake.state_db().write_bytes(data)
     for extra in (Path(f"{fake.state_db()}-wal"), Path(f"{fake.state_db()}-shm")):
         extra.unlink(missing_ok=True)
-    clock = Clock()
+
     with caplog.at_level(logging.INFO, logger="pii_redaction_backend"):
-        await _idle_rounds(fake, fake.runner(may_work=clock.step(SILENCE), clock=clock), monkeypatch, 3)
-    assert fake.claim_calls == 3
-    failed = [record for record in caplog.records if record.getMessage() == "cleanup failed"]
-    assert [record.__dict__["exc_type"] for record in failed] == ["DatabaseError"] * 3
+        assert fake.runner()._sweep_work(NOW) == 1
+    assert (_is_dir(old), _is_dir(young)) == (False, True)
+    (record,) = [record for record in caplog.records if record.getMessage() == "old work folders deleted"]
+    assert record.__dict__["count"] == 1
 
 
 def test_only_a_missing_name_is_gone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
