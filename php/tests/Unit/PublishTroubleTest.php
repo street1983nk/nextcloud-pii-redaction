@@ -20,6 +20,7 @@ use OCP\Files\Folder;
 use OCP\Files\GenericFileException;
 use OCP\Files\IRootFolder;
 use OCP\Files\Node;
+use OCP\Files\NotPermittedException;
 use OCP\Files\StorageNotAvailableException;
 use OCP\IUserManager;
 use OCP\IUserSession;
@@ -140,10 +141,23 @@ final class PublishTroubleTest extends TestCase {
 		self::assertSame(['Bescheid.pdf' => 'the original'], self::files($folder));
 	}
 
+	/** @return iterable<string, array{0: bool}> */
+	public static function bodies(): iterable {
+		yield 'the copy comes as a string' => [false];
+		yield 'the copy comes as a stream' => [true];
+	}
+
 	/** The temporary folder of the web server is full: it is no wrong copy. */
-	public function testAFullTemporaryStreamKeepsTheJob(): void {
+	#[DataProvider('bodies')]
+	public function testAFullTemporaryStreamKeepsTheJob(bool $stream): void {
 		$folder = $this->newUser();
 		$job = $this->verifiedJob($this->users[0], $folder);
+		if ($stream) {
+			$this->body = tmpfile();
+			self::assertIsResource($this->body);
+			fwrite($this->body, self::BYTES);
+			rewind($this->body);
+		}
 		FullTemporaryStream::$opened = 0;
 		stream_wrapper_unregister('php');
 		stream_wrapper_register('php', FullTemporaryStream::class);
@@ -186,14 +200,25 @@ final class PublishTroubleTest extends TestCase {
 
 	// -- a lock after the write (WR-04) ---------------------------------------------
 
-	/** The copy lies there, whole, and the server throws: the next attempt takes it. */
-	public function testALockAfterTheWriteKeepsTheJobAndItsCopy(): void {
+	/** @return iterable<string, array{0: \Throwable}> */
+	public static function afterTheWrite(): iterable {
+		yield 'locked' => [new LockedException('/secret/path')];
+		yield 'not permitted' => [new NotPermittedException('/secret/path')];
+	}
+
+	/**
+	 * The copy lies there, whole, and the server throws: the next attempt takes
+	 * it. It took the last space, which is not why the write failed.
+	 */
+	#[DataProvider('afterTheWrite')]
+	public function testAFailureAfterTheWriteKeepsTheJobAndItsCopy(\Throwable $failure): void {
 		$folder = $this->newUser();
 		$job = $this->verifiedJob($this->users[0], $folder);
+		$this->quota($folder, strlen(self::BYTES));
 		$throws = true;
-		$this->onRoot('postCreate', static function (Node $node) use (&$throws): void {
+		$this->onRoot('postCreate', static function (Node $node) use (&$throws, $failure): void {
 			if ($throws && $node->getName() === self::COPY) {
-				throw new LockedException('/secret/path');
+				throw $failure;
 			}
 		});
 
@@ -222,6 +247,7 @@ final class PublishTroubleTest extends TestCase {
 		self::assertSame([Status::Failed, 'storage_full'], [$after->getStatusEnum(), $after->getReason()]);
 		self::assertSame(['job_failed'], $this->announced);
 		self::assertSame(['Bescheid.pdf' => 'the original'], self::files($folder));
+		self::assertSame([], $this->trashOf($this->users[0]), 'it was written although the space was known');
 	}
 
 	public function testAQuotaThatFitsExactlyTakesTheCopy(): void {
@@ -303,6 +329,44 @@ final class PublishTroubleTest extends TestCase {
 
 		self::assertSame(['Bescheid.pdf' => 'the original', self::COPY => $beginning], self::files($folder));
 		self::assertSame($notes->id, $folder->get(self::COPY)->getId());
+	}
+
+	/** The server said nothing to the guard during the write: the file may have been there before. */
+	public function testATornFileWithoutTheWordOfTheGuardStays(): void {
+		$folder = $this->newExternalFolder();
+		$job = $this->verifiedJob($this->users[0], $folder);
+		$this->storage->silently = 20;
+		$this->onRoot('preWrite', static function (Node $node): void {
+			if ($node->getName() === self::COPY) {
+				\OC_Hook::clear('OC_Filesystem');
+			}
+		});
+
+		$after = $this->place($job);
+
+		self::assertSame(['Bescheid.pdf' => 'the original', self::COPY => substr(self::BYTES, 0, 20)], self::files($folder));
+		self::assertSame([Status::Verified, null], [$after->getStatusEnum(), $after->getReason()]);
+		self::assertSame(
+			['PII Redaction: copy written without protection', 'PII Redaction: incomplete copy not deleted', 'PII Redaction: copy not written now, trying again later'],
+			$this->saidOfTheCopy(),
+		);
+	}
+
+	/** An upload of the user holds the name and has the first bytes there: not a file of this app. */
+	public function testAnUploadUnderTheNameOfTheCopyIsNotTouched(): void {
+		$folder = $this->newUser();
+		$this->place($this->verifiedJob($this->users[0], $folder));
+		$folder->get(self::COPY)->delete();
+		$this->logged = [];
+		$job = $this->verifiedJob($this->users[0], $folder);
+		$beginning = substr(self::BYTES, 0, 20);
+		$this->inTheGap($folder, $beginning, static fn () => $folder->get(self::COPY)->lock(ILockingProvider::LOCK_EXCLUSIVE));
+
+		$after = $this->place($job);
+
+		self::assertSame([Status::Verified, null], [$after->getStatusEnum(), $after->getReason()]);
+		self::assertSame(['Bescheid.pdf' => 'the original', self::COPY => $beginning], self::files($folder));
+		self::assertSame(['PII Redaction: copy not written now, trying again later'], $this->saidOfTheCopy());
 	}
 
 	/** Somebody wrote into the torn file before the app came back to it. */

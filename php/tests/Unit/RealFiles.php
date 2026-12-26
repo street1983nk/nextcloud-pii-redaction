@@ -57,6 +57,8 @@ trait RealFiles {
 	/** @var list<string> */
 	private array $users = [];
 	private ShakyStorage $storage;
+	/** @var string|resource what the container sends */
+	private mixed $body = self::BYTES;
 	/** @var list<string> the subjects of the notifications */
 	private array $announced = [];
 
@@ -131,7 +133,7 @@ trait RealFiles {
 
 	private function publisher(?OverwriteGuard $guard = null): PublishService {
 		$response = $this->createMock(IResponse::class);
-		$response->method('getBody')->willReturn(self::BYTES);
+		$response->method('getBody')->willReturnCallback(fn (): mixed => $this->body);
 		$exApp = $this->createMock(ExAppService::class);
 		$exApp->method('output')->willReturn($response);
 		return new PublishService(
