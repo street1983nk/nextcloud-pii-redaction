@@ -195,7 +195,9 @@ Der Server liest `background-jobs` nur bei Installation oder Versionswechsel. Ei
 - **Weitere Nutzer in einem Prozess:** Der Server sendet Dateiereignisse nur für den ersten Nutzer, den ein Prozess einrichtet (im Quelltext gelesen, nicht als Test). Löscht ein Programm nacheinander bei mehreren Nutzern, greift nur die Frist.
 - **Gate-Regel 21** (leerer Abruf liest nur) deckt `claim-purge` in `backend/tests/test_php_gates.py` noch nicht ab. Der PHPUnit-Fall dafür ist da, die Python-Datei gehört nicht zu diesem Plan.
 - **Verstellte Uhr (IN-07):** Springt die Uhr des Servers um mehr als 14 Tage vor, enden alle offenen Aufträge auf einmal. Lief sie zeitweise vor, halten `updated_at` und `lease_until` aus der Zukunft einen Auftrag und unter Umständen den Arbeitsplatz bis zu diesem Zeitpunkt fest.
-- T-04-145 bleibt wie entschieden: nach entzogener Freigabe oder gelöschtem Nutzer liegen die Zwischendaten bis zur Frist.
+- T-04-145 bleibt nach entzogener Freigabe wie entschieden: Die Zwischendaten liegen bis zur Frist. Nach einem gelöschten Nutzer enden dessen Aufträge seit der zweiten Nachbesserung mit dem nächsten stündlichen Lauf.
+- **Nur teilweise gelungenes Löschen (N-IN-01):** Meldet der Server das Löschen als gescheitert, sind aber einzelne Dateien schon weg, endet ihr Auftrag erst, wenn sie auch im Dateicache fehlen, spätestens mit der Frist.
+- **Externer Speicher:** Verschwindet dort eine Datei außerhalb von Nextcloud, steht sie weiter im Dateicache. Nach `occ files:scan` blieb der Auftrag in der Messung offen, dann greift die Frist.
 
 ## Nicht geprüft
 
@@ -248,7 +250,7 @@ Der Text oben beschreibt den Stand vor dem Review, außer wo er auf diesen Absch
 ### Messungen
 
 - **Ereignisse** (Server 34.0.7.2, SQLite): Ankündigung und Vollzug kommen für Ordner und Datei immer beide, mit und ohne Papierkorb, und erreichen dieselbe Listener-Instanz. Der Knoten des zweiten Ereignisses ist immer ein `NonExistingFile`, verlässlich ist daran nur der Pfad.
-- **Team-Ordner** (groupfolders 22.0.6): Unterordner und ganzer Team-Ordner gelöscht: die Aufträge darin enden, die daneben bleiben offen.
+- **Team-Ordner** (groupfolders 22.0.6): Ein gelöschter Unterordner beendet die Aufträge darin. Für den ganzen Team-Ordner stand hier dasselbe, das war falsch: `occ groupfolders:delete` sendet kein Ereignis, die Aufträge blieben offen. Berichtigt und behoben im Abschnitt "Zweite Nachbesserung".
 - **IN-06:** Neue Dateien über 0.1.0 gelegt: CleanupJob nicht eingetragen, nach `occ upgrade` ohne neue Version auch nicht, nach `occ app:disable` und `occ app:enable` einmal.
 
 | Offene Dateien | Abfragen |
@@ -275,8 +277,46 @@ Der Text oben beschreibt den Stand vor dem Review, außer wo er auf diesen Absch
 - **Mutanten:** 35 von 35 rot, jeder zurückgesetzt, danach `git diff --exit-code` ohne Befund. Dazu 5 von 5 Mutanten der Oberfläche.
 - **Tests:** 643 statt 625. Drei Testmethoden aus 460071c gibt es so nicht mehr: `testADeletedFileIsAnnouncedOnceAndEndsItsJob` läuft jetzt mit und ohne Papierkorb, `testAFileOfAMountBelowTheFolderStays` und `testAFileThatCannotBeLookedUpKeepsNothingElseOpen` sind durch `testAFileOfAnotherStorageStays` und `testAFileCacheThatFailsStopsNoDeletion` ersetzt, weil die Suche nicht mehr Datei für Datei läuft.
 - **Speicher:** Frage des Koordinators vom 26.12.2026: "Darf der PII-Agent die PHP-Testcontainer für 04-43 und 04-44 auf deinem Rechner schon ab 4 GB freiem Speicher starten, mit höchstens 2 GB für den Container?", Antwort laut Koordinator: "ja". Der Schlusslauf startete bei 5031084 KiB frei, tiefster Wert danach 3670820 KiB. Abbruchgrenze 1572864 KiB nie erreicht.
-- **Nicht geprüft:** `review.spec.ts` (Block `hinweise-abgelaufen-409`) ist nur typgeprüft, ein Lauf braucht den Browser-Stack mit App-Abbild. Das unabhängige Review dieser Nachbesserung steht noch aus.
+- **Nicht geprüft:** `review.spec.ts` (Block `hinweise-abgelaufen-409`) ist nur typgeprüft, ein Lauf braucht den Browser-Stack mit App-Abbild. Das unabhängige Review dieser Nachbesserung steht im nächsten Abschnitt.
 
 ### Self-Check der Nachbesserung: PASSED
 
 Commits 5a15495, 7292edb, dfe9e9d, 56ef6f4 und 86bb349 vorhanden, die drei vollen Läufe enden mit `EXIT 0`, Arbeitsbaum danach sauber.
+
+## Zweite Nachbesserung nach dem zweiten Review
+
+Das unabhängige Review von 77a6968..4f0c75e fand nichts Kritisches, eine Warnung und drei Hinweise. Die sechs Funde der ersten Runde hat es als behoben bestätigt. Endstand des Codes: 4ebdbfa.
+
+| Fund | Ergebnis | Commit |
+|---|---|---|
+| N-WR-01 | behoben: Der stündliche CleanupJob beendet jeden offenen Auftrag, dessen Original nicht mehr im Dateicache steht, mit original_deleted und ohne Benachrichtigung. Das deckt auch gelöschte Nutzer ab. | rot ea63f6f, f9d8cdf, 4ebdbfa |
+| N-IN-01 | als Restrisiko aufgenommen | |
+| N-IN-02 | behoben: Ein dem Dateicache unbekannter Ordner steht im Protokoll, der Fang je Datei hat wieder einen Test | ea63f6f, f9d8cdf |
+| N-IN-03 | behoben: Auch in der Rückfrage zur Signatur wird ein gescheiterter Abruf wiederholt | rot ea63f6f, a67fd82 |
+
+Ohne vollständige Antwort des Dateicaches endet nichts: Wirft eine der Abfragen, bleiben alle Aufträge offen, und die Frist läuft normal weiter. `getByFileIds` ist in stable33, stable34 und stable35 gleich gebaut (gelesen).
+
+### Messung am echten Server (34.0.7.2, SQLite, groupfolders 22.0.6)
+
+| Schritt | Aufträge im Team-Ordner | Auftrag auf eigene Datei |
+|---|---|---|
+| `occ groupfolders:delete` | beide queued | queued |
+| nächster Lauf des CleanupJob | beide cancelled, original_deleted | queued |
+
+Externer Speicher (files_external, lokal): Ist der Ordner nur vorübergehend nicht erreichbar, bleiben die Aufträge auch nach einem Scan offen. Wird die Einbindung gelöscht, enden sie mit dem nächsten Lauf.
+
+### Läufe
+
+| Lauf | Ergebnis | Exit |
+|---|---|---|
+| betroffene Tests vor dem Fix | 92 Tests, 14 Fehlschläge, alle an der Zusicherung | 1 |
+| SQLite, volle Suite | 665 Tests, 8185 Zusicherungen, 0 übersprungen | 0 |
+| MariaDB, volle Suite | 665 Tests, 8183 Zusicherungen, 1 übersprungen | 0 |
+| PostgreSQL, volle Suite | 665 Tests, 8183 Zusicherungen, 1 übersprungen | 0 |
+| Python-Tests, die php/ oder ci/ lesen | 481 bestanden | 0 |
+| Prüfseite im Browser, gefälschte Antworten, Rückfrage | vorher 2 von 3 rot, danach 3 von 3 grün | |
+| Prüfseite im Browser, die acht Fälle der ersten Runde | 8 von 8 grün | |
+
+- **Mutanten:** 15 von 15 rot, jeder zurückgesetzt. `n1-lesefehler-stoppt` überlebte zuerst, der Test dafür kam mit 4ebdbfa dazu.
+- **Speicher:** Start bei 5436152 KiB frei, tiefster Wert 3963396 KiB.
+- **Nicht geprüft:** Nextcloud 33 und 35 im Lauf, Objektspeicher, `review.spec.ts` im Browser-Stack (nur typgeprüft).
