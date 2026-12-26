@@ -134,3 +134,5 @@ Alle standen schon vor 04-40 im Code. "Gemessen" heißt ausgeführt, "gelesen" h
 ## Aus 04-39 (26.12.2026)
 
 - **Vergleich pdf_actualtext schläft in python.yml.** `tests/test_zoo_cross_phase3.py:136` überspringt den Fall mit "plan 04-10 has not delivered the zoo half yet", obwohl 04-10 fertig ist: Die Datei der Stufe A wird nur in sandbox.yml gebaut und steht über `PII_ZOO`, der Test trägt aber keinen Containermarker. In den gelesenen Protokollen von python.yml und sandbox.yml läuft er damit nicht. Die Klasse Z02 selbst ist im Container belegt (04-GATE.md), es fehlt nur der Vergleich mit dem Fall aus Phase 3. Zu klären in der Re-Verifikation.
+
+- **Namenswächter, PDF als Anhang einer PDF (26.12.2026, Nachprüfung 04-41, niedrig):** `ci/owner_name_guard.py` öffnet sie nicht und meldet sie auch nicht, obwohl der Kopfkommentar das verspricht; lz4 ebenso. Heute hat keine der 13 verfolgten PDF einen Anhang. Beheben, bevor eine solche Datei in den Baum kommt.

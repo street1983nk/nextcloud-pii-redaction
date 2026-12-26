@@ -179,7 +179,7 @@ Messquellen, wenn nicht anders genannt: `04-MEASUREMENTS.json` (Containerbelege 
 - **Wirksame Gegenmaßnahmen:** Der Erzeuger setzt die neutrale Identität für jede Klasse, verweigert den Bau, wenn sie nicht wirkt, und stellt das Office-Profil danach zurück. Der Wächter `ci/owner_name_guard.py` läuft als Test in jedem Lauf von `python.yml` und kennt den Namen nur als gesalzene Digests.
 - **Restwirkung:**
   1. **Historie (T-04-125, B1):** Die alten Dateien, die zwei Prosazitate und die Spendenlinks stehen weiter in der Git-Historie und sind dort öffentlich abrufbar.
-  2. **Adresse:** Der Nachname steht in der Adresse, mit der die Commits gemacht werden (T-04-125, B1). Dieselbe Adresse steht außerdem in 58 verfolgten Dateien (`CLAUDE.md` und Dateien unter `.planning/`). **Owner-Entscheid zu diesen Dateien offen.**
+  2. **Adresse:** Der Nachname steht in der Adresse, mit der die Commits gemacht werden (T-04-125; das folgt aus der Commit-Regel in CLAUDE.md, B1 nennt nur die Historie). Dieselbe Adresse steht außerdem in 58 verfolgten Dateien (`CLAUDE.md` und Dateien unter `.planning/`). **Owner-Entscheid zu diesen Dateien offen.**
   3. **Digestdatei (T-04-124):** Salz und Digests sind öffentlich; mit einem Wörterbuch lässt sich der Name daraus zurückrechnen. Sie verhindern den Klartext, sie sind kein Geheimnis. **Owner-Entscheid offen.**
   4. Die Kurzform steht nach Entscheid C1 weiter in den elf Urheberzeilen.
   5. **Spendenlinks, entfernt am 26.12.2026:** Beide `info.xml` trugen den Namen ohne Trenner als Kontonamen. Das Element ist weg, ein Test in `test_store_metadata.py` hält es draußen; die alte Fassung bleibt in der Historie (Punkt 1).

@@ -2,15 +2,15 @@
 phase: 04
 slug: testsatz-leck-zoo-und-eval-harness
 status: verified
-threats_total: 119
-threats_closed: 118
+threats_total: 130
+threats_closed: 126
 threats_open: 0
-pending_push_gate: [T-04-113]
+pending_push_gate: [T-04-113, T-04-126, T-04-127]
 asvs_level: 1
 block_on: high
 register_authored_at_plan_time: true
 created: 2026-12-25
-audited_commit: f6dc4d1
+audited_commit: 9eaa98e
 branch: main (dritter Durchgang f6dc4d1 mit 36 Commits vor 9a7f871; gepusht als a322839 am 26.12.2026; davor Prüfstand 27c9796 mit 45 Commits vor 0a7c8e4; gepusht als 9e7924f am 25.12.2026, Nachtrag lokal)
 audited_by: gsd-security-auditor
 ---
@@ -677,3 +677,35 @@ mit Self-Check PASSED.
 `04-MEASUREMENTS.json`, Abschnitt `z07_runner`). `reading_z07.py` lokal auf beiden Artefakten Exit 0, Gegenprobe Exit 1.
 
 **T-04-113 bleibt offen** bis zur Re-Verifikation der Phase.
+
+---
+
+## Vierter Durchgang vom 26.12.2026 (04-41, e11ec7f, Nachprüfung auf 9eaa98e)
+
+**Urteil: verified, unter dem Vorbehalt des Push-Tors.** Geprüft sind T-04-118 bis T-04-128 am Code, an den Dateien und
+am Wächterlauf. 130 Threat-IDs, 126 CLOSED, 0 sperrend offen, 1 offen und nicht sperrend (T-04-124, low), 3 offen bis zum
+Push oder zur Re-Verifikation (T-04-113, T-04-126, T-04-127). T-04-130 bis T-04-158 gehören zu den Plänen 04-42 bis 04-45
+und sind hier nicht mitgezählt.
+
+| Threat ID | Kategorie | Schwere | Disposition | Bedrohung | Beleg | Status |
+|---|---|---|---|---|---|---|
+| T-04-118 | Information Disclosure | high | mitigate | Klarname des Owners in den Autorfeldern von zehn eingefrorenen Dateien (DOCX core.xml, eingebettete Arbeitsmappe, PDF Info und XMP) und in zwei Prosazitaten des öffentlichen Stands, während die Einträge personal_data none sagen | Wächterlauf 0 Fundstellen auf 9eaa98e; `tests/test_zoo_person_fields.py:200`; `tests/test_owner_name_guard.py`; Platzhalter in `zoo/recipes/acrobat.md` und `04-15-SUMMARY.md`; öffentlich wirksam erst mit dem Push | CLOSED |
+| T-04-119 | Information Disclosure | high | mitigate | Klarname gerät bei der Arbeit in Plan, Skriptausgabe, Messabschnitt, Testmeldung, Digestdatei, Commit-Nachricht oder Runner-Protokoll | Name nur aus der Namensdatei, Ausgabe nur Orte (`ci/owner_name_guard.py`); bei einem Pfadtreffer nur die Nummer der Datei; Tests in `tests/test_owner_name_guard.py`; Runner-Protokoll folgt mit T-04-127 | CLOSED |
+| T-04-120 | Tampering | high | mitigate | Neubau mit einem neuen Word-Build verliert eine Klasse, einen Fundort oder die Gegenkontrolle, und Eintrag oder Rezept bescheinigen sie weiter | eigener Vergleich des Prüfers 22e9fcd gegen e11ec7f: Fundortkarte und Teileliste aller zehn Dateien gleich; `classes.json` unverändert; strenger Manifestlauf findings=0 open=0 | CLOSED |
+| T-04-121 | Tampering | medium | mitigate | Office-Profil des Owners bleibt nach einem Lauf auf der neutralen Identität, oder seine Werte werden zum Zurückstellen in eine Datei geschrieben | `zoo/build_windows.ps1` setzt und stellt nur im Vaterlauf zurück; Registrierung nach dem Lauf nachgelesen | CLOSED |
+| T-04-122 | Repudiation | high | mitigate | Namenswächter schläft oder ist umgehbar: fehlende oder veränderte Digestdatei, übersprungene Datei, andere Schreibweise, Kodierung oder Verpackung, CI ohne Namen meldet grün ohne zu prüfen | benannte Fehler statt Skip, bei REQUIRED=1 ohne Namensdatei rot; liest Pfade, gzip und tar; Rest: PDF als Anhang einer PDF und lz4 weder geöffnet noch gemeldet, heute ohne Wirkung (keine der 13 PDF hat einen Anhang), siehe deferred-items | CLOSED |
+| T-04-123 | Information Disclosure | medium | mitigate | ein anderer echter Name als der des Owners in einem Personenfeld einer Zoo-Datei, den ein namensbasierter Wächter nicht kennt | Positivliste über alle Word-Dateien und seit 1c9b4fa über alle sechs Acrobat-Dateien (`tests/test_zoo_acrobat.py:167`); Gegenprobe des Prüfers 68 gepflanzt, 0 übersehen | CLOSED |
+| T-04-124 | Information Disclosure | low | accept | Digests der Namensformen sind mit Wörterbuch und dem aus der Commit-Adresse bekannten Nachnamen rückrechenbar | AR:AR-04-09 Restwirkung 3; der Owner hat dazu noch nicht entschieden, darum nicht als angenommen gezählt | OFFEN, NICHT SPERREND |
+| T-04-125 | Information Disclosure | medium | accept | Klarname bleibt in den alten Blobs der Git-Historie und als Nachname in der Commit-Adresse | Option B1 in 04-37-PLAN.md nennt die Historie ausdrücklich; AR:AR-04-09 | CLOSED |
+| T-04-126 | Repudiation | high | mitigate | Push ohne Freigabe, eines anderen SHA oder mit rotem Zwischenstand eines anderen Plans | vor dem Push belegt: eine Identität, keine Trailer; schließt mit der wörtlichen Freigabe und dem Abgleich von origin/main | OFFEN BIS ZUM PUSH |
+| T-04-127 | Repudiation | high | mitigate | Rot am Runner durch Neustart grün gemacht oder als fremd abgetan | vor dem Push belegt: kein `continue-on-error`; schließt mit den Läufen des SHA | OFFEN BIS ZUM PUSH |
+| T-04-128 | Denial of Service | medium | mitigate | zwei Word-COM-Läufe gleichzeitig (etwa mit 04-37) oder ein offenes Word oder Excel des Owners wird beendet | der Erzeuger bricht seit 42d3569 vor dem ersten COM-Aufruf ab, wenn Word oder Excel offen ist, und beendet nur eigene Instanzen | CLOSED |
+
+**Scans auf 9eaa98e mit Namensdatei und REQUIRED=1:** 949 Dateien, 28 Behälter, 0 Fundstellen, 11 Ausnahmen (C1); Autor,
+Committer, Text und Pfade der 15 Commits über origin/main je 0.
+
+**Offen beim Owner:** die öffentliche Digestdatei (T-04-124), die Commit-Adresse in 58 verfolgten Dateien und zwei
+gemeinsame rsid-Werte der Word-Dateien. Die beiden letzten haben keine eigene ID, sie stehen in AR-04-09. Alle drei
+stehen schon auf dem öffentlichen Stand oder folgen aus ihm, nur die Digestdatei ist mit diesem Push neu.
+
+**Nicht geprüft:** Containerfälle und arm64 (Runner), Word selbst, Text in Bildpunkten, Namen ohne Trenner.
