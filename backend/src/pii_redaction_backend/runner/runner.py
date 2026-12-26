@@ -37,7 +37,15 @@ Tasks (01-SKELETON.md):
 Everything that touches a foreign file runs in a child (workers/child.py).
 While a task runs, a heartbeat repeats the current stage every 30 s, which
 extends the lease; a refused report stops the task (the child is killed by
-the cancellation) and deletes its folder. Logs carry ids, words and numbers.
+the cancellation). Once the ack is on its way the heartbeat stops nothing any
+more: the PHP app gives the claim free before its answer arrives, so only the
+answer to the ack counts (plan 04-42).
+
+Who may delete ``work/<job>`` (plan 04-42): the purge task; an analysis until
+its first ack goes out, because it always starts over with an empty folder; an
+apply after its ack ``failed`` was taken. Nobody else: a refused or lost report
+of an apply may mean that the job is handed out again, and it needs its index.
+Logs carry ids, words and numbers.
 """
 
 import asyncio
@@ -430,7 +438,8 @@ class Runner:
             if not stage.aborted:
                 raise
             LOGGER.info("task stopped by the PHP app", extra={"job_id": job.job_id, "task": job.task.value})
-            await asyncio.to_thread(_remove, self._work_dir(job.job_id))
+            if job.task is Task.ANALYZE:
+                await asyncio.to_thread(_remove, self._work_dir(job.job_id))
         finally:
             beat.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -444,16 +453,20 @@ class Runner:
         elif job.task is Task.APPLY:
             await self._apply(job, stage)
         else:
-            await self._purge(job)
+            await self._purge(job, stage)
 
     async def _heartbeat(self, job: nc.Claim, stage: "_StageBox", work: "asyncio.Future[None]") -> None:
-        """Repeat the current stage while the task runs; a refusal cancels the task."""
+        """Repeat the current stage while the task runs; a refusal cancels the task until its ack goes out.
+
+        ``closing`` is read when the answer arrives, not when the request goes
+        out: a request sent before the ack may be handled after it.
+        """
         while not work.done():
             await self._sleep(HEARTBEAT_SECONDS)
             if work.done():
                 return
             outcome = await self._progress(self._client, job, stage.value, stage.done, stage.total)
-            if outcome is nc.Outcome.REFUSED:
+            if outcome is nc.Outcome.REFUSED and not stage.closing:
                 stage.aborted = True
                 work.cancel()
                 return
@@ -473,27 +486,36 @@ class Runner:
         if outcome is nc.Outcome.REFUSED:
             raise _Abort
 
-    async def _close(self, job: nc.Claim, result: AckResult, **fields: Any) -> None:
-        """ack, repeated while the instance does not answer; a refusal ends it."""
+    async def _close(self, job: nc.Claim, stage: "_StageBox", result: AckResult, **fields: Any) -> nc.Outcome:
+        """ack, repeated while the instance does not answer; a refusal ends it. Returns how it ended."""
+        stage.closing = True
         for attempt in range(1, ACK_ATTEMPTS + 1):
             outcome = await self._ack(self._client, job, result, **fields)
             if outcome is nc.Outcome.OK:
-                return
+                return outcome
             if outcome is nc.Outcome.REFUSED:
                 LOGGER.info("ack refused", extra={"job_id": job.job_id, "status": result.value})
-                return
+                return outcome
             LOGGER.info("ack not delivered", extra={"job_id": job.job_id, "attempt": attempt})
             if attempt < ACK_ATTEMPTS:
                 await self._sleep(ACK_RETRY_SECONDS * attempt)
+        return nc.Outcome.UNREACHABLE
 
-    async def _fail(self, job: nc.Claim, reason: Reason) -> None:
+    async def _fail(self, job: nc.Claim, stage: "_StageBox", reason: Reason) -> None:
+        """ack(failed) and the deletion of what the document left behind.
+
+        An analysis deletes first: the job starts over from the source anyway.
+        An apply deletes only once the PHP app took the failure; without that
+        the job may be handed out again and needs its index and page images.
+        """
         LOGGER.info("task failed", extra={"job_id": job.job_id, "task": job.task.value, "reason": reason.value})
         folder = self._work_dir(job.job_id)
-        await asyncio.to_thread(_remove_sources, folder)
-        # A failed job never shows its pages (pageImage only in review): the index,
-        # the answers, the page images and meta.json go as well (D-03-03, plan 03-13).
-        await asyncio.to_thread(_remove_index, folder)
-        await self._close(job, AckResult.FAILED, reason=reason)
+        if job.task is Task.APPLY:
+            if await self._close(job, stage, AckResult.FAILED, reason=reason) is nc.Outcome.OK:
+                await asyncio.to_thread(_remove_document, folder)
+            return
+        await asyncio.to_thread(_remove_document, folder)
+        await self._close(job, stage, AckResult.FAILED, reason=reason)
 
     # -- analyze ------------------------------------------------------------------
 
@@ -561,7 +583,7 @@ class Runner:
                 # first (D-02-04). Confirmed, the job comes back to the queue.
                 LOGGER.info("signature needs confirmation", extra={"job_id": job.job_id})
                 await asyncio.to_thread(_remove_sources, folder)
-                await self._close(job, AckResult.CONFIRM)
+                await self._close(job, stage, AckResult.CONFIRM)
                 return
             source = await asyncio.to_thread(_name_source, folder, job.expected)
             flags: dict[str, Any]
@@ -604,7 +626,7 @@ class Runner:
             await asyncio.to_thread(_remove, folder)
             return
         except _Fail as failure:
-            await self._fail(job, failure.reason)
+            await self._fail(job, stage, failure.reason)
             return
         except (child.ChildTimeout, child.ChildFailed, soffice.ConversionFailed, ValueError, OSError) as exc:
             self._note_jail(exc)
@@ -622,7 +644,7 @@ class Runner:
                     "reason": exc.reason if isinstance(exc, soffice.ProfileTemplateMissing) else None,
                 },
             )
-            await self._fail(job, Reason.PROTECTION_BROKEN if _layer_failed(exc) else Reason.RENDER_FAILED)
+            await self._fail(job, stage, Reason.PROTECTION_BROKEN if _layer_failed(exc) else Reason.RENDER_FAILED)
             return
 
         # Only the page images stay; the source and the converted PDF go now.
@@ -630,6 +652,7 @@ class Runner:
         await self._db(lambda db: repo.upsert_job(db, job.job_id, task=job.task, stage=Stage.DONE, now=self._now()))
         await self._close(
             job,
+            stage,
             AckResult.REVIEW,
             pages_total=pages,
             etag_seen=fetched.etag,
@@ -822,7 +845,8 @@ class Runner:
             await self._timed("placeholder", run)
             digest, size = await asyncio.to_thread(_hash_file, output)
         except _Abort:
-            await asyncio.to_thread(_remove, folder)
+            # Nothing is deleted: the lease may only have run out, and the
+            # apply runs again on this index. A job that ended gets its purge.
             return
         except (child.ChildTimeout, child.ChildFailed, OSError) as exc:
             self._note_jail(exc)
@@ -835,18 +859,18 @@ class Runner:
                     "signal": getattr(exc, "signal", None),
                 },
             )
-            await self._fail(job, Reason.PROTECTION_BROKEN if _layer_failed(exc) else Reason.RENDER_FAILED)
+            await self._fail(job, stage, Reason.PROTECTION_BROKEN if _layer_failed(exc) else Reason.RENDER_FAILED)
             return
         await self._db(lambda db: repo.upsert_job(db, job.job_id, task=job.task, stage=Stage.DONE, now=self._now()))
         await self._db(lambda db: repo.set_output(db, job.job_id, sha256=digest, size=size, now=self._now()))
-        await self._close(job, AckResult.VERIFIED, output=(digest, size))
+        await self._close(job, stage, AckResult.VERIFIED, output=(digest, size))
 
     # -- purge --------------------------------------------------------------------
 
-    async def _purge(self, job: nc.Claim) -> None:
+    async def _purge(self, job: nc.Claim, stage: "_StageBox") -> None:
         await asyncio.to_thread(_remove, self._work_dir(job.job_id))
         await self._db(lambda db: repo.delete_job(db, job.job_id))
-        await self._close(job, AckResult.PURGED)
+        await self._close(job, stage, AckResult.PURGED)
 
     # -- helpers ------------------------------------------------------------------
 
@@ -877,12 +901,16 @@ class Runner:
 
 @dataclass
 class _StageBox:
-    """The stage the heartbeat repeats, shared between the task and its heartbeat."""
+    """The stage the heartbeat repeats, shared between the task and its heartbeat.
+
+    ``closing`` is set right before the first ack goes out and never taken back.
+    """
 
     value: Stage
     done: int | None = None
     total: int | None = None
     aborted: bool = False
+    closing: bool = False
 
 
 # -- file helpers (run in threads) ----------------------------------------------------
@@ -947,6 +975,16 @@ def _remove_index(folder: Path) -> None:
                 shutil.rmtree(path, ignore_errors=True)
             else:
                 path.unlink(missing_ok=True)
+
+
+def _remove_document(folder: Path) -> None:
+    """Everything of the document in the folder of a failed job.
+
+    A failed job never shows its pages (pageImage only in review): the source,
+    the index, the answers, the page images and meta.json (D-03-03, plan 03-13).
+    """
+    _remove_sources(folder)
+    _remove_index(folder)
 
 
 def _name_source(folder: Path, fmt: str) -> Path:

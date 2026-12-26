@@ -400,9 +400,12 @@ def _count(value: int | None) -> int | None:
 class Outcome(StrEnum):
     """How a report to the queue ended.
 
-    ``refused`` is an answer of the PHP app (409 for a lost token or lease, 400,
-    anything but 200): the runner stops working on the job. ``unreachable`` is
-    no answer at all: the lease may still be alive, so the runner may try again.
+    ``refused`` is an answer of the PHP app against this report (409 for a lost
+    token or lease, 400 and every other 4xx but 408 and 429): the runner stops
+    working on the job. ``unreachable`` is everything else but 200, no answer at
+    all, a 5xx of a server in maintenance or a redirect of a proxy: then the PHP
+    app decided nothing, the lease may still be alive, and the runner may try
+    again (plan 04-42).
     """
 
     OK = "ok"
@@ -410,14 +413,25 @@ class Outcome(StrEnum):
     UNREACHABLE = "unreachable"
 
 
+# 4xx answers that ask for another try instead of refusing: request timeout and too many requests.
+_TRY_AGAIN: Final = frozenset({408, 429})
+
+
+def _is_refusal(status: int) -> bool:
+    return 400 <= status < 500 and status not in _TRY_AGAIN
+
+
 async def _report(client: httpx.AsyncClient, path: str, job: Claim, body: dict[str, object]) -> Outcome:
     response = await _post(client, path.format(job_id=job.job_id), body)
     if response is None:
         return Outcome.UNREACHABLE
-    if response.status_code != _OK:
+    if response.status_code == _OK:
+        return Outcome.OK
+    if _is_refusal(response.status_code):
         LOGGER.info("queue report refused", extra={"job_id": job.job_id, "http_status": response.status_code})
         return Outcome.REFUSED
-    return Outcome.OK
+    LOGGER.info("queue report not taken", extra={"job_id": job.job_id, "http_status": response.status_code})
+    return Outcome.UNREACHABLE
 
 
 async def progress(
@@ -435,7 +449,7 @@ async def progress_outcome(
     ``refused`` when the PHP app answered 409 (the token is no longer the one of
     the job, the lease ran out or the job left its state) or any other refusal;
     the runner then stops working on the job. ``unreachable`` when no answer
-    came. A value outside its list raises before anything is sent.
+    came or the server answered for the PHP app (5xx). A value outside its list raises before anything is sent.
     """
     body: dict[str, object] = {
         "token": claim.token,
