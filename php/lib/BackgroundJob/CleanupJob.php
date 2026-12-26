@@ -13,6 +13,7 @@ use OCA\PiiRedaction\Service\JobService;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\BackgroundJob\IJobList;
 use OCP\BackgroundJob\TimedJob;
+use OCP\IDBConnection;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -44,6 +45,7 @@ final class CleanupJob extends TimedJob {
 		private JobMapper $jobs,
 		private JobService $service,
 		private FileAccess $files,
+		private IDBConnection $db,
 		private IJobList $jobList,
 		private LoggerInterface $logger,
 	) {

@@ -61,8 +61,12 @@ trait JobServiceFactory {
 	private ?\Throwable $cacheFails = null;
 	/** How often the file cache was asked. */
 	private int $cacheReads = 0;
+	/** @var list<bool> whether a transaction was open at each question */
+	private array $cacheReadInTransaction = [];
 	/** The question to the file cache that fails, counted from 1; 0 is none. */
 	private int $cacheFailsAt = 0;
+	/** The question that finds none of its files, counted the same way. */
+	private int $cacheMissesAt = 0;
 
 	private bool $backendReady = true;
 	private string $etag = 'etag-1';
@@ -181,8 +185,12 @@ trait JobServiceFactory {
 		$cache = $this->createMock(IFileAccess::class);
 		$cache->method('getByFileIds')->willReturnCallback(function (array $ids): array {
 			$this->cacheReads++;
+			$this->cacheReadInTransaction[] = $this->db->inTransaction();
 			if ($this->cacheFails !== null) {
 				throw $this->cacheFails;
+			}
+			if ($this->cacheReads === $this->cacheMissesAt) {
+				return [];
 			}
 			if ($this->cacheReads === $this->cacheFailsAt) {
 				throw new \RuntimeException('the file cache is gone');

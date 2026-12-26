@@ -262,6 +262,28 @@ final class OriginalGoneTest extends TestCase {
 		$this->assertEndedAsDeleted($job);
 	}
 
+	/** The file of somebody else lives on, so only the retention ends the job. */
+	public function testTheJobOfADeletedUserOnAForeignFileWaitsForTheRetention(): void {
+		[$file] = $this->shared();
+		$job = $this->job($file, $this->bob, Status::Review);
+
+		self::assertTrue(Server::get(IUserManager::class)->get($this->bob)?->delete());
+		$this->runCleanup();
+
+		self::assertSame(Status::Review, $this->statusOf($job));
+	}
+
+	/** The other way round: the owner is deleted, and the file of the job with them. */
+	public function testADeletedOwnerEndsTheJobOfTheRecipient(): void {
+		[$file] = $this->shared();
+		$job = $this->job($file, $this->bob, Status::Review);
+
+		self::assertTrue(Server::get(IUserManager::class)->get($this->alice)?->delete());
+		$this->runCleanup();
+
+		$this->assertEndedAsDeleted($job);
+	}
+
 	// -- what the cleanup finds later (second review of 04-43) ------------------------
 
 	/**
@@ -573,7 +595,7 @@ final class OriginalGoneTest extends TestCase {
 	private function runCleanup(): void {
 		$logger = $this->createMock(LoggerInterface::class);
 		$jobList = Server::get(IJobList::class);
-		(new CleanupJob(Server::get(ITimeFactory::class), $this->jobs, $this->service($logger), Server::get(FileAccess::class), $jobList, $logger))->start($jobList);
+		(new CleanupJob(Server::get(ITimeFactory::class), $this->jobs, $this->service($logger), Server::get(FileAccess::class), $this->db, $jobList, $logger))->start($jobList);
 	}
 
 	/** The listener with everything real but the notifications. */

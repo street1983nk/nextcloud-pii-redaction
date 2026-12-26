@@ -353,6 +353,52 @@ final class CleanupJobTest extends TestCase {
 		self::assertSame([['PII Redaction: missing originals not looked up', ['class' => \RuntimeException::class]]], $this->logged);
 	}
 
+	/**
+	 * A file on its way to another shard, or one a replica does not have yet,
+	 * is missing for a moment. Only what is missing twice is gone.
+	 */
+	public function testAFileMissingForAMomentKeepsItsJob(): void {
+		$id = $this->job(Status::Analyzing);
+		$before = $this->row($id);
+		$this->cacheMissesAt = 1;
+
+		$this->runCleanup();
+
+		self::assertSame(2, $this->cacheReads);
+		self::assertSame([$before, []], [$this->row($id), $this->logged]);
+	}
+
+	/** Nothing missing, nothing asked again. */
+	public function testNothingMissingIsOneQuestion(): void {
+		$this->job(Status::Review);
+
+		$this->runCleanup();
+
+		self::assertSame(1, $this->cacheReads);
+	}
+
+	/** The second look fails: the first alone ends nothing. */
+	public function testASecondLookThatFailsCancelsNothing(): void {
+		$id = $this->job(Status::Review);
+		$this->lose($id);
+		$this->cacheFailsAt = 2;
+
+		$this->runCleanup();
+
+		self::assertSame(Status::Review, $this->mapper->find($id)->getStatusEnum());
+		self::assertSame([['PII Redaction: missing originals not looked up', ['class' => \RuntimeException::class]]], $this->logged);
+		self::assertFalse($this->db->inTransaction());
+	}
+
+	/** Inside a transaction the server asks its primary database, never a replica. */
+	public function testTheSecondLookRunsInATransaction(): void {
+		$this->lose($this->job(Status::Review));
+
+		$this->runCleanup();
+
+		self::assertSame([false, true], $this->cacheReadInTransaction);
+	}
+
 	/** The second part of a long question fails: the answer to the first ends nothing either. */
 	public function testHalfAnAnswerCancelsNothing(): void {
 		$ids = [];
@@ -483,7 +529,7 @@ final class CleanupJobTest extends TestCase {
 	}
 
 	private function newCleanup(IJobList $jobList, ?JobMapper $mapper = null): CleanupJob {
-		return new CleanupJob($this->time(), $mapper ?? $this->mapper, $this->service, $this->access, $jobList, $this->logger());
+		return new CleanupJob($this->time(), $mapper ?? $this->mapper, $this->service, $this->access, $this->db, $jobList, $this->logger());
 	}
 
 	/** One run as cron starts it. */
