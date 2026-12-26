@@ -1,27 +1,30 @@
 ---
 phase: 04-testsatz-leck-zoo-und-eval-harness
 plan: 42
-reviewed: 2026-12-26T12:43:50Z
+reviewed: 2026-12-26T13:41:07Z
 depth: deep
-diff: c939903..9cf2988 (backend)
-files_reviewed: 10
+diff: c939903..9cf2988, zweiter Durchgang 0e2ab5c..9692194 (backend)
+files_reviewed: 13
 files_reviewed_list:
   - backend/src/pii_redaction_backend/logs.py
   - backend/src/pii_redaction_backend/nc.py
   - backend/src/pii_redaction_backend/runner/runner.py
+  - backend/src/pii_redaction_backend/store/repo.py
   - backend/src/pii_redaction_backend/workers/soffice.py
   - backend/tests/conftest.py
   - backend/tests/test_log_calls.py
   - backend/tests/test_logs.py
   - backend/tests/test_nc.py
+  - backend/tests/probes/server_guard_probe.py
+  - backend/tests/test_php_gates.py
   - backend/tests/test_render.py
   - backend/tests/test_runner.py
 findings:
   critical: 0
-  warning: 3
-  info: 9
-  total: 12
-  necessity: 1
+  warning: 1
+  info: 5
+  total: 6
+  necessity: 0
 status: issues_found
 ---
 
@@ -29,7 +32,7 @@ status: issues_found
 
 **Geprüft:** 26.12.2026
 **Tiefe:** gründlich, über Dateigrenzen (dazu gelesen: `main.py`, `companion.py`, `config.py`, `store/`, `workers/child.py`, `workers/placeholder.py`, `api/`, `QueueController.php`, `JobMapper.php`, `JobService.php`)
-**Status:** Funde vorhanden, keiner kritisch
+**Status:** Funde vorhanden, keiner kritisch. Der Kopf zählt den offenen Stand nach dem zweiten Durchgang, die Abschnitte bis dorthin zeigen den ersten.
 
 ## Zusammenfassung
 
@@ -210,3 +213,93 @@ Sind die Zugangsdaten falsch und der Speicher knapp, ruhen die Löschaufträge, 
 _Geprüft: 26.12.2026_
 _Prüfer: Claude (gsd-code-reviewer)_
 _Tiefe: deep_
+
+---
+
+## Zweiter Durchgang: Nachbesserung (0e2ab5c..9692194)
+
+**Geprüft:** 26.12.2026, nur der Unterschied und seine Wirkung.
+
+**Urteil:** 0 kritisch, 1 neue Warnung, 5 offene Hinweise. WR-01 bis WR-03 sind geschlossen. In der neuen Bedingung zu WR-02 steckt noch eine Lücke mit kleinem Schaden (WR-04), eine einfachere Regel schließt sie.
+
+**Belege:** Gegenbeispiele des ersten Durchgangs erneut gefahren, dazu 14 Mutanten an `test_runner`, `test_nc` und `test_render`: alle rot. Gate-Regel 21 an veränderten Kopien der echten PHP-Dateien geprüft. Weiter nur unter Windows, ohne Docker, ohne ganze Suite.
+
+### Stand der Funde aus dem ersten Durchgang
+
+| Fund | Stand | Beleg |
+|---|---|---|
+| WR-01 | geschlossen | 302, 408, 429 und 503: keine Rückmeldung mehr, alter Vergleich als Mutant rot |
+| WR-02 | ursprünglicher Ablauf geschlossen, Rest in WR-04 | Start ohne bestätigte PHP-App und knapper Speicher: Index bleibt |
+| WR-03 | geschlossen | Mutant "Kennzeichen in der Pause zurück" rot |
+| IN-01 | geschlossen | langer Löschauftrag meldet `purged` in seiner Runde |
+| IN-02 | geschlossen | alle vier Mutanten rot |
+| IN-03 | **offen**, als Restrisiko benannt | Zeitpunkt in der Zukunft wird weiter nicht gelöscht |
+| IN-04 | geschlossen | eine Zeile je Auftrag und Grund. Rechte werden nicht gesetzt, die Ursache war nur vermutet |
+| IN-05 | geschlossen | ohne Index `backend_state_lost`, alte Ausgabe und Prüfsumme gehen vorher |
+| IN-06 | geschlossen | Parameter entfernt |
+| IN-07 | geschlossen | eigene Zeile "purge claim refused" |
+| IN-08 | **offen**, als Restrisiko benannt | unverändert |
+| IN-09 | Kommentare geschlossen, Zeilen ohne Ordner **offen** | als Restrisiko benannt |
+
+### Antworten auf die Fragen
+
+- **WR-01, Schleife oder Hänger:** nein. Jede Ausgabe zählt, nach der dritten endet der Auftrag als `repeatedly_stuck` (`JobMapper::claimNext`). Ist der ganze Server weg, scheitert schon der Abruf und es wird nichts gezählt. Bis zum Ablauf der Reservierung (120 Sekunden) blockiert der Auftrag den einen Platz. Der Runner fährt trotzdem weiter Löschaufträge.
+- **IN-05, `backend_state_lost`:** richtig. PHP nimmt den Grund an, und der Text ist verständlich: "Zwischendaten fehlen", dazu die Aufforderung, die Datei erneut zu analysieren. Es gibt ihn in DE, EN und FR. "Das Backend wurde zurückgesetzt" stimmt nach der zweiten Linie nicht ganz, der Rat aber schon.
+- **Gate-Regel 21:** Schreibaufrufe vor dem Lesen, in `claimPurgeOnly`, in beiden Routen und in `handOut` fallen auf. Lücke: IN-11.
+
+### WR-04: "Leer" heißt auch "Platz belegt", ein wartender Auftrag kann getroffen werden
+
+**Datei:** `backend/src/pii_redaction_backend/runner/runner.py:458-470` und `:484`; Gegenstück `php/lib/Db/JobMapper.php`, `claimNext` (`if (!$this->takeSlot(...)) return null`)
+**Belegt durch Ausführung** mit nachgestellter Warteschlange nach den Regeln von `claimNext`.
+
+**Ablauf:**
+1. Nach langer Auszeit warten zwei Aufträge, beide älter als 45 Tage.
+2. Der erste läuft über die 10 Minuten nach dem Start hinaus. Seine Rückmeldung geht dreimal verloren (Wartungsmodus).
+3. Der Platz bleibt bis zu 300 Sekunden belegt. Die nächste Runde bekommt deshalb ein leeres Objekt, obwohl der zweite Auftrag wartet.
+4. Der Runner glaubt "leer", denn nach einem eigenen Auftrag setzt er keinen Zweifel. Der Ordner des zweiten Auftrags ist weg.
+
+Am Code gelesen gilt dasselbe, wenn der erste Auftrag eine lange Analyse ist und der zweite schon auf `applying` stand: Solche Aufträge kommen in `nextCandidate` zuletzt.
+
+**Gewicht:** selten, und der Schaden ist sichtbar (`backend_state_lost`, nie `verified`). Läuft cron, beendet 04-43 solche Aufträge nach 14 Tagen.
+
+**Vorschlag, einfacher als heute:** nur noch eine Zeitregel. Aufgeräumt wird, wenn der Container seit Start und seit dem Ende der letzten Analyse oder Anwendung 6 Stunden ohne solche Arbeit war.
+```python
+if now - self._answered_at < SILENCE_SECONDS:  # besser: _idle_since
+    return
+# in run_once nach _handle:
+if claimed.task is not Task.PURGE:
+    self._idle_since = self._clock()
+```
+- Damit entfallen `Queue.EMPTY`, `_queue_empty`, `_doubt_until`, `CLAIM_DOUBT_SECONDS` und der Abgleich mit den PHP-Werten.
+- Bei einer Frist von 45 Tagen sind 6 Stunden ohne Bedeutung. In dieser Zeit ist jeder wartende Auftrag längst abgeholt.
+- In der Kopie ausprobiert: WR-04, IN-10 und die vier Fälle `test_a_job_that_only_waits_to_be_claimed_keeps_its_folder` sind grün.
+- Preis: Rechner, die nie 6 Stunden am Stück laufen, räumen auch mit erreichbarer PHP-App nicht mehr selbst auf. Dort löscht die PHP-App über ihre Löschaufträge.
+
+**Kleinster Eingriff, falls die heutige Lösung bleibt:** nach jeder Analyse oder Anwendung ohne angenommene Rückmeldung `_doubt_until` neu setzen.
+
+**Zur Verständlichkeit:** Die heutige Lösung ist gut kommentiert, braucht aber drei Zustände und zwei Fristen für eine Regel, die nur nach 45 Tagen greift.
+
+### IN-10: Bei dauerhaft knappem Speicher räumt die zweite Linie womöglich nie auf
+
+**Datei:** `backend/src/pii_redaction_backend/runner/runner.py:459`, `:470`
+
+Bei knappem Speicher wird nie nach der ganzen Warteschlange gefragt, "leer" kommt also nicht vor. Jeder Löschauftrag stellt zugleich die 6 Stunden zurück. Kommt öfter als alle 6 Stunden einer, etwa derselbe nicht löschbare jede Minute, wird nie aufgeräumt. Nachgestellt: ein Löschauftrag alle 5 Stunden, nach 60 Stunden liegt der alte Ordner noch da.
+
+**Vorschlag:** Löschaufträge nicht mitzählen, siehe WR-04.
+
+### IN-11: Gate-Regel 21 sieht den Leerzweig nicht
+
+**Datei:** `backend/tests/test_php_gates.py:393-415`
+
+Die Regel prüft nur, was vor der Marke steht. Drei Schreibaufrufe auf dem Leerlaufweg bleiben unbemerkt (an den echten Dateien ausprobiert):
+
+- in `claimPurge` innerhalb von `if ($candidates === []) {`
+- in `claimNext` innerhalb von `if ($this->nextCandidate($now) === null) {`
+- in `nextCandidate` selbst
+
+**Vorschlag:** bis zum Ende des Leerzweigs prüfen und `nextCandidate` ohne Marke in die Liste aufnehmen.
+
+---
+
+_Zweiter Durchgang: 26.12.2026_
+_Prüfer: Claude (gsd-code-reviewer)_
