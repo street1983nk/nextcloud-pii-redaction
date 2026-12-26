@@ -27,6 +27,7 @@ import {
 	share,
 	sharer,
 	startJob,
+	translated,
 	unshare,
 	upload,
 	waitFor,
@@ -37,8 +38,17 @@ import {
 
 const NOTIFICATIONS = '/ocs/v2.php/apps/notifications/api/v2/notifications';
 
-/** The closed list of subjects (php/lib/Notification/Subject.php). */
-const SUBJECTS = ['review_ready', 'job_failed', 'job_stale', 'copy_created'] as const;
+/**
+ * The closed list of subjects (php/lib/Model/Subject.php) with the source text
+ * php/lib/Notification/Notifier.php gives each. OCS carries the translated
+ * title only, so the user of the project reads translated() of it.
+ */
+const SUBJECTS = {
+	review_ready: 'A review is ready',
+	job_failed: 'An analysis failed',
+	job_stale: 'An analysis was stopped',
+	copy_created: 'A copy was created',
+} as const;
 
 type Entry = { app: string; object_type: string; object_id: string; link: string; subject: string; message: string };
 
@@ -108,15 +118,22 @@ test('Benachrichtigungen review_ready, job_failed, job_stale, copy_created im Po
 		const copy = await jobInReview(who, await upload(who, `${base}/copy`, PDF));
 		await publish(who, copy);
 
-		// Over OCS: one entry per job, no file name, no canary, link to the review page.
+		// Over OCS: exactly one entry per job and it names the state the job ended
+		// in, no file name, no canary, link to the review page. The refused job is
+		// part of the same comparison: it has none. The state is stored before the
+		// message is sent, so the last one may still be on its way; a second or an
+		// outdated entry stays for good and fails here.
 		const jobs = [ready, failed, stale, copy];
+		const title = (subject: keyof typeof SUBJECTS): string[] => [translated(testInfo, SUBJECTS[subject])];
 		let notified: Awaited<ReturnType<typeof ownNotifications>> = { raw: '', entries: [] };
+		const titlesOf = (job: number): string[] =>
+			notified.entries.filter((entry) => entry.object_type === 'job' && entry.object_id === String(job)).map((entry) => entry.subject);
 		await expect
 			.poll(async () => {
 				notified = await ownNotifications(who);
-				return jobs.filter((job) => notified.entries.some((entry) => entry.object_type === 'job' && entry.object_id === String(job))).length;
+				return { ready: titlesOf(ready), failed: titlesOf(failed), stale: titlesOf(stale), copy: titlesOf(copy), refused: titlesOf(refused) };
 			})
-			.toBe(SUBJECTS.length);
+			.toEqual({ ready: title('review_ready'), failed: title('job_failed'), stale: title('job_stale'), copy: title('copy_created'), refused: [] });
 		for (const stem of FILE_STEMS) {
 			expect(notified.raw).not.toContain(stem);
 		}
@@ -126,7 +143,6 @@ test('Benachrichtigungen review_ready, job_failed, job_stale, copy_created im Po
 			// A new subject of the same job replaces the old one.
 			expect(entries).toHaveLength(1);
 			expect(entries[0].link).toMatch(new RegExp(`/apps/pii_redaction/review/${job}$`));
-			expect(entries[0].subject).not.toBe('');
 		}
 		// The refused job has none, in the same answer that carries the four.
 		expect(notified.entries.filter((entry) => entry.object_id === String(refused))).toHaveLength(0);
@@ -139,7 +155,7 @@ test('Benachrichtigungen review_ready, job_failed, job_stale, copy_created im Po
 		await bell.click();
 		const items = page.locator('.notification[data-object-type="job"], .notification-wrapper .notification');
 		await expect(items.first()).toBeVisible();
-		await expect.poll(() => items.count()).toBeGreaterThanOrEqual(SUBJECTS.length);
+		await expect.poll(() => items.count()).toBeGreaterThanOrEqual(jobs.length);
 		await screenshot(page, 'benachrichtigung', 'popover', testInfo);
 
 		// The link of an entry leads to the review page of its job.
