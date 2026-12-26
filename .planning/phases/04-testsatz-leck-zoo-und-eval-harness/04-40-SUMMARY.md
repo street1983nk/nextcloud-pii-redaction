@@ -2,31 +2,54 @@
 phase: 04-testsatz-leck-zoo-und-eval-harness
 plan: 40
 subsystem: php-app
-status: checkpoint
-status_detail: "Task 1 fertig: Ursache belegt, zwei Fälle rot (edb0b63). Wartet auf den Owner-Entscheid in Task 2. Task 3 offen. Nicht pushen, bevor die Abhilfe grün ist."
+status: complete
 tags: [benachrichtigungen, wettlauf, JOB-02, T-04-114, T-04-115, T-04-117]
 requires: []
 provides:
-  - belegte Ursache der zwei Benachrichtigungen zu Auftrag 147 (Lauf 51801034504)
-  - PHPUnit-Fälle für Folge und Verschränkung, ohne Zufall
+  - genau eine Benachrichtigung je Auftrag, die des Endzustands, auch bei zwei gleichzeitigen Prozessen
+  - bedingter Statuswechsel, ein beendeter Auftrag bleibt beendet und behält seine Löschaufgabe
+  - Wettlauf-Test mit zwei Prozessen und zwei Verbindungen, belegt auf SQLite, MariaDB und PostgreSQL
 affects:
-  - 04-39 (ein roter Zwischenstand dieses Plans darf nicht mitgepusht werden)
+  - 04-39 (der Push trägt diesen Fix, der Beleg am Runner folgt dort)
 key-files:
   created:
     - php/tests/Unit/NotificationSenderTest.php
+    - php/tests/Unit/NotificationRaceTest.php
+    - php/tests/Race/EntryTableApp.php
+    - php/tests/Race/JobAction.php
+    - php/tests/Race/rival.php
   modified:
-    - php/tests/Unit/JobServiceTest.php
+    - php/lib/Db/JobMapper.php
+    - php/lib/Service/JobService.php
+    - php/lib/Service/NotificationSender.php
+    - php/lib/Controller/QueueController.php
+    - php/lib/Controller/ReviewController.php
     - php/tests/Unit/JobServiceFactory.php
+    - php/tests/Unit/JobServiceTest.php
+    - php/tests/Unit/QueueControllerTest.php
+    - php/tests/Unit/ReviewControllerTest.php
+    - ci/playwright/notification.spec.ts
+decisions:
+  - "Owner 26.12.2026: Option A und B zusammen, verspätete Meldungen zu einem überholten Zustand werden verworfen"
+  - "Sperre als kurze Transaktion auf der Zeile des Auftrags, getrennt vom Statuswechsel; kein ILockingProvider"
+metrics:
+  duration: 78 min
+  completed: 2026-12-26
+actuals:
+  tokens: 15577
+  tasks: 3
+  commits: 5
 plan_head_before: 1b36cc70d04c8ce3aab1cd66610dd470c13f397c
+plan_head_after: bce7903567e5ab60c311b3fa951d5a258dcdd0fc
 ---
 
-# Phase 4 Plan 40: Zwei Benachrichtigungen zu einem Auftrag, Stand am Checkpoint
+# Phase 4 Plan 40: Eine Benachrichtigung je Auftrag Summary
 
-Der Fehlschlag ist ein Produktfehler: Zwei Serverprozesse ersetzen die Benachrichtigung desselben Auftrags gleichzeitig, und die ältere Meldung kommt zuletzt an.
+Ein Auftrag meldet genau einmal, und zwar seinen Endzustand: Der Statuswechsel gilt nur noch, solange der gespeicherte Zustand ihn erlaubt, und das Ersetzen der Meldung läuft unter einer Zeilensperre.
 
-## Was ein Nutzer merkt
+## Was ein Nutzer merkte
 
-Wer eine Datei genau dann ändert, wenn ihre Prüfung fertig wird, bekommt zwei Meldungen zu demselben Auftrag: "An analysis was stopped" und darüber "A review is ready". Die obere ist falsch, der Auftrag ist beendet. Beide bleiben stehen, bis er die Prüfseite öffnet oder sie selbst wegklickt. Am Dokument, an der Kopie und an den Rechten ändert sich nichts.
+Wer eine Datei genau dann änderte, wenn ihre Prüfung fertig wurde, bekam zwei Meldungen zu demselben Auftrag: "An analysis was stopped" und darüber "A review is ready". Die obere war falsch, der Auftrag war beendet. Am Dokument, an der Kopie und an den Rechten änderte sich nichts.
 
 ## Task 1: Ursache
 
@@ -82,7 +105,7 @@ Nicht aus dem Lauf, sondern aus dem Code und dem roten Fall "Folge" gegen die ec
 
 ### Tests
 
-| Fall | Datei | Erwartung heute |
+| Fall | Datei | Vor der Abhilfe |
 |---|---|---|
 | Folge: spätes `toReview` nach `toStale` | `JobServiceTest::testALateReviewDoesNotReviveAJobThatWentStale` | rot |
 | Verschränkung wie im Lauf | `NotificationSenderTest::testAWriteBetweenDismissAndNotifyLeavesOneNotificationOfTheEndState` | rot |
@@ -99,28 +122,119 @@ Die drei Gegenproben sind grün. Beide Fälle scheitern an der geplanten Zusiche
 
 **Ganze Suite:** Exit 1, 426 Fälle, dieselben 2 rot, Ausgabe in `out/full-run.txt`. Ohne die fünf neuen Fälle sind es 421; daran misst Task 3 "größer als vor dem Plan".
 
-`check tdd-red-evidence` lief nicht, weil kein JUnit-Bericht geschrieben wurde. Task 3 muss den roten Lauf vor der Abhilfe mit `--log-junit` wiederholen und prüfen lassen.
+**Wiederholung mit JUnit vor der Abhilfe:** Exit 1, 77 Fälle, dieselben 2 rot. `gsd-tools check tdd-red-evidence` meldet für beide Fälle RED_EVIDENCE_OK. Die Belege liegen in `.gsd/tdd-evidence/04-40/` und sind nicht eingecheckt.
 
-## Task 2: offen, Owner-Entscheid
+## Task 2: Owner-Entscheid vom 26.12.2026
 
-Noch kein Entscheid. Keine Produktänderung bis dahin.
+Frage der Hauptsitzung: "Setzen wir für 04-40 A und B zusammen um, und verwerfen wir verspätete Meldungen zu einem überholten Zustand?"
 
-**Empfehlung: Option A, ergänzt um den bedingten Statuswechsel aus Option B.** A allein genügt nicht: Beim zweiten Befund steht in der Datenbank selbst der falsche Status, das Neulesen unter der Sperre würde ihn also bestätigen, und der Fall "Folge" bliebe rot. B allein genügt nicht: Im Lauf waren beide Statuswechsel gültig, nur die Meldungen haben sich überholt.
+Antwort des Owners, wörtlich: "Ja"
 
-**Verspätete Meldung eines älteren Zustands: verwerfen (empfohlen).** Sonst liest der Nutzer etwas, das nicht mehr stimmt.
+Dem Owner zugesagt und eingehalten: Beendete Aufträge bleiben beendet und ihre Arbeitsdateien werden gelöscht; keine sichtbaren Texte ändern sich (`git diff` über `php/l10n` und `php/src` ist leer); Test auch auf MariaDB und PostgreSQL.
 
-Hinweise für Task 3:
+## Task 3: Abhilfe
 
-- `ILockingProvider` eignet sich nicht: Ist `filelocking.enabled` aus, liefert der Server `NoopLockingProvider`, der nichts sperrt (`lib/private/Server.php:971` bis `990`, stable34). Vorschlag: eine kurze Transaktion über den vorhandenen Baustein `RetriedTransaction`, deren erster Schritt ein UPDATE auf die Zeile des Auftrags ist. Das soll auf SQLite, MariaDB und PostgreSQL gleich wirken; gemessen ist es nicht. Die Freigabe übernimmt die Datenbank, auch beim Absturz (T-04-117).
-- Push-Nachrichten mit `defer` und `flush` erst nach dem Commit senden, damit kein Netzaufruf in der Transaktion hängt.
-- Der Fall "Verschränkung" ruft den zweiten Sender im selben Prozess auf. Eine Datenbanksperre hält ihn dort nicht auf, weil beide dieselbe Verbindung nutzen. Task 3 muss den Fall dann mit einer zweiten Verbindung oder einem zweiten Prozess stellen, ohne die Zusicherung zu lockern.
+### Form
+
+1. **Bedingter Statuswechsel (B).** `JobMapper::updateFrom` schreibt nur, solange der gespeicherte Status noch einer der erlaubten ist. Status, Freigabe der Reservierung und Protokolleintrag liegen in einer Transaktion. Wer zu spät kommt, ändert, protokolliert und meldet nichts. Für die Enden (stale, failed, cancelled) gilt jeder offene Zustand als erlaubt, sonst ginge eine Dateiänderung verloren, die kurz nach dem Prüfergebnis kommt.
+2. **Meldung unter Sperre (A).** `NotificationSender::notify` öffnet danach eine eigene kurze Transaktion. Ihr erster Schritt `JobMapper::hold` ist ein UPDATE ohne Wirkung auf die Zeile des Auftrags und nimmt damit die Sperre. Dann liest er den Auftrag neu. Passt die Meldung nicht mehr zum gespeicherten Zustand, wird sie verworfen (Debug-Zeile mit Kennung und Betreff, kein Dateiname). Sonst entfernt er die alte und schreibt die neue.
+
+### Prüfung des Vorschlags
+
+| Frage | Ergebnis |
+|---|---|
+| Gleich auf allen drei Datenbanken? | Im Ergebnis ja, im Warten nicht. Nextcloud stellt READ COMMITTED ein. Auf PostgreSQL trifft das bedingte UPDATE des Unterlegenen keine Zeile und kehrt sofort zurück (249 ms gemessen, `hold` wartete 2424 ms). MariaDB und SQLite lassen ihn erst warten. Endzustand und Meldungen sind gleich |
+| Genügt eine Transaktion ohne `hold`? | Auf SQLite ja, auf MariaDB und PostgreSQL nein (Positivkontrolle "nur Transaktion") |
+| Deadlock | Jede der beiden Transaktionen sperrt zuerst die eine Zeile des Auftrags, ein Kreis über Aufträge entsteht nicht. Meldet die Datenbank doch einen, wiederholt `RetriedTransaction` |
+| Zeitüberschreitung der Sperre | MariaDB mit `innodb_lock_wait_timeout=1` statt 50: 5 Wiederholungen im Protokoll, alle 6 Fälle grün. PostgreSQL hat in der Voreinstellung keine Zeitgrenze |
+| Schreibt die Benachrichtigungen-App über dieselbe Verbindung? | Ja, ihr `Handler` nutzt dieselbe `IDBConnection`. Mit der echten App belegt, siehe unten |
+| Netzaufruf in der Transaktion? | Nein. `defer()` davor sammelt die Push-Aufrufe, `flush()` sendet sie nach dem Commit; ein Test prüft das |
+| Die Meldung scheitert | Zustand und Löschaufgabe sind vorher gespeichert und bleiben. Die Transaktion rollt zurück, dann wird die überholte alte Meldung in einer zweiten entfernt. Keine Meldung ist besser als eine falsche |
+| `ILockingProvider` | Ungeeignet: Ohne `filelocking.enabled` liefert der Server `NoopLockingProvider`, der nichts sperrt |
+
+### Warum mehr als drei Klassen
+
+Dem Owner waren `NotificationSender`, `JobService` und `JobMapper` genannt. Dazu kommen `QueueController` und `ReviewController`. Seit ein Wechsel abgelehnt werden kann, müssen beide das Ergebnis lesen. Sonst meldete der eine dem Backend Erfolg und stellte für einen beendeten Auftrag das Schreiben der Kopie ein, und der andere bestätigte dem Nutzer einen Klick, der nichts bewirkt hat. Beide antworten jetzt 409, wie schon bisher bei einem unpassenden Zustand.
+
+### Tests
+
+| Verlangt | Fall |
+|---|---|
+| Die zwei roten Fälle werden grün | Erwartungen unverändert seit edb0b63. Geändert ist nur die Aufstellung der Verschränkung: Hält der erste Sender die Sperre, wartet der Gegenspieler in der Attrappe und handelt danach, wie an einer echten Sperre |
+| Echte Nebenläufigkeit | `NotificationRaceTest`, zwei PHP-Prozesse mit je eigener Verbindung |
+| Umgekehrte Reihenfolge, gleicher Status doppelt | dort, dazu "Datei gelöscht" und "zwei Leser melden denselben Fehlschlag" |
+| Scheiternder Versand | `testAFailingMessageKeepsTheStateAndThePurgeTask` und, mit einem echten Datenbankfehler mitten in der Transaktion, `testAnEntryTheDatabaseRefusesCostsOnlyTheMessage` |
+| Löschaufgabe bleibt bei jedem beendeten Auftrag | `testAnEndedJobStaysEndedAndIsStillPurged`: 4 Endzustände mal 9 verspätete Wechsel, die ganze Zeile bleibt gleich |
+| Antworten der Controller | 409 für 4 Rückmeldungen des Backends und 3 Klicks, kein `PublishJob` |
+
+### Zahlen
+
+Ganze Suite am Endstand, PHP 8.2.36, PHPUnit 11.5.57, Server stable34 `3fee0da9c2c09443d93408c737d96457727204d9`. Vor dem Plan waren es 421 Fälle.
+
+| Datenbank | Suite | Exit |
+|---|---|---|
+| SQLite | 480 Fälle, 5426 Zusicherungen | 0 |
+| MariaDB 11.8.9 (`mariadb@sha256:c4124d1a...`, Fassung der CI) | 480 Fälle, 5426 Zusicherungen | 0 |
+| PostgreSQL 17.12 (`postgres:17@sha256:00bac32e...`) | 480 Fälle, 5426 Zusicherungen | 0 |
+
+**Positivkontrolle**, `NotificationRaceTest` mit 6 Fällen und je einer veränderten Klasse, das Repo blieb unberührt:
+
+| Verändert | SQLite | MariaDB | PostgreSQL |
+|---|---|---|---|
+| ohne Sperre und Transaktion | 3 rot | 3 rot | 3 rot |
+| nur Transaktion, ohne `hold` | 0 rot | 3 rot | 3 rot |
+| ohne bedingten Statuswechsel | 2 rot | 2 rot | 2 rot |
+
+Auf dem unveränderten alten Code waren alle fünf damaligen Fälle rot (SQLite).
+
+**Mit der echten Benachrichtigungen-App** (stable34, `787141aa83f8f7109f9a31d695ab58d440db721b`), zwei Prozesse, Datei ändert sich in der Lücke, je Datenbank dreimal: immer genau `job_stale`, Status `stale`, Aufgabe `purge`. Ohne die Sperre stand auf allen drei Datenbanken `review_ready` an einem beendeten Auftrag.
+
+**Eine Erwartung am eigenen neuen Test geändert:** `NotificationRaceTest` (8803e18) verlangte zuerst in allen Fällen, dass der Gegenspieler wartet. Auf PostgreSQL waren deshalb zwei Fälle rot, obwohl Zustand und Meldungen stimmten. Das Warten wird jetzt nur noch in den drei Fällen verlangt, in denen er etwas zu melden oder zu entfernen hat. Der Endzustand wird in allen Fällen unverändert streng geprüft. Die zwei roten Fälle aus Task 1 sind davon nicht betroffen.
+
+### Playwright
+
+`notification.spec.ts` wartet auf den Endzustand aller Aufträge zugleich: genau eine Meldung je Auftrag, mit dem Titel seines Endzustands, und keine für den abgelehnten. Der Titel kommt aus dem Katalog der Installation, gilt also in jeder Sprache. `retries: 0` steht unverändert, keine Zeitgrenze wurde verlängert. Typprüfung Exit 0. Der Fall selbst lief lokal nicht.
+
+### Gates aus php.yml
+
+| Gate | Ergebnis |
+|---|---|
+| `php -l` über `lib`, `tests`, `appinfo`, `templates` | 0 Fehler |
+| `composer validate --strict`, `install --dry-run`, `audit --locked` | je Exit 0 |
+| ganze PHPUnit-Suite mit JUnit | Exit 0, 480 Fälle |
+| Gegenprobe des Bootstraps | nicht gelaufen, siehe "Nicht belegt" |
+| Bau und Typprüfung des Browser-Bündels | nicht gelaufen, `php/src` ist unverändert |
 
 ## Abweichungen vom Plan
 
-- `php/tests/Unit/JobServiceFactory.php` steht nicht in `files_modified`. Die Attrappe von `IManager` lebt dort; sie führt jetzt zusätzlich die sichtbaren Einträge und kann einen Gegenspieler einschieben. Eine zweite Attrappe daneben wäre doppelt.
-- Der Fall "Folge" prüft auch den Status in der Datenbank, nicht nur die Meldung, wegen des zweiten Befunds.
+- Zwei Controller zusätzlich, siehe oben.
+- `php/tests/Unit/JobServiceFactory.php` trägt die gemeinsame Attrappe von `IManager`; eine zweite daneben wäre doppelt.
+- **[Rule 1] Freigabe der Reservierung.** Sie lief vor dem Statuswechsel in einer eigenen Anweisung ohne Wiederholung. Bei einer Zeitüberschreitung der Sperre wäre der Statuswechsel damit ausgefallen. Sie liegt jetzt in derselben Transaktion (c25106c).
+- **Verstoß gegen eine Vorgabe, von mir:** Einmal lief `python -I -`, obwohl diese Form untersagt ist. Der Aufruf wartete auf Eingabe und führte nichts aus; ich habe nur diesen eigenen Prozess beendet.
+
+## Restrisiken
+
+- Ist die App `notify_push` installiert, stellt sie ihren Hinweis innerhalb der Transaktion in Redis ein, weil sie sich nicht aufschieben lässt. Das ist lokal und kurz, aber kein Datenbankschritt.
+- Rollt die Transaktion nach dem Einreihen eines Push-Aufrufs zurück, kann ein Telefon einen Hinweis auf eine Meldung bekommen, die es nicht gibt. Die Reihenfolge von Push-Nachrichten zweier Prozesse auf dem Telefon ist nicht gesichert.
+- Ändert sich das Original in dem Moment, in dem die fertige Kopie schon geschrieben ist, bleibt der Auftrag `stale` und die Kopie liegt daneben. Steht in `deferred-items.md`.
 
 ## Docker
+
+### Task 3
+
+| Messung (26.12.2026, Ortszeit) | Frei |
+|---|---|
+| 07:28:04, Start PHP | 6537900 KiB, offen |
+| 07:36 bis 07:38:09 | 4676740 bis 6223296 KiB, zu |
+| 07:38:09, Start PHP und MariaDB | 6311984 KiB, offen |
+| 07:51:17, Start PHP und PostgreSQL | 6384348 KiB, offen |
+| 07:55:24, Start PHP und MariaDB, Schlusslauf | 6338360 KiB, offen |
+
+- Vor jedem Datenbankstart war der eigene PHP-Container gestoppt, kein Container lief, und der Dateicache der VM wurde geleert. Gewartet wurde danach 8 bis 60 Sekunden, bis das Tor offen war. Die Datenbanken liefen nacheinander.
+- Das Herunterladen der Abbilder und die Aufrufe im laufenden eigenen Container lagen teils unter dem Torwert (um 07:35:47 5694324 KiB). Den freien Speicher der VM habe ich in dieser Runde nicht erneut gemessen. C: 51 GB frei.
+- Freigegeben: alle Container `pii-0440-*` samt Volumes, das Netz `pii-0440-net` und die beiden heruntergeladenen Datenbank-Abbilder sind entfernt, `docker ps -a --filter name=pii-0440 -q` liefert 0 Zeilen.
+
+### Task 1
 
 Tor: mindestens 6291456 KiB frei, kein laufender Container, mindestens 4 GiB in der VM, mindestens 20 GB auf C:.
 
@@ -141,11 +255,17 @@ Tor: mindestens 6291456 KiB frei, kein laufender Container, mindestens 4 GiB in 
 
 ## Nicht belegt
 
-- Den Zeitpunkt der einzelnen Datenbankschritte zeigt kein Protokoll. Die Reihenfolge von Löschen und Schreiben folgt aus den beiden Einträgen, ihren Kennungen und dem Code.
-- Den zweiten Befund (Status fällt zurück) zeigt der PHPUnit-Fall, kein echter Lauf mit zwei Prozessen. Dass die Arbeitsdateien dann liegen bleiben, folgt aus dem Code.
-- Wie oft der Wettlauf bei Nutzern vorkommt, ist nicht gemessen; im Lauf war es eine von zwölf Varianten.
-- MariaDB und PostgreSQL sind für diesen Fehler nicht geprüft.
+- **Runner:** `php.yml` und alle Varianten von deploy-harp laufen erst mit dem nächsten freigegebenen Push (04-39). Bis dahin ist der geänderte Playwright-Fall nur typgeprüft.
+- **Gegenprobe des Bootstraps:** Mein Aufruf startete im falschen Ordner (Exit 127) und prüfte nichts. `php/tests/bootstrap.php` ist unverändert, `php.yml` fährt die Gegenprobe.
+- **PostgreSQL mit gesetztem `lock_timeout`:** Der Versuch wirkte nicht, denn Nextcloud legt bei der Installation einen eigenen Datenbanknutzer an, für den die Einstellung nicht galt. Laut Code ordnet Doctrine den Fehler 55P03 nicht zu, `RetriedTransaction` würde dann nicht wiederholen. Die Voreinstellung 0 ist davon nicht betroffen.
+- Ein echter Deadlock wurde nicht ausgelöst, MySQL und die Abschirmung mit `notify_push` nicht gemessen.
+- Wie oft der Wettlauf bei Nutzern vorkam, ist nicht gemessen; im Lauf war es eine von zwölf Varianten.
+- Den Zeitpunkt der einzelnen Datenbankschritte im Lauf 51801034504 zeigt kein Protokoll. Die Reihenfolge folgt aus den Einträgen, ihren Kennungen und dem Code.
+
+## Known Stubs
+
+Keine.
 
 ## Self-Check: PASSED
 
-Dateien vorhanden, Commit edb0b63 liegt in HEAD, kein Produktcode geändert (`git diff 1b36cc7 -- php/lib` ist leer), nichts gepusht. Der Plan ist nicht abgeschlossen: Task 2 und Task 3 sind offen.
+15 Dateien vorhanden, Commits edb0b63, 8803e18, c25106c und bce7903 liegen in HEAD, `php/l10n` und `php/src` unverändert, 0 Container `pii-0440-*`, nichts gepusht.

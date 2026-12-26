@@ -5,15 +5,15 @@ milestone_name: Erstes Release (Phasen 1 bis 15)
 current_phase: 4
 current_phase_name: Testsatz, Leck-Zoo und Eval-Harness
 status: executing
-stopped_at: "04-40 am Checkpoint: Task 1 fertig (edb0b63, rot), Task 2 wartet auf den Owner-Entscheid"
-last_updated: "2026-12-26T06:19:24.809Z"
+stopped_at: 04-40 abgeschlossen (bce7903, nicht gepusht); offen 04-39 und 04-41, Beleg am Runner folgt mit dem nächsten freigegebenen Push
+last_updated: "2026-12-26T06:59:35.848Z"
 last_activity: "2026-12-25: 04-36 abgeschlossen (secure-phase 9e7924f, Weg A, Push 9e7924f mit wörtlicher Freigabe, sechs Workflows grün, Suchschritte am Runner hits=0, 04-SECURITY.md threats_closed 102); alle 36 Pläne der Phase 4 mit SUMMARY, Phasenverifikation offen"
-state_head: edb0b63791b9f343bd108e1756e8e910d9d59515
+state_head: bce7903567e5ab60c311b3fa951d5a258dcdd0fc
 progress:
   total_phases: 15
   completed_phases: 3
   total_plans: 139
-  completed_plans: 118
+  completed_plans: 119
   percent: 20
 ---
 
@@ -126,6 +126,7 @@ Progress: [██░░░░░░░░] 20%
 | Phase 04 P33 | 20 min | 3 tasks | 3 files |
 | Phase 04 P35 | 10 min | 2 tasks | 6 files |
 | Phase 04 P36 | rund 120 min | 3 tasks | 3 files |
+| Phase 4 P40 | 78 min | 3 tasks | 15 files |
 
 ## Accumulated Context
 
@@ -263,6 +264,7 @@ Recent decisions affecting current work:
 - [Phase 04]: 04-35: Meilenstein v1.0 als Überschrift in ROADMAP.md (von roadmap.analyze erkannt), STATE-Frontmatter nicht von Hand geändert (milestone_name und percent schreibt das Werkzeug seitdem selbst); WINDOWS.md 6 fixed, 1 waived (AR-04-01), offen nur FP-3
 - [Phase 04]: 04-36: Push-Tor nach Weg A (Owner 25.12.2026 'Ok'): 9e7924f mit wörtlicher Freigabe 'Ok' gepusht, sechs Workflows grün, Suchschritte über die Schrittausgaben am Runner hits=0; Nachtrag schließt T-04-100 und T-04-101, threats_closed 102: Bedrohungen, deren Gegenmaßnahme der Push selbst ist, schließt ein Nachtrag nach dem Push (Muster 03-SECURITY.md 18.12.2026)
 - [Phase 04]: 04-38: eine fehlende Leseengine ist im Eintragstest eine benannte Verweigerung (EngineRefusal, grün); wo die Engine liest oder verlangt ist (python.yml, Container), gilt der volle Klassenbeleg
+- [Phase 4]: 04-40 (Owner 26.12.2026, Antwort Ja): bedingter Statuswechsel und Meldung unter kurzer Zeilensperre zusammen, verspätete Meldungen zu einem überholten Zustand werden verworfen
 
 ### Pending Todos
 
@@ -291,9 +293,9 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-12-26T06:19:24.095Z
-Stopped at: 04-40 am Checkpoint: Task 1 fertig (edb0b63, rot), Task 2 wartet auf den Owner-Entscheid
-Resume file: .planning/phases/04-testsatz-leck-zoo-und-eval-harness/04-40-SUMMARY.md
+Last session: 2026-12-26T06:59:34.632Z
+Stopped at: 04-40 abgeschlossen (bce7903, nicht gepusht); offen 04-39 und 04-41, Beleg am Runner folgt mit dem nächsten freigegebenen Push
+Resume file: None
 
 ## Quick Tasks Completed
 

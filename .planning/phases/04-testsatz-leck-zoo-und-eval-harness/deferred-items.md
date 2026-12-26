@@ -107,3 +107,10 @@ das ganze Modul grün (105 bestanden, Exit 0). Plan 04-38 hat weder den Test noc
 
 Erledigt am 26.12.2026: Der Test räumt `TESSDATA_PREFIX` weg und lenkt den Standardordner um. Vorher rot, danach
 das ganze Modul grün (105 bestanden, 2 übersprungen, Exit 0) mit gesetzter Variable; `build_testset.py` unverändert.
+
+## Aus Plan 04-40 (26.12.2026)
+
+- **PII hat weder Psalm noch PHP-CS-Fixer.** `php.yml` prüft nur Syntax, Composer und PHPUnit. Gehört zu E-10 der gsd-capabilities, hier nicht nachgerüstet.
+- **`php.yml` testet nur auf SQLite.** MariaDB und PostgreSQL liefen für 04-40 lokal. Der Unterschied ist echt: Ohne die Zeilensperre bleibt der Wettlauf-Test auf SQLite grün und wird nur auf den beiden anderen rot.
+- **Kopie neben einem beendeten Auftrag.** Ändert sich das Original, nachdem `PublishService` die Kopie geschrieben hat und bevor der Auftrag auf `published` steht, bleibt der Auftrag `stale` und die Kopie liegt ohne Meldung daneben. Zu entscheiden: Kopie entfernen oder melden.
+- **PostgreSQL mit gesetztem `lock_timeout`.** Doctrine ordnet den Fehler 55P03 nicht zu, `RetriedTransaction` wiederholt dann nicht. Voreinstellung ist 0, also keine Zeitgrenze.
