@@ -20,6 +20,8 @@ key-files:
     - php/tests/Race/rival.php
   modified:
     - php/lib/Db/JobMapper.php
+    - php/lib/Db/JobHintMapper.php
+    - php/src/ReviewPlaceholder.vue
     - php/lib/Service/JobService.php
     - php/lib/Service/NotificationSender.php
     - php/lib/Controller/QueueController.php
@@ -29,6 +31,7 @@ key-files:
     - php/tests/Unit/QueueControllerTest.php
     - php/tests/Unit/ReviewControllerTest.php
     - ci/playwright/notification.spec.ts
+    - ci/playwright/review.spec.ts
 decisions:
   - "Owner 26.12.2026: Option A und B zusammen, verspätete Meldungen zu einem überholten Zustand werden verworfen"
   - "Sperre als kurze Transaktion auf der Zeile des Auftrags, getrennt vom Statuswechsel; kein ILockingProvider"
@@ -36,11 +39,11 @@ metrics:
   duration: 78 min
   completed: 2026-12-26
 actuals:
-  tokens: 15577
+  tokens: 19085
   tasks: 3
-  commits: 5
+  commits: 10  # gemessen, darin der Merge c4c0a48 und 9a7f871 aus origin/main
 plan_head_before: 1b36cc70d04c8ce3aab1cd66610dd470c13f397c
-plan_head_after: bce7903567e5ab60c311b3fa951d5a258dcdd0fc
+plan_head_after: edcee0b9d7bace7473b8d6f5f6da968f7ade5306
 ---
 
 # Phase 4 Plan 40: Eine Benachrichtigung je Auftrag Summary
@@ -130,14 +133,14 @@ Frage der Hauptsitzung: "Setzen wir für 04-40 A und B zusammen um, und verwerfe
 
 Antwort des Owners, wörtlich: "Ja"
 
-Dem Owner zugesagt und eingehalten: Beendete Aufträge bleiben beendet und ihre Arbeitsdateien werden gelöscht; keine sichtbaren Texte ändern sich (`git diff` über `php/l10n` und `php/src` ist leer); Test auch auf MariaDB und PostgreSQL.
+Dem Owner zugesagt und eingehalten: Beendete Aufträge bleiben beendet und ihre Arbeitsdateien werden gelöscht; keine sichtbaren Texte ändern sich (`php/l10n` ist unverändert, auf der Prüfseite kam kein neuer Text dazu); Test auch auf MariaDB und PostgreSQL.
 
 ## Task 3: Abhilfe
 
 ### Form
 
-1. **Bedingter Statuswechsel (B).** `JobMapper::updateFrom` schreibt nur, solange der gespeicherte Status noch einer der erlaubten ist. Status, Freigabe der Reservierung und Protokolleintrag liegen in einer Transaktion. Wer zu spät kommt, ändert, protokolliert und meldet nichts. Für die Enden (stale, failed, cancelled) gilt jeder offene Zustand als erlaubt, sonst ginge eine Dateiänderung verloren, die kurz nach dem Prüfergebnis kommt.
-2. **Meldung unter Sperre (A).** `NotificationSender::notify` öffnet danach eine eigene kurze Transaktion. Ihr erster Schritt `JobMapper::hold` ist ein UPDATE ohne Wirkung auf die Zeile des Auftrags und nimmt damit die Sperre. Dann liest er den Auftrag neu. Passt die Meldung nicht mehr zum gespeicherten Zustand, wird sie verworfen (Debug-Zeile mit Kennung und Betreff, kein Dateiname). Sonst entfernt er die alte und schreibt die neue.
+1. **Bedingter Statuswechsel (B).** `JobMapper::updateFrom` schreibt nur, solange der gespeicherte Status noch einer der erlaubten ist. Status, Freigabe der Reservierung und Protokolleintrag liegen in einer Transaktion. Wer zu spät kommt, ändert, protokolliert und meldet nichts. In c25106c stimmte das für das Protokoll noch nicht: `signature_confirmed`, die Merker und die Hinweise einer verspäteten Rückmeldung wurden trotzdem geschrieben (Review, WR-05). Seit der Nachbesserung stimmt es. Für die Enden (stale, failed, cancelled) gilt jeder offene Zustand als erlaubt, sonst ginge eine Dateiänderung verloren, die kurz nach dem Prüfergebnis kommt.
+2. **Meldung unter Sperre (A).** `NotificationSender::notify` öffnet danach eine eigene kurze Transaktion. Ihr erster Schritt `JobMapper::hold` ist ein UPDATE ohne Wirkung auf die Zeile des Auftrags und nimmt damit die Sperre. Dann liest er den Auftrag neu. Passt die Meldung nicht mehr zum gespeicherten Zustand, wird sie verworfen (Debug-Zeile mit Kennung und gespeichertem Zustand, kein Dateiname). Sonst entfernt er die alte und schreibt die neue.
 
 ### Prüfung des Vorschlags
 
@@ -169,7 +172,7 @@ Dem Owner waren `NotificationSender`, `JobService` und `JobMapper` genannt. Dazu
 
 ### Zahlen
 
-Ganze Suite am Endstand, PHP 8.2.36, PHPUnit 11.5.57, Server stable34 `3fee0da9c2c09443d93408c737d96457727204d9`. Vor dem Plan waren es 421 Fälle.
+Ganze Suite am Ende der ersten Runde, der heutige Stand folgt unter "Nachbesserung". PHP 8.2.36, PHPUnit 11.5.57, Server stable34 `3fee0da9c2c09443d93408c737d96457727204d9`. Vor dem Plan waren es 421 Fälle.
 
 | Datenbank | Suite | Exit |
 |---|---|---|
@@ -202,8 +205,9 @@ Auf dem unveränderten alten Code waren alle fünf damaligen Fälle rot (SQLite)
 | `php -l` über `lib`, `tests`, `appinfo`, `templates` | 0 Fehler |
 | `composer validate --strict`, `install --dry-run`, `audit --locked` | je Exit 0 |
 | ganze PHPUnit-Suite mit JUnit | Exit 0, 480 Fälle |
-| Gegenprobe des Bootstraps | nicht gelaufen, siehe "Nicht belegt" |
-| Bau und Typprüfung des Browser-Bündels | nicht gelaufen, `php/src` ist unverändert |
+| Gegenprobe des Bootstraps | Exit 1 mit der eigenen Meldung, wie verlangt (in der Nachbesserung nachgeholt) |
+| Typprüfung und Bau des Browser-Bündels | je Exit 0, drei Bündel vorhanden (in der Nachbesserung). `npm ci` lief nicht, die vorhandenen Pakete wurden benutzt |
+| Quelltext-Gates `test_php_gates`, `test_php_schema`, `test_playwright_contract` | 104 bestanden (in der Nachbesserung) |
 
 ## Abweichungen vom Plan
 
@@ -212,11 +216,50 @@ Auf dem unveränderten alten Code waren alle fünf damaligen Fälle rot (SQLite)
 - **[Rule 1] Freigabe der Reservierung.** Sie lief vor dem Statuswechsel in einer eigenen Anweisung ohne Wiederholung. Bei einer Zeitüberschreitung der Sperre wäre der Statuswechsel damit ausgefallen. Sie liegt jetzt in derselben Transaktion (c25106c).
 - **Verstoß gegen eine Vorgabe, von mir:** Einmal lief `python -I -`, obwohl diese Form untersagt ist. Der Aufruf wartete auf Eingabe und führte nichts aus; ich habe nur diesen eigenen Prozess beendet.
 
+## Nachbesserung nach dem Code-Review (26.12.2026)
+
+Grundlage ist `04-40-REVIEW.md`. Rot vor Grün: Mit unverändertem Produktcode waren 19 von 235 Fällen rot (Exit 1), danach alle grün.
+
+| Fund | Ergebnis |
+|---|---|
+| WR-04 | Behoben. Eine 409 ohne `reason` lädt den Stand neu. Der Vorschlag "jede 409" war zu weit: `backend_unavailable` ist auch 409, dort wartet der Auftrag weiter und "Try again" stimmt. Kein neuer Text. Belegt am gebauten Bündel im Browser mit nachgestellten Antworten: vorher 2 von 4 Fällen rot, danach 0. Dazu ein Playwright-Fall mit zweitem Tab, bisher nur typgeprüft |
+| WR-05 | Behoben. Merker, Hinweise, `signature_confirmed` und `signature_notice` stehen in der Transaktion des Wechsels, nur bei gültigem Wechsel. Die Ausnahme im Test ist gestrichen |
+| WR-06 | Behoben, siehe Mutanten |
+| IN-05 | Behoben. Gegenprobe mit einem Gegenspieler, der nie "gestartet" meldet: der alte Test blieb grün, der neue wird rot |
+| IN-06 | Drei Kommentare berichtigt |
+| IN-07 | Behoben. Der Code nennt keinen Grund für den Unterschied. Eine verspätete Ablehnung bricht einen schon bestätigten Auftrag nicht mehr ab |
+
+**Eigener Fehler aus der ersten Runde, dabei gefunden:** Die Debug-Zeile benutzte den Schlüssel `subject`, den Regel 14 in `backend/tests/test_php_gates.py` nicht erlaubt. Der nächste Push wäre daran rot geworden. Sie schreibt jetzt `status`; die Regel ist unverändert.
+
+`JobHintMapper::insertForJob` öffnet innerhalb einer laufenden Transaktion keine eigene mehr. MariaDB beendet bei einem Deadlock die ganze Transaktion, wiederholen kann also nur der äußere Aufrufer.
+
+**Zahlen am Endstand:**
+
+| Datenbank | Ganze Suite | Exit |
+|---|---|---|
+| SQLite | 527 Fälle, 6161 Zusicherungen | 0 |
+| MariaDB 11.8.9 | 527 Fälle, 1 übersprungen | 0 |
+| PostgreSQL 17.12 | 527 Fälle, 1 übersprungen | 0 |
+
+Übersprungen ist nur `testHoldingAJobWritesItsRow`, der für SQLite gemacht ist. MariaDB und PostgreSQL liefen vor dem Wechsel des Log-Schlüssels, SQLite danach noch einmal.
+
+**Mutanten**, `NotificationRaceTest` und `JobServiceTest`, 163 Fälle, rote Fälle je Datenbank:
+
+| Mutant | SQLite | MariaDB | PostgreSQL |
+|---|---|---|---|
+| `hold()` liest nur | 1 | 4 | 4 |
+| `expect()` erlaubt jeden offenen Zustand | 42 | 42 | 42 |
+| `finish()` ohne Transaktion | 2 | 2 | 2 |
+| `finish()` mit Transaktion, ohne Wiederholung | 1 | 1 | 1 |
+
+**Was die CI von `hold()` sieht:** `php.yml` fährt nur SQLite. Am Verhalten kann der Mutant dort nicht rot werden, gemessen und am Server nachgelesen: stable34 öffnet Transaktionen auf SQLite mit `BEGIN IMMEDIATE` (`SqliteImmediateTransactionConnection.php:41`), damit ist schon vor `hold()` alles gesperrt. Der neue Fall zählt deshalb die geschriebenen Zeilen (`total_changes()`) und wird ohne UPDATE rot. Das sichert die Anweisung, nicht ihre Wirkung. Der kleinste Weg für die Wirkung: ein weiterer Auftrag in `php.yml` mit MariaDB als Dienst und `--filter NotificationRaceTest`. Nicht gebaut, das ist zu entscheiden.
+
 ## Restrisiken
 
 - Ist die App `notify_push` installiert, stellt sie ihren Hinweis innerhalb der Transaktion in Redis ein, weil sie sich nicht aufschieben lässt. Das ist lokal und kurz, aber kein Datenbankschritt.
 - Rollt die Transaktion nach dem Einreihen eines Push-Aufrufs zurück, kann ein Telefon einen Hinweis auf eine Meldung bekommen, die es nicht gibt. Die Reihenfolge von Push-Nachrichten zweier Prozesse auf dem Telefon ist nicht gesichert.
-- Ändert sich das Original in dem Moment, in dem die fertige Kopie schon geschrieben ist, bleibt der Auftrag `stale` und die Kopie liegt daneben. Steht in `deferred-items.md`.
+- **Neu durch diesen Plan (Review, WR-01), Owner-Entscheid offen:** Ändert sich das Original in dem Moment, in dem die fertige Kopie schon geschrieben ist, bleibt der Auftrag `stale` und die Kopie liegt ohne Meldung daneben. Vor 04-40 endete dieser Fall als `published` mit Meldung.
+- Stirbt der Prozess zwischen Speichern und Meldung, oder scheitern drei Sperrversuche, bleibt die Meldung aus (Review, IN-04).
 
 ## Docker
 
@@ -233,6 +276,18 @@ Auf dem unveränderten alten Code waren alle fünf damaligen Fälle rot (SQLite)
 - Vor jedem Datenbankstart war der eigene PHP-Container gestoppt, kein Container lief, und der Dateicache der VM wurde geleert. Gewartet wurde danach 8 bis 60 Sekunden, bis das Tor offen war. Die Datenbanken liefen nacheinander.
 - Das Herunterladen der Abbilder und die Aufrufe im laufenden eigenen Container lagen teils unter dem Torwert (um 07:35:47 5694324 KiB). Den freien Speicher der VM habe ich in dieser Runde nicht erneut gemessen. C: 51 GB frei.
 - Freigegeben: alle Container `pii-0440-*` samt Volumes, das Netz `pii-0440-net` und die beiden heruntergeladenen Datenbank-Abbilder sind entfernt, `docker ps -a --filter name=pii-0440 -q` liefert 0 Zeilen.
+
+### Nachbesserung
+
+| Messung (26.12.2026, Ortszeit) | Frei |
+|---|---|
+| 08:12:12, Start PHP | 6362300 KiB, offen |
+| 08:26:12, Start PHP und MariaDB | 6343020 KiB, offen |
+| 08:28:38, Start PHP und PostgreSQL | 6364324 KiB, offen |
+| 08:31:00, Start PHP, Schlusslauf | 6349652 KiB, offen |
+
+- Freier Speicher der VM beim Tor 5276168 KiB, C: 50 GB frei, nie ein fremder Container. Die Abbilder wurden bei gestopptem Container geladen.
+- Alle Container, das Netz und die zwei Datenbank-Abbilder sind entfernt.
 
 ### Task 1
 
@@ -255,8 +310,7 @@ Tor: mindestens 6291456 KiB frei, kein laufender Container, mindestens 4 GiB in 
 
 ## Nicht belegt
 
-- **Runner:** `php.yml` und alle Varianten von deploy-harp laufen erst mit dem nächsten freigegebenen Push (04-39). Bis dahin ist der geänderte Playwright-Fall nur typgeprüft.
-- **Gegenprobe des Bootstraps:** Mein Aufruf startete im falschen Ordner (Exit 127) und prüfte nichts. `php/tests/bootstrap.php` ist unverändert, `php.yml` fährt die Gegenprobe.
+- **Runner:** `php.yml` und alle Varianten von deploy-harp laufen erst mit dem nächsten freigegebenen Push (04-39). Bis dahin sind die geänderten Playwright-Fälle nur typgeprüft.
 - **PostgreSQL mit gesetztem `lock_timeout`:** Der Versuch wirkte nicht, denn Nextcloud legt bei der Installation einen eigenen Datenbanknutzer an, für den die Einstellung nicht galt. Laut Code ordnet Doctrine den Fehler 55P03 nicht zu, `RetriedTransaction` würde dann nicht wiederholen. Die Voreinstellung 0 ist davon nicht betroffen.
 - Ein echter Deadlock wurde nicht ausgelöst, MySQL und die Abschirmung mit `notify_push` nicht gemessen.
 - Wie oft der Wettlauf bei Nutzern vorkam, ist nicht gemessen; im Lauf war es eine von zwölf Varianten.
@@ -268,4 +322,4 @@ Keine.
 
 ## Self-Check: PASSED
 
-15 Dateien vorhanden, Commits edb0b63, 8803e18, c25106c und bce7903 liegen in HEAD, `php/l10n` und `php/src` unverändert, 0 Container `pii-0440-*`, nichts gepusht.
+18 Dateien vorhanden, Commits edb0b63, 8803e18, c25106c, bce7903, 8effdaa und edcee0b liegen in HEAD, `php/l10n` unverändert, 0 Container `pii-0440-*`, nichts gepusht.

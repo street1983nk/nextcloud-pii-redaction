@@ -112,5 +112,19 @@ das ganze Modul grün (105 bestanden, 2 übersprungen, Exit 0) mit gesetzter Var
 
 - **PII hat weder Psalm noch PHP-CS-Fixer.** `php.yml` prüft nur Syntax, Composer und PHPUnit. Gehört zu E-10 der gsd-capabilities, hier nicht nachgerüstet.
 - **`php.yml` testet nur auf SQLite.** MariaDB und PostgreSQL liefen für 04-40 lokal. Der Unterschied ist echt: Ohne die Zeilensperre bleibt der Wettlauf-Test auf SQLite grün und wird nur auf den beiden anderen rot.
-- **Kopie neben einem beendeten Auftrag.** Ändert sich das Original, nachdem `PublishService` die Kopie geschrieben hat und bevor der Auftrag auf `published` steht, bleibt der Auftrag `stale` und die Kopie liegt ohne Meldung daneben. Zu entscheiden: Kopie entfernen oder melden.
+- **Kopie neben einem beendeten Auftrag (Review WR-01), wartet auf den Owner.** Ändert sich das Original, nachdem `PublishService` die Kopie geschrieben hat und bevor der Auftrag auf `published` steht, bleibt der Auftrag `stale` und die Kopie liegt ohne Meldung daneben. Neu durch 04-40, vorher endete der Fall als `published`. Zu entscheiden: Kopie entfernen oder melden.
 - **PostgreSQL mit gesetztem `lock_timeout`.** Doctrine ordnet den Fehler 55P03 nicht zu, `RetriedTransaction` wiederholt dann nicht. Voreinstellung ist 0, also keine Zeitgrenze.
+
+### Vorbestehende Funde aus 04-40-REVIEW.md, eigener Plan nötig
+
+Alle standen schon vor 04-40 im Code. "Gemessen" heißt ausgeführt, "gelesen" heißt aus dem Quelltext gefolgert, "vermutet" heißt ohne Beleg.
+
+| Fund | Fundstelle | Folge | Belegstand |
+|---|---|---|---|
+| CR-01 | `backend/src/pii_redaction_backend/runner/runner.py:449-458` und `:425-432`, `php/lib/Controller/QueueController.php:138-142` | Trifft ein Lebenszeichen in die laufende Rückmeldung, bekommt es 409, und das Backend löscht die Arbeitsdateien eines gültigen Auftrags. `review` zeigt dann keine Seiten mehr, `verified` endet als `backend_unavailable` | Gemessen im Review mit dem echten `Runner` und nachgestellten Antworten. Die Häufigkeit (rund ein Fall in hundert bei 300 ms, nur Aufgaben über 30 s) ist geschätzt |
+| WR-02 | `php/lib/Controller/QueueController.php:288-292` (jetzt `:289-295`), `php/lib/BackgroundJob/PublishJob.php:38-60` | Scheitert das Einreihen nach `toVerified`, oder stirbt cron beim Veröffentlichen, steht der Auftrag für immer auf `verified`, die Arbeitsdateien bleiben liegen | Gelesen, auch am Server stable34: `QueuedJob::start()` nimmt den Auftrag vor dem Lauf aus der Liste. Kein Lauf mit abgebrochenem cron |
+| WR-03 | `php/lib/Listener/FileLifecycleListener.php:48-50` | Wird der Ordner statt der Datei gelöscht oder eine Freigabe entzogen, bleibt der Auftrag offen, Seitenbilder und Index bleiben liegen (FLOW-06) | Dass der Listener Ordner verwirft, ist gelesen und durch `testAFolderEventIsIgnored` festgeschrieben. Dass der Server nur ein Ereignis für den Ordner auslöst, ist vermutet: zuerst messen |
+| IN-01 | `php/lib/Controller/QueueController.php:143-151` | `progress()` schreibt ohne Bedingung. Endet der Auftrag genau dann, wartet seine Löschung bis zu 120 oder 300 s | Gelesen |
+| IN-02 | `php/lib/Db/JobMapper.php` (`updateFrom`), `php/lib/Service/JobService.php` (`finish`) | Der Wechsel prüft den Zustand, nicht die Reservierung. Der Arbeitsplatz kann bis zum Ablauf belegt bleiben, heilt sich selbst | Gelesen |
+| IN-03 | `php/lib/Db/RetriedTransaction.php:46-61` | In einer fremden äußeren Transaktion könnte eine gescheiterte Meldung die Dateiaktion des Nutzers kippen | Vermutet, kein Aufrufer gefunden. Gelesen in 04-40: stable34 verschachtelt mit Savepoints (`Connection.php:191`), das spricht dagegen |
+| IN-04 | `php/lib/Service/JobService.php` (`finish`), `php/lib/Service/NotificationSender.php:52-68` | Stirbt der Prozess zwischen Speichern und Meldung, bleibt sie aus. Auf MariaDB kann ein Speichern des Nutzers im schlechtesten Fall rund fünf Minuten warten | Gelesen, die fünf Minuten sind gerechnet, nicht gemessen |
