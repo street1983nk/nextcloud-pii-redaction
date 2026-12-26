@@ -832,8 +832,12 @@ final class CleanupJobTest extends TestCase {
 
 	/** How many background jobs wait for this copy in the job list of the server. */
 	private function queued(int $id): int {
-		$waiting = [...Server::get(IJobList::class)->getJobsIterator(PublishJob::class, null, 0)];
-		return count(array_filter($waiting, static fn ($job): bool => $job->getArgument() === ['jobId' => $id]));
+		$count = 0;
+		// Read one by one: the list may hand out one object for every row.
+		foreach (Server::get(IJobList::class)->getJobsIterator(PublishJob::class, null, 0) as $job) {
+			$count += $job->getArgument() === ['jobId' => $id] ? 1 : 0;
+		}
+		return $count;
 	}
 
 	/** A job in this state, changed for the last time now; no two on one file. */

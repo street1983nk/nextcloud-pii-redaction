@@ -8,7 +8,6 @@ use OCA\PiiRedaction\Db\JobMapper;
 use OCA\PiiRedaction\Model\Reason;
 use OCA\PiiRedaction\Service\JobService;
 use OCA\PiiRedaction\Service\PublishService;
-use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\BackgroundJob\QueuedJob;
 use Psr\Log\LoggerInterface;
@@ -17,6 +16,10 @@ use Psr\Log\LoggerInterface;
  * Places the copy of one verified job, queued by QueueController on
  * ack(verified). It runs once in cron, not in the request of the container,
  * so a slow storage never holds the queue (T-01-14-06).
+ *
+ * The server takes the row off the job list before run(). Whatever stops the
+ * run after that leaves the job verified with nothing waiting for it, and
+ * CleanupJob queues the copy again.
  *
  * Argument: ['jobId' => int]. Anything else is dropped without a trace of
  * its content.
@@ -42,15 +45,14 @@ final class PublishJob extends QueuedJob {
 			return;
 		}
 
-		try {
-			$job = $this->jobs->find($jobId);
-		} catch (DoesNotExistException) {
-			$this->logger->info('PII Redaction: publish job for a job that is gone', ['jobId' => $jobId]);
+		// First of all, so that the time without a trace of this run is short.
+		if (!$this->jobs->startCopy($jobId)) {
+			$this->logger->info('PII Redaction: publish job for a job that is not verified', ['jobId' => $jobId]);
 			return;
 		}
 
 		try {
-			$this->publisher->publish($job);
+			$this->publisher->publish($this->jobs->find($jobId));
 		} catch (\Throwable $e) {
 			// Only the class, never the message: a storage message is where a
 			// user path shows up, and getFile() can name a server path too.

@@ -358,14 +358,17 @@ final class JobService {
 	 * The job ends as failed and goes to the purge task. An error sends
 	 * job_failed; a refusal of the pre-check sends nothing, the file card
 	 * names the reason (D-02-02).
+	 *
+	 * @param ?\Closure(): bool $still asked first in the transaction, false
+	 *                                 leaves the job as it is
 	 */
-	public function toFailed(Job $job, Reason $reason): bool {
+	public function toFailed(Job $job, Reason $reason, ?\Closure $still = null): bool {
 		$from = $this->expectOpen($job);
 		$job->setStatus(Status::Failed->value);
 		$job->setReason($reason->value);
 		$job->setTask(Task::Purge->value);
 		$refused = $reason->isPrecheckRefusal();
-		$done = $this->finish($job, $from, Status::Failed, $job->getInitiatorUid(), $refused ? null : Subject::JobFailed);
+		$done = $this->finish($job, $from, Status::Failed, $job->getInitiatorUid(), $refused ? null : Subject::JobFailed, still: $still);
 		if ($done && $refused) {
 			// As for a cancelled job: no older notification of this job may
 			// stay and announce a review that will not come.
@@ -507,7 +510,11 @@ final class JobService {
 		return $this->finish($job, $from, Status::Approved, $uid, null);
 	}
 
-	public function toVerified(Job $job, string $sha256, int $size): bool {
+	/**
+	 * @param ?\Closure(): void $record what has to be stored with the state or
+	 *                                  not at all: the background job of the copy
+	 */
+	public function toVerified(Job $job, string $sha256, int $size, ?\Closure $record = null): bool {
 		$from = $this->expect($job, Status::Applying);
 		if (preg_match('/^[0-9a-f]{64}$/D', $sha256) !== 1 || $size <= 0) {
 			throw new \InvalidArgumentException('output checksum or size out of range');
@@ -518,7 +525,7 @@ final class JobService {
 		$job->setOutputSha256($sha256);
 		$job->setOutputSize($size);
 		$job->setAttempts(0);
-		return $this->finish($job, $from, Status::Verified, $job->getInitiatorUid(), null);
+		return $this->finish($job, $from, Status::Verified, $job->getInitiatorUid(), null, $record);
 	}
 
 	public function toPublished(Job $job, int $outputFileId): bool {
@@ -591,15 +598,19 @@ final class JobService {
 	 * @param ?\Closure(): void $record what else the protocol says about this
 	 *                                   transition; runs again after a lock
 	 * @param bool $due only while the retention of the job has run out
+	 * @param ?\Closure(): bool $still a condition of the caller, see toFailed()
 	 */
-	private function finish(Job $job, array $from, Status $status, string $uid, ?Subject $subject, ?\Closure $record = null, bool $due = false): bool {
+	private function finish(Job $job, array $from, Status $status, string $uid, ?Subject $subject, ?\Closure $record = null, bool $due = false, ?\Closure $still = null): bool {
 		$job->setUpdatedAt($this->time->getTime());
 		$token = $job->getClaimToken();
 		// State, lease and protocol together, again after a lock: this must
 		// not be lost. The notification comes after the commit, so its failure
 		// cannot take the state or the purge task back.
 		$transaction = new RetriedTransaction($this->db, $this->logger);
-		$done = $transaction->run(function () use ($job, $token, $from, $uid, $status, $record, $due): bool {
+		$done = $transaction->run(function () use ($job, $token, $from, $uid, $status, $record, $due, $still): bool {
+			if ($still !== null && !$still()) {
+				return false;
+			}
 			$stored = $this->jobs->updateFrom($job, $from, $due);
 			// The container may have claimed the job, or claimed it again,
 			// since the caller read it. The update holds the row, so the token

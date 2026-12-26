@@ -175,7 +175,11 @@ final class QueueController extends OCSController {
 		$job->setPagesDone($pagesDone);
 		$job->setPagesTotal($pagesTotal);
 		$job->setUpdatedAt($this->time->getTime());
-		$this->jobs->update($job);
+		// The job may have ended since the lease was extended. Then nothing is
+		// stored: an ended job must not get a lease back, it waits for its purge.
+		if (!$this->jobs->updateFrom($job, [Status::Analyzing->value, Status::Applying->value])) {
+			return $this->conflict($jobId);
+		}
 
 		return new DataResponse(['ok' => true]);
 	}
@@ -313,12 +317,13 @@ final class QueueController extends OCSController {
 			return $this->conflict($job->getId());
 		}
 
-		if (!$this->service->toVerified($job, $sha256, $size)) {
-			return $this->conflict($job->getId());
-		}
-		// The copy is written by a background job, never in this request.
-		$this->jobList->add(PublishJob::class, ['jobId' => $job->getId()]);
-		return new DataResponse(['ok' => true]);
+		// The copy is written by a background job, never in this request. It is
+		// queued together with the state: a process that dies in between, or a
+		// job list that fails, would leave a copy nobody places. The container
+		// then gets a 500 and reports again.
+		return $this->taken($job, $this->service->toVerified($job, $sha256, $size, function () use ($job): void {
+			$this->jobList->add(PublishJob::class, ['jobId' => $job->getId()]);
+		}));
 	}
 
 	private function ackFailed(Job $job, ?string $reason): DataResponse {

@@ -59,6 +59,10 @@ final class PublishService {
 
 		$response = $this->exApp->output($jobId, $uid);
 		if ($response === null) {
+			// Away for a moment: CleanupJob queues the copy again.
+			return;
+		}
+		if ($response === false) {
 			$this->fail($job, Reason::BackendUnavailable);
 			return;
 		}
@@ -75,6 +79,11 @@ final class PublishService {
 				return;
 			}
 			[$sha256, $size] = $copied;
+			if ($size < $job->getOutputSize()) {
+				// The connection broke off; a stream does not say so itself.
+				$this->logger->warning('PII Redaction: copy broke off, trying again later', ['jobId' => $jobId]);
+				return;
+			}
 			$expected = $job->getOutputSha256() ?? '';
 			if ($expected === '' || !hash_equals($expected, $sha256) || $size !== $job->getOutputSize()) {
 				$this->fail($job, Reason::CheckError);
@@ -203,7 +212,8 @@ final class PublishService {
 
 	/**
 	 * Copies a body (stream or string) into $temp, at most MAX_OUTPUT_BYTES,
-	 * and returns [sha256, size], or null when it is larger or unreadable.
+	 * and returns [sha256, size] of what arrived, or null when it is larger or
+	 * no body at all.
 	 *
 	 * @param resource $temp
 	 * @return array{0: string, 1: int}|null
@@ -227,7 +237,7 @@ final class PublishService {
 			$chunk = fread($body, self::CHUNK_BYTES);
 			// A stream that neither ends nor delivers must not spin forever.
 			if ($chunk === false || ($chunk === '' && ++$idle > self::MAX_IDLE_READS)) {
-				return null;
+				break;
 			}
 			$size += strlen($chunk);
 			if ($size > self::MAX_OUTPUT_BYTES) {
