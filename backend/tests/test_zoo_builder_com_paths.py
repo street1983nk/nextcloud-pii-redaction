@@ -130,6 +130,19 @@ def test_each_wrapper_carries_exactly_one_path_com_call() -> None:
         assert len(hits) == 1, f"{name} carries {len(hits)} path COM calls, expected exactly one"
 
 
+def test_the_parent_run_refuses_an_open_word_before_it_asks_for_com() -> None:
+    """T-04-128: with a Word or Excel already open nothing starts and no option is touched."""
+    code = [text for _, text in code_lines()]
+    asked = next(n for n, text in enumerate(code) if text.startswith("$before = @(Get-Process -Name WINWORD, EXCEL"))
+    opened = next(n for n, text in enumerate(code) if text.startswith("$parentWord = Open-ZooWord"))
+    repaired = next(n for n, text in enumerate(code) if text.startswith("Restore-ZooOptions"))
+
+    refusing = [n for n, text in enumerate(code) if re.match(r"if \(\$before\.Count -gt 0\) \{ throw ", text)]
+
+    assert len(refusing) == 1
+    assert asked < refusing[0] < min(repaired, opened)
+
+
 def test_every_wrapper_declares_a_string_path() -> None:
     """The conversion happens at the binder, so the binder must be told the type."""
     numbered = dict(code_lines())

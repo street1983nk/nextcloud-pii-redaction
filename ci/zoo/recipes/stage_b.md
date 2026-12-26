@@ -292,6 +292,8 @@ wie die Acrobat-Runden (AR-04-02). Der Owner hat das am 25.12.2026 entschieden (
 - **Beide Verweigerungen gemessen am 26.12.2026:** mit neutralem Profil beim Start
   `built=0 failed=1`, Rückgabewert 1, kein Bau, Profil unberührt; ein Kind ohne neutrale
   Identität meldet `failed` und schreibt keine Datei.
+- **Startprüfung:** Ist schon ein Word oder Excel offen, bricht der Erzeuger vor dem ersten
+  COM-Aufruf ab und ändert nichts.
 - **Aufräumen:** Beendet werden nur Word- und Excel-Prozesse, die nicht in der Ausgangsliste
   stehen und über COM gestartet sind (`-Embedding` in der Befehlszeile). Ein Word, das der
   Owner während des Laufs öffnet, bleibt offen.

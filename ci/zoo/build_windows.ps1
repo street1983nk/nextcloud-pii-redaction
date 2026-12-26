@@ -801,6 +801,9 @@ $build = (Get-Item -LiteralPath $winword).VersionInfo.ProductVersion
 $system = (Get-CimInstance Win32_OperatingSystem).Caption + ' ' + [System.Environment]::OSVersion.Version.ToString()
 $day = (Get-Date).ToString('yyyy-MM-dd')
 $before = @(Get-Process -Name WINWORD, EXCEL -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+# Two Office runs at once share one profile and one snapshot, so an open instance ends the
+# run here, before anything is started or changed (T-04-128). It is never closed for the caller.
+if ($before.Count -gt 0) { throw "Word or Excel is already open ($($before.Count) processes), so nothing is built" }
 
 # Self healing: a snapshot that is still lying around belongs to a run that was killed
 # before its restore could run. Such a state is repaired first and only then replaced,
