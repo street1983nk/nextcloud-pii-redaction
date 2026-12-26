@@ -47,6 +47,7 @@ CONTAINER_CI_READERS = (
     "test_zoo_class_proof.py",
     "test_container_zoo_build.py",
     "test_container_zoo_mrc.py",
+    "test_container_zoo_cropped.py",
     "test_zoo_ocr_languages.py",
 )
 # Joined from two pieces at import, so this module never reports its own gate
