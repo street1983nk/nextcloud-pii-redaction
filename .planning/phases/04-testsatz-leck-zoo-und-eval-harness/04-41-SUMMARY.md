@@ -35,19 +35,24 @@ key-files:
     - ci/zoo/recipes/acrobat.md
     - backend/tests/test_zoo_stage_b.py
     - backend/tests/test_zoo_acrobat.py
+    - backend/tests/test_zoo_builder_com_paths.py
+    - backend/tests/test_store_metadata.py
+    - php/appinfo/info.xml
+    - backend/appinfo/info.xml
     - .planning/phases/04-testsatz-leck-zoo-und-eval-harness/04-15-SUMMARY.md
     - .planning/phases/04-testsatz-leck-zoo-und-eval-harness/04-ACCEPTED-RISKS.md
     - .planning/phases/04-testsatz-leck-zoo-und-eval-harness/04-MEASUREMENTS.json
 key-decisions:
   - "Owner C1: Urheberzeilen bleiben, Prosazitate werden ersetzt, Ausnahme nur für die SPDX-Zeile von elf festen Dateien"
   - "Owner B1: Neubau, die Git-Historie wird nicht umgeschrieben"
+  - "Owner 26.12.2026: Die Spendenlinks kommen aus beiden info.xml"
   - "Z12 liest den Diagramm-Cache vor dem Ende von Excel zurück und prüft den gespeicherten Teil"
 actuals:
-  tokens: 35000
+  tokens: 42665
   tasks: 4
-  commits: 6
+  commits: 13
 plan_head_before: 22e9fcd07e16d228cfd824d69f40c1c0e03c49c5
-plan_head_after: c9fc682cac7a30bd3999aa5413edcd79928f8a98
+plan_head_after: 3b1c1af4c6ed6eb990ebcb0cc10c91cd5439bcbd
 metrics:
   completed: offen
   tasks: 4 von 6
@@ -63,6 +68,8 @@ Ausgeführt direkt auf main, ohne Worktree, wie im Auftrag vermerkt. Nichts ist 
 
 - **C1, 25.12.2026:** Frage der Hauptsitzung "Nimmst du C1 (Urheberzeilen bleiben, Prosazitate werden ersetzt, Wächter mit Ausnahme nur für SPDX)?", Antwort wörtlich "empfehlung übernehmen" (Commit 118973a). Die Nachmessung deckt sich mit Befund C.
 - **B1, 25.12.2026:** Frage "Nimmst du die Empfehlung so an: Fassung 3 freigeben, A1 und B1?", Antwort wörtlich "ja".
+- **Spendenlinks, 26.12.2026:** wörtlich "Spendelink können raus da kommt nichts dabei raus".
+- **Offen, nichts davon angenommen:** Digestdatei (T-04-124), Commit-Adresse in 58 verfolgten Dateien, zwei gemeinsame rsid-Werte. Siehe AR-04-09.
 
 ## Zählungen vorher und nachher
 
@@ -105,6 +112,11 @@ Alle mit Word 16.0.20625.20254 am 26.12.2026 gebaut. "Klasse gleich" heißt: jed
 | 2 | 7bba1b4, 4406e8d | Personenfeldtest rot, dann Erzeuger und Z12 |
 | 3 | 9823af7 | übrige neun Dateien, Pins, Rezepte |
 | 4 | 04c3ff5, 0ad8fa8, c9fc682 | Wächtertest rot, Wächter und Prosazitate, Buchführung |
+| Nachbesserung | 4d3a34f | Spendenlinks entfernt |
+| Nachbesserung | bb7e532, 4ec6490 | Wächter rot, dann Pfade, gzip, tar, ZIP-Reste, Form aus erstem und letztem Wort |
+| Nachbesserung | 42d3569 | Erzeuger verweigert bei offenem Word oder Excel |
+| Nachbesserung | 1c9b4fa | Positivliste über alle Acrobat-Dateien |
+| Nachbesserung | 3b1c1af | AR-04-09 und Messnachtrag |
 
 ## Läufe
 
@@ -123,9 +135,39 @@ Alle mit Word 16.0.20625.20254 am 26.12.2026 gebaut. "Klasse gleich" heißt: jed
 | ruff, ruff format, pyright (latest), vulture | ohne Befund | je 0 |
 | Autor, Adresse und Nachricht der sechs Commits durch `scan-stdin` | 0 Fundstellen | 0 |
 
+## Nachbesserung nach der Sicherheitsprüfung (26.12.2026)
+
+Kein Zoo-File ist neu gebaut, kein Word, Excel oder Container gestartet. Die Tabelle oben bleibt als Stand nach Task 4 stehen.
+
+| Lauf | Ergebnis | Exit |
+|------|----------|------|
+| neue Wächterfälle vor dem Code (rot verlangt) | 21 rot, 68 grün | 1 |
+| Wächter ohne Namensdatei | 89 grün, Warnung OwnerNameRefusal | 0 |
+| Wächter mit Namensdatei und PII_OWNER_NAME_REQUIRED=1 | 89 grün | 0 |
+| acht Mutationen am erweiterten Wächter | alle acht machen Tests rot | je 1 |
+| Spendenlink-Test vorher und nachher | rot, dann grün | 1 und 0 |
+| beide `info.xml` gegen das gepinnte Store-Schema | vorher und nachher gültig, Gegenprobe ohne Pflichtfeld ungültig | 0 |
+| Startprüfung des Erzeugers | Test rot, dann grün; mit vorgetäuschtem offenem Word Abbruch vor COM, ohne geht er weiter | 1 und 0 |
+| ganze Suite ohne Container, ein Teil, auf 3b1c1af | 5184 grün, 76 übersprungen, Summe 5260 gleich gesammelt | 0 |
+| `check_manifest.py --strict`, ruff, ruff format, pyright (latest), vulture | ohne Befund | je 0 |
+
+- **Acrobat-Dateien (T-04-123):** Alle sechs Dateien tragen nur erlaubte Texte. Der Leser stand schon, deshalb gab es keinen roten Lauf vor dem Code; je Datei machen vier Lockvögel vor dem ersten `%%EOF` die Liste rot. Ein zweiter Leser (pikepdf, je Revision, nur als Messung) findet keinen Text, den der Test nicht sieht. `pdf_named_dests.pdf` hat eine eigene kurze Liste für die Texte von Web Capture.
+- **Wächter:** Trägt ein Pfad eine Form, nennt die Fundstelle nur die Nummer der Datei. Die Digestdatei hat ein frisches Salz.
+
 ## Zustand von Word nach den Läufen
 
-Nach jedem Lauf und noch einmal am Ende gelesen: Benutzername und Initialen sind nicht mehr neutral, der Benutzername hat dieselbe Länge wie vorher, der Schalter für die lokale Identität ist wieder weg. Kein Word und kein Excel offen.
+Nach jedem Lauf und noch einmal am Ende gelesen: Benutzername und Initialen sind nicht mehr neutral, der Benutzername hat dieselbe Länge wie vorher. Der Schalter für die lokale Identität (`UseLocal`) ist vorhanden und steht auf 0. Kein Word und kein Excel offen.
+
+**Berichtigt am 26.12.2026:** Hier stand, der Schalter sei weg. Das war falsch, die Abfrage hatte nach dem falschen Wertnamen gesucht.
+
+## Threat Flags
+
+| Flag | File | Description |
+|------|------|-------------|
+| threat_flag: information-disclosure | ci/owner_name_guard.json | Salz und Digests sind öffentlich und mit einem Wörterbuch zurückrechenbar (T-04-124, Owner-Entscheid offen) |
+| threat_flag: information-disclosure | ci/zoo/files (alle neun DOCX der Stufe B) | zwei gemeinsame rsid-Werte machen Dateien desselben Rechners zuordenbar (Owner-Entscheid offen, nicht im Register des Plans) |
+| threat_flag: information-disclosure | CLAUDE.md und 57 Dateien unter .planning/ | die Commit-Adresse mit dem Nachnamen (Owner-Entscheid offen, nicht im Register des Plans) |
+| threat_flag: denial-of-service | ci/owner_name_guard.py | der Wächter entpackt jetzt auch gzip und tar; Tiefe, Mitgliedszahl und Bytes sind begrenzt |
 
 ## Deviations from Plan
 
@@ -166,11 +208,11 @@ Nach jedem Lauf und noch einmal am Ende gelesen: Benutzername und Initialen sind
 ## Hinweise für die Hauptsitzung
 
 - T-04-118 bis T-04-128 ins Register, `threats_total` plus elf.
-- T-04-124 und T-04-125 accept über AR-04-09.
+- T-04-125 accept über AR-04-09 (B1). T-04-124 steht im Plan als accept, der Owner hat das nicht wörtlich entschieden.
 - T-04-126 und T-04-127 bis zum Push in `pending_push_gate`.
 - STATE, ROADMAP und 04-SECURITY.md sind nicht angefasst.
 - Die Namensdatei liegt unter `C:\Users\Student\pii-holdout-key\owner-name.txt` und bleibt für die Push-Tore dort.
 
 ## Self-Check: PASSED
 
-Vier neue Dateien vorhanden, sechs Commits in HEAD. Gilt für Tasks 1 bis 4.
+Vier neue Dateien vorhanden, 13 Commits seit der Basis in HEAD. Gilt für Tasks 1 bis 4.
