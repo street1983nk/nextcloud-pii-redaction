@@ -1748,11 +1748,12 @@ async def _idle_rounds(fake: Fake, worker: runner.Runner, monkeypatch: pytest.Mo
     real = worker.run_once
 
     async def counted() -> bool:
-        worked = await real()
-        left[0] -= 1
-        if left[0] <= 0:
-            stop.set()
-        return worked
+        try:
+            return await real()
+        finally:
+            left[0] -= 1
+            if left[0] <= 0:
+                stop.set()
 
     monkeypatch.setattr(worker, "run_once", counted)
     await asyncio.wait_for(worker.run(stop), timeout=20)

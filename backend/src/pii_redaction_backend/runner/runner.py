@@ -65,6 +65,7 @@ import logging
 import os
 import re
 import shutil
+import sqlite3
 import stat
 import time
 from collections.abc import Awaitable, Callable, Iterable
@@ -98,11 +99,17 @@ HEARTBEAT_SECONDS: Final = 30.0
 # the container, three times 14 days: review, hints confirmed, approved, claimed.
 WORK_MAX_AGE_SECONDS: Final = 45 * 24 * 60 * 60
 SWEEP_EVERY_SECONDS: Final = 3600.0
-# The second line waits for this long without an analysis or an apply: by then every
-# job that waited has been claimed, and next to 45 days it does not matter.
-SWEEP_AFTER_SECONDS: Final = 6 * 60 * 60.0
-# More wall clock than this between two rounds (10 s apart) means that nothing ran.
-STANDSTILL_SECONDS: Final = 3600
+# The second line waits for this long without an analysis or an apply: far more than the
+# longest lease of the PHP app (300 s), so a job that waited has been claimed by then, and
+# little enough for a computer that sleeps every night and has work every day.
+SWEEP_AFTER_SECONDS: Final = 60 * 60.0
+# More wall clock than this between two rounds means that nothing ran. They are 10 s
+# apart, and a round without a task ends within ASK_SECONDS.
+STANDSTILL_SECONDS: Final = 600
+# The claim and, when it finds the PHP app gone, the handshake; httpx limits only each read.
+ASK_SECONDS: Final = 300.0
+# state.db itself is broken and stays so, unlike a lock.
+_DAMAGED_STATE: Final = frozenset({sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB})
 # The names config.work_dir gives, within the integers SQLite takes.
 _JOB_FOLDER: Final = re.compile(r"[1-9][0-9]{0,17}")
 # Every child runs within the wall clock of its jail profile (sandbox/profiles.py);
@@ -460,13 +467,14 @@ class Runner:
                 ask = self._claim_purge
             if self._client is None:
                 self._client = self._client_factory()
-            try:
-                claimed = await ask(self._client)
-            except nc.CompanionGone:
-                # The handshake decides; while it says missing, may_work is
-                # false and the next round asks for nothing.
-                await self._recheck_companion()
-                return False
+            async with asyncio.timeout(ASK_SECONDS):
+                try:
+                    claimed = await ask(self._client)
+                except nc.CompanionGone:
+                    # The handshake decides; while it says missing, may_work is
+                    # false and the next round asks for nothing.
+                    await self._recheck_companion()
+                    return False
             if claimed is None:
                 return False
             self.busy = True
@@ -504,29 +512,36 @@ class Runner:
     def _sweep_work(self, now: int) -> int:
         """Delete the folder and then the row of every job nobody worked on for WORK_MAX_AGE_SECONDS.
 
-        The age comes from the state row, without one from the time of the
-        folder. No task runs meanwhile: the loop does one thing after the other
-        and the caller holds the slot. Returns how many went.
+        The age comes from the state row, without one or with a damaged state.db
+        from the time of the folder. A locked state.db waits for the next hour.
+        No task runs meanwhile: the loop does one thing after the other and the
+        caller holds the slot. Returns how many went.
         """
         jobs = _job_folders(self._work_dir(1).parent)
         if not jobs:
             return 0
-        gone = left = 0
-        connection = repo.connect(self._state_db())
         try:
-            for job_id, folder, changed in jobs:
-                row = repo.get_job(connection, job_id)
-                worked_at = changed if row is None else row["updated_at"]
-                if now - worked_at < WORK_MAX_AGE_SECONDS:
-                    continue
-                _remove(folder)
-                if _is_gone(folder):
+            with contextlib.closing(repo.connect(self._state_db())) as connection:
+                return self._sweep_jobs(jobs, now, connection)
+        except sqlite3.DatabaseError as exc:
+            if exc.sqlite_errorcode & 0xFF not in _DAMAGED_STATE:
+                raise
+            return self._sweep_jobs(jobs, now, None)
+
+    def _sweep_jobs(self, jobs: list[tuple[int, Path, int]], now: int, connection: sqlite3.Connection | None) -> int:
+        gone = left = 0
+        for job_id, folder, changed in jobs:
+            row = None if connection is None else repo.get_job(connection, job_id)
+            worked_at = changed if row is None else row["updated_at"]
+            if now - worked_at < WORK_MAX_AGE_SECONDS:
+                continue
+            _remove(folder)
+            if _is_gone(folder):
+                if connection is not None:
                     repo.delete_job(connection, job_id)
-                    gone += 1
-                else:
-                    left += 1
-        finally:
-            connection.close()
+                gone += 1
+            else:
+                left += 1
         if gone:
             LOGGER.info("old work folders deleted", extra={"count": gone})
         if left:
