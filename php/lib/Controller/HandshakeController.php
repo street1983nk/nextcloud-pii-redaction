@@ -6,7 +6,6 @@ namespace OCA\PiiRedaction\Controller;
 
 use OCA\PiiRedaction\AppInfo\Application;
 use OCP\App\IAppManager;
-use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\DataResponse;
 use OCP\AppFramework\OCSController;
 use OCP\IRequest;
@@ -22,6 +21,8 @@ use Psr\Log\LoggerInterface;
  * (01-SKELETON.md: {version}).
  */
 final class HandshakeController extends OCSController {
+	use BackendOnly;
+
 	public function __construct(
 		IRequest $request,
 		private IAppManager $appManager,
@@ -35,8 +36,8 @@ final class HandshakeController extends OCSController {
 	 * GET /ocs/v2.php/apps/pii_redaction/api/v1/handshake
 	 *
 	 * Same attributes and the same first statement as the content gateway:
-	 * the attribute admits every registered ExApp, the comparison below only
-	 * the one backend of this app.
+	 * the attribute admits every registered ExApp, the check below only the
+	 * one backend of this app (BackendOnly).
 	 */
 	#[\OCP\AppFramework\Http\Attribute\ExAppRequired]
 	#[\OCP\AppFramework\Http\Attribute\NoCSRFRequired]
@@ -48,24 +49,5 @@ final class HandshakeController extends OCSController {
 		}
 
 		return new DataResponse(['version' => $this->appManager->getAppVersion(Application::APP_ID)]);
-	}
-
-	/**
-	 * The comparison of the EX-APP-ID header against the one backend app id.
-	 * AppAPI puts the calling app id into this header after it authenticated
-	 * the caller; the residual risk is the same as at the content gateway.
-	 */
-	private function rejectForeignCaller(): ?DataResponse {
-		$callerAppId = $this->request->getHeader('EX-APP-ID');
-		if ($callerAppId === Application::BACKEND_APP_ID) {
-			return null;
-		}
-
-		$this->logger->warning('PII Redaction: handshake called by a foreign ExApp', ['app' => $callerAppId]);
-
-		return new DataResponse(
-			['error' => 'This route is reserved for the PII Redaction backend.'],
-			Http::STATUS_FORBIDDEN,
-		);
 	}
 }

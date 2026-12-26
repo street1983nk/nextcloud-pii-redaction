@@ -33,6 +33,7 @@ opens its own HTTP sessions and nc_py_api has no public close, so a client that
 is never closed leaks connections until the garbage collector finds it
 (Gameworld WR-05). The httpx client is one per runner (``new_client``) and never
 follows a redirect: a redirect would carry the signed headers to another host.
+It keeps no cookies either: the PHP app takes only requests that sign themselves.
 
 Logs carry the job id, an HTTP status, a byte count and a reason code; never a
 URL (it holds the claim token), a user, an etag or a body.
@@ -48,6 +49,7 @@ from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from enum import StrEnum
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from pathlib import Path
 from typing import Any, BinaryIO, Final, Literal
 from urllib.parse import urlsplit
@@ -200,8 +202,19 @@ def _certificate_setting() -> bool | str:
 
 
 def new_client() -> httpx.AsyncClient:
-    """The client for every call into the PHP app. Redirects are not followed: they would carry the credential away."""
-    return httpx.AsyncClient(verify=_certificate_setting(), timeout=_TIMEOUT, follow_redirects=False)
+    """The client for every call into the PHP app.
+
+    Redirects are not followed: they would carry the credential away. Cookies
+    are not kept: every request signs itself, and the PHP app refuses one with
+    a session, because a session proves an earlier request and not this one
+    (BackendOnly.php).
+    """
+    return httpx.AsyncClient(
+        verify=_certificate_setting(),
+        timeout=_TIMEOUT,
+        follow_redirects=False,
+        cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=[])),
+    )
 
 
 # -- field checks (Findling nc/queue.py _mapping, _positive_int) ------------------

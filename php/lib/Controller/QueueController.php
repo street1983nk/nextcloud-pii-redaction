@@ -42,6 +42,8 @@ use Psr\Log\LoggerInterface;
  * slow storage never holds the request of the container (plan 14).
  */
 final class QueueController extends OCSController {
+	use BackendOnly;
+
 	/** The ceiling of a page count the container may report. */
 	public const MAX_PAGES = 100000;
 	/** The ceiling of the external links the sanitizer may report removed. */
@@ -468,24 +470,5 @@ final class QueueController extends OCSController {
 	private function notTaken(Job $job, Reason $reason): DataResponse {
 		$this->logger->info('PII Redaction: review result not taken', ['jobId' => $job->getId(), 'reason' => $reason->value]);
 		return new DataResponse(['reason' => $reason->value], Http::STATUS_CONFLICT);
-	}
-
-	/**
-	 * ExAppRequired admits every registered ExApp; only the backend of this
-	 * app may use the queue. AppAPI puts the authenticated app id into this
-	 * header (residual risk as at the content gateway).
-	 */
-	private function rejectForeignCaller(): ?DataResponse {
-		$callerAppId = $this->request->getHeader('EX-APP-ID');
-		if ($callerAppId === Application::BACKEND_APP_ID) {
-			return null;
-		}
-
-		$this->logger->warning('PII Redaction: queue called by a foreign ExApp', ['app' => $callerAppId]);
-
-		return new DataResponse(
-			['error' => 'This route is reserved for the PII Redaction backend.'],
-			Http::STATUS_FORBIDDEN,
-		);
 	}
 }
