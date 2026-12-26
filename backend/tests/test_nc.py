@@ -15,7 +15,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from pii_redaction_backend import nc
+from pii_redaction_backend import logs, nc
 from pii_redaction_backend.index.model import Hint, HintType
 from pii_redaction_backend.model import AckResult, Reason, Stage, Task
 from tests.conftest import SECRET
@@ -112,9 +112,21 @@ async def test_a_full_answer_is_a_claim() -> None:
     assert request.headers["EX-APP-ID"] == "pii_redaction_backend"
 
 
-@pytest.mark.parametrize("data", [{}, [], None, "no"])
-async def test_an_empty_answer_is_no_claim(data: object) -> None:
+@pytest.mark.parametrize("data", [{}, []])
+async def test_an_empty_queue_says_so(data: object) -> None:
+    # Not the same as no answer: only this shows that no job waits (plan 04-42, WR-02).
     async with Recorder(lambda _request: _ocs(data)).client() as client:
+        assert await nc.claim(client) is nc.Queue.EMPTY
+
+
+@pytest.mark.parametrize("data", [None, "no", "", 0, False])
+async def test_an_answer_that_is_no_task_is_no_empty_queue(data: object) -> None:
+    async with Recorder(lambda _request: _ocs(data)).client() as client:
+        assert await nc.claim(client) is None
+
+
+async def test_a_page_of_a_proxy_is_no_empty_queue() -> None:
+    async with Recorder(lambda _request: httpx.Response(200, text="<html></html>")).client() as client:
         assert await nc.claim(client) is None
 
 
@@ -213,7 +225,7 @@ async def test_a_missing_confirmed_is_false() -> None:
     async with Recorder(lambda _request: _ocs(answer)).client() as client:
         claim = await nc.claim(client)
 
-    assert claim is not None
+    assert isinstance(claim, nc.Claim)
     assert claim.confirmed is False
 
 
@@ -305,7 +317,20 @@ async def test_claim_purge_without_a_usable_task_is_none(data: object) -> None:
         assert await nc.claim_purge(client) is None
 
 
-@pytest.mark.parametrize("status", [401, 403, 404, 405, 500, 503])
+@pytest.mark.parametrize("status", [401, 403, 412, 500, 503])
+async def test_a_refused_purge_claim_leaves_one_line(status: int, caplog: pytest.LogCaptureFixture) -> None:
+    # Wrong credentials would otherwise stop every deletion in silence (IN-07).
+    with caplog.at_level(logging.INFO, logger="pii_redaction_backend"):
+        async with Recorder(lambda _request: _ocs(PURGE_ANSWER, status)).client() as client:
+            assert await nc.claim_purge(client) is None
+
+    (record,) = caplog.records
+    line = json.loads(logs.JsonFormatter().format(record))
+    assert set(line) == {"ts", "level", "logger", "msg", "http_status"}
+    assert (line["msg"], line["http_status"]) == ("purge claim refused", status)
+
+
+@pytest.mark.parametrize("status", [404, 405])
 async def test_a_php_app_without_the_purge_route_has_nothing_to_do(
     status: int, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -410,7 +435,7 @@ async def test_a_server_error_is_no_refusal(report: str, status: int) -> None:
 
 
 @pytest.mark.parametrize("report", sorted(REPORTS))
-@pytest.mark.parametrize("status", [400, 401, 403, 404, 409, 412])
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 409, 412, 423, 451, 499])
 async def test_an_answer_of_the_app_against_a_report_is_a_refusal(report: str, status: int) -> None:
     async with Recorder(lambda _request: _ocs(None, status)).client() as client:
         assert await REPORTS[report](client) is nc.Outcome.REFUSED
