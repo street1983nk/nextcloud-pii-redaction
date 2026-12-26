@@ -18,6 +18,7 @@ import shutil
 import sys
 import threading
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -1050,6 +1051,8 @@ async def test_another_failure_of_the_same_child_keeps_its_word(fake: Fake, kind
     fake.verdict = _docx_verdict()
     fake.cleaned = _cleaned()
     fake.child_errors = {kind: child.ChildFailed(70)}
+    if kind == "placeholder":
+        _with_index(fake)
     fake.claims = [_claim(Task.APPLY)] if kind == "placeholder" else [_claim(expected="docx")]
     await fake.runner().run_once()
 
@@ -1688,6 +1691,8 @@ NOW = 1_800_000_000
 LIMIT = 45 * 24 * 60 * 60
 # As well: 6 hours without an answer from the queue.
 SILENCE = 6 * 60 * 60.0
+# 10 minutes, twice the longest lease of the PHP app (JobMapper::LEASE_APPLY).
+DOUBT = 600.0
 
 
 def _old_job(fake: Fake, job_id: int, age: int, *, row: bool = True) -> Path:
@@ -1724,6 +1729,15 @@ class Clock:
     def __call__(self) -> float:
         return self.now
 
+    def step(self, seconds: float) -> Callable[[], bool]:
+        """A may_work that says yes and lets this much time pass before every round."""
+
+        def may_work() -> bool:
+            self.now += seconds
+            return True
+
+        return may_work
+
 
 async def _idle_rounds(fake: Fake, worker: runner.Runner, monkeypatch: pytest.MonkeyPatch, rounds: int) -> None:
     """The real loop for this many rounds, without its pauses, then stopped."""
@@ -1744,13 +1758,17 @@ async def _idle_rounds(fake: Fake, worker: runner.Runner, monkeypatch: pytest.Mo
 
 
 @pytest.mark.parametrize("row", [True, False])
-async def test_an_empty_queue_deletes_folders_over_the_limit_at_once(
+async def test_an_empty_queue_deletes_folders_over_the_limit(
     fake: Fake, monkeypatch: pytest.MonkeyPatch, row: bool, caplog: pytest.LogCaptureFixture
 ) -> None:
     old = [_old_job(fake, 7, LIMIT, row=row), _old_job(fake, 8, LIMIT * 3, row=row)]
     young = _old_job(fake, 9, LIMIT - 1, row=row)
     with caplog.at_level(logging.INFO, logger="pii_redaction_backend"):
-        await _idle_rounds(fake, fake.runner(), monkeypatch, 1)
+        clock = Clock()
+        await _idle_rounds(fake, fake.runner(may_work=clock.step(DOUBT - 1), clock=clock), monkeypatch, 1)
+        assert [_is_dir(folder) for folder in old] == [True, True], "too early to believe it"
+        clock = Clock()
+        await _idle_rounds(fake, fake.runner(may_work=clock.step(DOUBT), clock=clock), monkeypatch, 1)
 
     assert [_is_dir(folder) for folder in old] == [False, False]
     assert (young / "index" / "units.bin").is_file(), "one second below the limit"
@@ -1824,6 +1842,37 @@ async def test_without_any_answer_the_limit_holds_after_six_hours(
 
     assert seen == [True, True, True, False]
     assert _is_dir(young)
+
+
+@pytest.mark.parametrize("before", ["start", "no answer"])
+async def test_an_empty_queue_right_after_a_lost_claim_is_not_believed(
+    fake: Fake, monkeypatch: pytest.MonkeyPatch, before: str
+) -> None:
+    # The PHP app handed the job out, but its answer got lost or the container
+    # was started again. While that lease runs it says "empty", and then it
+    # hands the job out once more.
+    folder = _old_job(fake, 7, LIMIT * 2)
+    clock = Clock()
+    # (seconds since the round before, answer)
+    script: list[tuple[float, Any]] = [(301.0, nc.Queue.EMPTY), (298.0, nc.Queue.EMPTY), (1.0, _claim(Task.APPLY))]
+    if before == "no answer":
+        script.insert(0, (DOUBT + 1.0, None))
+    steps = iter(script)
+    answer: list[Any] = []
+
+    def may_work() -> bool:
+        seconds, said = next(steps)
+        clock.now += seconds
+        answer.append(said)
+        return True
+
+    async def claim(_client: object) -> Any:
+        return answer[-1]
+
+    await _idle_rounds(fake, fake.runner(may_work=may_work, clock=clock, claim=claim), monkeypatch, len(script))
+    assert [ack[1] for ack in fake.acks()] == ["verified"]
+    assert fake.at_ack == [{"index", "page-1.png", "output.pdf"}]
+    assert _is_dir(folder)
 
 
 async def test_the_six_hours_start_after_the_last_task(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1906,7 +1955,7 @@ async def test_the_sweep_runs_once_an_hour_and_takes_profiles_too(fake: Fake, mo
             _old_job(fake, 7, LIMIT)
         if not _is_dir(profile):
             _leave_profile(7)
-        clock[0] = {1: 1000.0, 2: 1001.0, 3: 1000.0 + 3599.0, 4: 1000.0 + 3600.0, 5: 1000.0 + 3601.0}[rounds[0]]
+        clock[0] = 1600.0 + {1: 0.0, 2: 1.0, 3: 3599.0, 4: 3600.0, 5: 3601.0}[rounds[0]]
         return True  # and the queue is empty in every round
 
     await _idle_rounds(fake, fake.runner(may_work=may_work, clock=lambda: clock[0]), monkeypatch, 5)
@@ -1920,7 +1969,8 @@ async def test_a_claimed_job_over_the_limit_keeps_its_folder(fake: Fake, monkeyp
     # The container was off for long: claim first, clean up only when nothing is left to do.
     folder = _old_job(fake, 7, LIMIT * 2)
     fake.claims = [_claim(Task.APPLY)]
-    await _idle_rounds(fake, fake.runner(), monkeypatch, 3)
+    clock = Clock()
+    await _idle_rounds(fake, fake.runner(may_work=clock.step(DOUBT), clock=clock), monkeypatch, 3)
 
     assert [ack[1] for ack in fake.acks()] == ["verified"]
     assert fake.at_ack == [{"index", "page-1.png", "output.pdf"}]
@@ -1934,8 +1984,9 @@ async def test_a_failing_sweep_does_not_end_the_loop(
     fake.state_db().write_bytes(b"no database at all" * 100)
     for extra in (Path(f"{fake.state_db()}-wal"), Path(f"{fake.state_db()}-shm")):
         extra.unlink(missing_ok=True)
+    clock = Clock()
     with caplog.at_level(logging.INFO, logger="pii_redaction_backend"):
-        await _idle_rounds(fake, fake.runner(), monkeypatch, 3)
+        await _idle_rounds(fake, fake.runner(may_work=clock.step(DOUBT), clock=clock), monkeypatch, 3)
     assert fake.claim_calls == 3
     (record,) = [record for record in caplog.records if record.getMessage() == "cleanup failed"]
     assert record.__dict__["exc_type"] == "DatabaseError"

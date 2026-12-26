@@ -225,7 +225,7 @@ async def test_a_missing_confirmed_is_false() -> None:
     async with Recorder(lambda _request: _ocs(answer)).client() as client:
         claim = await nc.claim(client)
 
-    assert claim is not None
+    assert isinstance(claim, nc.Claim)
     assert claim.confirmed is False
 
 
