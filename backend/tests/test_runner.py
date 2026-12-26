@@ -1685,11 +1685,17 @@ def test_the_sweep_takes_only_folders_named_like_a_job(fake: Fake, tmp_path: Pat
     os.utime(target, (NOW - 2 * LIMIT, NOW - 2 * LIMIT))
     link_folder(root / "13", target)
     old = _old_job(fake, 7, LIMIT)
+    # The link itself is brand new: only an old row makes it a candidate at all.
+    db = repo.connect(fake.state_db())
+    for job_id in (12, 13):
+        repo.upsert_job(db, job_id, task=Task.ANALYZE, stage=Stage.DONE, now=NOW - 2 * LIMIT)
+    db.close()
 
     fake.runner()._sweep_work(NOW, None)
 
     assert not _is_dir(old)
     assert _names(root) == others | {"12", "13"}
+    assert _rows(fake) == {12, 13}
     assert (target / "file").read_bytes() == b"not ours"
 
 
