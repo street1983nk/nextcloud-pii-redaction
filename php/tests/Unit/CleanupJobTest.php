@@ -368,6 +368,40 @@ final class CleanupJobTest extends TestCase {
 		self::assertCount(1001, $this->mapper->openFileIds());
 	}
 
+	/** Both apply: the reason is the missing file, not the age. */
+	public function testADueJobWithoutOriginalIsCancelledNotExpired(): void {
+		$id = $this->job(Status::Review);
+		$this->lose($id);
+		$this->clock += self::FOURTEEN_DAYS;
+
+		$this->runCleanup();
+
+		self::assertSame([[Status::Cancelled->value], Reason::OriginalDeleted], [$this->actions($id), $this->mapper->find($id)->getReasonEnum()]);
+	}
+
+	/** The jobs of the first missing file cannot be read; the other ends, and the retention runs. */
+	public function testAFileWhoseJobsCannotBeReadKeepsNoOtherOpen(): void {
+		$ids = [$this->job(Status::Review), $this->job(Status::Review)];
+		array_map($this->lose(...), $ids);
+		$asked = 0;
+		$db = $this->createMock(IDBConnection::class);
+		$db->method('getQueryBuilder')->willReturnCallback(function () use (&$asked): IQueryBuilder {
+			// The open files, the jobs of each missing file, the due jobs.
+			if (++$asked === 2) {
+				throw new \RuntimeException('/alice/files/Bescheid.pdf');
+			}
+			return $this->db->getQueryBuilder();
+		});
+
+		$this->runCleanup(null, new JobMapper($db, $this->time()));
+
+		self::assertSame(4, $asked);
+		self::assertCount(1, $this->logged);
+		self::assertSame(['PII Redaction: jobs without original not read', \RuntimeException::class], [$this->logged[0][0], $this->logged[0][1]['class']]);
+		$left = array_values(array_filter($ids, fn (int $id): bool => $this->mapper->find($id)->getStatusEnum() === Status::Review));
+		self::assertSame([$this->logged[0][1]['fileId']], array_map(fn (int $id): int => $this->mapper->find($id)->getFileId(), $left));
+	}
+
 	public function testAJobThatCannotBeCancelledKeepsNoOtherOpen(): void {
 		[$first, $second] = [$this->job(Status::Review), $this->job(Status::Review)];
 		$this->lose($first);
