@@ -115,7 +115,7 @@ final class OriginalGoneTest extends TestCase {
 			Server::get(IUserManager::class)->get($uid)?->delete();
 		}
 		Server::get(IUserSession::class)->setUser(null);
-		Server::get(ISetupManager::class)->tearDown();
+		self::forgetTheFiles();
 		$this->cleanTables();
 		parent::tearDown();
 	}
@@ -525,13 +525,25 @@ final class OriginalGoneTest extends TestCase {
 	}
 
 	/**
+	 * The server sets up the files of the next user anew, as in a new request.
+	 * Its public way for that exists since Nextcloud 34.
+	 */
+	private static function forgetTheFiles(): void {
+		if (interface_exists(ISetupManager::class)) {
+			Server::get(ISetupManager::class)->tearDown();
+		} else {
+			\OC_Util::tearDownFS();
+		}
+	}
+
+	/**
 	 * The files of this user as in a request of theirs: the server sends file
 	 * events only for the first user a process sets up.
 	 */
 	private function files(string $uid): Folder {
 		$user = Server::get(IUserManager::class)->get($uid);
 		self::assertNotNull($user);
-		Server::get(ISetupManager::class)->tearDown();
+		self::forgetTheFiles();
 		Server::get(IUserSession::class)->setUser($user);
 		return Server::get(IRootFolder::class)->getUserFolder($uid);
 	}
