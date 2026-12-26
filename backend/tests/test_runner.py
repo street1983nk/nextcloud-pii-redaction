@@ -1875,6 +1875,23 @@ async def test_an_empty_queue_right_after_a_lost_claim_is_not_believed(
     assert _is_dir(folder)
 
 
+async def test_an_empty_queue_counts_only_for_its_own_round(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Two hours after the last "empty" nothing answers any more: that is no word about the job of now.
+    clock, rounds = Clock(), [0]
+    step = clock.step(2 * 3600.0)
+
+    def may_work() -> bool:
+        rounds[0] += 1
+        if rounds[0] == 2:
+            _old_job(fake, 7, LIMIT * 2)
+            fake.claim_unanswered = True
+        return step()
+
+    await _idle_rounds(fake, fake.runner(may_work=may_work, clock=clock), monkeypatch, 3)
+    assert fake.claim_calls == 3
+    assert _is_dir(fake.work_dir(7))
+
+
 async def test_the_six_hours_start_after_the_last_task(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
     # One very long task, then no answer while an old job still waits.
     folder = _old_job(fake, 8, LIMIT * 2)
