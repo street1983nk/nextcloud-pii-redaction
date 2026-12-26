@@ -625,8 +625,10 @@ function schedule(delay: number): void {
 		clearTimeout(timer)
 	}
 	timer = null
-	// confirm waits for the user's answer, nothing changes on the server.
-	if (stopped || !isOpen.value || job.status === 'confirm' || document.visibilityState === 'hidden') {
+	// confirm waits for the user's answer, nothing changes on the server. In
+	// review nothing does either, but a failed look at the state is repeated:
+	// the page says so.
+	if (stopped || !(isOpen.value || pollFailed.value) || job.status === 'confirm' || document.visibilityState === 'hidden') {
 		return
 	}
 	timer = setTimeout(() => {
@@ -670,7 +672,7 @@ function onVisibility(): void {
 		}
 		return
 	}
-	if (isOpen.value && job.status !== 'confirm' && !stopped) {
+	if ((isOpen.value || pollFailed.value) && job.status !== 'confirm' && !stopped) {
 		void poll()
 	}
 }
@@ -789,9 +791,18 @@ async function acknowledge(value: unknown): Promise<void> {
 		} else if (response?.data?.reason === 'download_blocked') {
 			blocked.value = true
 		} else if (response?.status === 409) {
-			ackFailed.value = true
+			// Another tab, a change of the file or the retention was faster.
+			// Only the state of now tells whether a second try can help, so
+			// nothing is said before it is here. The box stays locked so long.
 			stopped = false
-			void poll()
+			await poll()
+			if (!isReady.value) {
+				// The box and its section are gone, the focus goes to the card.
+				await nextTick()
+				stateRegion.value?.focus()
+			} else if (!hintsAcknowledged.value && !pollFailed.value && !sessionExpired.value) {
+				ackFailed.value = true
+			}
 		} else {
 			ackFailed.value = true
 		}
