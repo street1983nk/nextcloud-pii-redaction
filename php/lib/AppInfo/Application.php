@@ -13,6 +13,7 @@ use OCP\AppFramework\Bootstrap\IBootContext;
 use OCP\AppFramework\Bootstrap\IBootstrap;
 use OCP\AppFramework\Bootstrap\IRegistrationContext;
 use OCP\Files\Events\Node\BeforeNodeDeletedEvent;
+use OCP\Files\Events\Node\NodeDeletedEvent;
 use OCP\Files\Events\Node\NodeWrittenEvent;
 
 final class Application extends App implements IBootstrap {
@@ -38,6 +39,7 @@ final class Application extends App implements IBootstrap {
 		$context->registerEventListener(LoadAdditionalScriptsEvent::class, LoadFilesScriptsListener::class);
 		$context->registerEventListener(NodeWrittenEvent::class, FileLifecycleListener::class);
 		$context->registerEventListener(BeforeNodeDeletedEvent::class, FileLifecycleListener::class);
+		$context->registerEventListener(NodeDeletedEvent::class, FileLifecycleListener::class);
 	}
 
 	public function boot(IBootContext $context): void {

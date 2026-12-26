@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OCA\PiiRedaction\Service;
 
 use OCA\PiiRedaction\Model\Recheck;
+use OCP\Files\Cache\IFileAccess;
 use OCP\Files\File;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
@@ -40,6 +41,8 @@ use Psr\Log\LoggerInterface;
 final class FileAccess {
 	/** Deeper than any real tree; a longer walk is treated as E2E (fail closed). */
 	private const MAX_FOLDER_DEPTH = 256;
+	/** Ids in one question: Oracle takes no longer list. */
+	private const IDS_PER_QUERY = 1000;
 	/** The user folder, /<uid>/files: the walk ends there. */
 	private const USER_FOLDER = '#^/[^/]+/files$#D';
 
@@ -47,6 +50,7 @@ final class FileAccess {
 		private IRootFolder $rootFolder,
 		private ReaderContext $readerContext,
 		private LoggerInterface $logger,
+		private IFileAccess $fileCache,
 	) {
 	}
 
@@ -74,19 +78,29 @@ final class FileAccess {
 	}
 
 	/**
-	 * Whether the file goes away together with $folder: it lies below the
-	 * folder and on the same mount. A share or an external storage mounted
-	 * into the folder is only taken out of it, its files live on.
+	 * Which of these files go away together with $folder, for all users: those
+	 * the file cache has below it on the same storage. A share or an external
+	 * storage mounted into the folder is only taken out of it, its files live
+	 * on; they have another storage or another path there.
+	 *
+	 * @param list<int> $fileIds
+	 * @return list<int>
 	 */
-	public static function goesWithFolder(Folder $folder, int $fileId): bool {
-		$below = rtrim($folder->getPath(), '/') . '/';
-		$mount = $folder->getMountPoint()->getMountPoint();
-		foreach ($folder->getById($fileId) as $node) {
-			if (str_starts_with($node->getPath(), $below) && $node->getMountPoint()->getMountPoint() === $mount) {
-				return true;
-			}
+	public function filesBelow(Folder $folder, array $fileIds): array {
+		$folderId = $folder->getId();
+		$entries = [];
+		foreach (array_chunk([$folderId, ...$fileIds], self::IDS_PER_QUERY) as $ids) {
+			$entries += $this->fileCache->getByFileIds($ids);
 		}
-		return false;
+		$top = $entries[$folderId] ?? null;
+		if ($top === null) {
+			return [];
+		}
+		$below = $top->getPath() . '/';
+		return array_values(array_filter($fileIds, static function (int $id) use ($entries, $top, $below): bool {
+			$entry = $entries[$id] ?? null;
+			return $entry !== null && $entry->getStorageId() === $top->getStorageId() && str_starts_with($entry->getPath(), $below);
+		}));
 	}
 
 	/**
