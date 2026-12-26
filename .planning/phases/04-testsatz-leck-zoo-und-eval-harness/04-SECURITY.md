@@ -2,16 +2,16 @@
 phase: 04
 slug: testsatz-leck-zoo-und-eval-harness
 status: verified
-threats_total: 102
-threats_closed: 102
+threats_total: 119
+threats_closed: 116
 threats_open: 0
-pending_push_gate: []
+pending_push_gate: [T-04-111, T-04-112, T-04-113]
 asvs_level: 1
 block_on: high
 register_authored_at_plan_time: true
 created: 2026-12-25
-audited_commit: 27c9796
-branch: main (Prüfstand 27c9796 mit 45 Commits vor 0a7c8e4; gepusht als 9e7924f am 25.12.2026, Nachtrag lokal)
+audited_commit: f6dc4d1
+branch: main (dritter Durchgang f6dc4d1 mit 36 Commits vor 9a7f871, nicht gepusht; davor Prüfstand 27c9796 mit 45 Commits vor 0a7c8e4; gepusht als 9e7924f am 25.12.2026, Nachtrag lokal)
 audited_by: gsd-security-auditor
 ---
 
@@ -29,6 +29,9 @@ audited_by: gsd-security-auditor
 Codezeilen beziehen sich auf den Arbeitsbaum vom 25.12.2026, im zweiten Durchgang auf HEAD 27c9796 (45
 Commits über origin/main 0a7c8e4, nicht gepusht); wo ein Abschnitt den Stand des ersten Durchgangs
 (87d3585) festhält, steht das dabei.
+
+**Stand nach dem dritten Durchgang (26.12.2026, f6dc4d1): 119 Threat-IDs, 116 CLOSED, 0 sperrend offen, 3 offen bis
+zum Push; Einzelheiten im Abschnitt "Dritter Durchgang". Die folgende Zählung gilt für den zweiten Durchgang.**
 
 **Zählung:** 102 eindeutige Threat-IDs: T-04-01 bis T-04-101 und T-04-SC, keine ID doppelt vergeben;
 T-04-SC ist in 04-29 bis 04-36 erneut erklärt (Severity low) und einmal gezählt. 101 tragen die
@@ -147,7 +150,7 @@ Weg A zählt das nicht in `threats_open`. Zeilenangaben auf 27c9796 nachgezogen 
 | T-04-SC | Tampering | ohne | mitigate | slopcheck plus Owner-Tor, kein Paket ohne Freigabe | Owner-Tor belegt (`04-01-SUMMARY.md:84,86,110`), die Abweichung von der Freigabetabelle ging an den Owner zurück. slopcheck selbst lief nicht (`RESEARCH.md:147`), ersetzt durch die Registry-Belegtabelle mit Alter, Releases, Abrufen, Quellrepo und OSV (Hinweis 11). Zweiter Durchgang: in 04-29 bis 04-36 erneut erklärt (low, kein neues Paket); `backend/pyproject.toml`, `backend/uv.lock` und `backend/Dockerfile` seit 87d3585 unverändert (`git diff --quiet` Exit 0) | CLOSED |
 | T-04-03 | Tampering | ohne | mitigate | binary-Zeilen vor der ersten Datei, sha256 nach dem Auschecken | `.gitattributes:28-31` (`*.pdf`, `*.docx`, `*.odt`, `*.p12` binary); Tests `tests/test_zoo_manifest.py:866,889` | CLOSED |
 | T-04-04 | Info Disclosure | ohne | mitigate | fingerprint() als einziger Weg in eine Meldung, canary.sh als zweite Linie | `tests/zoo_markers.py:28` (fingerprint aus `index_markers`), AST-Tor `tests/test_zoo_manifest.py:354`; eigene Suche: 0 Kanarienwerte im Sandbox-Lauf 51741747554 (10.213 Zeilen) und in Python gates 51741747545, Positivkontrolle 1. Grenze der zweiten Linie: Hinweis 5, seit 04-30 im Code geschlossen (`ci/canary.sh:55-122`, T-04-85), Beleg am Runner offen bis zum Push | CLOSED |
-| T-04-05 | Repudiation | ohne | mitigate | geschlossene Klassentabelle, `--strict` nennt offene Klassen | `zoo/check_manifest.py:293-338` (`open: ... has no entry`); Tests `tests/test_zoo_manifest.py:182,199`; der strenge Lauf nennt genau Z07 (`04-GATE.md` Abschnitt 0), Restwirkung AR-04-08 | CLOSED |
+| T-04-05 | Repudiation | ohne | mitigate | geschlossene Klassentabelle, `--strict` nennt offene Klassen | `zoo/check_manifest.py:293-338` (`open: ... has no entry`); Tests `tests/test_zoo_manifest.py:182,199`; der strenge Lauf nennt genau Z07 (`04-GATE.md` Abschnitt 0), Restwirkung AR-04-08; seit 04-38 ist Z07 eingetragen, strenger Lauf `entries=30 findings=0 open=0`, Exit 0 | CLOSED |
 | T-04-06 | Repudiation | ohne | mitigate | unscharfer Abgleich mit Joker, Positivkontrolle vor jeder Kennzahl | `eval/match.py:21-23,114-118`; `eval/metrics.py:269-275` (`_require_control` vor `leak_rate`, `recall_overlap`, `recall_exact`, `:282-356`); Tests `tests/test_eval_metrics.py:270`, `tests/test_eval_match.py:170` | CLOSED |
 | T-04-07 | Repudiation | ohne | mitigate | Wilson, Zustand zu_wenig unter 30, Bootstrap über Dokumente | `eval/metrics.py:58-61,194-195,398,410`; Tests `tests/test_eval_metrics.py:175,358,474` | CLOSED |
 | T-04-08 | Info Disclosure | ohne | mitigate | Fingerabdrücke in Meldungen | `eval/match.py:109-111`, `eval/run_baseline.py:294,312,709`; Tests `tests/test_eval_match.py:302`, `tests/test_eval_metrics.py:282`. Die Grenze im Fehlerpfad des Gates (Hinweis 2) ist seit 04-30 geschlossen: der Teil holdout zählt nur (`eval/run_baseline.py:704-706`, T-04-83) | CLOSED |
@@ -240,7 +243,7 @@ Weg A zählt das nicht in `threats_open`. Zeilenangaben auf 27c9796 nachgezogen 
 
 | Threat ID | Category | Severity | Disposition | Mitigation | Evidence | Status |
 |-----------|----------|----------|-------------|------------|----------|--------|
-| T-04-56 | Repudiation | ohne | mitigate | check_manifest --strict als Test, Torbericht, offener Entscheid sperrt | Tests `tests/test_zoo_manifest.py:799,809,818` (genau Z07 offen, jede weitere Lücke rot); `04-GATE.md`; Entscheid AR-04-08 gefallen | CLOSED |
+| T-04-56 | Repudiation | ohne | mitigate | check_manifest --strict als Test, Torbericht, offener Entscheid sperrt | Tests `tests/test_zoo_manifest.py:799,809,818` (genau Z07 offen, jede weitere Lücke rot); `04-GATE.md`; Entscheid AR-04-08 gefallen; seit 04-38 keine Klasse mehr offen, strenger Lauf Exit 0 | CLOSED |
 | T-04-57 | Repudiation | ohne | mitigate | je Eintrag wörtlicher Owner-Entscheid mit Datum, Bedingung | `04-ACCEPTED-RISKS.md` AR-04-01 bis AR-04-08 je mit Wortlaut, Datum 25.12.2026 und Bedingung für Neubewertung. Form des Entscheids: Hinweis 7 | CLOSED |
 | T-04-58 | Repudiation | ohne | mitigate | Grundlauf mit zwei Basislinien und Obergrenze, Artefakt, Zahlen im Torbericht | `04-BASELINE.json`; `wf/python.yml:125-142`; `04-GATE.md` 3.1 | CLOSED |
 | T-04-59 | Repudiation | ohne | mitigate | Obergrenze mit Recall 1,0, Positivkontrolle mit Exit 2 | `eval/run_baseline.py:710-711`; Tests `tests/test_eval_baseline.py:248,513,524` | CLOSED |
@@ -309,6 +312,28 @@ Weg A zählt das nicht in `threats_open`. Zeilenangaben auf 27c9796 nachgezogen 
 |-----------|----------|----------|-------------|------------|----------|--------|
 | T-04-100 | Repudiation | high | mitigate | Task 2 von 04-36: blocking-human mit genau einem SHA, Commit-Liste und Autorzeilen gezeigt, Wortlaut im SUMMARY | Steht: `04-36-PLAN.md:75-101,109`; origin/main auf 0a7c8e4, dem zuletzt freigegebenen SHA (`04-28-SUMMARY.md:157`); 45 lokale Commits, alle street1983nk <k.cherif@outlook.de> als Autor und Committer, 0 Trailer, 0 "closes". Bedingung zum Schließen: Abschnitt Open Threats | CLOSED (Nachtrag 25.12.2026: Freigabe wörtlich für 9e7924f, origin/main = 9e7924f, sechs Workflows grün) |
 | T-04-101 | Repudiation | high | mitigate | Task 1 von 04-36: secure-phase vor dem Push, threats_open 0 als Bedingung, sonst kein Push | Steht: dieser Durchgang lief vor dem Push (origin/main unverändert 0a7c8e4); Stoppregel `04-36-PLAN.md:65,70-71`; Frontmatter `threats_open: 0` nach Weg A. Bedingung zum Schließen: Abschnitt Open Threats | CLOSED (Nachtrag 25.12.2026: Durchgang 9e7924f vor dem Push) |
+
+### Lückenschluss Z07, Benachrichtigungen, zurückgenommene Kopie (04-37 bis 04-40, dritter Durchgang)
+
+| Threat ID | Category | Severity | Disposition | Mitigation | Evidence | Status |
+|-----------|----------|----------|-------------|------------|----------|--------|
+| T-04-102 | Repudiation | high | mitigate | Z07-Datei bescheinigt eine Klasse, die sie nicht zeigt (Markerzeile im sichtbaren Ausschnitt): Task 2: Geometrietest ohne Leseengine aus Pixeln und srcRect, mit Positivkontrolle an einem Bild wie der alten Datei; Task 3: Zuschnitt-Dreiklang mit der gepinnten Engine | `tests/test_zoo_cropped_image.py:195-210`, Positivkontrolle `:228`; Dreiklang im Container `tests/test_container_zoo_cropped.py`, M:z07_container_lokal; am Stand c4c0a48 erneut 5 von 5 grün (amd64) | CLOSED |
+| T-04-103 | Information Disclosure | high | mitigate | Kontoname des Erzeugerrechners in den Autorfeldern der neu gebauten Datei im öffentlichen Repo: Task 2: neutraler UserName vor dem Bau gesetzt und im finally zurückgesetzt, Test der Autorfelder gegen eine Erlaubnisliste mit Positivkontrolle; Messungen nennen nur Zählungen, der Name steht in keiner Datei, keinem Protokoll und keinem Commit; die übrigen Dateien entscheidet der Owner (Task 1, Befund B) | `build_windows.ps1` setzt die neutrale Identität und stellt sie im `finally` zurück; `tests/test_zoo_cropped_image.py:213-222`; eigene Suche des Prüfers in Z07, Diff und Commit-Texten 0 Treffer, Kontrolle schlägt an | CLOSED |
+| T-04-104 | Repudiation | medium | mitigate | Messung an einem Abbild, das nicht dem committeten Stand entspricht, oder mit ungepinnter Engine: Task 3: Abbild aus dem committeten Stand mit Revisions-Label, Fassung vom Werkzeug erfragt (tesseract --version, dpkg-query) und gegen den Pin im Dockerfile gehalten; eine falsche Fassung ist ein Fehlschlag | `tests/test_container_zoo_cropped.py:292-294`, Pin gleich `backend/Dockerfile:93` | CLOSED |
+| T-04-105 | Denial of Service | medium | mitigate | Docker-Strang eines anderen Projekts gestört: Docker-Tor mit Zuteilung durch die Hauptsitzung, ohne laufenden Container, mit RAM- und Plattengrenze; nur eigene Namen werden entfernt | Ablaufregel, nur im Protokoll belegt (04-37-SUMMARY), im Code nicht prüfbar | CLOSED |
+| T-04-106 | Information Disclosure | medium | mitigate | Markerwert in Messzeile, Schrittzusammenfassung, Artefakt oder Fehlermeldung: nur Wahrheitswerte, Zählungen und Fingerabdrücke; Assert-Tor des Zoos über beide neuen Module; der Kanarienscan der Schrittausgaben in sandbox.yml läuft weiter | `zoo/reading_z07.py:47-62`, Assert-Tor `:579`, Kanarienscan `wf/sandbox.yml:771` | CLOSED |
+| T-04-107 | Repudiation | high | mitigate | Containerfall läuft am Runner still nicht (abgewählt, nicht gesammelt): Task 3: Leseschritt verlangt l_04_zoo_z07 je Architektur, ein fehlender Schlüssel ist Exit 2; Regel über sandbox.yml mit Selbsttest | `wf/sandbox.yml:729`, fehlender Schlüssel ist Exit 2, Regel mit Selbsttest; Beleg am Runner folgt mit 04-39 Task 3 | CLOSED |
+| T-04-108 | Repudiation | high | mitigate | benannte Verweigerung schläft in einer Umgebung, in der die Engine stehen muss: Task 1: PII_OCR_REQUIRED=1 im Testschritt von python.yml, PII_IN_CONTAINER=1 im Container; dort ist eine Verweigerung rot; Regel über python.yml mit Selbsttest; Task 2 Lauf (b) als Gegenprobe | `wf/python.yml:118`, Regel und Selbsttest `tests/test_zoo_engine_rule.py:341 ff.` | CLOSED |
+| T-04-109 | Repudiation | high | mitigate | Eintrag mit übernommenen oder geschätzten statt gemessenen Angaben: Task 2: Vorbedingung z07_container_lokal mit allen Urteilen und gleichem Pin; sha256 und Byte-Zahl aus der Datei mit zwei Werkzeugen; Marker und proof gleich der Tabelle, sonst weist check_manifest ab | sha256 und 24924 Byte vom Prüfer nachgerechnet, gleich `zoo/manifest.stage_b.json:302-303` | CLOSED |
+| T-04-110 | Repudiation | medium | mitigate | Z07 verlässt die Liste offener Klassen nicht im selben Commit, oder eine Lücke reißt später unbemerkt wieder auf: Task 2: ein Commit mit allen fünf Dateien; strenger Lauf Exit 0 als Test; test_a_gap_torn_open_again_turns_the_phase_gate_red bleibt Positivkontrolle; keine leere Parametrisierung | `tests/test_zoo_manifest.py:776`, Positivkontrolle `:818`; strenger Lauf `entries=30 findings=0 open=0`, Exit 0 | CLOSED |
+| T-04-111 | Repudiation | high | mitigate | Push ohne Freigabe, eines anderen SHA oder mit einem roten Zwischenstand eines anderen Plans: Task 2 blocking-human mit genau einem SHA, Commit-Liste mit Autorzeilen gezeigt, jeder Plan der Liste mit Self-Check PASSED; Wortlaut im SUMMARY | Steht: Vorprüfung nach 04-39 Task 2; schließt mit dem Nachtrag nach dem Push | OFFEN BIS ZUM PUSH |
+| T-04-112 | Repudiation | high | mitigate | Rot am Runner durch Neustart grün gemacht oder als fremd abgetan: Task 3: kein Neustart, jedes Rot mit Lauf, Job und Zeile; Regel für deploy-harp im Kontext; Zweitlesung der Artefakte mit reading_z07.py | Steht: Regel in 04-39 Task 3; schließt mit dem Nachtrag nach dem Push | OFFEN BIS ZUM PUSH |
+| T-04-113 | Repudiation | high | mitigate | Phase 4 gilt als geschlossen ohne secure-phase-Durchgang oder ohne Re-Verifikation: Task 1 vor dem Push mit threats_open 0 als Bedingung; Übergabe an die Re-Verifikation nach Task 3; 04-VERIFICATION.md schreibt nur der Verifier | Steht: dieser Durchgang liegt vor dem Push; schließt erst mit der Re-Verifikation nach dem Push | OFFEN BIS ZUM PUSH |
+| T-04-114 | Tampering | medium | mitigate | Benachrichtigungszustand widerspricht dem Auftragszustand (späte review_ready nach job_stale, zwei Einträge eines Auftrags): Task 1 belegt und reproduziert ohne Zufall; Task 3 setzt die Abhilfe nach Owner-Entscheid um, mit grünem PHPUnit-Fall je Wirkung | `JobMapper.php:98,121`, `NotificationSender.php` (`replace`), `JobService.php:567-588`; `NotificationRaceTest:92`, `NotificationSenderTest:86`, `JobServiceTest:735,766,839` | CLOSED |
+| T-04-115 | Repudiation | medium | mitigate | Wettlauf durch Wiederholung oder gelockerte Zusicherung verdeckt: retries bleibt 0, kein Neustart; der Playwright-Fall prüft den Endzustand je Auftrag strenger als vorher | `retries: 0`; `ci/playwright/notification.spec.ts` verlangt genau eine Meldung je Auftrag mit dem Titel des Endzustands | CLOSED |
+| T-04-116 | Information Disclosure | low | mitigate | heruntergeladene Protokolle oder Trace landen im Repo: nur im Scratchpad in eigenen leeren Ordnern, nichts davon in einem Commit | unter den neuen Dateien kein Protokoll und kein Trace | CLOSED |
+| T-04-117 | Denial of Service | medium | mitigate | Sperre je Auftrag hängt und blockiert weitere Übergänge: Zeitgrenze und Freigabe im finally, Test mit werfender Attrappe; bei Option B keine Sperre | `RetriedTransaction.php:51-54`, höchstens 3 Versuche, `NotificationSenderTest:109` mit werfender Attrappe; Rest: PostgreSQL ohne eigene Zeitgrenze | CLOSED |
+| T-04-129 | Tampering | medium | mitigate | Die App löscht beim Zurücknehmen einer Kopie eine Datei des Nutzers (neu durch 607f3f9, im dritten Durchgang gefunden, stand in keinem Plan): nur bei gleicher Datei-ID, gleichem Pfad, gleichem ETag und frisch gelesenem gleichem Inhalt, im Zweifel bleibt sie liegen | `PublishService.php:135-185`, `PublishWithdrawalTest`, Mutant ohne die Prüfung 7 Tests rot; zwei Restlücken der Schwere niedrig gehen an Plan 04-42 (Abschnitt Dritter Durchgang) | CLOSED |
 
 ---
 
@@ -508,6 +533,7 @@ Die Hinweise 1 bis 7 des Prüfberichts zum zweiten Durchgang, hier als 12 bis 18
 | 2026-12-25 | 80 | 78 | 2 | gsd-security-auditor (secure-phase 4, Register aus der Planungszeit, HEAD 87d3585, origin/main 0a7c8e4) |
 | 2026-12-25 | 102 | 100 | 0 (+2 offen bis zum Push) | gsd-security-auditor (secure-phase 4, zweiter Durchgang, HEAD 27c9796, origin/main 0a7c8e4; Owner-Entscheid Weg A) |
 | 2026-12-25 | 102 | 102 | 0 | Nachtrag nach Weg A (04-36 Task 3): Push 9e7924f mit wörtlicher Freigabe, origin/main = 9e7924f, Läufe 51800647183, 51800647153, 51800647141, 51800647101, 51800647139, 51800647112 grün, Suchschritte am Runner hits=0 |
+| 2026-12-26 | 119 | 116 | 0 (+3 offen bis zum Push) | gsd-security-auditor (secure-phase 4, dritter Durchgang, HEAD f6dc4d1, origin/main 9a7f871; Weg A) |
 
 ---
 
@@ -602,3 +628,37 @@ Push" bei T-04-04, T-04-29 und T-04-49 sowie die Hinweise 16 und 18 erledigt.
 
 Zahlen und Kennungen: `04-MEASUREMENTS.json`, Abschnitt `abschluss_push`. Der Nachtrag und das SUMMARY von
 04-36 sind lokal committet und gehen mit dem nächsten freigegebenen Push hinaus.
+
+---
+
+## Dritter Durchgang vom 26.12.2026 (f6dc4d1)
+
+**Urteil: verified, unter dem Vorbehalt des Push-Tors.** Geprüft sind T-04-102 bis T-04-117 und zusätzlich, ohne
+Vorgabe aus einem Plan, das Zurücknehmen der Kopie (607f3f9), der MariaDB-Auftrag (dfce72c), `bootstrap.php` und die
+Protokollzeilen aus 04-40. Kein Fund der Schwere hoch.
+
+**Offen bis zum Push (Regel von Weg A):** T-04-111 und T-04-112 schließt der Nachtrag nach dem Push. T-04-113
+verlangt außerdem die Re-Verifikation nach dem Push; bis dahin gilt Phase 4 nicht als abgeschlossen.
+
+**Noch nicht ausgeführt, nicht mitgezählt:** T-04-118 bis T-04-128 (Plan 04-41). T-04-118 (high) beschreibt einen
+Zustand, der schon auf origin/main steht; dieser Push verschlechtert ihn nicht.
+
+**Für Plan 04-42 (nach dem Push, vor Phase 5; vor einem Release Pflicht):**
+
+| Fund | Fundstelle | Wirkung | Schwere |
+|---|---|---|---|
+| CR-01 | `runner.py:449-458` | Lebenszeichen löscht die Arbeitsdateien eines gerade beendeten Auftrags, Verfügbarkeit, kein Leck | hoch für den Betrieb |
+| WR-02 | `QueueController.php:288-295` | Klartext-Index und Seitenbilder bleiben nach einem Absturz im Container | Datenschutz |
+| WR-03 | `FileLifecycleListener.php:48-50` | wie WR-02 nach dem Löschen des übergeordneten Ordners, widerspricht FLOW-06 | Datenschutz |
+| SR-01 | `PublishService.php:119-123` | Name geprüft, dann angelegt: eine in diesem Moment angelegte Datei gleichen Namens wird überschrieben (vorbestehend), beim Zurücknehmen kann sie jetzt im Papierkorb landen | niedrig |
+| SR-02 | `JobService.php:502` | `hasPublished` sieht nur den eigenen Auftrag, nicht einen anderen mit derselben `output_file_id` | niedrig |
+| SR-03 | `PublishService.php:177-181` | ein still gescheitertes Löschen wird als "deleted" protokolliert | Hinweis |
+
+CR-01, WR-02 und WR-03 stehen unverändert auf origin/main, der Push legt dadurch nichts Neues offen. SR-01 bis SR-03
+sind am Code gelesen, nicht ausgeführt.
+
+**Restlücke von T-04-129:** Zwischen letzter Prüfung und Löschen bleibt ein sehr kurzes Fenster; der Server löscht nach
+Pfad. Bei eingeschaltetem Papierkorb bleibt der Inhalt erhalten. Freigaben und Kommentare an der Kopie schützen sie nicht.
+
+**Nicht geprüft:** PHP-Suite und Mutanten hat der Prüfer nicht selbst gefahren; externer Speicher, Team-Ordner und
+geteilte Ordner; Serverquelltext nur in stable34; MariaDB-Auftrag und Z07 auf arm64 erst am Runner.

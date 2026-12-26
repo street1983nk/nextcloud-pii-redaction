@@ -117,7 +117,7 @@ das ganze Modul grün (105 bestanden, 2 übersprungen, Exit 0) mit gesetzter Var
 
 ### Vorbestehende Funde aus 04-40-REVIEW.md
 
-CR-01, WR-02 und WR-03 gehen an Plan 04-42, nach dem Push und vor Phase 5 (Owner 26.12.2026, "Ok"). Der Plan ist noch nicht geschrieben. IN-01 bis IN-04 sind keinem Plan zugeordnet.
+CR-01, WR-02 und WR-03 gehen an Plan 04-42, nach dem Push und vor Phase 5 (Owner 26.12.2026, "Ok"). Dazu kommen SR-01 bis SR-03 aus dem dritten Durchgang in 04-SECURITY.md. Der Plan ist noch nicht geschrieben. IN-01 bis IN-04 sind keinem Plan zugeordnet.
 
 Alle standen schon vor 04-40 im Code. "Gemessen" heißt ausgeführt, "gelesen" heißt aus dem Quelltext gefolgert, "vermutet" heißt ohne Beleg.
 
