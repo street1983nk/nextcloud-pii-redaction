@@ -3303,5 +3303,54 @@
    "auch_in_z07": true
   },
   "adresse_in_verfolgten_dateien": 58
+ },
+ "autorname_0441_runner": {
+  "beschreibung": "Neue Pins der Stufe B und Namenswaechter am echten Runner (Plan 04-41 Task 6). Werte je Architektur nebeneinander.",
+  "plan": "04-41",
+  "sha": "dad37b5861e643e512d2b958dd0bcf737a164c91",
+  "freigabe": {
+   "datum": "2026-12-26",
+   "frage": "Darf ich genau den Commit `dad37b5861e643e512d2b958dd0bcf737a164c91` auf `main` von `street1983nk/nextcloud-pii-redaction` pushen, und nimmst du die drei Restrisiken so an?",
+   "antwort_woertlich": "Ja"
+  },
+  "push": {
+   "zeit": "2026-12-26T14:47:53Z",
+   "bereich": "a322839..dad37b5",
+   "commits": 16,
+   "origin_main_danach": "dad37b5861e643e512d2b958dd0bcf737a164c91"
+  },
+  "workflows": {
+   "Python gates": "51963469032",
+   "PHP gates": "51963468982",
+   "Multi-arch image": "51963469069",
+   "Security scans": "51963469018",
+   "OpenSSF Scorecard": "51963469015",
+   "ergebnis": "diese fuenf completed success, Versuch 1, kein Neustart",
+   "noch_ohne_ergebnis": {
+    "Sandbox and network proof": "51963469072",
+    "Deploy through HaRP": "51963469017"
+   }
+  },
+  "python": {
+   "job": "160661797020",
+   "ergebnis": "5241 passed, 19 skipped, 301 deselected",
+   "gesammelt": 5260,
+   "owner_name_refusal": 1,
+   "engine_refusal": 0,
+   "faelle_nicht_uebersprungen": {
+    "test_owner_name_guard.py": 89,
+    "test_zoo_person_fields.py": 26,
+    "test_zoo_acrobat.py": 108,
+    "test_zoo_stage_b.py": 57
+   },
+   "step_logs": "controls=4 files=2 hits=0"
+  },
+  "sandbox": "offen",
+  "waechter_ueber_protokolle": {
+   "python": 0,
+   "sandbox": "offen",
+   "namensdatei": true,
+   "required": true
+  }
  }
 }
