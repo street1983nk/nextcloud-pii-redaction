@@ -18,7 +18,7 @@ Messquellen, wenn nicht anders genannt: `04-MEASUREMENTS.json` (Containerbelege 
 | AR-04-06 | Stufe C fehlt: keine echten Scans, keine echten Behördendateien im Maßstab | T-04-12, T-04-13, T-04-25 | annehmen nur bis zum harten Release-Tor (Phase 15) | entschieden 25.12. |
 | AR-04-07 | Kosten der Fremdmodell-Messung | T-04-47 | annehmen | entschieden 25.12. |
 | AR-04-08 | Z07 beschnittenes Bild ohne Manifest-Eintrag | T-04-05, T-04-56 | nicht angenommen: Folgeplan vor Phase 5 | entschieden 25.12.; erledigt durch 04-37 und 04-38, Runner-Beleg 04-39 am 26.12. |
-| AR-04-09 | Klarname des Owners in Autorfeldern eingefrorener Dateien und in der Git-Historie | T-04-118, T-04-124, T-04-125 | aktueller Stand bereinigt, Historie bleibt | B1 und C1 entschieden 25.12., Spendenlinks, Digestdatei, rsid und Adresse in Dateien 26.12.; umgesetzt durch 04-41, Runner-Beleg für amd64 und arm64 offen |
+| AR-04-09 | Klarname des Owners in Autorfeldern eingefrorener Dateien und in der Git-Historie | T-04-118, T-04-124, T-04-125 | aktueller Stand bereinigt, Historie bleibt | B1 und C1 entschieden 25.12., Spendenlinks, Digestdatei, rsid und Adresse in Dateien 26.12.; umgesetzt durch 04-41, Runner-Beleg für amd64 und arm64 am 26.12. |
 
 ---
 
@@ -191,4 +191,4 @@ Messquellen, wenn nicht anders genannt: `04-MEASUREMENTS.json` (Containerbelege 
 - **Owner-Entscheid Spendenlinks, 26.12.2026:** wörtlich "Spendelink können raus da kommt nichts dabei raus".
 - **Owner-Entscheid zu den Punkten 2, 3 und 7, 26.12.2026: annehmen.** Frage der Hauptsitzung "Darf ich genau den Commit `dad37b5861e643e512d2b958dd0bcf737a164c91` auf `main` von `street1983nk/nextcloud-pii-redaction` pushen, und nimmst du die drei Restrisiken so an?", Antwort des Owners wörtlich "Ja". Es ist eine gemeinsame Antwort auf Push und Restrisiken. Genannt waren in der Frage: die öffentlichen Prüfsummen des Namens, die Commit-Adresse mit Nachnamen in 58 Dateien und die zwei Word-Kennungen (rsid), an denen Dateien desselben Rechners erkennbar sein können.
 - **Runner-Beleg, erster Teil (SHA dad37b5):** `python.yml` Lauf 51963469032: 5241 passed, 19 skipped, 301 deselected, Warnung `OwnerNameRefusal` steht im Bericht, der Wächter mit Namensdatei findet im Protokoll nichts.
-- **Offen:** Der Runner-Beleg auf amd64 und arm64 (`sandbox.yml` Lauf 51963469072). Schritte in `04-41-SUMMARY.md`, Abschnitt Fortsetzung.
+- **Runner-Beleg, zweiter Teil (SHA dad37b5, `sandbox.yml` Lauf 51963469072, Versuch 1):** amd64 (Job 160661797171): 298 passed; arm64 (Job 160661797656): 297 passed, 1 skipped (`test_container_soffice_risk.py:121`, nur für amd64 bestimmt). Auf beiden `ZOO-MANIFEST entries=30 findings=0` und Schrittausgaben `hits=0`. Der Wächter mit Namensdatei findet in den Protokollen aller sieben Läufe nichts.

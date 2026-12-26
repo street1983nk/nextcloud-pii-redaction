@@ -2,7 +2,7 @@
 phase: 04-testsatz-leck-zoo-und-eval-harness
 plan: 41
 subsystem: testing
-status: checkpoint
+status: complete
 tags: [leck-zoo, autorfelder, namenswaechter, word-com, B1, C1, AR-04-09]
 requires:
   - 04-37
@@ -49,18 +49,18 @@ key-decisions:
   - "Z12 liest den Diagramm-Cache vor dem Ende von Excel zurück und prüft den gespeicherten Teil"
 actuals:
   tokens: 45460
-  tasks: 5
+  tasks: 6
   commits: 15
 plan_head_before: 22e9fcd07e16d228cfd824d69f40c1c0e03c49c5
 plan_head_after: dad37b5861e643e512d2b958dd0bcf737a164c91
 metrics:
-  completed: offen
-  tasks: 5 von 6
+  completed: 2026-12-26
+  tasks: 6 von 6
 ---
 
-# Phase 4 Plan 41: Autorfelder neutral, Namenswächter Summary (Zwischenstand)
+# Phase 4 Plan 41: Autorfelder neutral, Namenswächter Summary
 
-Die zehn Word-Dateien mit fremdem Autorfeld sind unter neutraler Identität neu gebaut, ohne dass eine Klasse einen Fundort verloren hat, und ein Wächter hält den Klarnamen des Owners aus dem aktuellen Stand. Tasks 1 bis 5 sind fertig, der Stand ist als dad37b5 gepusht. Aus Task 6 fehlt der Beleg am Runner für amd64 und arm64.
+Die zehn Word-Dateien mit fremdem Autorfeld sind unter neutraler Identität neu gebaut, ohne dass eine Klasse einen Fundort verloren hat, und ein Wächter hält den Klarnamen des Owners aus dem aktuellen Stand. Alle sechs Tasks sind fertig, der Stand ist als dad37b5 gepusht und am Runner auf amd64 und arm64 belegt.
 
 Ausgeführt direkt auf main, ohne Worktree, wie im Auftrag vermerkt.
 
@@ -156,7 +156,7 @@ Kein Zoo-File ist neu gebaut, kein Word, Excel oder Container gestartet. Die Tab
 
 ## Push und Runner-Beleg (Tasks 5 und 6)
 
-Der vierte Sicherheitsdurchgang (dad37b5) lief in der Hauptsitzung. Push 2026-12-26T14:47:53Z, `a322839..dad37b5`, 16 Commits, origin/main danach gleich dem SHA. Kein Lauf wurde neu gestartet. Fünf sind im ersten Versuch grün, zwei hatten beim Schreiben noch kein Ergebnis.
+Der vierte Sicherheitsdurchgang (dad37b5) lief in der Hauptsitzung. Push 2026-12-26T14:47:53Z, `a322839..dad37b5`, 16 Commits, origin/main danach gleich dem SHA. Kein Lauf wurde neu gestartet, alle sieben sind im ersten Versuch grün.
 
 | Workflow | Lauf | Ergebnis |
 |----------|------|----------|
@@ -165,12 +165,14 @@ Der vierte Sicherheitsdurchgang (dad37b5) lief in der Hauptsitzung. Push 2026-12
 | Multi-arch image | 51963469069 | success |
 | Security scans | 51963469018 | success |
 | OpenSSF Scorecard | 51963469015 | success |
-| Sandbox and network proof | 51963469072 | offen |
-| Deploy through HaRP | 51963469017 | offen |
+| Sandbox and network proof | 51963469072 | success |
+| Deploy through HaRP | 51963469017 | success |
 
 - **python.yml:** 5241 passed, 19 skipped, 301 deselected, zusammen 5260 wie gesammelt. Die Warnung `OwnerNameRefusal` steht im Bericht, wie ohne Namensdatei verlangt.
 - **Wächter- und Personenfeldtests am Runner:** Der Workflow läuft mit `-q` und nennt grüne Fälle nicht einzeln. Der Beleg ist indirekt: kein Fehlschlag, die Summe stimmt, und keiner der 89, 26 und 108 Fälle aus `test_owner_name_guard.py`, `test_zoo_person_fields.py` und `test_zoo_acrobat.py` steht unter den übersprungenen.
-- **Protokolle:** Der Wächter mit Namensdatei findet im Protokoll von Python gates nichts.
+- **sandbox.yml:** amd64 (Job 160661797171): 298 passed; arm64 (Job 160661797656): 297 passed, 1 skipped (`test_container_soffice_risk.py:121`, nur für amd64 bestimmt). Auf beiden `ZOO-MANIFEST entries=30 findings=0`, Speicherflut 3 passed, Brückentest 1 passed, Schrittausgaben `controls=2 files=4 hits=0`.
+- **deploy-harp.yml:** alle elf Jobs success, Nextcloud 33, 34 und 35, amd64 und arm64.
+- **Protokolle:** Der Wächter mit Namensdatei findet in den Protokollen aller sieben Läufe nichts.
 
 ## Zustand von Word nach den Läufen
 
@@ -219,40 +221,8 @@ Nach jedem Lauf und noch einmal am Ende gelesen: Benutzername und Initialen sind
 
 ## Nicht geprüft
 
-- Containerfälle und arm64: Lauf 51963469072 hatte beim Schreiben noch kein Ergebnis.
-- Die Protokolle von Security scans, Multi-arch image, PHP gates und Scorecard sind nicht mit dem Wächter durchsucht.
 - 76 übersprungene Fälle: auf diesem Rechner fehlen unter anderem Linux und LibreOffice.
 - Der Wächter läuft am Runner ohne Namensdatei, dort steht die Warnung statt des Klarnamen-Abgleichs.
-
-## Fortsetzung
-
-Angehalten am 26.12.2026 auf Wunsch der Hauptsitzung. Kein Neustart eines Laufs, kein Push. Alles in Git Bash, ein Block.
-
-```bash
-cd /c/Users/Student/nextcloud-pii-redaction
-SHA=dad37b5861e643e512d2b958dd0bcf737a164c91
-# 1. Ergebnis der Läufe: alle sieben müssen completed, success, 1 zeigen
-gh run list --commit $SHA --json databaseId,name,status,conclusion,attempt --jq '.[]|[.databaseId,.name,.status,.conclusion,.attempt]|@tsv'
-# 2. Protokoll der Sandbox in einen neuen leeren Ordner außerhalb des Baums
-D=$(mktemp -d); gh run view 51963469072 --log > "$D/sandbox.txt"
-# 3. Belege je Architektur (Jobs: amd64 160661797171, arm64 160661797656)
-grep -nE "ZOO-MANIFEST |[0-9]+ passed|FAILED|step logs: controls=" "$D/sandbox.txt" | cut -c1-260
-# 4. Wächter mit Namensdatei über das Protokoll, erwartet findings=0 und Exit 0
-cd backend
-PII_OWNER_NAME_FILE=C:/Users/Student/pii-holdout-key/owner-name.txt PII_OWNER_NAME_REQUIRED=1 \
-  uv run python -I ../ci/owner_name_guard.py scan-stdin < "$D/sandbox.txt"; echo "rc=$?"
-```
-
-Erwartet je Architektur: eine Zeile `ZOO-MANIFEST` mit `findings=0`, die Containersumme ohne FAILED und `step logs` mit `hits=0`. Ist ein Lauf rot: Lauf, Job und Zeile melden und nichts schließen.
-
-Tragen die Belege, dann ergänzen:
-
-1. `04-MEASUREMENTS.json`, Abschnitt `autorname_0441_runner`: `workflows` (beide Läufe aus `noch_ohne_ergebnis` übernehmen), `sandbox` je Architektur (Job, `check_manifest`, Containersumme, Schrittausgaben), `waechter_ueber_protokolle.sandbox`.
-2. `04-ACCEPTED-RISKS.md`, AR-04-09: die Zeile "Offen: Der Runner-Beleg" und das Ende der Übersichtszeile.
-3. `04-SECURITY.md`: T-04-127 auf CLOSED (Tabelle und Nachtrag am Ende), `threats_closed: 129`, `pending_push_gate: [T-04-113]`, Zeile im Audit Trail.
-4. Diese Datei: `status: complete`, `completed`, `tasks: 6`, Tabelle der Läufe, Einleitung, "Nicht geprüft", Self-Check; dieser Abschnitt entfällt.
-5. `ROADMAP.md`: Haken bei 04-41 und "41/41 plans executed". `STATE.md`: `stopped_at` und "Stopped at".
-6. Danach `test_workflows.py`, `test_zoo_manifest.py`, `test_owner_name_guard.py`, `test_public_texts.py`, `test_public_artifacts.py`, `check_manifest.py ../ci/zoo --strict` und `owner_name_guard.py scan ..` mit Namensdatei; ein Commit ohne Trailer, kein Push.
 
 ## Offen
 
@@ -262,4 +232,4 @@ Tragen die Belege, dann ergänzen:
 
 ## Self-Check: PASSED
 
-Vier neue Dateien vorhanden, 15 Commits seit der Basis in HEAD, HEAD gleich origin/main. Gilt für Tasks 1 bis 5 und den gesicherten Teil von Task 6.
+Vier neue Dateien vorhanden, 15 Commits seit der Basis in HEAD, HEAD gleich origin/main. Gilt für Tasks 1 bis 6; HEAD gleich origin/main galt beim Push, dieser Nachtrag liegt nur lokal.

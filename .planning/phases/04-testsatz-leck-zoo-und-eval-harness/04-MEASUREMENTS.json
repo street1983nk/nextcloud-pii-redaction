@@ -3325,11 +3325,9 @@
    "Multi-arch image": "51963469069",
    "Security scans": "51963469018",
    "OpenSSF Scorecard": "51963469015",
-   "ergebnis": "diese fuenf completed success, Versuch 1, kein Neustart",
-   "noch_ohne_ergebnis": {
-    "Sandbox and network proof": "51963469072",
-    "Deploy through HaRP": "51963469017"
-   }
+   "Sandbox and network proof": "51963469072",
+   "Deploy through HaRP": "51963469017",
+   "ergebnis": "alle sieben completed success, Versuch 1, kein Neustart"
   },
   "python": {
    "job": "160661797020",
@@ -3345,10 +3343,33 @@
    },
    "step_logs": "controls=4 files=2 hits=0"
   },
-  "sandbox": "offen",
+  "sandbox": {
+   "amd64": {
+    "job": "160661797171",
+    "check_manifest": "entries=30 findings=0 open=0 strict=nein",
+    "container": "298 passed, 5134 deselected",
+    "speicherflut": "3 passed",
+    "bruecke": "1 passed",
+    "step_logs": "controls=2 files=4 hits=0"
+   },
+   "arm64": {
+    "job": "160661797656",
+    "check_manifest": "entries=30 findings=0 open=0 strict=nein",
+    "container": "297 passed, 1 skipped, 5134 deselected",
+    "uebersprungen": "test_container_soffice_risk.py:121, nur fuer amd64 bestimmt",
+    "speicherflut": "3 passed",
+    "bruecke": "1 passed",
+    "step_logs": "controls=2 files=4 hits=0"
+   }
+  },
   "waechter_ueber_protokolle": {
    "python": 0,
-   "sandbox": "offen",
+   "sandbox": 0,
+   "deploy_harp": 0,
+   "security_scans": 0,
+   "multi_arch_image": 0,
+   "php": 0,
+   "scorecard": 0,
    "namensdatei": true,
    "required": true
   }

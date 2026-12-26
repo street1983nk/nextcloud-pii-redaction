@@ -3,9 +3,9 @@ phase: 04
 slug: testsatz-leck-zoo-und-eval-harness
 status: verified
 threats_total: 130
-threats_closed: 128
+threats_closed: 129
 threats_open: 0
-pending_push_gate: [T-04-113, T-04-127]
+pending_push_gate: [T-04-113]
 asvs_level: 1
 block_on: high
 register_authored_at_plan_time: true
@@ -537,6 +537,7 @@ Die Hinweise 1 bis 7 des Prüfberichts zum zweiten Durchgang, hier als 12 bis 18
 | 2026-12-26 | 119 | 116 | 0 (+3 offen bis zum Push) | gsd-security-auditor (secure-phase 4, dritter Durchgang, HEAD f6dc4d1, origin/main 9a7f871; Weg A) |
 | 2026-12-26 | 119 | 118 | 0 (+1 bis zur Re-Verifikation) | Nachtrag nach Weg A (04-39 Task 3): Push a322839 mit wörtlicher Freigabe, sieben Workflows grün, Suchschritte hits=0 |
 | 2026-12-26 | 130 | 128 | 0 (+2: T-04-113 bis zur Re-Verifikation, T-04-127 bis zum Runner-Beleg) | Nachtrag nach Weg A (04-41 Task 6, erster Teil): Push dad37b5 mit wörtlicher Freigabe, fünf von sieben Workflows grün, T-04-124 vom Owner angenommen |
+| 2026-12-26 | 130 | 129 | 0 (+1: T-04-113 bis zur Re-Verifikation) | Nachtrag nach Weg A (04-41 Task 6, zweiter Teil): Sandbox und Deploy des SHA dad37b5 grün im ersten Versuch, T-04-127 geschlossen |
 
 ---
 
@@ -700,7 +701,7 @@ und sind hier nicht mitgezählt.
 | T-04-124 | Information Disclosure | low | accept | Digests der Namensformen sind mit Wörterbuch und dem aus der Commit-Adresse bekannten Nachnamen rückrechenbar | AR:AR-04-09 Restwirkung 3; vom Owner am 26.12.2026 mit der Push-Freigabe angenommen, siehe Nachtrag | CLOSED |
 | T-04-125 | Information Disclosure | medium | accept | Klarname bleibt in den alten Blobs der Git-Historie und als Nachname in der Commit-Adresse | Option B1 in 04-37-PLAN.md nennt die Historie ausdrücklich; AR:AR-04-09 | CLOSED |
 | T-04-126 | Repudiation | high | mitigate | Push ohne Freigabe, eines anderen SHA oder mit rotem Zwischenstand eines anderen Plans | vor dem Push belegt: eine Identität, keine Trailer; Freigabe wörtlich und origin/main gleich dem SHA, siehe Nachtrag | CLOSED |
-| T-04-127 | Repudiation | high | mitigate | Rot am Runner durch Neustart grün gemacht oder als fremd abgetan | vor dem Push belegt: kein `continue-on-error`; schließt mit den Läufen des SHA | OFFEN BIS ZUM PUSH |
+| T-04-127 | Repudiation | high | mitigate | Rot am Runner durch Neustart grün gemacht oder als fremd abgetan | vor dem Push belegt: kein `continue-on-error`; alle sieben Läufe des SHA success im ersten Versuch, kein Neustart | CLOSED (Nachtrag 26.12.2026) |
 | T-04-128 | Denial of Service | medium | mitigate | zwei Word-COM-Läufe gleichzeitig (etwa mit 04-37) oder ein offenes Word oder Excel des Owners wird beendet | der Erzeuger bricht seit 42d3569 vor dem ersten COM-Aufruf ab, wenn Word oder Excel offen ist, und beendet nur eigene Instanzen | CLOSED |
 
 **Scans auf 9eaa98e mit Namensdatei und REQUIRED=1:** 949 Dateien, 28 Behälter, 0 Fundstellen, 11 Ausnahmen (C1); Autor,
@@ -730,3 +731,15 @@ Das "Ja" gilt für alle drei und ist eine gemeinsame Antwort mit der Push-Freiga
 
 **Zählung:** 130 Threat-IDs, 128 CLOSED, 0 sperrend offen. Offen bleiben **T-04-127** bis zum Runner-Beleg und **T-04-113**
 bis zur Re-Verifikation der Phase.
+
+---
+
+## Nachtrag vom 26.12.2026: T-04-127 ist geschlossen (Runner-Beleg von 04-41)
+
+**T-04-127 GESCHLOSSEN.** Die beiden Läufe, die beim ersten Nachtrag kein Ergebnis hatten, sind success im ersten Versuch:
+Sandbox and network proof 51963469072 und Deploy through HaRP 51963469017 (alle elf Jobs). Damit sind alle sieben Workflows
+des SHA dad37b5 grün, kein Lauf wurde neu gestartet. Containersuite amd64 (Job 160661797171): 298 passed; arm64 (Job 160661797656): 297 passed, 1 skipped (`test_container_soffice_risk.py:121`, nur für amd64 bestimmt).
+Auf beiden Architekturen `ZOO-MANIFEST entries=30 findings=0` und Suche in den Schrittausgaben `hits=0`. Der Wächter mit
+Namensdatei und REQUIRED=1 findet in den Protokollen aller sieben Läufe nichts.
+
+**Zählung:** 130 Threat-IDs, 129 CLOSED, 0 sperrend offen. Offen bleibt **T-04-113** bis zur Re-Verifikation der Phase.
