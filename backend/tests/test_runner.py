@@ -19,6 +19,7 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pymupdf
 import pytest
 
@@ -98,6 +99,11 @@ def _is_dir(path: Path) -> bool:
     return path.is_dir()
 
 
+def _names(folder: Path) -> set[str]:
+    """Every name directly in folder; nothing when it does not exist."""
+    return {path.name for path in folder.iterdir()} if folder.exists() else set()
+
+
 def _converted(outdir: Path, src: Path) -> Path:
     outdir.mkdir(parents=True, exist_ok=True)
     pdf = outdir / f"{src.stem}.pdf"
@@ -150,6 +156,15 @@ class Fake:
         self.converted_sources: list[Path] = []
         self.fetches = 0
         self.child_gate: asyncio.Event | None = None
+        # The kind of child that waits at child_gate.
+        self.gated_child = "render"
+        # The answer to an ack waits at this gate (plan 04-42).
+        self.ack_gate: asyncio.Event | None = None
+        # The next progress request waits here and is then refused, while every
+        # later one is answered at once: a heartbeat the PHP app handles late.
+        self.late_refusal: asyncio.Event | None = None
+        # What stood in the job folder each time an ack went out.
+        self.at_ack: list[set[str]] = []
         # The error a child of this kind (render, precheck, sanitize, placeholder) raises.
         self.child_errors: dict[str, Exception] = {}
         self.convert_error: Exception | None = None
@@ -199,10 +214,17 @@ class Fake:
         self, _client: object, _job: nc.Claim, stage: Stage, done: int | None, total: int | None
     ) -> nc.Outcome:
         self.events.append(("progress", stage.value, done, total))
+        if self.late_refusal is not None:
+            held, self.late_refusal = self.late_refusal, None
+            await held.wait()
+            return nc.Outcome.REFUSED
         return self.progress_outcome
 
-    async def ack(self, _client: object, _job: nc.Claim, result: AckResult, **fields: Any) -> nc.Outcome:
+    async def ack(self, _client: object, job: nc.Claim, result: AckResult, **fields: Any) -> nc.Outcome:
+        self.at_ack.append(_names(self.work_dir(job.job_id)))
         self.events.append(("ack", result.value, fields))
+        if self.ack_gate is not None:
+            await self.ack_gate.wait()
         return self.ack_outcomes.pop(0) if self.ack_outcomes else nc.Outcome.OK
 
     async def fetch(self, _client: object, _job: nc.Claim, target: Path, *, max_bytes: int) -> nc.FetchResult:
@@ -236,7 +258,7 @@ class Fake:
         assert all(Path(path).is_relative_to(cwd) or (name, path) == ("index_ocr", TESSDATA) for path in read)
         self.events.append(("child", name, *args[4:]))
         self.reads.append((name, read))
-        if self.child_gate is not None and name == "render":
+        if self.child_gate is not None and name == self.gated_child:
             await self.child_gate.wait()
         if name in self.child_errors:
             raise self.child_errors[name]
@@ -1220,6 +1242,249 @@ async def test_a_refused_ack_is_not_repeated(fake: Fake) -> None:
     fake.claims = [_claim(Task.PURGE)]
     await fake.runner().run_once()
     assert len(fake.acks()) == 1
+
+
+# -- who may delete the work of a job (plan 04-42, CR-01) ------------------------------
+
+# What the review and the next apply need: the index and the page images of a two page PDF.
+REVIEW_STATE = {"index", "hints.json", "meta.json", "page-1.png", "page-2.png"}
+
+
+def _row(fake: Fake) -> dict[str, Any] | None:
+    db = repo.connect(fake.state_db())
+    try:
+        row = repo.get_job(db, 7)
+        return None if row is None else dict(row)
+    finally:
+        db.close()
+
+
+async def _reviewed(fake: Fake) -> runner.Runner:
+    """A worker whose job 7 went through a real analysis; the records of that round are cleared."""
+    worker = fake.runner()
+    fake.claims = [_claim()]
+    await worker.run_once()
+    assert fake.acks()[0][1] == "review"
+    assert _names(fake.work_dir(7)) >= REVIEW_STATE
+    fake.events.clear()
+    fake.at_ack.clear()
+    return worker
+
+
+async def _one_beat(fake: Fake) -> None:
+    """Let the heartbeat send at least one report, then hold it again."""
+    before = len(fake.progress_events())
+    fake.beats.set()
+    await _until(lambda: len(fake.progress_events()) > before)
+    fake.beats.clear()
+
+
+async def _settle() -> None:
+    """Time for a wrong abort to run to its end, deletion in a thread included."""
+    for _ in range(20):
+        await asyncio.sleep(0.005)
+
+
+ACK_OF = {Task.ANALYZE: "review", Task.APPLY: "verified"}
+
+
+@pytest.mark.parametrize("task", [Task.ANALYZE, Task.APPLY])
+async def test_a_heartbeat_during_the_ack_keeps_the_files(fake: Fake, task: Task) -> None:
+    # The PHP app took the ack and gave the claim free, its answer is still on
+    # the way; the heartbeat that arrives now gets 409. Only the ack decides.
+    worker = await _reviewed(fake)
+    fake.claims = [_claim(task)]
+    fake.ack_gate = asyncio.Event()
+    round_ = asyncio.ensure_future(worker.run_once())
+    await _until(lambda: fake.acks())
+    fake.progress_outcome = nc.Outcome.REFUSED
+    await _one_beat(fake)
+    await _settle()
+    fake.ack_gate.set()
+    assert await asyncio.wait_for(round_, timeout=5) is True
+
+    assert [ack[1] for ack in fake.acks()] == [ACK_OF[task]]
+    assert _names(fake.work_dir(7)) == fake.at_ack[0]
+    assert fake.at_ack[0] >= REVIEW_STATE
+    assert _row(fake) is not None
+
+
+@pytest.mark.parametrize("task", [Task.ANALYZE, Task.APPLY])
+async def test_a_heartbeat_sent_before_the_ack_and_refused_during_it_keeps_the_files(fake: Fake, task: Task) -> None:
+    # The request left before the ack and was handled after it: what counts is
+    # the state when the answer arrives, not when the request went out.
+    worker = await _reviewed(fake)
+    fake.claims = [_claim(task)]
+    fake.gated_child = "index" if task is Task.ANALYZE else "placeholder"
+    fake.child_gate = asyncio.Event()
+    fake.ack_gate = asyncio.Event()
+    round_ = asyncio.ensure_future(worker.run_once())
+    await _until(lambda: fake.gated_child in fake.children())
+    late = fake.late_refusal = asyncio.Event()
+    await _one_beat(fake)
+    assert fake.acks() == [], "the heartbeat left before the ack"
+    fake.child_gate.set()
+    await _until(lambda: fake.acks())
+    late.set()
+    await _settle()
+    fake.ack_gate.set()
+    assert await asyncio.wait_for(round_, timeout=5) is True
+
+    assert [ack[1] for ack in fake.acks()] == [ACK_OF[task]]
+    assert _names(fake.work_dir(7)) == fake.at_ack[0]
+    assert fake.at_ack[0] >= REVIEW_STATE
+    assert _row(fake) is not None
+
+
+@pytest.mark.parametrize("task", [Task.ANALYZE, Task.APPLY])
+async def test_positive_control_an_ack_without_a_heartbeat_keeps_the_files(fake: Fake, task: Task) -> None:
+    worker = await _reviewed(fake)
+    fake.claims = [_claim(task)]
+    await worker.run_once()
+
+    assert [ack[1] for ack in fake.acks()] == [ACK_OF[task]]
+    assert _names(fake.work_dir(7)) == fake.at_ack[0]
+    assert fake.at_ack[0] >= REVIEW_STATE
+
+
+async def test_the_heartbeat_goes_on_while_the_ack_waits(fake: Fake) -> None:
+    # It keeps extending the lease, a refusal in between included.
+    fake.claims = [_claim(Task.APPLY)]
+    fake.ack_gate = asyncio.Event()
+    round_ = asyncio.ensure_future(fake.runner().run_once())
+    await _until(lambda: fake.acks())
+    fake.progress_outcome = nc.Outcome.REFUSED
+    await _one_beat(fake)
+    fake.progress_outcome = nc.Outcome.OK
+    await _one_beat(fake)
+    fake.ack_gate.set()
+    assert await asyncio.wait_for(round_, timeout=5) is True
+    assert [ack[1] for ack in fake.acks()] == ["verified"]
+
+
+@pytest.mark.parametrize("task", [Task.ANALYZE, Task.APPLY])
+async def test_a_refused_heartbeat_does_not_stop_the_repetition_of_a_failed_ack(fake: Fake, task: Task) -> None:
+    # The first failed ack finds no answer; the 409 of the heartbeat in between must not swallow the second.
+    fake.child_errors = {"precheck": child.ChildFailed(1), "placeholder": child.ChildFailed(1)}
+    fake.ack_outcomes = [nc.Outcome.UNREACHABLE, nc.Outcome.OK]
+    fake.claims = [_claim(task)]
+    fake.ack_gate = asyncio.Event()
+    round_ = asyncio.ensure_future(fake.runner().run_once())
+    await _until(lambda: fake.acks())
+    fake.progress_outcome = nc.Outcome.REFUSED
+    await _one_beat(fake)
+    await _settle()
+    fake.ack_gate.set()
+    assert await asyncio.wait_for(round_, timeout=5) is True
+    assert [ack[1] for ack in fake.acks()] == ["failed", "failed"]
+
+
+async def _lose_the_apply(fake: Fake, worker: runner.Runner, by: str) -> None:
+    """Run one apply of job 7 that the PHP app refuses, by a heartbeat or by the report of the task itself."""
+    fake.claims = [_claim(Task.APPLY)]
+    if by == "report":
+        fake.progress_outcome = nc.Outcome.REFUSED
+        assert await worker.run_once() is True
+    else:
+        fake.gated_child = "placeholder"
+        fake.child_gate = asyncio.Event()  # never set: only the abort ends the child
+        round_ = asyncio.ensure_future(worker.run_once())
+        await _until(lambda: "placeholder" in fake.children())
+        fake.progress_outcome = nc.Outcome.REFUSED
+        fake.beats.set()
+        assert await asyncio.wait_for(round_, timeout=2) is True
+        fake.beats.clear()
+        fake.child_gate = None
+    assert fake.acks() == []
+    fake.progress_outcome = nc.Outcome.OK
+
+
+@pytest.mark.parametrize("by", ["heartbeat", "report"])
+async def test_a_lost_apply_keeps_the_review_until_the_purge_takes_all(fake: Fake, by: str) -> None:
+    # 409 stops the apply without an ack, but it also means "the lease ran
+    # out", so the index stays. A job that really ended carries task=purge in
+    # the PHP app, and the next round takes the folder and the row.
+    worker = await _reviewed(fake)
+    before = _names(fake.work_dir(7))
+    await _lose_the_apply(fake, worker, by)
+    assert _names(fake.work_dir(7)) == before
+
+    fake.claims = [_claim(Task.PURGE)]
+    await worker.run_once()
+    assert [ack[1] for ack in fake.acks()] == ["purged"]
+    assert not fake.work_dir(7).exists()
+    assert _row(fake) is None
+
+
+@pytest.mark.parametrize("by", ["heartbeat", "report"])
+async def test_an_apply_whose_lease_ran_out_runs_again_on_its_index(fake: Fake, by: str) -> None:
+    worker = await _reviewed(fake)
+    before = _names(fake.work_dir(7))
+    await _lose_the_apply(fake, worker, by)
+
+    fake.claims = [_claim(Task.APPLY)]
+    await worker.run_once()
+    assert [ack[1] for ack in fake.acks()] == ["verified"]
+    assert fake.at_ack == [before | {"output.pdf"}]
+    assert before >= REVIEW_STATE
+
+
+@pytest.mark.parametrize(
+    ("outcomes", "taken"),
+    [
+        pytest.param([nc.Outcome.UNREACHABLE] * 3, False, id="no-answer"),
+        pytest.param([nc.Outcome.REFUSED], False, id="refused"),
+        pytest.param([nc.Outcome.UNREACHABLE, nc.Outcome.REFUSED], False, id="no-answer-then-refused"),
+        pytest.param([nc.Outcome.OK], True, id="taken"),
+        pytest.param([nc.Outcome.UNREACHABLE, nc.Outcome.OK], True, id="no-answer-then-taken"),
+    ],
+)
+async def test_a_failed_apply_deletes_only_after_the_ack_was_taken(
+    fake: Fake, outcomes: list[nc.Outcome], taken: bool
+) -> None:
+    worker = await _reviewed(fake)
+    before = _left_in(fake.work_dir(7))
+    fake.child_errors = {"placeholder": child.ChildFailed(1)}
+    fake.ack_outcomes = list(outcomes)
+    fake.claims = [_claim(Task.APPLY)]
+    await worker.run_once()
+
+    assert [ack[1:] for ack in fake.acks()] == [("failed", {"reason": Reason.RENDER_FAILED})] * len(outcomes)
+    assert all(names >= REVIEW_STATE for names in fake.at_ack), "nothing goes before the answer"
+    assert _left_in(fake.work_dir(7)) == (set() if taken else before)
+
+
+async def test_a_failed_analysis_still_deletes_before_the_ack(fake: Fake) -> None:
+    # An analysis starts over with an empty folder, so nothing of the document waits for the answer.
+    fake.child_errors = {"index": child.ChildFailed(1)}
+    fake.ack_outcomes = [nc.Outcome.UNREACHABLE] * 3
+    fake.claims = [_claim()]
+    await fake.runner().run_once()
+
+    assert [ack[1] for ack in fake.acks()] == ["failed"] * 3
+    assert fake.at_ack == [{"verdict.json"}] * 3
+
+
+async def test_an_ack_answered_with_503_is_repeated_and_taken(fake: Fake) -> None:
+    # The real ack of nc.py against a PHP app in maintenance mode for one request.
+    answers = [503, 200]
+    sent: list[dict[str, Any]] = []
+
+    def php(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        return httpx.Response(answers.pop(0), json={"ocs": {"meta": {}, "data": {"ok": True}}})
+
+    fake.claims = [_claim(Task.APPLY)]
+    worker = fake.runner(
+        ack=nc.ack_outcome,
+        client_factory=lambda: httpx.AsyncClient(transport=httpx.MockTransport(php), follow_redirects=False),
+    )
+    await worker.run_once()
+
+    assert [body["result"] for body in sent] == ["verified", "verified"]
+    assert answers == []
+    assert runner.ACK_RETRY_SECONDS in fake.sleeps
+    assert (fake.work_dir(7) / "output.pdf").is_file()
 
 
 # -- apply and purge ----------------------------------------------------------------

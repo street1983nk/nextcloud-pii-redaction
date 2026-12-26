@@ -330,6 +330,32 @@ async def test_ack_with_a_409_is_false() -> None:
         assert await nc.ack(client, _claim(), AckResult.PURGED) is False
 
 
+REPORTS = {
+    "progress": lambda client: nc.progress_outcome(client, _claim(), Stage.RENDERING, 0, 3),
+    "ack": lambda client: nc.ack_outcome(client, _claim(), AckResult.PURGED),
+}
+
+
+@pytest.mark.parametrize("report", sorted(REPORTS))
+@pytest.mark.parametrize("status", [500, 502, 503, 504, 408, 429, 302, 307, 204])
+async def test_a_server_error_is_no_refusal(report: str, status: int) -> None:
+    # Maintenance mode, a proxy or an overloaded server answered, not the PHP
+    # app: the lease may still be alive (plan 04-42, CR-01a).
+    php = Recorder(lambda _request: httpx.Response(status, headers={"Location": "http://elsewhere.invalid/x"}))
+
+    async with php.client() as client:
+        assert await REPORTS[report](client) is nc.Outcome.UNREACHABLE
+
+    assert len(php.requests) == 1, "one request, no redirect followed"
+
+
+@pytest.mark.parametrize("report", sorted(REPORTS))
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 409, 412])
+async def test_an_answer_of_the_app_against_a_report_is_a_refusal(report: str, status: int) -> None:
+    async with Recorder(lambda _request: _ocs(None, status)).client() as client:
+        assert await REPORTS[report](client) is nc.Outcome.REFUSED
+
+
 @pytest.mark.parametrize(
     "kwargs",
     [
