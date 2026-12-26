@@ -32,18 +32,22 @@ key-files:
     - php/src/ReviewPlaceholder.vue
     - php/lib/BackgroundJob/CleanupJob.php
     - php/lib/BackgroundJob/PublishJob.php
+    - php/lib/Controller/JobController.php
     - php/lib/Controller/QueueController.php
+    - php/lib/Controller/ReviewController.php
     - php/lib/Db/JobMapper.php
     - php/lib/Service/ExAppService.php
     - php/lib/Service/JobService.php
     - php/lib/Service/PublishService.php
     - php/tests/Unit/CleanupJobTest.php
     - php/tests/Unit/ExAppServiceTest.php
+    - php/tests/Unit/JobControllerTest.php
     - php/tests/Unit/JobServiceFactory.php
     - php/tests/Unit/PublishServiceTest.php
     - php/tests/Unit/PublishWithdrawalTest.php
     - php/tests/Unit/QueueControllerTest.php
     - php/tests/Unit/QueueMapperTest.php
+    - php/tests/Unit/ReviewControllerTest.php
 decisions:
   - "Owner 26.12.2026 (E4, Ja): hängendes verified stündlich neu, höchstens dreimal, dann die vorhandene Fehlermeldung"
   - "Ohne Beleg, dass der Server seine Signale für diesen Ordner sendet, wird nicht geschrieben; der Auftrag bleibt verified"
@@ -51,18 +55,18 @@ decisions:
 metrics:
   completed: 2026-12-26
 actuals:
-  tokens: 46286  # Zeichen durch 4 über den Diff 19bcc6c..310a61c ohne .planning (Stand vor dem Review: 27941)
+  tokens: 51988  # Zeichen durch 4 über den Diff 19bcc6c..ba04182 ohne .planning (nach der ersten Nachbesserung: 46286)
   tasks: 2
-  commits: 14  # gemessen bis 310a61c, darin SUMMARY und Review
+  commits: 20  # gemessen bis ba04182, darin SUMMARY und Reviews
 plan_head_before: 19bcc6c52b0d8799775aadaf26d6b8065651a0e6
-plan_head_after: 310a61c0a8ff41029e7629326ec29bea50276f45
+plan_head_after: ba0418287239cec14f9c7a93d2af633aac8020cc
 ---
 
 # Phase 4 Plan 44: Genau eine Kopie Summary
 
 Eine fertige Kopie wird jetzt so lange versucht, bis sie liegt oder der Auftrag sichtbar endet, sie überschreibt keine Datei des Nutzers, und die App löscht nur, was genau dieser Aufruf selbst geschrieben hat.
 
-**Nachgebessert nach dem Review.** Wo die Abschnitte zu Task 1 und 2 vom heutigen Stand abweichen, gilt der Abschnitt "Nachbesserung nach dem Review".
+**Nachgebessert nach dem Review.** Wo die Abschnitte zu Task 1 und 2 vom heutigen Stand abweichen, gelten die Abschnitte "Nachbesserung nach dem Review" und "Zweite Nachbesserung".
 
 **Nicht auf main.** Der Stand liegt auf dem Zweig `phase04-p44`. Das Tor zum Zusammenführen aus 04-42 geht erst nach Code-Review, secure-phase und Schlusslauf (04-45) auf.
 
@@ -210,8 +214,8 @@ Kein Fund wurde widerlegt. WR-01 bis WR-06, IN-01 und IN-02 fielen am Server 34.
 | Fund | Was jetzt gilt | Commit |
 |---|---|---|
 | WR-04 | Neu aufgebaut wird nur, wenn der Beleg des Wächters fehlte. Nach einer Sperre bleibt der Auftrag verified, der nächste Lauf übernimmt dieselbe Datei-ID. | df42443 |
-| WR-01 | "Gelöscht" gilt nur, wenn das Dateiverzeichnis es zweimal bestätigt, die zweite Frage in einer Transaktion. Die Regel steht einmal in `FileAccess::gone`, CleanupJob und PublishService nutzen sie. Nicht erreichbar oder Freigabe entzogen: keine Kopie, später erneut, beim letzten Versuch failed (not_readable) mit Meldung. | df42443 |
-| WR-02 | Jede Ausnahme steht mit Klasse im Protokoll und lässt den Auftrag auf verified, erst der letzte Versuch endet als check_error. Voller Temp-Ordner und verschobener Ordner: später erneut. | df42443 |
+| WR-01 | "Gelöscht" gilt nur, wenn das Dateiverzeichnis es zweimal bestätigt, die zweite Frage in einer Transaktion. Die Regel steht einmal in `FileAccess::gone`, CleanupJob und PublishService nutzen sie. Nicht erreichbar oder Freigabe entzogen: keine Kopie, später erneut, beim letzten Versuch failed (not_readable) mit Meldung. Die Seite dahinter nennt den Grund erst seit der zweiten Nachbesserung (N-WR-01). | df42443 |
+| WR-02 | Eine Ausnahme des Speichers oder der App steht mit Klasse im Protokoll und lässt den Auftrag auf verified, erst der letzte Versuch endet als check_error. Zwei Ausnahmen davon: Eine Dateisperre steht ohne Klasse im Protokoll. Eine `NotPermittedException` ohne erkennbare Ursache endet sofort als target_not_writable. Voller Temp-Ordner und verschobener Ordner: später erneut. | df42443 |
 | WR-03 | Freier Platz wird vor dem Schreiben geprüft, wenn der Server ihn kennt. Danach wird die Größe geprüft. Ein Teil der Kopie geht in den Papierkorb, wenn der Wächter dieses Anlegen gehört hat, der Server aus unserem Strom gelesen hat und die Bytes der Anfang der Kopie sind; sonst bleibt er und steht im Protokoll. Neuer Grund `storage_full`. | df42443, 7c8e38a |
 | WR-05 | 4xx ist ein Ausfall, die Obergrenze beendet den Auftrag. `testARefusalOfTheContainerFailsTheJob` entfällt, seine Fälle 400, 403, 404 und 410 stehen mit umgekehrter Erwartung in `testAContainerThatIsAwayKeepsTheJob`. | df42443 |
 | WR-06 | "Akte (3)_geschwärzt (2).pdf", auch wenn der Wächter eingreift und bei der Übernahme. Vorher gesucht: Backend, Playwright, README und Tests erwarten nirgends die alte Form. | df42443 |
@@ -226,13 +230,13 @@ Kein Fund wurde widerlegt. WR-01 bis WR-06, IN-01 und IN-02 fielen am Server 34.
 
 1. **Löschen auf externem Speicher scheiterte unter cron (Regel 1, dad1d29, df42443).** Die Sitzung von cron hat keinen Nutzer, ein externer Speicher dann keinen Besitzer. Der Papierkorb wirft mitten im Löschen eine `NotFoundException` und bleibt bis zum Ende des Prozesses aus, spätere Löschungen gehen also am Papierkorb vorbei. Betroffen war auch das Zurückziehen aus Task 2. PublishJob läuft jetzt mit dem Initiator als Nutzer der Sitzung.
 2. **Eine Datei eines Horchers zählte als eigene (Regel 1, 733f8ba, 7c8e38a).** Schrieb ein Horcher im selben Prozess vorher eine Datei unter dem Namen der Kopie, hielt der Wächter das für das eigene Schreiben. Jetzt zählt nur ein Schreiben, das aus unserem Strom gelesen hat.
-3. **Eigene Karte für `not_readable`.** Bisher stand dort "Die Analyse ist fehlgeschlagen". Neu in DE, EN und FR, ebenso der Satz zu `storage_full`. Die Texte hat noch niemand freigegeben.
+3. **Eigene Karte für `not_readable`.** Bei entzogener Freigabe war sie bis zur zweiten Nachbesserung nicht zu sehen, die Seite antwortete mit 404. Bisher stand dort "Die Analyse ist fehlgeschlagen". Neu in DE, EN und FR, ebenso der Satz zu `storage_full`. Die Texte hat noch niemand freigegeben.
 
 ### Gegenprobe zu WR-03
 
 Nutzerdateien bleiben in allen gemessenen Fällen: Datei mit den ersten Bytes der Kopie in der Lücke bei knappem Kontingent und bei vollem Speicher, gesperrter Upload unter dem Namen der Kopie, fremde Bytes in der abgeschnittenen Datei, Schreiben ohne Wort des Wächters.
 
-Rest: Hat der Server null Bytes geschrieben, beweist der Inhalt nichts mehr. Legt der Nutzer genau dann eine leere Datei dieses Namens an, ginge sie in den Papierkorb. Kann die App einen Teil nicht löschen, zum Beispiel ohne Löschrecht, bleibt je Versuch höchstens einer liegen, also bis zu vier.
+Rest, Stand nach der zweiten Nachbesserung: Teile bleiben liegen, wenn die App sie nicht löschen darf, wenn der Server beim Schreiben eine Ausnahme wirft (N-IN-01) oder wenn sie leer sind (N-IN-03). Je Versuch ist es höchstens einer, also bis zu vier. "Papierkorb" gilt nur, wo er eingeschaltet ist, sonst ist ein gelöschter Teil endgültig weg.
 
 ### Läufe
 
@@ -273,6 +277,46 @@ Für die Typprüfung lief einmal `npx vue-tsc`. Das Paket fehlt im Projekt, npx 
 
 Tor offen um 20:12:37 mit 6354720 KiB und ohne laufenden Container. Bind-Mount wie oben, sha256 der `PublishService.php` außen und im Container gleich: `032cbd81279958f6b17f9c95de4caee9ac717649ebd300ebc7b1cddc7e817772`. Am Ende entfernt: `pii-0444-php`, `php/vendor`, `php/.phpunit.cache`.
 
+## Zweite Nachbesserung
+
+Grundlage: Abschnitt "Prüfung der Nachbesserung" in 04-44-REVIEW.md (d40eabb), 0 kritisch, 2 Warnungen, 5 Hinweise. Zwei Hinweise sind durch Messung widerlegt: N-IN-04 ganz, N-IN-02 für die gemessenen Fälle.
+
+| Fund | Ergebnis | Commit |
+|---|---|---|
+| N-WR-01 | Seite und Statusroute öffnen für failed (not_readable) auch ohne Leserecht, nur für den Initiator. Die Seite bekommt Nummer, Zustand, Grund und Startzeit des Auftrags, die Statusroute dasselbe ohne Startzeit. Kein Dateiname, keine Datei-ID, keine Seitenzahl, keine Hinweise. Der Link führt zu "Dateien" statt auf die Datei. Die Meldung verschwindet beim Öffnen. | 68f53be |
+| N-WR-02 | Eine zu kurze Kopie, die sich nicht zurücklesen lässt, bleibt verified und wird nie veröffentlicht. Dasselbe gilt, wenn die eigenen Vergleichsbytes fehlen. | 1bcfec4 |
+| N-IN-01 | **Restrisiko, kein Umbau.** Belegt sind zwei Fälle: Wirft der Speicher beim Schließen, kennt der Server die Datei noch nicht, und die App sieht den Teil gar nicht. Im Protokoll steht dann nur "publishing failed". Wirft ein Horcher, während der Server die Datei erfasst, steht dort "incomplete copy not deleted". Beide Male bleibt der Teil liegen, die nächste Kopie heißt "(2)". Die Sperre selbst zu lösen könnte die Sperre eines anderen treffen, und ein späterer Lauf kann die Herkunft nicht mehr beweisen. | a8ad818 |
+| N-IN-02 | **In den gemessenen Fällen widerlegt.** Im `NodeCreatedEvent` hält der Server die Datei noch gesperrt, das Verschieben scheitert mit einer `LockedException`. Verschiebt ein Horcher sie danach (`postWrite`, `postCreate`), hat der Server ihre Daten schon gelesen: eine Kopie, veröffentlicht mit der richtigen Datei-ID. Nichts gebaut. | a8ad818 |
+| N-IN-03 | Eine leere Datei löscht die App nie, sie steht im Protokoll. Preis: Auf einem ganz vollen Speicher bleibt eine leere Datei liegen, ohne erkennbare Ursache je Versuch eine. Die spätere Kopie heißt "(2)". | 1bcfec4 |
+| N-IN-04 | **Widerlegt, nichts gebaut.** Kopie mit 9 MiB aus synthetischen Bytes: `php://temp` liegt in einer echten Datei. Die Lesestelle steht nach dem gescheiterten Schreiben auf 9437184, sowohl mit Kontingent 0 als auch gegen `/dev/full`. Am Server mit 0, 20 und 8388609 Bytes Platz bleibt der Auftrag jedes Mal verified. | a8ad818, ba04182 |
+| N-IN-05 | Die drei Aussagen oben sind berichtigt, ebenso der Satz zum Papierkorb. | dieses SUMMARY |
+
+**Negativfälle zu N-WR-01:** Ein anderer Nutzer und ein Aufruf ohne Sitzung bekommen auf der Seite weiter 404. Der Initiator ohne Leserecht bekommt bei jeder anderen Kombination aus Zustand und Grund 404, auf beiden Routen. Einzige Ausnahme ist wie bisher das gelöschte Original auf der Seite. Vorschau, Kopie, Hinweise, Bestätigen und Ablehnen antworten mit 404, das Bild wird nicht beim Container geholt. Mit echter entzogener Freigabe belegt ist die Entscheidung im Dienst, nicht der Aufruf über HTTP.
+
+**Bleibt so:** Ist die Seite offen, während die Freigabe entzogen wird, zeigt die nächste Abfrage "Diese Prüfung ist nicht verfügbar", denn ohne Leserecht antwortet ein laufender Auftrag mit 404. Den Grund nennt erst die Seite hinter der Meldung.
+
+**Zur Kenntnis für den Owner:** storage_full beendet den Auftrag beim ersten Versuch.
+
+### Läufe der zweiten Nachbesserung
+
+| Lauf | Ergebnis | Exit |
+|---|---|---|
+| Rot, Seite und Statusroute (a8ad818), 66 Tests | 2 Fehlschläge | 1 |
+| Rot, Kopien (a8ad818), 49 Tests | 6 Fehlschläge | 1 |
+| **SQLite, volle Suite nach frischer Installation, Stand ba04182** | 829 Tests, 12688 Zusicherungen | 0 |
+| **MariaDB, volle Suite, ba04182** | 829 Tests, 12686 Zusicherungen, 1 übersprungen | 0 |
+| **PostgreSQL, volle Suite, ba04182** | 829 Tests, 12686 Zusicherungen, 1 übersprungen | 0 |
+| Python-Tests, die php/ lesen | 323 bestanden | 0 |
+| `npm run typecheck`; `npm run build` in der Vue-Kopie | ohne Befund | 0 |
+
+Python-Code hat sich in dieser Runde nicht geändert, deshalb liefen nur die Tests, die `php/` lesen. In 68f53be entfiel aus den erwarteten Antworten das Feld `backendReady`, für einen beendeten Auftrag sagt es nichts.
+
+**Mutanten:** 25, am Ende alle rot, jeder zurückgesetzt. Neu sind 15: jeder Zustand; jeder Grund; jeder Nutzer; Seite bleibt zu; Seite mit Datei-ID; Meldung bleibt; Status bleibt zu; Status mit Seitenzahl; Status für Fremde; Unlesbares gilt als Kopie; Unlesbares gilt als fremd; Unlesbares wird gelöscht; fehlende Vergleichsbytes; leere Datei wird gelöscht; Lesestelle zählt nicht. Der letzte überlebte zuerst, `testAWriteThatBreaksWasOurs` (ba04182) fängt ihn. Dazu 10 aus WR-03.
+
+**Nicht geprüft:** die Karte im Browser; echte SMB-, WebDAV- und S3-Speicher; Horcher, die sich vor denen des Servers eintragen (N-IN-02).
+
+**Docker:** Tor offen um 21:32:50 mit 5495516 KiB und ohne laufenden Container. Bind-Mount wie oben, sha256 der `PublishService.php` außen und im Container gleich: `f2af80d27801f4bcc6e605d4fd8603f9dcbf6e630756354931e8114c5fa538e0`. Am Ende entfernt: `pii-0444-php`, `php/vendor`, `php/.phpunit.cache`.
+
 ## Known Stubs
 
 Keine.
@@ -280,6 +324,8 @@ Keine.
 ## Threat Flags
 
 Keine neue Fläche außerhalb des Bedrohungsmodells. T-04-146 bis T-04-152 sind umgesetzt und mit Test und Mutant belegt. Zu T-04-147 gehört seit der Nachbesserung auch 4xx.
+
+Seite und Statusroute antworten seit der zweiten Nachbesserung auch ohne Leserecht, aber nur dem Initiator eines Auftrags mit failed (not_readable) und ohne Angaben zur Datei. Das gehört in die Prüfung durch secure-phase.
 
 PublishJob setzt jetzt den Initiator als Nutzer der Sitzung von cron und nimmt ihn danach wieder heraus. Mehr Rechte bekommt der Lauf dadurch nicht, `ReaderContext` handelte schon vorher als dieser Nutzer.
 
@@ -300,6 +346,11 @@ PublishJob setzt jetzt den Initiator als Nutzer der Sitzung von cron und nimmt i
 | 733f8ba | fremder Upload, Test rot |
 | 7c8e38a | nur eigenes Schreiben zählt |
 | 310a61c | zwei Tests nach überlebenden Mutanten geschärft |
+| 886efb2, d40eabb | SUMMARY, Prüfung der Nachbesserung |
+| a8ad818 | zweite Nachbesserung, Tests rot |
+| 68f53be | N-WR-01, Seite und Statusroute |
+| 1bcfec4 | N-WR-02, N-IN-03 |
+| ba04182 | Test nach überlebendem Mutanten |
 
 ## Self-Check: PASSED
 
