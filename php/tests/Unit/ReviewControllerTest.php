@@ -228,6 +228,81 @@ final class ReviewControllerTest extends TestCase {
 		self::assertStringNotContainsString('Bescheid', (string)json_encode([$initial, $response->getParams()]));
 	}
 
+	/** The job ended because the file is out of reach: the page says so, and nothing about the file. */
+	public function testAFileOutOfReachShowsWhyTheJobEndedAndNothingElse(): void {
+		$job = $this->outOfReach($this->inReview());
+		$before = count($this->dismissed);
+
+		$response = $this->controller()->page($job->getId());
+
+		self::assertSame(Http::STATUS_OK, $response->getStatus());
+		self::assertGuarded($response);
+		self::assertSame([
+			'state' => 'job',
+			'jobId' => $job->getId(),
+			'status' => 'failed',
+			'reason' => 'not_readable',
+			'createdAt' => $job->getCreatedAt(),
+			'recheck' => 'missing',
+		], $this->initial());
+		self::assertSame('Review', self::title($response));
+		self::assertStringNotContainsString('Bescheid', (string)json_encode([$this->initial(), $response->getParams()]));
+		self::assertSame(['job:' . $job->getId()], array_slice($this->dismissed, $before));
+	}
+
+	public function testAForeignUserLearnsNothingOfAFileOutOfReach(): void {
+		$job = $this->outOfReach($this->inReview());
+		foreach (['bob', null] as $uid) {
+			$this->signedIn = $uid;
+			$before = count($this->dismissed);
+
+			$response = $this->controller()->page($job->getId());
+
+			self::assertSame(Http::STATUS_NOT_FOUND, $response->getStatus());
+			self::assertSame(['state' => 'unavailable'], $this->initial());
+			self::assertSame($before, count($this->dismissed));
+		}
+	}
+
+	/** Without the right to read, only a job that ended for that reason has a page. */
+	public function testEveryOtherStateWithoutTheRightToReadStaysA404(): void {
+		$job = $this->inReview();
+		$this->readable = false;
+		foreach (self::statesOutOfReach() as [$status, $reason]) {
+			if ([$status, $reason] === [Status::Cancelled, Reason::OriginalDeleted]) {
+				continue;
+			}
+			$this->put($job, $status, $reason);
+
+			$response = $this->controller()->page($job->getId());
+
+			self::assertSame(Http::STATUS_NOT_FOUND, $response->getStatus(), $status->value . ' ' . $reason?->value);
+			self::assertSame(['state' => 'unavailable'], $this->initial());
+		}
+	}
+
+	/** The page opens, the image and every action stay closed. */
+	public function testAFileOutOfReachOpensNoOtherRoute(): void {
+		$job = $this->outOfReach($this->inReview());
+		$this->pagePng = self::PNG;
+		$controller = $this->controller();
+
+		$responses = [
+			$controller->pageImage($job->getId(), 1),
+			$controller->placeholder($job->getId()),
+			$controller->hintsSeen($job->getId()),
+			$controller->confirmSignature($job->getId()),
+			$controller->declineSignature($job->getId()),
+		];
+
+		foreach ($responses as $response) {
+			self::assertSame(Http::STATUS_NOT_FOUND, $response->getStatus());
+			self::assertStringNotContainsString('not_readable', $response->render());
+		}
+		self::assertSame([], $this->pageCalls);
+		self::assertSame([Status::Failed, 'not_readable'], [$this->mapper->find($job->getId())->getStatusEnum(), $this->mapper->find($job->getId())->getReason()]);
+	}
+
 	public function testADownloadBlockShowsTheBlockedStateWithoutAnImage(): void {
 		$job = $this->inReview();
 		$this->downloadAllowed = false;

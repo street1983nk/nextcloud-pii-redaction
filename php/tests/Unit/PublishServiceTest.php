@@ -6,13 +6,17 @@ namespace OCA\PiiRedaction\Tests\Unit;
 
 use OCA\PiiRedaction\Db\Job;
 use OCA\PiiRedaction\Model\Status;
+use OCA\PiiRedaction\Service\ExAppService;
+use OCA\PiiRedaction\Service\OverwriteGuard;
 use OCA\PiiRedaction\Service\PublishService;
 use OCA\PiiRedaction\Service\ReaderContext;
 use OCP\Files\NotPermittedException;
 use OCP\Http\Client\IResponse;
 use OCP\IUserManager;
 use OCP\IUserSession;
+use OCP\Lock\LockedException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 
@@ -23,6 +27,7 @@ use Psr\Log\LoggerInterface;
  */
 #[CoversClass(PublishService::class)]
 final class PublishServiceTest extends TestCase {
+	use ExAppServiceFactory;
 	use JobServiceFactory;
 
 	private const BYTES = '%PDF-1.7 placeholder without any original content';
@@ -37,13 +42,14 @@ final class PublishServiceTest extends TestCase {
 		parent::tearDown();
 	}
 
-	private function publisher(): PublishService {
+	private function publisher(?ExAppService $exApp = null, ?LoggerInterface $logger = null): PublishService {
 		return new PublishService(
 			$this->service,
-			$this->exApp,
+			$exApp ?? $this->exApp,
 			$this->access,
 			new ReaderContext($this->createMock(IUserSession::class), $this->createMock(IUserManager::class)),
-			$this->createMock(LoggerInterface::class),
+			new OverwriteGuard(),
+			$logger ?? $this->createMock(LoggerInterface::class),
 		);
 	}
 
@@ -99,7 +105,7 @@ final class PublishServiceTest extends TestCase {
 		self::assertSame("Bescheid_geschw\u{00E4}rzt.pdf", $this->created[0]['name'] ?? null);
 	}
 
-	public function testATakenNameGetsTheNameOfTheServerInstead(): void {
+	public function testATakenNameGetsANumber(): void {
 		$job = $this->verified();
 		$this->serving(self::BYTES);
 		$this->takenNames = ['Bescheid_redacted.pdf'];
@@ -122,8 +128,9 @@ final class PublishServiceTest extends TestCase {
 		self::assertSame('check_error', $after->getReason());
 	}
 
+	/** More than the container reported: not the file it checked. */
 	public function testAnotherSizeFailsTheJob(): void {
-		$job = $this->verified(null, strlen(self::BYTES) + 1);
+		$job = $this->verified(null, strlen(self::BYTES) - 1);
 		$this->serving(self::BYTES);
 
 		$this->publisher()->publish($job);
@@ -157,6 +164,8 @@ final class PublishServiceTest extends TestCase {
 		$job = $this->verified();
 		$this->serving(self::BYTES);
 		$this->readable = false;
+		$this->cached = [];
+		$this->cacheReadInTransaction = [];
 
 		$this->publisher()->publish($job);
 
@@ -164,6 +173,25 @@ final class PublishServiceTest extends TestCase {
 		self::assertSame(Status::Cancelled, $after->getStatusEnum());
 		self::assertSame('original_deleted', $after->getReason());
 		self::assertNotContains('copy_created', $this->subjects());
+		// Asked twice, and the second time the primary database.
+		self::assertSame([false, true], $this->cacheReadInTransaction);
+	}
+
+	/** On its way to another shard, or not on the replica yet. */
+	public function testAnOriginalMissingForAMomentKeepsTheJob(): void {
+		$job = $this->verified();
+		$before = $this->reloaded($job);
+		$this->serving(self::BYTES);
+		$this->readable = false;
+		$this->cached = [42 => [1, 'files/Bescheid.pdf']];
+		$this->cacheReads = 0;
+		$this->cacheMissesAt = 1;
+
+		$this->publisher()->publish($job);
+
+		self::assertSame(2, $this->cacheReads);
+		self::assertSame([], $this->created);
+		self::assertEquals($before, $this->reloaded($job));
 	}
 
 	public function testAFolderThatIsNotWritableFailsTheJob(): void {
@@ -198,14 +226,89 @@ final class PublishServiceTest extends TestCase {
 		self::assertSame('download_blocked', $this->reloaded($job)->getReason());
 	}
 
-	public function testAContainerWithoutAnAnswerFailsTheJob(): void {
+	/** @return iterable<string, array{0: mixed}> what comes back for the output, a number being a status */
+	public static function noAnswer(): iterable {
+		yield 'no connection' => [['error' => 'Connection refused']];
+		yield 'AppAPI refuses to ask' => [null];
+		yield 'the call fails' => ['throws'];
+		foreach ([500, 502, 503, 504, 302, 204, 400, 403, 404, 410] as $status) {
+			yield "status {$status}" => [$status];
+		}
+	}
+
+	/** The container is away or in between somebody else answers: the reviewed copy is still there later. */
+	#[DataProvider('noAnswer')]
+	public function testAContainerThatIsAwayKeepsTheJob(mixed $answer): void {
 		$job = $this->verified();
-		$this->outputResponse = null;
+		$before = $this->reloaded($job);
+
+		$this->publisher($this->answering($answer))->publish($job);
+
+		self::assertSame([], $this->created);
+		self::assertEquals($before, $this->reloaded($job));
+	}
+
+
+	/** The container stopped in the middle of the copy: that is no wrong copy. */
+	public function testACopyThatBreaksOffKeepsTheJob(): void {
+		$job = $this->verified();
+		$before = $this->reloaded($job);
+		$this->serving(substr(self::BYTES, 0, -1));
 
 		$this->publisher()->publish($job);
 
 		self::assertSame([], $this->created);
-		self::assertSame('backend_unavailable', $this->reloaded($job)->getReason());
+		self::assertEquals($before, $this->reloaded($job));
+	}
+
+	/** The server tells its hooks nothing, so an existing file could not be protected. */
+	public function testAWriteThatWouldNotBeGuardedWaitsForAnotherProcess(): void {
+		$job = $this->verified();
+		$before = $this->reloaded($job);
+		$this->serving(self::BYTES);
+		$this->readHeard = false;
+
+		$this->publisher()->publish($job);
+
+		self::assertSame([], $this->created);
+		self::assertEquals($before, $this->reloaded($job));
+	}
+
+	/** The proof was there and the write came silently: placed, said, and never deleted by the app. */
+	public function testASilentWriteIsLoggedAndItsCopyNeverDeleted(): void {
+		$job = $this->verified();
+		$this->serving(self::BYTES);
+		$this->writeHeard = false;
+		$logger = $this->createMock(LoggerInterface::class);
+		$logger->expects(self::once())->method('warning')->with('PII Redaction: copy written without protection', ['jobId' => $job->getId()]);
+		$logger->expects(self::once())->method('info')->with('PII Redaction: copy stays, its job was not published', ['jobId' => $job->getId()]);
+		$this->meanwhile = fn () => $this->service->toStale($this->reloaded($job));
+
+		$this->publisher(null, $logger)->publish($job);
+
+		self::assertCount(1, $this->created);
+		self::assertSame(Status::Stale, $this->reloaded($job)->getStatusEnum());
+	}
+
+	/** Somebody works with a file of that folder right now: no reason to give the copy up. */
+	public function testALockedFileKeepsTheJob(): void {
+		$job = $this->verified();
+		$before = $this->reloaded($job);
+		$this->serving(self::BYTES);
+		$this->newFileFails = new LockedException('Akten');
+
+		$this->publisher()->publish($job);
+
+		self::assertSame([], $this->created);
+		self::assertEquals($before, $this->reloaded($job));
+	}
+
+	private function answering(mixed $answer): ExAppService {
+		return $this->service(null, fn (): mixed => match (true) {
+			$answer === 'throws' => throw new \RuntimeException('no route'),
+			is_int($answer) => $this->response($answer, 'not a copy'),
+			default => $answer,
+		});
 	}
 
 	public function testAJobThatIsNotVerifiedIsLeftAlone(): void {

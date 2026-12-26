@@ -369,7 +369,7 @@ const isOpen = computed(() => !unavailable.value && !blocked.value && OPEN.inclu
 const isReady = computed(() => !unavailable.value && !blocked.value && job.status === 'review')
 const isConfirm = computed(() => isOpen.value && job.status === 'confirm')
 const copyLocked = computed(() => hints.value.length > 0 && !hintsAcknowledged.value)
-const nameVisible = computed(() => !unavailable.value && job.status !== 'cancelled' && startName !== null)
+const nameVisible = computed(() => !unavailable.value && job.status !== 'cancelled' && job.reason !== 'not_readable' && startName !== null)
 const heading = computed(() => nameVisible.value ? startName as string : t('pii_redaction', 'Review'))
 const showMeta = computed(() => !unavailable.value && createdAt !== null)
 const backendWarning = computed(() => !job.backendReady && (isOpen.value || isReady.value))
@@ -444,6 +444,11 @@ function failure(reason: string | null): [string, string] {
 		return [t('pii_redaction', 'Intermediate data missing'), t('pii_redaction', 'The backend was reset. Analyse the file again.')]
 	case 'target_not_writable':
 		return [t('pii_redaction', 'Copy not created'), t('pii_redaction', 'The folder of the original is not writable. Analyse again afterwards.')]
+	// 04-44: the copy found no room, or nobody may read the original any more.
+	case 'storage_full':
+		return [t('pii_redaction', 'Copy not created'), t('pii_redaction', 'There is not enough storage space. Free some up, then analyse the file again.')]
+	case 'not_readable':
+		return [t('pii_redaction', 'The original cannot be read'), t('pii_redaction', 'You have no access to it any more, or its storage is not available. Analyse it again once it can be opened.')]
 	case 'unsupported_format':
 		return [t('pii_redaction', 'Format not supported'), t('pii_redaction', 'Only PDF, DOCX and ODT can be analysed.')]
 	case 'e2e_encrypted':
@@ -509,7 +514,8 @@ const card = computed<Card | null>(() => {
 		return { type: 'info', title: t('pii_redaction', 'This review has expired'), text: t('pii_redaction', 'Analyse the file again.'), link: null }
 	case 'failed': {
 		const [title, sentence] = failure(job.reason)
-		return { type: 'error', title, text: sentence, link: showFile }
+		// The user cannot open that file, the server names none either.
+		return { type: 'error', title, text: sentence, link: job.reason === 'not_readable' ? goFiles : showFile }
 	}
 	default:
 		return null

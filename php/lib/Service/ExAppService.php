@@ -26,8 +26,9 @@ use Psr\Log\LoggerInterface;
  *
  * The container is outside the trust boundary. A JSON answer has to be a
  * bounded object, a page image has to be a PNG of at most 16 MiB with status
- * 200, an output stream needs status 200. Everything else ends in null, and
- * nothing the container says reaches a log: only status codes and class names.
+ * 200, an output stream needs status 200. Everything else ends in null (false
+ * for an output the container refuses), and nothing the container says reaches
+ * a log: only status codes and class names.
  *
  * The contract, as the container implements it (01-SKELETON.md):
  *   GET /status                 -> {version, ready, companion, busy, lastChild, sandbox}
@@ -217,28 +218,35 @@ class ExAppService {
 	}
 
 	/**
-	 * The finished copy of a job as a stream response, or null. The caller
-	 * (PublishService) checks size and sha256 against what the container
-	 * reported in its ack.
+	 * The finished copy of a job as a stream response, or null when it did not
+	 * come. A 4xx is no last word either: a proxy in between answers 403 or
+	 * 404 as well while it restarts. The caller (PublishService) checks size
+	 * and sha256 against what the container reported in its ack.
 	 */
 	public function output(int $jobId, string $uid): ?IResponse {
 		if ($jobId <= 0) {
 			return null;
 		}
-		$response = $this->proxyRequest(
-			"/jobs/{$jobId}/output",
-			$uid,
-			'GET',
-			[],
-			self::OUTPUT_TIMEOUT_SECONDS,
-			['stream' => true],
-		);
+		try {
+			$response = $this->proxyRequest(
+				"/jobs/{$jobId}/output",
+				$uid,
+				'GET',
+				[],
+				self::OUTPUT_TIMEOUT_SECONDS,
+				['stream' => true],
+			);
+		} catch (\Throwable $e) {
+			$this->logger->warning('PII Redaction: output not delivered', ['jobId' => $jobId, 'class' => $e::class]);
+			return null;
+		}
 		if (!$response instanceof IResponse) {
 			$this->logger->warning('PII Redaction: output not delivered', ['jobId' => $jobId]);
 			return null;
 		}
-		if ($response->getStatusCode() !== 200) {
-			$this->logger->info('PII Redaction: output refused by the backend', ['jobId' => $jobId, 'status' => $response->getStatusCode()]);
+		$status = $response->getStatusCode();
+		if ($status !== 200) {
+			$this->logger->info('PII Redaction: output refused', ['jobId' => $jobId, 'status' => $status]);
 			return null;
 		}
 

@@ -75,8 +75,12 @@ final class ExAppServiceTest extends TestCase {
 		self::assertSame(120.0, $this->calls[0]['timeout']);
 	}
 
-	public function testAFailedOutputIsNull(): void {
-		self::assertNull($this->service(self::INFO, fn () => $this->response(404, ''))->output(9, 'alice'));
+	/** Somebody between the server and the container can answer 403 or 404 too: every status is worth another attempt. */
+	public function testAnOutputThatIsNotDeliveredIsNull(): void {
+		foreach ([400, 403, 404, 410, 503] as $status) {
+			self::assertNull($this->service(self::INFO, fn () => $this->response($status, ''))->output(9, 'alice'));
+		}
+		self::assertNull($this->service(self::INFO, fn () => $this->response(200, ''))->output(0, 'alice'));
 		self::assertNull($this->service(self::INFO, fn () => ['error' => 'refused'])->output(9, 'alice'));
 	}
 

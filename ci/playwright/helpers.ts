@@ -88,6 +88,7 @@ export const REASONS = [
 	'protection_broken',
 	'too_many_conversions',
 	'index_failed',
+	'storage_full',
 ] as const;
 export type JobStatus = (typeof STATUSES)[number];
 export type JobStage = (typeof STAGES)[number];

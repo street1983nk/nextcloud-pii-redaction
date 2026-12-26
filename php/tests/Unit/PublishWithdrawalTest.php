@@ -4,90 +4,49 @@ declare(strict_types=1);
 
 namespace OCA\PiiRedaction\Tests\Unit;
 
-use OC\Files\Node\HookConnector;
 use OCA\PiiRedaction\Db\Job;
-use OCA\PiiRedaction\Db\JobEventMapper;
-use OCA\PiiRedaction\Db\JobHintMapper;
-use OCA\PiiRedaction\Db\JobMapper;
 use OCA\PiiRedaction\Model\Lang;
 use OCA\PiiRedaction\Model\Mode;
 use OCA\PiiRedaction\Model\Status;
 use OCA\PiiRedaction\Model\Task;
-use OCA\PiiRedaction\Service\ExAppService;
-use OCA\PiiRedaction\Service\FileAccess;
-use OCA\PiiRedaction\Service\JobService;
-use OCA\PiiRedaction\Service\NotificationSender;
 use OCA\PiiRedaction\Service\PublishService;
-use OCA\PiiRedaction\Service\ReaderContext;
-use OCP\AppFramework\Utility\ITimeFactory;
-use OCP\EventDispatcher\IEventDispatcher;
 use OCP\Exceptions\AbortedEventException;
 use OCP\Files\Events\Node\BeforeNodeDeletedEvent;
+use OCP\Files\Events\Node\BeforeNodeReadEvent;
 use OCP\Files\Events\Node\NodeCreatedEvent;
 use OCP\Files\File;
 use OCP\Files\Folder;
-use OCP\Files\IRootFolder;
-use OCP\Files\ISetupManager;
-use OCP\Http\Client\IResponse;
-use OCP\IDBConnection;
-use OCP\IUserManager;
-use OCP\L10N\IFactory as IL10NFactory;
-use OCP\Notification\IManager;
-use OCP\Server;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Psr\Log\LoggerInterface;
 
 /**
- * The copy of a job that ended while it was being placed (04-40, WR-01), with
- * real files of a real user: the server decides about ids, etags, names and
- * the trash bin, and the listener of this app hears every event. Only the
- * container, the clock and the notifications are doubled.
+ * The copy of a job that ended while it was being placed (04-40, WR-01), and
+ * the copy of a process that died before it could store the published job
+ * (04-40 security review, SR-01), with real files of a real user.
  */
 #[CoversClass(PublishService::class)]
 final class PublishWithdrawalTest extends TestCase {
-	private const BYTES = '%PDF-1.7 the copy without any original content';
-	private const COPY = 'Bescheid_redacted.pdf';
+	use RealFiles;
 
-	private IDBConnection $db;
-	private JobMapper $jobs;
 	private string $uid;
 	private Folder $folder;
 	private File $original;
 	/** What happens while the copy is there and the job is not published yet. */
 	private ?\Closure $meanwhile = null;
-	/** What the user does after the job was found ended. */
-	private ?\Closure $afterwards = null;
-	private ?\Throwable $clockFails = null;
-	private ?\Throwable $notifyFails = null;
-	/** @var list<array{0: string, 1: array<string, mixed>}> */
-	private array $logged = [];
-	/** @var list<array{0: string, 1: \Closure}> */
-	private array $listeners = [];
 
 	protected function setUp(): void {
 		parent::setUp();
-		$this->db = Server::get(IDBConnection::class);
-		$this->cleanTables();
-		$this->jobs = Server::get(JobMapper::class);
-		// One user per process, as cron does it after every job: file events
-		// and the trash bin know only the first user that was set up.
-		Server::get(ISetupManager::class)->tearDown();
-		// The bootstrap of the server cut the hooks that every file event of a
-		// running server comes from.
-		Server::get(HookConnector::class)->viewToNode();
-		$this->uid = 'pii-copy-' . bin2hex(random_bytes(4));
-		self::assertNotFalse(Server::get(IUserManager::class)->createUser($this->uid, bin2hex(random_bytes(16))));
-		$this->folder = Server::get(IRootFolder::class)->getUserFolder($this->uid)->newFolder('Akten');
-		$this->original = $this->folder->newFile('Bescheid.pdf', 'the original');
+		$this->setUpRealFiles();
+		$this->folder = $this->newUser();
+		$this->uid = $this->users[0];
+		$original = $this->folder->get('Bescheid.pdf');
+		self::assertInstanceOf(File::class, $original);
+		$this->original = $original;
 	}
 
 	protected function tearDown(): void {
-		foreach ($this->listeners as [$event, $listener]) {
-			Server::get(IEventDispatcher::class)->removeListener($event, $listener);
-		}
-		Server::get(IUserManager::class)->get($this->uid)?->delete();
-		$this->cleanTables();
+		$this->tearDownRealFiles();
 		parent::tearDown();
 	}
 
@@ -99,7 +58,7 @@ final class PublishWithdrawalTest extends TestCase {
 		self::assertInstanceOf(File::class, $copy);
 		self::assertSame($copy->getId(), $job->getOutputFileId());
 		self::assertSame(self::BYTES, $copy->getContent());
-		self::assertSame([], $this->trash());
+		self::assertSame([], $this->trashOf($this->uid));
 	}
 
 	public function testTheCopyGoesWhenTheOriginalChangedMeanwhile(): void {
@@ -117,7 +76,8 @@ final class PublishWithdrawalTest extends TestCase {
 		self::assertFalse($inTransaction, 'the copy was deleted while the job was held');
 		// A normal deletion: the user finds it in the trash bin, with the
 		// folder it goes back to.
-		self::assertSame(['/Akten/' . self::COPY], $this->trash());
+		self::assertSame(['/Akten/' . self::COPY], $this->trashOf($this->uid));
+		self::assertSame(['PII Redaction: copy of an ended job deleted'], $this->saidOfTheCopy());
 	}
 
 	public function testTheCopyGoesWhenTheJobWasCancelledMeanwhile(): void {
@@ -156,7 +116,7 @@ final class PublishWithdrawalTest extends TestCase {
 		$this->stale(fn () => $this->copy()->putContent('notes of the user'));
 
 		self::assertSame('notes of the user', $this->copy()->getContent());
-		self::assertSame([], $this->trash());
+		self::assertSame([], $this->trashOf($this->uid));
 	}
 
 	/** Same length: only the bytes and the etag tell. */
@@ -224,6 +184,190 @@ final class PublishWithdrawalTest extends TestCase {
 		self::assertSame($older->getId(), $this->copy()->getId());
 	}
 
+	/** @return iterable<string, array{0: Status}> */
+	public static function states(): iterable {
+		foreach (Status::cases() as $status) {
+			yield $status->value => [$status];
+		}
+	}
+
+	/** Another job found the copy meanwhile and took it for its own; its state does not matter. */
+	#[DataProvider('states')]
+	public function testACopyAnotherJobHasStays(Status $status): void {
+		$other = $this->jobs->enqueue(4711, 'somebody else', 'etag', Mode::Redact, Lang::En);
+		$this->store($other, $status, 0);
+
+		$this->stale(fn () => $this->hasOutput($other, $this->copy()));
+
+		self::assertContains(self::COPY, $this->names());
+		self::assertSame(self::BYTES, $this->copy()->getContent());
+		self::assertSame([], $this->trashOf($this->uid));
+		self::assertSame([], $this->saidOfTheCopy(), 'nothing happened to it');
+	}
+
+	/** Another job takes the copy while this call still compares its bytes. */
+	public function testACopyAnotherJobTakesDuringTheComparisonStays(): void {
+		$other = $this->store($this->jobs->enqueue(4711, 'somebody else', 'etag', Mode::Redact, Lang::En), Status::Published, 0);
+		$takes = fn () => $this->hasOutput($other, $this->copy());
+		$this->listenTo(BeforeNodeReadEvent::class, function (BeforeNodeReadEvent $event) use (&$takes): void {
+			if ($event->getNode()->getName() === self::COPY) {
+				$this->turn($takes);
+			}
+		});
+
+		$this->stale(null);
+
+		self::assertNull($takes, 'the copy was never compared');
+		self::assertSame(['Bescheid.pdf', self::COPY], $this->names());
+		self::assertSame([], $this->trashOf($this->uid));
+	}
+
+	/** The log says only what the app knows: the copy is neither kept nor deleted by it. */
+	public function testTheLogDoesNotGuessWhatBecameOfTheCopy(): void {
+		$this->stale(fn () => $this->copy()->delete());
+
+		self::assertSame(['Bescheid.pdf'], $this->names());
+		self::assertSame(['PII Redaction: copy of an ended job not touched, it is not as this app left it'], $this->saidOfTheCopy());
+	}
+
+	// -- the process died after the copy was written, and the job is tried again ---------
+
+	public function testTheCopyOfADeadProcessIsFoundAgain(): void {
+		$job = $this->publish();
+		$copy = $this->copy()->getId();
+
+		foreach ([1, 2, 3] as $crash) {
+			$job = $this->place($this->crashed($job));
+
+			self::assertSame([Status::Published, $copy], [$job->getStatusEnum(), $job->getOutputFileId()], "crash {$crash}");
+			self::assertSame(['Bescheid.pdf' => 'the original', self::COPY => self::BYTES], self::files($this->folder));
+		}
+		self::assertSame([], $this->trashOf($this->uid));
+	}
+
+	/** The user gave it another name meanwhile: still the copy of this job. */
+	public function testARenamedCopyOfADeadProcessIsFoundAgain(): void {
+		$job = $this->publish();
+		$copy = $this->copy();
+		$id = $copy->getId();
+		$copy->move($this->folder->getPath() . '/Fertig.pdf');
+
+		$job = $this->place($this->crashed($job));
+
+		self::assertSame([Status::Published, $id], [$job->getStatusEnum(), $job->getOutputFileId()]);
+		self::assertSame(['Bescheid.pdf', 'Fertig.pdf'], $this->names());
+	}
+
+	/** Written to the storage, and the process died before the server knew of the file. */
+	#[DataProvider('unknownNames')]
+	public function testACopyTheServerDoesNotKnowYetIsFoundAgain(string $name, ?string $before): void {
+		if ($before !== null) {
+			$this->folder->newFile(self::COPY, $before);
+		}
+		$path = $this->original->getStorage()->getLocalFile(dirname((string)$this->original->getInternalPath()) . '/' . $name);
+		self::assertNotFalse(file_put_contents((string)$path, self::BYTES));
+
+		$job = $this->place($this->crashed($this->verifiedJob($this->uid, $this->folder)));
+
+		self::assertSame(Status::Published, $job->getStatusEnum());
+		self::assertSame($this->folder->get($name)->getId(), $job->getOutputFileId());
+		self::assertCount($before === null ? 2 : 3, $this->names());
+	}
+
+	/** @return iterable<string, array{0: string, 1: ?string}> */
+	public static function unknownNames(): iterable {
+		yield 'under its first name' => [self::COPY, null];
+		yield 'under the next one' => ['Bescheid_redacted (2).pdf', 'notes of the user'];
+	}
+
+	/** @return iterable<string, array{0: string}> */
+	public static function otherBytes(): iterable {
+		yield 'the same size' => [strrev(self::BYTES)];
+		yield 'the process died in the middle' => [substr(self::BYTES, 0, 20)];
+	}
+
+	#[DataProvider('otherBytes')]
+	public function testAFileWithOtherBytesIsNotTheCopy(string $bytes): void {
+		$other = $this->folder->newFile(self::COPY, $bytes)->getId();
+
+		$job = $this->place($this->crashed($this->verifiedJob($this->uid, $this->folder)));
+
+		self::assertSame(
+			['Bescheid.pdf' => 'the original', 'Bescheid_redacted (2).pdf' => self::BYTES, self::COPY => $bytes],
+			self::files($this->folder),
+		);
+		self::assertSame($other, $this->copy()->getId());
+		self::assertSame([Status::Published, $this->folder->get('Bescheid_redacted (2).pdf')->getId()], [$job->getStatusEnum(), $job->getOutputFileId()]);
+	}
+
+	/** Nothing was redacted, so the original has the very bytes of the copy. */
+	public function testTheOriginalIsNotItsOwnCopy(): void {
+		$this->original->putContent(self::BYTES);
+
+		$job = $this->place($this->crashed($this->verifiedJob($this->uid, $this->folder)));
+
+		self::assertSame(['Bescheid.pdf', self::COPY], $this->names());
+		self::assertSame([Status::Published, $this->copy()->getId()], [$job->getStatusEnum(), $job->getOutputFileId()]);
+	}
+
+	#[DataProvider('states')]
+	public function testTheCopyOfAnotherJobIsNotTaken(Status $status): void {
+		$other = $this->jobs->enqueue(4711, 'somebody else', 'etag', Mode::Redact, Lang::En);
+		$this->hasOutput($this->store($other, $status, 0), $this->folder->newFile(self::COPY, self::BYTES));
+
+		$job = $this->place($this->crashed($this->verifiedJob($this->uid, $this->folder)));
+
+		self::assertSame(['Bescheid.pdf', 'Bescheid_redacted (2).pdf', self::COPY], $this->names());
+		self::assertSame($this->folder->get('Bescheid_redacted (2).pdf')->getId(), $job->getOutputFileId());
+	}
+
+	/** At the first attempt the same bytes are a file of the user. */
+	public function testAFirstAttemptLooksForNoCopy(): void {
+		$this->folder->newFile(self::COPY, self::BYTES);
+
+		$job = $this->place($this->verifiedJob($this->uid, $this->folder));
+
+		self::assertSame(['Bescheid.pdf', 'Bescheid_redacted (2).pdf', self::COPY], $this->names());
+		self::assertSame($this->folder->get('Bescheid_redacted (2).pdf')->getId(), $job->getOutputFileId());
+	}
+
+	/** @return iterable<string, array{0: bool}> */
+	public static function endings(): iterable {
+		yield 'the job ends' => [false];
+		yield 'the job cannot be stored' => [true];
+	}
+
+	/** The same bytes do not prove that this app wrote the file: found again is not written. */
+	#[DataProvider('endings')]
+	public function testAFileFoundAgainStaysWhenItsJobEndsMeanwhile(bool $fails): void {
+		$copy = $this->folder->newFile(self::COPY, self::BYTES);
+		$before = [$copy->getId(), $copy->getPath(), $copy->getEtag()];
+		$job = $this->crashed($this->verifiedJob($this->uid, $this->folder));
+		$ends = $fails
+			? function (): void { $this->clockFails = new \RuntimeException('no database'); }
+			: fn () => $this->original->putContent('changed by the user');
+		// The copy is read to compare its bytes: after the checks on the
+		// original and before the job is stored.
+		$this->listenTo(BeforeNodeReadEvent::class, function (BeforeNodeReadEvent $event) use (&$ends): void {
+			if ($event->getNode()->getName() === self::COPY) {
+				$this->turn($ends);
+			}
+		});
+
+		$caught = null;
+		$job = $this->place($job, $caught);
+
+		self::assertNull($ends, 'the copy was never compared');
+		self::assertSame($this->clockFails, $caught);
+		self::assertSame($fails ? Status::Verified : Status::Stale, $job->getStatusEnum());
+		self::assertNull($job->getOutputFileId());
+		self::assertSame(['Bescheid.pdf', self::COPY], $this->names());
+		self::assertSame($before, [$this->copy()->getId(), $this->copy()->getPath(), $this->copy()->getEtag()]);
+		self::assertSame(self::BYTES, $this->copy()->getContent());
+		self::assertSame([], $this->trashOf($this->uid));
+		self::assertSame(['PII Redaction: copy stays, its job was not published'], $this->saidOfTheCopy());
+	}
+
 	public function testAFailedDeletionLeavesTheJobEnded(): void {
 		$this->beforeDelete(static fn () => throw new AbortedEventException('/secret/path'));
 
@@ -231,6 +375,8 @@ final class PublishWithdrawalTest extends TestCase {
 
 		self::assertSame([Status::Stale, Task::Purge], [$job->getStatusEnum(), $job->getTaskEnum()]);
 		self::assertSame(self::BYTES, $this->copy()->getContent());
+		// The server does not tell that a listener stopped the deletion.
+		self::assertSame(['PII Redaction: copy of an ended job not deleted'], $this->saidOfTheCopy());
 		foreach ($this->logged as [$message, $context]) {
 			self::assertStringNotContainsString('Bescheid', $message . json_encode($context));
 			self::assertStringNotContainsString('secret', $message . json_encode($context));
@@ -247,92 +393,41 @@ final class PublishWithdrawalTest extends TestCase {
 		return $job;
 	}
 
-	/** Runs the real way of a verified job; the new file and the log give the turns. */
+	/** Places the copy of a verified job; the new file and the log give the turns. */
 	private function publish(?\Throwable &$caught = null): Job {
-		$this->jobs->enqueue($this->original->getId(), $this->uid, $this->original->getEtag(), Mode::Redact, Lang::En);
-		$claim = $this->jobs->claimNext();
-		self::assertNotNull($claim);
-		$job = $claim['job'];
-		$this->jobs->release($job, $claim['token']);
-		$job->setStatus(Status::Verified->value);
-		$job->setTask(null);
-		$job->setOutputSha256(hash('sha256', self::BYTES));
-		$job->setOutputSize(strlen(self::BYTES));
-		$this->jobs->update($job);
-
-		$response = $this->createMock(IResponse::class);
-		$response->method('getBody')->willReturn(self::BYTES);
-		$exApp = $this->createMock(ExAppService::class);
-		$exApp->method('output')->willReturn($response);
+		$job = $this->verifiedJob($this->uid, $this->folder);
 		// The next file that appears is the copy: the user acts right then,
 		// after the original was checked and before the job is published.
-		$this->listen(NodeCreatedEvent::class, function (): void {
+		$this->listenTo(NodeCreatedEvent::class, function (): void {
 			$this->turn($this->meanwhile);
 		});
 		$this->meanwhile ??= static fn () => null;
-		$publisher = new PublishService($this->jobService(), $exApp, Server::get(FileAccess::class), Server::get(ReaderContext::class), $this->logger());
+		$job = $this->place($job, $caught);
+		self::assertNull($this->meanwhile, 'no copy was ever created');
+		return $job;
+	}
+
+	private function place(Job $job, ?\Throwable &$caught = null): Job {
 		try {
-			$publisher->publish($this->jobs->find($job->getId()));
+			$this->publisher()->publish($job);
 		} catch (\RuntimeException $e) {
 			$caught = $e;
 		}
-		self::assertNull($this->meanwhile, 'no copy was ever created');
 		return $this->jobs->find($job->getId());
-	}
-
-	private function jobService(): JobService {
-		$time = $this->createMock(ITimeFactory::class);
-		$time->method('getTime')->willReturnCallback(fn (): int => $this->clockFails === null ? time() : throw $this->clockFails);
-		$manager = $this->createMock(IManager::class);
-		$manager->method('defer')->willReturnCallback(fn (): bool => $this->notifyFails === null ? true : throw $this->notifyFails);
-		return new JobService(
-			$this->jobs,
-			Server::get(JobEventMapper::class),
-			Server::get(JobHintMapper::class),
-			Server::get(FileAccess::class),
-			$this->createMock(ExAppService::class),
-			new NotificationSender($manager, $this->jobs, $this->db, Server::get(ITimeFactory::class), $this->logger()),
-			$this->db,
-			$time,
-			Server::get(IL10NFactory::class),
-			Server::get(IUserManager::class),
-			$this->logger(),
-		);
-	}
-
-	private function logger(): LoggerInterface {
-		$logger = $this->createMock(LoggerInterface::class);
-		foreach (['debug', 'info', 'warning', 'error'] as $level) {
-			$logger->method($level)->willReturnCallback(function (string $message, array $context = []): void {
-				$this->logged[] = [$message, $context];
-				if (str_contains($message, 'transition came too late')) {
-					$this->turn($this->afterwards);
-				}
-			});
-		}
-		return $logger;
-	}
-
-	private function turn(?\Closure &$once): void {
-		$work = $once;
-		$once = null;
-		if ($work !== null) {
-			$work();
-		}
 	}
 
 	/** $work runs before the copy of this app is deleted, not for other files. */
 	private function beforeDelete(\Closure $work): void {
-		$this->listen(BeforeNodeDeletedEvent::class, static function (BeforeNodeDeletedEvent $event) use ($work): void {
+		$this->listenTo(BeforeNodeDeletedEvent::class, static function (BeforeNodeDeletedEvent $event) use ($work): void {
 			if ($event->getNode()->getName() === self::COPY) {
 				$work();
 			}
 		});
 	}
 
-	private function listen(string $event, \Closure $listener): void {
-		$this->listeners[] = [$event, $listener];
-		Server::get(IEventDispatcher::class)->addListener($event, $listener);
+	private function hasOutput(Job $job, File $file): void {
+		$job->setOutputFileId($file->getId());
+		$this->jobs->update($job);
 	}
 
 	private function copy(): File {
@@ -346,21 +441,5 @@ final class PublishWithdrawalTest extends TestCase {
 		$names = array_map(static fn ($node): string => $node->getName(), $this->folder->getDirectoryListing());
 		sort($names);
 		return $names;
-	}
-
-	/** @return list<string> what the trash bin of the user shows */
-	private function trash(): array {
-		$user = Server::get(IUserManager::class)->get($this->uid);
-		self::assertNotNull($user);
-		return array_map(
-			static fn ($item): string => $item->getOriginalLocation(),
-			array_values(Server::get(\OCA\Files_Trashbin\Trash\ITrashManager::class)->listTrashRoot($user)),
-		);
-	}
-
-	private function cleanTables(): void {
-		foreach (['pii_jobs', 'pii_job_events', 'pii_job_hints', 'pii_slot'] as $table) {
-			$this->db->getQueryBuilder()->delete($table)->executeStatement();
-		}
 	}
 }

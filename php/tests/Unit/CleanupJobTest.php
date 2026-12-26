@@ -13,6 +13,7 @@ use OCA\PiiRedaction\Model\Mode;
 use OCA\PiiRedaction\Model\Reason;
 use OCA\PiiRedaction\Model\Status;
 use OCA\PiiRedaction\Model\Task;
+use OCA\PiiRedaction\Service\OverwriteGuard;
 use OCA\PiiRedaction\Service\PublishService;
 use OCA\PiiRedaction\Service\ReaderContext;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -43,6 +44,7 @@ final class CleanupJobTest extends TestCase {
 	/** Written out: the test must not follow a changed constant. */
 	private const FOURTEEN_DAYS = 1209600;
 	private const ONE_DAY = 86400;
+	private const ONE_HOUR = 3600;
 	private const BYTES = '%PDF-1.7 placeholder without any original content';
 
 	/** @var list<array{0: string, 1: array<string, mixed>}> */
@@ -63,9 +65,13 @@ final class CleanupJobTest extends TestCase {
 
 	// -- the retention -------------------------------------------------------------
 
-	/** @return iterable<string, array{0: Status}> */
+	/**
+	 * Without verified: that copy is queued again long before (testACopy...).
+	 *
+	 * @return iterable<string, array{0: Status}>
+	 */
 	public static function unfinished(): iterable {
-		foreach (['queued', 'analyzing', 'confirm', 'review', 'submitted', 'approved', 'applying', 'verified'] as $status) {
+		foreach (['queued', 'analyzing', 'confirm', 'review', 'submitted', 'approved', 'applying'] as $status) {
 			yield $status => [Status::from($status)];
 		}
 	}
@@ -94,7 +100,7 @@ final class CleanupJobTest extends TestCase {
 
 	/** Every state is either ended or falls under the retention, also one of a later phase. */
 	public function testNoStateIsForgotten(): void {
-		$covered = array_map(static fn (array $case): Status => $case[0], array_values(iterator_to_array(self::unfinished())));
+		$covered = [Status::Verified, ...array_map(static fn (array $case): Status => $case[0], array_values(iterator_to_array(self::unfinished())))];
 		foreach (Status::cases() as $status) {
 			self::assertNotSame($status->isTerminal(), in_array($status, $covered, true), $status->value);
 		}
@@ -142,17 +148,20 @@ final class CleanupJobTest extends TestCase {
 		self::assertSame([], $this->dismissed);
 	}
 
-	/** The same through the whole run: the claim comes after the page was read. */
+	/**
+	 * The same through the whole run: the claim comes after the page was read,
+	 * at the second look at the job list. At the first one the copy still waits.
+	 */
 	public function testAJobClaimedAgainDuringTheRunGoesOn(): void {
 		$first = $this->job(Status::Verified);
 		$second = $this->job(Status::Analyzing);
 		$this->clock += self::FOURTEEN_DAYS;
 		$again = null;
 
-		$this->runCleanup($this->jobListThat(function () use (&$again): bool {
+		$this->runCleanup($this->jobListThat($this->fromTheSecondLook(function () use (&$again): bool {
 			$again = $this->mapper->claimNext();
 			return false;
-		}));
+		})));
 
 		self::assertNotNull($again, 'the container never got a turn');
 		self::assertSame($second, $again['job']->getId());
@@ -293,13 +302,277 @@ final class CleanupJobTest extends TestCase {
 		$id = $this->verified();
 		$this->clock += 20 * self::ONE_DAY;
 
-		$this->runCleanup($this->jobListThat(function () use ($id): bool {
+		$this->runCleanup($this->jobListThat($this->fromTheSecondLook(function () use ($id): bool {
 			$this->publishJob($id);
 			return true;
-		}));
+		})));
 
 		$job = $this->mapper->find($id);
 		self::assertSame([Status::Published, 0], [$job->getStatusEnum(), $job->getExpiresAt()]);
+	}
+
+	// -- a copy whose background job is lost (04-40, WR-02) ------------------------------
+
+	/** What the two steps below stand on, measured at the job list of the server. */
+	public function testTheServerListsAJobOnceAndTakesItOffBeforeItRuns(): void {
+		$id = $this->verified();
+		Server::get(IJobList::class)->add(PublishJob::class, ['jobId' => $id]);
+		self::assertSame(1, $this->queued($id));
+		$during = null;
+		$this->fetching = function () use (&$during, $id): void {
+			$during = $this->queued($id);
+		};
+
+		$this->publishJob($id);
+
+		self::assertSame(0, $during);
+	}
+
+	/** The process died after the row was taken off the list: an hour later the copy is tried again, once. */
+	public function testALostCopyIsQueuedAgainAfterAnHourAndNotASecondEarlier(): void {
+		$id = $this->verified();
+		Server::get(IJobList::class)->remove(PublishJob::class);
+		$before = $this->row($id);
+
+		$this->clock += self::ONE_HOUR - 1;
+		$this->runCleanup();
+		self::assertSame([$before, 0], [$this->row($id), $this->queued($id)]);
+
+		$this->clock++;
+		$this->runCleanup();
+		$after = $this->row($id);
+		self::assertSame(1, $this->queued($id));
+		self::assertSame([1, $this->clock], [(int)$after['attempts'], (int)$after['updated_at']]);
+		self::assertSame($before, [...$after, 'attempts' => $before['attempts'], 'updated_at' => $before['updated_at']]);
+
+		$this->runCleanup();
+		self::assertSame([$after, 1], [$this->row($id), $this->queued($id)]);
+		self::assertSame([[], []], [$this->sent, $this->logged]);
+		$this->publishJob($id);
+		self::assertSame(Status::Published, $this->mapper->find($id)->getStatusEnum());
+	}
+
+	public function testACopyThatStillWaitsForCronIsNotQueuedAgain(): void {
+		$id = $this->verified();
+		$before = $this->row($id);
+
+		$this->clock += self::ONE_HOUR;
+		$this->runCleanup();
+
+		self::assertSame([$before, 1], [$this->row($id), $this->queued($id)]);
+	}
+
+	/** Three more attempts, then the job ends and the user hears of it once. */
+	public function testACopyThatIsLostEveryTimeEndsAfterThreeMoreAttempts(): void {
+		$id = $this->lost();
+		foreach ([1, 2, 3] as $attempt) {
+			$this->clock += self::ONE_HOUR;
+			$this->runCleanup();
+			self::assertSame([$attempt, 1, Status::Verified], [$this->mapper->find($id)->getAttempts(), $this->queued($id), $this->mapper->find($id)->getStatusEnum()]);
+			Server::get(IJobList::class)->remove(PublishJob::class);
+		}
+
+		$this->clock += self::ONE_HOUR - 1;
+		$this->runCleanup();
+		self::assertSame(Status::Verified, $this->mapper->find($id)->getStatusEnum());
+		$this->clock++;
+		$this->runCleanup();
+		$this->runCleanup();
+
+		$job = $this->mapper->find($id);
+		self::assertSame([Status::Failed, Reason::RepeatedlyStuck, Task::Purge], [$job->getStatusEnum(), $job->getReasonEnum(), $job->getTaskEnum()]);
+		self::assertSame(0, $this->queued($id));
+		self::assertSame(['job_failed'], $this->subjects());
+		// The first view would send it again without this event.
+		self::assertSame([Status::Failed->value], $this->actions($id));
+		self::assertNotContains(true, $this->flushedInTransaction, 'the push goes out before the end is stored');
+		self::assertSame([], $this->logged);
+	}
+
+	/** After weeks without cron: a new attempt, not the end of the retention. */
+	public function testALostCopyIsQueuedAgainBeforeTheRetentionEndsIt(): void {
+		$id = $this->lost();
+		$this->clock += 20 * self::ONE_DAY;
+
+		$this->runCleanup();
+
+		$job = $this->mapper->find($id);
+		self::assertSame([Status::Verified, 1, 0, $this->clock], [$job->getStatusEnum(), $job->getAttempts(), $job->getExpiresAt(), $job->getUpdatedAt()]);
+		self::assertSame([1, []], [$this->queued($id), $this->dismissed]);
+	}
+
+	/** The extra day of a copy that waited is over once it is queued anew. */
+	public function testALostCopyLosesItsExtraDayWithANewAttempt(): void {
+		$id = $this->lost();
+		$this->change($id, ['expires_at' => $this->clock + self::ONE_HOUR]);
+		$this->clock += self::ONE_HOUR;
+
+		$this->runCleanup();
+
+		self::assertSame([Status::Verified->value, 0, 1], [$this->row($id)['status'], (int)$this->row($id)['expires_at'], $this->queued($id)]);
+	}
+
+	/** @return iterable<string, array{0: string, 1: int}> */
+	public static function faster(): iterable {
+		foreach (['published', 'ended', 'queued by another run', 'started by cron'] as $other) {
+			foreach ([0, JobMapper::MAX_ATTEMPTS] as $attempts) {
+				yield "{$other}, {$attempts} attempts" => [$other, $attempts];
+			}
+		}
+	}
+
+	/**
+	 * Read as lost, and before its turn somebody else moves the job on: what
+	 * counts is what is stored when the job is held. The other one gets its
+	 * turn while the job before it on the page is looked at.
+	 */
+	#[DataProvider('faster')]
+	public function testALostCopySomebodyElseMovesOnIsLeftAlone(string $other, int $attempts): void {
+		$this->lost();
+		$id = $this->lost($attempts);
+		$this->clock += self::ONE_HOUR;
+		$moved = null;
+		$real = Server::get(IJobList::class);
+		$jobList = $this->createMock(IJobList::class);
+		$jobList->method('add')->willReturnCallback($real->add(...));
+		$jobList->method('has')->willReturnCallback(function (mixed $class, mixed $argument) use ($real, $other, $id, &$moved): bool {
+			if ($moved === null) {
+				match ($other) {
+					'published' => $this->service->toPublished($this->mapper->find($id), 99),
+					'ended' => $this->service->toCancelled($this->mapper->find($id), Reason::OriginalDeleted),
+					'queued by another run' => $this->queuedByAnotherRun($id),
+					// The backend does not answer, so the job is still verified.
+					'started by cron' => $this->startPublishJob($id),
+				};
+				$moved = [$this->row($id), $this->queued($id), $this->sent];
+			}
+			return $real->has($class, $argument);
+		});
+
+		$this->runCleanup($jobList);
+
+		self::assertNotNull($moved, 'nobody ever got a turn');
+		self::assertSame($moved, [$this->row($id), $this->queued($id), $this->sent]);
+	}
+
+	/** One copy that cannot be queued keeps no other waiting; the log gets the class only. */
+	public function testACopyThatCannotBeQueuedKeepsNoOtherWaiting(): void {
+		[$first, $second] = [$this->lost(), $this->lost()];
+		$before = $this->row($first);
+		$this->clock += self::ONE_HOUR;
+		$real = Server::get(IJobList::class);
+		$jobList = $this->jobListThat(static fn (): bool => false);
+		$jobList->method('add')->willReturnCallback(static function (mixed $class, mixed $argument) use ($real, $first): void {
+			$real->add($class, $argument);
+			if ($argument === ['jobId' => $first]) {
+				throw new \RuntimeException('/alice/files/Bescheid.pdf');
+			}
+		});
+
+		$this->runCleanup($jobList);
+
+		self::assertSame([$before, 0], [$this->row($first), $this->queued($first)]);
+		self::assertSame([1, 1], [$this->mapper->find($second)->getAttempts(), $this->queued($second)]);
+		self::assertSame([['PII Redaction: copy not queued again', ['jobId' => $first, 'class' => \RuntimeException::class]]], $this->logged);
+	}
+
+	/** @return iterable<string, array{0: array<string, int>}> */
+	public static function running(): iterable {
+		yield 'the retention is over' => [[]];
+		yield 'the extra day is over' => [['expires_at' => 1_800_000_000]];
+		yield 'the last attempt' => [['attempts' => JobMapper::MAX_ATTEMPTS]];
+	}
+
+	/**
+	 * Cron stood still, and now two of its processes run at once: the copy is
+	 * being fetched, its row is off the list, and the cleanup read the job
+	 * before that (04-43 review, WR-02).
+	 *
+	 * @param array<string, int> $stored
+	 */
+	#[DataProvider('running')]
+	public function testACopyThatIsBeingPlacedIsNeitherEndedNorQueuedAgain(array $stored): void {
+		$id = $this->verified();
+		$this->change($id, $stored);
+		$this->clock += 20 * self::ONE_DAY;
+		$read = $this->mapper->find($id);
+		$this->fetching = function () use ($id, $read): void {
+			$job = $this->mapper->find($id);
+			self::assertSame([$this->clock, 0], [$job->getUpdatedAt(), $job->getExpiresAt()], 'the start of the copy is not stored');
+			$row = $this->row($id);
+			self::assertFalse($this->service->toExpired($read));
+			$this->runCleanup();
+			self::assertSame([$row, 0], [$this->row($id), $this->queued($id)]);
+		};
+
+		$this->publishJob($id);
+
+		self::assertNull($this->fetching, 'the copy was never fetched');
+		self::assertSame(Status::Published, $this->mapper->find($id)->getStatusEnum());
+		self::assertSame([self::BYTES], array_column($this->created, 'bytes'));
+		self::assertSame([], $this->logged);
+	}
+
+	/** @return iterable<string, array{0: Status}> */
+	public static function notVerified(): iterable {
+		foreach (Status::cases() as $status) {
+			if ($status !== Status::Verified) {
+				yield $status->value => [$status];
+			}
+		}
+	}
+
+	/** The background job of a copy starts only a verified job: nothing is fetched, nothing changes. */
+	#[DataProvider('notVerified')]
+	public function testTheBackgroundJobTakesOnlyAVerifiedJob(Status $status): void {
+		$id = $this->job($status);
+		$before = $this->row($id);
+		$this->clock += self::ONE_HOUR;
+		$this->fetching = static fn () => null;
+
+		$this->startPublishJob($id);
+
+		self::assertNotNull($this->fetching, 'the copy was fetched');
+		self::assertSame([$before, []], [$this->row($id), $this->created]);
+	}
+
+	/** A short failure of the backend costs an hour, not the review of the user. */
+	public function testABackendThatIsAwayForAMomentGetsTheCopyPlacedLater(): void {
+		$id = $this->verified();
+		$this->startPublishJob($id);
+		self::assertSame(Status::Verified, $this->mapper->find($id)->getStatusEnum());
+		Server::get(IJobList::class)->remove(PublishJob::class);
+
+		$this->clock += self::ONE_HOUR;
+		$this->runCleanup();
+		$this->publishJob($id);
+
+		self::assertSame(Status::Published, $this->mapper->find($id)->getStatusEnum());
+		self::assertCount(1, $this->created);
+	}
+
+	/** Every start of the copy counts as a change, so only every second run finds it idle. */
+	public function testACopyThatNeverArrivesEndsAfterEightHours(): void {
+		$id = $this->lost();
+		$list = Server::get(IJobList::class);
+		$list->add(PublishJob::class, ['jobId' => $id]);
+		$queued = [];
+
+		for ($hour = 0; $hour < 24 && $this->mapper->find($id)->getStatusEnum() === Status::Verified; $hour++) {
+			$this->runCleanup();
+			if ($this->queued($id) > 0) {
+				// Cron takes it off the list five minutes later, and nothing comes of it.
+				$queued[] = $hour;
+				$list->remove(PublishJob::class, ['jobId' => $id]);
+				$this->clock += 300;
+				self::assertTrue($this->mapper->startCopy($id));
+				$this->clock -= 300;
+			}
+			$this->clock += 3600;
+		}
+
+		self::assertSame([[0, 2, 4, 6], 8], [$queued, $hour - 1]);
+		self::assertSame([Status::Failed, Reason::RepeatedlyStuck], [$this->mapper->find($id)->getStatusEnum(), $this->mapper->find($id)->getReasonEnum()]);
 	}
 
 	// -- originals that are gone without an event (second review of 04-43) ---------------
@@ -368,13 +641,15 @@ final class CleanupJobTest extends TestCase {
 		self::assertSame([$before, []], [$this->row($id), $this->logged]);
 	}
 
-	/** Nothing missing, nothing asked again. */
+	/** Nothing missing, nothing asked again and no waiting. */
 	public function testNothingMissingIsOneQuestion(): void {
 		$this->job(Status::Review);
+		$start = hrtime(true);
 
 		$this->runCleanup();
 
 		self::assertSame(1, $this->cacheReads);
+		self::assertLessThan(2, (hrtime(true) - $start) / 1e9);
 	}
 
 	/** The second look fails: the first alone ends nothing. */
@@ -432,7 +707,7 @@ final class CleanupJobTest extends TestCase {
 		$asked = 0;
 		$db = $this->createMock(IDBConnection::class);
 		$db->method('getQueryBuilder')->willReturnCallback(function () use (&$asked): IQueryBuilder {
-			// The open files, the jobs of each missing file, the due jobs.
+			// The open files, the jobs of each missing file, the lost copies, the due jobs.
 			if (++$asked === 2) {
 				throw new \RuntimeException('/alice/files/Bescheid.pdf');
 			}
@@ -441,7 +716,7 @@ final class CleanupJobTest extends TestCase {
 
 		$this->runCleanup(null, new JobMapper($db, $this->time()));
 
-		self::assertSame(4, $asked);
+		self::assertSame(5, $asked);
 		self::assertCount(1, $this->logged);
 		self::assertSame(['PII Redaction: jobs without original not read', \RuntimeException::class], [$this->logged[0][0], $this->logged[0][1]['class']]);
 		$left = array_values(array_filter($ids, fn (int $id): bool => $this->mapper->find($id)->getStatusEnum() === Status::Review));
@@ -476,7 +751,10 @@ final class CleanupJobTest extends TestCase {
 		self::assertSame(Status::Verified, $this->mapper->find($broken)->getStatusEnum());
 		$open = array_filter($others, fn (int $id): bool => $this->mapper->find($id)->getStatusEnum() !== Status::Expired);
 		self::assertSame([], $open);
-		self::assertSame([['PII Redaction: job not expired', ['jobId' => $broken, 'class' => \RuntimeException::class]]], $this->logged);
+		self::assertSame([
+			['PII Redaction: copy not queued again', ['jobId' => $broken, 'class' => \RuntimeException::class]],
+			['PII Redaction: job not expired', ['jobId' => $broken, 'class' => \RuntimeException::class]],
+		], $this->logged);
 	}
 
 	/** Nothing of a failure reaches the log of the server but its class. */
@@ -488,6 +766,7 @@ final class CleanupJobTest extends TestCase {
 
 		self::assertSame([
 			['PII Redaction: missing originals not looked up', ['class' => \RuntimeException::class]],
+			['PII Redaction: lost copies not looked up', ['class' => \RuntimeException::class]],
 			['PII Redaction: cleanup stopped', ['class' => \RuntimeException::class]],
 		], $this->logged);
 	}
@@ -545,6 +824,49 @@ final class CleanupJobTest extends TestCase {
 		return $jobList;
 	}
 
+	/** @return \Closure(): bool true at the first look, then $answer */
+	private function fromTheSecondLook(\Closure $answer): \Closure {
+		$looks = 0;
+		return static function () use (&$looks, $answer): bool {
+			return ++$looks === 1 || $answer();
+		};
+	}
+
+	/** Verified, and no background job anywhere that would place the copy. */
+	private function lost(int $attempts = 0): int {
+		$id = $this->job(Status::Verified);
+		$this->change($id, ['attempts' => $attempts]);
+		return $id;
+	}
+
+	private function queuedByAnotherRun(int $id): void {
+		$this->change($id, ['attempts' => 1, 'updated_at' => $this->clock]);
+		Server::get(IJobList::class)->add(PublishJob::class, ['jobId' => $id]);
+	}
+
+	/** @param array<string, int> $columns */
+	private function change(int $id, array $columns): void {
+		if ($columns === []) {
+			return;
+		}
+		$qb = $this->db->getQueryBuilder();
+		$qb->update('pii_jobs')->where($qb->expr()->eq('id', $qb->createNamedParameter($id, IQueryBuilder::PARAM_INT)));
+		foreach ($columns as $column => $value) {
+			$qb->set($column, $qb->createNamedParameter($value, IQueryBuilder::PARAM_INT));
+		}
+		self::assertSame(1, $qb->executeStatement());
+	}
+
+	/** How many background jobs wait for this copy in the job list of the server. */
+	private function queued(int $id): int {
+		$count = 0;
+		// Read one by one: the list may hand out one object for every row.
+		foreach (Server::get(IJobList::class)->getJobsIterator(PublishJob::class, null, 0) as $job) {
+			$count += $job->getArgument() === ['jobId' => $id] ? 1 : 0;
+		}
+		return $count;
+	}
+
 	/** A job in this state, changed for the last time now; no two on one file. */
 	private function job(Status $status, ?Task $task = null): int {
 		static $file = 1000;
@@ -584,28 +906,35 @@ final class CleanupJobTest extends TestCase {
 		return $id;
 	}
 
-	/** The real background job, as cron runs it. */
+	/** The real background job, as cron runs it from the job list of the server. */
 	private function publishJob(int $id): void {
 		$response = $this->createMock(IResponse::class);
 		$response->method('getStatusCode')->willReturn(200);
 		$response->method('getBody')->willReturn(self::BYTES);
 		$this->outputResponse = $response;
+		$jobList = Server::get(IJobList::class);
+		self::assertTrue($jobList->has(PublishJob::class, ['jobId' => $id]), 'no copy waits for cron');
+		$waiting = [...$jobList->getJobsIterator(PublishJob::class, null, 0)];
+		self::assertCount(1, $waiting);
+		$this->startPublishJob($id, $waiting[0]->getId());
+		self::assertFalse($jobList->has(PublishJob::class, ['jobId' => $id]));
+	}
+
+	private function startPublishJob(int $id, ?string $listed = null): void {
 		$publisher = new PublishService(
 			$this->service,
 			$this->exApp,
 			$this->access,
 			new ReaderContext($this->createMock(IUserSession::class), $this->createMock(IUserManager::class)),
+			new OverwriteGuard(),
 			$this->logger(),
 		);
-		$jobList = Server::get(IJobList::class);
-		self::assertTrue($jobList->has(PublishJob::class, ['jobId' => $id]), 'no copy waits for cron');
-		$waiting = [...$jobList->getJobsIterator(PublishJob::class, null, 0)];
-		self::assertCount(1, $waiting);
-		$publish = new PublishJob($this->time(), $publisher, $this->mapper, $this->service, $this->logger());
-		$publish->setId($waiting[0]->getId());
+		$publish = new PublishJob($this->time(), $publisher, $this->mapper, $this->service, $this->logger(), Server::get(IUserSession::class), Server::get(IUserManager::class));
+		if ($listed !== null) {
+			$publish->setId($listed);
+		}
 		$publish->setArgument(['jobId' => $id]);
-		$publish->start($jobList);
-		self::assertFalse($jobList->has(PublishJob::class, ['jobId' => $id]));
+		$publish->start(Server::get(IJobList::class));
 	}
 
 	/** @param array{job: Job, token: string, lease: int} $claim */

@@ -95,8 +95,11 @@ LOGGER = logging.getLogger(__name__)
 IDLE_MIN_SECONDS: Final = 1.0
 IDLE_MAX_SECONDS: Final = 10.0
 HEARTBEAT_SECONDS: Final = 30.0
-# 45 days (owner 2026-12-26, E5): longer than the longest chain without contact to
-# the container, three times 14 days: review, hints confirmed, approved, claimed.
+# 45 days (owner 2026-12-26, E5): longer than three times 14 days without contact to the
+# container, review, hints confirmed, approved, claimed. The attempts of the PHP app to
+# place a finished copy are not covered (JobMapper::RETENTION): each begins 14 days of its
+# own, so with a cron that runs only every two weeks the copy may be deleted before the
+# last one, and the job fails.
 WORK_MAX_AGE_SECONDS: Final = 45 * 24 * 60 * 60
 SWEEP_EVERY_SECONDS: Final = 3600.0
 # The second line waits for this long without an analysis or an apply: far more than the

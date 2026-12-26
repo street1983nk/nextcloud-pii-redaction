@@ -13,6 +13,7 @@ use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
 use OCP\Files\Storage\IStorage;
 use OCP\Files\Storage\ISharedStorage;
+use OCP\IDBConnection;
 use OCP\IUserManager;
 use OCP\IUserSession;
 use OCP\Share\IAttributes;
@@ -43,7 +44,7 @@ final class FileAccessTest extends TestCase {
 			$this->createMock(IUserSession::class),
 			$this->createMock(IUserManager::class),
 		);
-		$this->access = new FileAccess($this->rootFolder, $readerContext, $this->createMock(LoggerInterface::class), $this->createMock(IFileAccess::class));
+		$this->access = new FileAccess($this->rootFolder, $readerContext, $this->createMock(LoggerInterface::class), $this->createMock(IFileAccess::class), $this->createMock(IDBConnection::class));
 	}
 
 	private function file(?IStorage $storage = null, string $etag = 'etag-1', bool $readable = true): File&MockObject {
@@ -126,6 +127,7 @@ final class FileAccessTest extends TestCase {
 			new ReaderContext($this->createMock(IUserSession::class), $this->createMock(IUserManager::class)),
 			$this->createMock(LoggerInterface::class),
 			$this->createMock(IFileAccess::class),
+			$this->createMock(IDBConnection::class),
 		);
 		self::assertSame(Recheck::Missing, $access->recheck('alice', 42, 'etag-1'));
 		self::assertNull($access->resolve('alice', 42));
@@ -204,6 +206,7 @@ final class FileAccessTest extends TestCase {
 			new ReaderContext($this->createMock(IUserSession::class), $this->createMock(IUserManager::class)),
 			$logger,
 			$this->createMock(IFileAccess::class),
+			$this->createMock(IDBConnection::class),
 		);
 		$doc = $this->createMock(File::class);
 		$doc->method('getParent')->willThrowException(new \OCP\Files\NotFoundException('gone'));

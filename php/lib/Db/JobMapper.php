@@ -47,11 +47,16 @@ final class JobMapper extends QBMapper {
 	public const LEASE_ANALYZE = 120;
 	public const LEASE_APPLY = 300;
 	public const LEASE_PURGE = 60;
+	/** Hand-outs of a task, and new attempts for a finished copy (CleanupJob). */
 	public const MAX_ATTEMPTS = 3;
 	/**
 	 * How long an unfinished job may stand without a change, in seconds: 14
-	 * days (owner decision 26.12.2026). The container keeps its files longer
-	 * than the longest chain of such changes, so a new value changes that too.
+	 * days (owner decision 26.12.2026). The container keeps its files for 45
+	 * days, longer than three such stretches in a row (review, hints confirmed,
+	 * approved), so a new value changes that too. The attempts to place a
+	 * verified copy are not covered: each begins a stretch of its own, and with
+	 * a cron that runs only every two weeks the container may have deleted the
+	 * copy before the last one. The job then ends as repeatedly_stuck.
 	 */
 	public const RETENTION = 14 * 86400;
 
@@ -111,15 +116,21 @@ final class JobMapper extends QBMapper {
 	 * WHERE: a claim of the container and a click of the user move updated_at,
 	 * so whoever ends an old job loses against both.
 	 *
+	 * Without a change there is nothing to store (an UPDATE without SET is an
+	 * error), and only the question for the state is left: a setter of the
+	 * entity that gets the old value marks no change.
+	 *
 	 * @param list<string> $from
 	 */
 	public function updateFrom(Job $job, array $from, bool $due = false): bool {
+		$changed = array_diff(array_keys($job->getUpdatedFields()), ['id', 'claimToken', 'leaseUntil']);
 		$qb = $this->db->getQueryBuilder();
-		$qb->update(self::TABLE_NAME);
-		foreach (array_keys($job->getUpdatedFields()) as $property) {
-			if (in_array($property, ['id', 'claimToken', 'leaseUntil'], true)) {
-				continue;
-			}
+		if ($changed === []) {
+			$qb->select($qb->func()->count('id'))->from(self::TABLE_NAME);
+		} else {
+			$qb->update(self::TABLE_NAME);
+		}
+		foreach ($changed as $property) {
 			$value = $job->{'get' . ucfirst($property)}();
 			$qb->set($job->propertyToColumn($property), $qb->createNamedParameter($value, $this->getParameterTypeForProperty($job, $property)));
 		}
@@ -128,7 +139,7 @@ final class JobMapper extends QBMapper {
 		if ($due) {
 			$qb->andWhere($this->due($qb));
 		}
-		return $qb->executeStatement() === 1;
+		return ($changed === [] ? $this->countFrom($qb) : $qb->executeStatement()) === 1;
 	}
 
 	/**
@@ -164,6 +175,49 @@ final class JobMapper extends QBMapper {
 			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter(Status::Verified->value)))
 			->andWhere($qb->expr()->eq('expires_at', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)));
 		return $qb->executeStatement() === 1;
+	}
+
+	/**
+	 * The finished copies nothing has happened to since $before, a page in id
+	 * order behind $afterId: their background job waits, or it is lost.
+	 *
+	 * @return list<Job>
+	 */
+	public function findIdleCopies(int $before, int $afterId, int $limit): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from(self::TABLE_NAME)
+			->where($qb->expr()->gt('id', $qb->createNamedParameter($afterId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter(Status::Verified->value)))
+			->andWhere($qb->expr()->lte('updated_at', $qb->createNamedParameter($before, IQueryBuilder::PARAM_INT)))
+			->orderBy('id', 'ASC')
+			->setMaxResults($limit);
+		return $this->findEntities($qb);
+	}
+
+	/**
+	 * The background job of a copy starts: a change of the job, so neither the
+	 * retention nor another attempt can overtake it, both ask for the age in
+	 * the statement or while they hold the row. Both columns are written
+	 * whatever they were. False when the job is no longer verified.
+	 */
+	public function startCopy(int $id): bool {
+		$qb = $this->db->getQueryBuilder();
+		$qb->update(self::TABLE_NAME)
+			->set('updated_at', $qb->createNamedParameter($this->time->getTime(), IQueryBuilder::PARAM_INT))
+			->set('expires_at', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT))
+			->where($qb->expr()->eq('id', $qb->createNamedParameter($id, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter(Status::Verified->value)));
+		return $qb->executeStatement() === 1;
+	}
+
+	/** Whether any job has this file as its copy, whatever its state and user. */
+	public function isOutput(int $fileId): bool {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select($qb->func()->count('id'))
+			->from(self::TABLE_NAME)
+			->where($qb->expr()->eq('output_file_id', $qb->createNamedParameter($fileId, IQueryBuilder::PARAM_INT)));
+		return $this->countFrom($qb) > 0;
 	}
 
 	/**

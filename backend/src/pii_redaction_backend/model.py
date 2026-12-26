@@ -61,6 +61,8 @@ class Reason(StrEnum):
     TOO_MANY_CONVERSIONS = "too_many_conversions"
     # Phase 3: the index child failed, the document could not be read completely.
     INDEX_FAILED = "index_failed"
+    # Phase 4 (04-44): no room for the copy next to the original; only the PHP app says so.
+    STORAGE_FULL = "storage_full"
 
 
 class Task(StrEnum):
