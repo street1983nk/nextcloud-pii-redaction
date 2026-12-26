@@ -549,7 +549,7 @@ def test_self_the_reading_rule_fires_on_each_way_it_can_be_broken() -> None:
     removed = head + separator.lstrip("\n") + tail
     early = removed.replace(COLLECT_STEP, name + body + "\n" + COLLECT_STEP, 1)
     tolerant = source.replace(READING_CALL, READING_CALL + " || true")
-    unnamed = source.replace("          " + READING_ARCH + "\n", "", 1)
+    unnamed = head + name + body.replace(READING_ARCH, "OTHER: amd64") + separator + tail
     soft = source.replace(READING_STEP, READING_STEP + "        continue-on-error: true\n")
 
     assert name == READING_STEP

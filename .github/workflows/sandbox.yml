@@ -721,6 +721,16 @@ jobs:
             echo "::notice::no measurements written"
           fi
 
+      # The Z07 reading of plan 04-37 (L-04, T-04-107): the container case
+      # tests/test_container_zoo_cropped.py writes l_04_zoo_z07, and this step
+      # demands it per architecture. A missing key is exit 2, every field that
+      # is not what the class and the Tesseract pin demand is exit 1 by name,
+      # so a run in which the case was not collected or read otherwise is red.
+      - name: The Z07 reading of this architecture
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: python3 ci/zoo/reading_z07.py --arch "${ARCH}" "${RUNNER_TEMP}/measurements/measurements.json"
+
       - name: Upload the measurements
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
