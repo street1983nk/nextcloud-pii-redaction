@@ -29,7 +29,7 @@ use Psr\Log\LoggerInterface;
  */
 final class SettingsController extends Controller {
 	/** The states in which the container answers and its last child is worth asking for. */
-	private const ANSWERING_STATES = [ExAppService::STATE_OK, ExAppService::STATE_VERSION_PATCH_DIFFERS];
+	private const ANSWERING_STATES = [ExAppService::STATE_OK, ExAppService::STATE_VERSION_PATCH_DIFFERS, ExAppService::STATE_COMPANION_MISSING];
 
 	public function __construct(
 		IRequest $request,

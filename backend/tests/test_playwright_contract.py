@@ -137,6 +137,7 @@ GRID: dict[str, tuple[str, tuple[str, ...]]] = {
             "neupruefung-gescheitert",
             "version_patch_differs",
             "version_drift",
+            "companion_missing",
         ),
     ),
 }

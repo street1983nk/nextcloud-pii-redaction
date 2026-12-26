@@ -2,7 +2,10 @@
 // the backend. Audio & Video Search admin.spec.ts with the pii- ids, without
 // the debug block.
 //
-// The main run of deploy-harp.yml sees the state ok. The error states need an
+// The main run of deploy-harp.yml sees the state ok, and forges the state
+// companion_missing: it needs a container whose own calls are refused, which
+// would stop every other test of the run. BackendStateTest.php and
+// test_companion.py prove how the state comes about. The error states need an
 // instance the workflow rebuilt beforehand (plan 18, drift steps); each runs
 // on its own with --grep and the main run leaves them out with --grep-invert:
 //   @patch       backend registered a patch apart       version_patch_differs
@@ -13,7 +16,7 @@
 //   @noappapi    app_api disabled                       no_app_api
 // PII_BACKEND_VERSION names the version a drift step registered.
 //
-// In each of the five error states the link "Open Apps" exists, is reached
+// In each of the six error states the link "Open Apps" exists, is reached
 // with Tab and its href answers 200 for dora (orchestrator decision 3, no
 // version check). Banner text is the text tone of its status pair, never the
 // muted grey; 16 px from banner to version line; focus on #pii-backend-state
@@ -296,6 +299,22 @@ test('Admin: geminderter Schutz je Schicht', async ({ page }, testInfo) => {
 	for (const layer of DEGRADED_LAYERS) {
 		await expect(area.locator(`[data-layer="${layer}"]`)).toBeHidden();
 	}
+});
+
+test('Admin: das Backend kommt nicht zu dieser App durch', async ({ page }, testInfo) => {
+	await openSection(page, testInfo);
+	await page.route(STATE_ROUTE, async (route) => {
+		const response = await route.fetch();
+		const real = (await response.json()) as Record<string, unknown>;
+		await route.fulfill({ response, contentType: 'application/json', body: JSON.stringify({ ...real, state: 'companion_missing', companion: 'missing' }) });
+	});
+	await recheck(page);
+
+	await expect(banner(page, 'ok')).toBeHidden();
+	await expect(page.locator('#pii-recheck-failed')).toBeHidden();
+	await expectBannerText(page, 'companion_missing');
+	await expectAppsLink(page, 'companion_missing', testInfo);
+	await screenshot(page, 'admin', 'companion_missing', testInfo);
 });
 
 const ERROR_STATES = [

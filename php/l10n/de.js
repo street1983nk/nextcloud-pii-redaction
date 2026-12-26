@@ -87,6 +87,7 @@ OC.L10N.register(
     "The backend is not installed. Without it, no analysis starts.": "Das Backend ist nicht installiert. Ohne es startet keine Analyse.",
     "The backend is disabled. No analysis starts until it is enabled again.": "Das Backend ist deaktiviert. Bis es wieder läuft, startet keine Analyse.",
     "The backend does not respond. Check that it is running and that the deploy daemon can be reached.": "Das Backend antwortet nicht. Prüfen, ob es läuft und der Deploy-Daemon erreichbar ist.",
+    "The backend cannot connect to this app. No analysis starts. The backend log shows the reason.": "Das Backend kann sich nicht mit dieser App verbinden. Es startet keine Analyse. Der Grund steht im Protokoll des Backends.",
     "AppAPI is not enabled. The backend only runs through AppAPI.": "AppAPI ist nicht aktiviert. Das Backend läuft nur über AppAPI.",
     "The state could not be checked again. Shown is the state from when the page was loaded.": "Der Zustand konnte nicht neu geprüft werden. Angezeigt ist der Stand beim Laden der Seite.",
     "Open Apps": "Apps öffnen",

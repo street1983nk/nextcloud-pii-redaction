@@ -154,7 +154,7 @@ MAX_CHARACTERS = 240
 PLACEHOLDER = re.compile(r"%(?:\d+\$)?[sd]|%n")
 URL = re.compile(r"https?://\S+")
 SENTENCE_END = re.compile("[.?!" + ELLIPSIS + r"](?=\s|$)")
-# The admin banners of the seven backend states plus the failed recheck.
+# The admin banners of the eight backend states plus the failed recheck.
 ADMIN_BANNER_KEYS = (
     "Both apps are connected.",
     "Minor version difference. Analyses run; align both apps at the next update.",
@@ -162,6 +162,7 @@ ADMIN_BANNER_KEYS = (
     "The backend is not installed. Without it, no analysis starts.",
     "The backend is disabled. No analysis starts until it is enabled again.",
     "The backend does not respond. Check that it is running and that the deploy daemon can be reached.",
+    "The backend cannot connect to this app. No analysis starts. The backend log shows the reason.",
     "AppAPI is not enabled. The backend only runs through AppAPI.",
     "The state could not be checked again. Shown is the state from when the page was loaded.",
 )
