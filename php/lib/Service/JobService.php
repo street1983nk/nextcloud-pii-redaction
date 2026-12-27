@@ -362,7 +362,7 @@ final class JobService {
 		$job->setImageHeight($imageHeight);
 		// A later apply run counts its own hand-outs (plan 02 note).
 		$job->setAttempts(0);
-		return $this->finish($job, $from, Status::Review, $job->getInitiatorUid(), Subject::ReviewReady, $record);
+		return $this->finish($job, $from, Status::Review, $job->getInitiatorUid(), Subject::ReviewReady, $record, held: true);
 	}
 
 	/**
@@ -372,14 +372,16 @@ final class JobService {
 	 *
 	 * @param ?\Closure(): bool $still asked first in the transaction, false
 	 *                                 leaves the job as it is
+	 * @param bool $held the container reports it: only while its claim is the
+	 *                   current one
 	 */
-	public function toFailed(Job $job, Reason $reason, ?\Closure $still = null): bool {
+	public function toFailed(Job $job, Reason $reason, ?\Closure $still = null, bool $held = false): bool {
 		$from = $this->expectOpen($job);
 		$job->setStatus(Status::Failed->value);
 		$job->setReason($reason->value);
 		$job->setTask(Task::Purge->value);
 		$refused = $reason->isPrecheckRefusal();
-		$done = $this->finish($job, $from, Status::Failed, $job->getInitiatorUid(), $refused ? null : Subject::JobFailed, still: $still);
+		$done = $this->finish($job, $from, Status::Failed, $job->getInitiatorUid(), $refused ? null : Subject::JobFailed, still: $still, held: $held);
 		if ($done && $refused) {
 			// As for a cancelled job: no older notification of this job may
 			// stay and announce a review that will not come.
@@ -429,7 +431,7 @@ final class JobService {
 		$uid = $job->getInitiatorUid();
 		return $this->finish($job, $from, Status::Confirm, $uid, null, function () use ($job, $uid): void {
 			$this->events->record($job->getId(), $uid, JobEventMapper::ACTION_SIGNATURE_NOTICE);
-		});
+		}, held: true);
 	}
 
 	/**
@@ -536,7 +538,7 @@ final class JobService {
 		$job->setOutputSha256($sha256);
 		$job->setOutputSize($size);
 		$job->setAttempts(0);
-		return $this->finish($job, $from, Status::Verified, $job->getInitiatorUid(), null, $record);
+		return $this->finish($job, $from, Status::Verified, $job->getInitiatorUid(), null, $record, held: true);
 	}
 
 	public function toPublished(Job $job, int $outputFileId): bool {
@@ -609,27 +611,29 @@ final class JobService {
 	 *                                   transition; runs again after a lock
 	 * @param bool $due only while the retention of the job has run out
 	 * @param ?\Closure(): bool $still a condition of the caller, see toFailed()
+	 * @param bool $held only while the claim $job was read with is the current
+	 *                   one: the steps the container reports
 	 */
-	private function finish(Job $job, array $from, Status $status, string $uid, ?Subject $subject, ?\Closure $record = null, bool $due = false, ?\Closure $still = null): bool {
+	private function finish(Job $job, array $from, Status $status, string $uid, ?Subject $subject, ?\Closure $record = null, bool $due = false, ?\Closure $still = null, bool $held = false): bool {
 		$job->setUpdatedAt($this->time->getTime());
 		$token = $job->getClaimToken();
 		// State, lease and protocol together, again after a lock: this must
 		// not be lost. The notification comes after the commit, so its failure
 		// cannot take the state or the purge task back.
 		$transaction = new RetriedTransaction($this->db, $this->logger);
-		$done = $transaction->run(function () use ($job, $token, $from, $uid, $status, $record, $due, $still): bool {
+		$done = $transaction->run(function () use ($job, $token, $from, $uid, $status, $record, $due, $still, $held): bool {
 			if ($still !== null && !$still()) {
 				return false;
 			}
-			$stored = $this->jobs->updateFrom($job, $from, $due);
+			$stored = $this->jobs->updateFrom($job, $from, $due, $held);
 			// The container may have claimed the job, or claimed it again,
 			// since the caller read it. The update holds the row, so the token
 			// in it is the one to give back now. A caller that came too late
 			// gives back the claim it knows, never the one of somebody else.
 			// A job that is not due is not late but at work: nothing to give back.
-			$held = $stored ? $this->jobs->storedToken($job->getId()) : ($due ? null : $token);
-			if ($held !== null && $held !== '') {
-				$this->jobs->release($job, $held);
+			$back = $stored ? $this->jobs->storedToken($job->getId()) : ($due ? null : $token);
+			if ($back !== null && $back !== '') {
+				$this->jobs->release($job, $back);
 			}
 			if ($stored) {
 				$this->events->record($job->getId(), $uid, $status->value);

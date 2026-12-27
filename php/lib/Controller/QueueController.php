@@ -177,9 +177,10 @@ final class QueueController extends OCSController {
 		$job->setPagesDone($pagesDone);
 		$job->setPagesTotal($pagesTotal);
 		$job->setUpdatedAt($this->time->getTime());
-		// The job may have ended since the lease was extended. Then nothing is
-		// stored: an ended job must not get a lease back, it waits for its purge.
-		if (!$this->jobs->updateFrom($job, [Status::Analyzing->value, Status::Applying->value])) {
+		// The job may have ended or been handed out again since the lease was
+		// extended. Then nothing is stored: an ended job must not get a lease
+		// back, it waits for its purge.
+		if (!$this->jobs->updateFrom($job, [Status::Analyzing->value, Status::Applying->value], held: true)) {
 			return $this->conflict($jobId);
 		}
 
@@ -191,7 +192,10 @@ final class QueueController extends OCSController {
 	 *
 	 * The end of a task. The token alone decides whether the caller still
 	 * holds the job: once a lease runs out, the next claim replaces it, so an
-	 * old token can no longer finish the job of somebody else.
+	 * old token can no longer finish the job of somebody else. It is compared
+	 * here and again by the UPDATE that stores the end, because the job may be
+	 * handed out again in between. What the PHP app finds out about the file
+	 * itself (changed, not readable) holds for every claim and needs no token.
 	 *
 	 * The three sanitizer flags of a review ack are untyped on purpose: the
 	 * framework would cast "yes" to a bool and "7" to an int, and only a
@@ -337,7 +341,7 @@ final class QueueController extends OCSController {
 			return $this->conflict($job->getId());
 		}
 
-		return $this->taken($job, $this->service->toFailed($job, $why));
+		return $this->taken($job, $this->service->toFailed($job, $why, held: true));
 	}
 
 	private function ackPurged(Job $job): DataResponse {

@@ -116,13 +116,17 @@ final class JobMapper extends QBMapper {
 	 * WHERE: a claim of the container and a click of the user move updated_at,
 	 * so whoever ends an old job loses against both.
 	 *
+	 * With $held the claim $job was read with also has to be the current one,
+	 * in the same WHERE: the state alone does not tell a hand-out from the
+	 * next one of the same job, and what a container reports belongs to its own.
+	 *
 	 * Without a change there is nothing to store (an UPDATE without SET is an
 	 * error), and only the question for the state is left: a setter of the
 	 * entity that gets the old value marks no change.
 	 *
 	 * @param list<string> $from
 	 */
-	public function updateFrom(Job $job, array $from, bool $due = false): bool {
+	public function updateFrom(Job $job, array $from, bool $due = false, bool $held = false): bool {
 		$changed = array_diff(array_keys($job->getUpdatedFields()), ['id', 'claimToken', 'leaseUntil']);
 		$qb = $this->db->getQueryBuilder();
 		if ($changed === []) {
@@ -138,6 +142,10 @@ final class JobMapper extends QBMapper {
 			->andWhere($qb->expr()->in('status', $qb->createNamedParameter($from, IQueryBuilder::PARAM_STR_ARRAY)));
 		if ($due) {
 			$qb->andWhere($this->due($qb));
+		}
+		if ($held) {
+			$token = $job->getClaimToken();
+			$qb->andWhere($token === null ? $qb->expr()->isNull('claim_token') : $qb->expr()->eq('claim_token', $qb->createNamedParameter($token)));
 		}
 		return ($changed === [] ? $this->countFrom($qb) : $qb->executeStatement()) === 1;
 	}
