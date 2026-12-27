@@ -142,6 +142,7 @@ trait RealFiles {
 			Server::get(FileAccess::class),
 			Server::get(ReaderContext::class),
 			$guard ?? Server::get(OverwriteGuard::class),
+			Server::get(ITimeFactory::class),
 			$this->logger(),
 		);
 	}

@@ -868,4 +868,55 @@ final class QueueControllerTest extends TestCase {
 		self::assertSame(['queued', 'stale'], $this->actions($claim['jobId']));
 		self::assertSame([], $this->hints->findForJob($claim['jobId']));
 	}
+
+	/**
+	 * The container was held up for longer than its lease, and between the
+	 * look at its token and the end of its ack the job is handed out again.
+	 * The state is the same as before, only the claim is another one.
+	 */
+	#[DataProvider('lateAcks')]
+	public function testAnAckDoesNotEndTheNextClaimOfTheSameJob(string $result): void {
+		$claim = $result === 'verified' ? $this->claimedApply() : $this->claimedAnalyze();
+		$again = null;
+		$this->meanwhile = function () use (&$again): void {
+			$this->clock += max(JobMapper::LEASE_ANALYZE, JobMapper::LEASE_APPLY);
+			$again = $this->mapper->claimNext();
+		};
+
+		$response = $result === 'review' ? $this->ackReview($claim) : $this->controller()->ack(
+			$claim['jobId'], $claim['token'], $result, 'render_failed', null, null, null, ['sha256' => str_repeat('a', 64), 'size' => 10],
+		);
+
+		self::assertNotNull($again);
+		self::assertSame($claim['jobId'], $again['job']->getId());
+		self::assertSame(Http::STATUS_CONFLICT, $response->getStatus());
+		$job = $this->job($claim['jobId']);
+		self::assertSame($result === 'verified' ? Status::Applying : Status::Analyzing, $job->getStatusEnum());
+		self::assertSame($again['token'], $job->getClaimToken());
+		self::assertSame($again['job']->getLeaseUntil(), $job->getLeaseUntil());
+		self::assertSame([], $this->queued);
+
+		// And the one who holds it now can finish it.
+		$held = ['jobId' => $claim['jobId'], 'token' => $again['token']];
+		$response = $result === 'verified'
+			? $this->controller()->ack($held['jobId'], $held['token'], 'verified', output: ['sha256' => str_repeat('b', 64), 'size' => 10])
+			: $this->ackReview($held);
+		self::assertSame(Http::STATUS_OK, $response->getStatus());
+	}
+
+	/** Its stage and its page counters belong to its claim as well. */
+	public function testAReportDoesNotTouchTheNextClaimOfTheSameJob(): void {
+		$claim = $this->claimedAnalyze();
+		$old = $this->job($claim['jobId']);
+		$this->clock += JobMapper::LEASE_ANALYZE;
+		$again = $this->mapper->claimNext();
+		self::assertNotNull($again);
+		$old->setStage('checking');
+
+		self::assertFalse($this->mapper->updateFrom($old, [Status::Analyzing->value], held: true));
+
+		self::assertSame($again['token'], $this->job($claim['jobId'])->getClaimToken());
+		self::assertNotSame('checking', $this->job($claim['jobId'])->getStage());
+		self::assertTrue($this->mapper->updateFrom($this->job($claim['jobId']), [Status::Analyzing->value], held: true));
+	}
 }
