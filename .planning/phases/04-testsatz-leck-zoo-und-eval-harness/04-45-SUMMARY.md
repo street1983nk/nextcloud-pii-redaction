@@ -2,8 +2,8 @@
 phase: 04-testsatz-leck-zoo-und-eval-harness
 plan: 45
 subsystem: schlusslauf
-status: partial
-tags: [schlusslauf, nextcloud-33, nextcloud-35, team-ordner, claim-purge, sicherheit, JOB-04, T-04-157, T-04-158, T-01-12-01]
+status: complete
+tags: [schlusslauf, nextcloud-33, nextcloud-35, team-ordner, claim-purge, sicherheit, JOB-04, readme, T-04-156, T-04-157, T-04-158, T-01-12-01]
 requires: [04-42, 04-43, 04-44]
 provides:
   - Beleg für die drei Pläne auf Nextcloud 33, 34 und 35, auf 34 mit SQLite, MariaDB und PostgreSQL
@@ -12,6 +12,7 @@ provides:
   - Beleg für Kopien in Team-Ordnern
   - Ein Test, der jede Route mit ExAppRequired selbst findet und prüft
   - Eigener Zustand auf der Admin-Seite, wenn das Backend nicht zur App durchkommt
+  - README in drei Sprachen nennt die Löschfristen, jeder Halbsatz am Code belegt
 affects:
   - secure-phase (T-01-12-01 neu bewerten, T-01-18-05 verweist darauf)
 key-files:
@@ -19,6 +20,10 @@ key-files:
     - php/lib/Controller/BackendOnly.php
     - php/tests/Unit/BackendRoutesTest.php
   modified:
+    - README.md
+    - README.en.md
+    - README.fr.md
+    - PRODUCT.md
     - php/lib/Controller/QueueController.php
     - php/lib/Controller/GatewayController.php
     - php/lib/Controller/HandshakeController.php
@@ -31,11 +36,13 @@ key-files:
     - backend/src/pii_redaction_backend/nc.py
     - backend/src/pii_redaction_backend/companion.py
     - backend/src/pii_redaction_backend/api/status.py
+    - backend/src/pii_redaction_backend/main.py
     - ci/playwright/admin.spec.ts
     - backend/tests/test_nc.py
     - backend/tests/test_php_gates.py
     - backend/tests/test_workflows.py
     - backend/tests/test_companion.py
+    - backend/tests/test_main.py
     - backend/tests/test_ui_assets.py
     - backend/tests/test_trilingual.py
     - backend/tests/test_playwright_contract.py
@@ -51,24 +58,26 @@ key-files:
 decisions:
   - Die Container-Routen lehnen jede Anfrage mit Cookie ab, das Backend behält keine Cookies mehr
   - companion missing ist ein eigener Zustand (companion_missing) und nicht mehr grün
+  - Fünf Minuten ununterbrochenes 412 gelten als missing, /status wartet höchstens eine Sekunde auf den Handshake
+  - "Owner 27.12.2026: alle offenen Texte freigegeben, Antwort wörtlich 'Ok'"
 metrics:
-  completed: offen, Task 1 fehlt
+  completed: 2026-12-27
 actuals:
-  tokens: 22502  # Zeichen durch 4 über den Diff ohne .planning
-  tasks: 1  # Task 2; Task 1 offen
-  commits: 15  # gemessen: git rev-list --count b9737c6..HEAD, vor dem Commit dieses Standes
+  tokens: 30353  # Zeichen durch 4 über den Diff ohne .planning
+  tasks: 2
+  commits: 24  # gemessen: git rev-list --count b9737c6..HEAD, vor dem Commit dieses Standes
 plan_head_before: b9737c6686bc79ab4ed7155526ca5546022ef4c6
-plan_head_after: c5cc8b92bd22feafd7f6817374b46d2b2338bb8d
+plan_head_after: ed028c083c94d07da630b39f54267d682945eda5
 ---
 
 # Phase 4 Plan 45: Schlusslauf Summary
 
-Der erste Schlusslauf brachte drei Funde, die unabhängige Prüfung der Behebung sieben weitere. Fünf davon sind behoben, zwei stehen für secure-phase bereit. Danach lief Task 2 ganz von vorn, die PHP-Läufe auf 8467880, Python auf c5cc8b9: **grün auf Nextcloud 33, 34 und 35.**
+Der erste Schlusslauf brachte drei Funde, die unabhängige Prüfung der Behebung sieben weitere, die Gegenprüfung fünf Hinweise. Alles davon ist behoben, bis auf zwei Punkte für secure-phase. Danach lief Task 2 noch einmal ganz von vorn auf ed028c0: **grün auf Nextcloud 33, 34 und 35.**
 
 | Task | Stand |
 |---|---|
-| 1, README in drei Sprachen | **offen**, wartet auf die Owner-Antwort zu einem berichtigten Satz. README und PRODUCT.md nicht angefasst. |
-| 2, Schlusslauf | erfüllt auf c5cc8b9 (seit 8467880 ist nur eine Python-Testdatei geändert). Die Karten der Prüfseite stammen aus dem ersten Lauf, ihr Quelltext ist seither unverändert. |
+| 1, README in drei Sprachen | erfüllt, 69b4a7d |
+| 2, Schlusslauf | erfüllt auf ed028c0. Die Karten der Prüfseite stammen aus dem ersten Lauf, ihr Quelltext ist seither unverändert. |
 
 | Commit | Inhalt |
 |---|---|
@@ -84,6 +93,48 @@ Der erste Schlusslauf brachte drei Funde, die unabhängige Prüfung der Behebung
 | fe3bd38 | H5, Beschreibung in composer.json |
 | dc1f38d, 8467880 | W2, erst rot, dann der eigene Zustand |
 | c5cc8b9 | eigener Testaufbau zu W1 berichtigt, siehe Abweichungen |
+| e050d4b | Stand nach der unabhängigen Prüfung |
+| 618936d | N1 bis N3 und N5, Tests, absichtlich rot |
+| 6faf30a | N1 und N5, Regel 1 und Regel 22, Pflichtklasse in php.yml |
+| 69e7c1e | N2 und N3, Behebung in `companion.py` |
+| d2cf00e, b46aca1, 0e13c75 | N4, neuer Kartentext, danach nur Zeilenlänge |
+| 69b4a7d | Task 1, README und PRODUCT.md |
+| ed028c0 | zwei Tests für überlebende Mutanten |
+
+## Task 1: README, jeder Halbsatz am Code belegt
+
+**Freigabe des Owners vom 27.12.2026,** von der Hauptsitzung übermittelt: Vorgelegt mit der Frage "Soll ich alle vier Punkte so angehen?", Antwort wörtlich "Ok". Sie umfasst den zweiten README-Satz in neuer Fassung, die Texte zu `storage_full` und `not_readable` (04-44) und die Karte `companion_missing` in der Fassung aus N4. Der erste README-Satz gilt wie in E3 am 26.12.2026 freigegeben.
+
+| Halbsatz | Stimmt | Fundstelle |
+|---|---|---|
+| Offene Prüfungen enden 14 Tage nach der letzten Änderung am Auftrag | ja, geprüft wird stündlich | `JobMapper::RETENTION` (14 mal 86400), `due()` vergleicht mit `updated_at`; `CleanupJob::endDue`, `JobService::toExpired` |
+| danach löscht das Backend die Zwischendaten | ja, auch bei knappem Speicher | beendete Aufträge tragen `task=purge`, `JobMapper::claimPurge`; `runner.py run_once` holt ohne Speicher nur Löschaufträge (`_claim_purge`) |
+| Dafür müssen die Hintergrundaufgaben und das Backend laufen | ja | `CleanupJob` steht in `info.xml` als Hintergrundaufgabe, abgeholt wird der Löschauftrag vom Runner |
+| Andernfalls löscht das Backend die Zwischendaten selbst | ja, ohne Antwort der PHP-App | `runner.py _tidy` und `_sweep_work`; `test_without_any_answer_the_limit_holds_after_an_hour` |
+| frühestens 45 Tage nachdem es zuletzt daran gearbeitet hat | ja | `WORK_MAX_AGE_SECONDS` (45 Tage), gemessen an `updated_at` in `state.db`, das nur das Backend schreibt; ohne Zeile zählt die Zeit des Ordners |
+| und erst, wenn es eine Stunde ohne Analyse gelaufen ist | ja, das Erstellen einer Kopie schiebt es ebenfalls hinaus | `SWEEP_AFTER_SECONDS` (eine Stunde), gezählt ab Start, letzter Aufgabe oder Stillstand; `test_the_quiet_hour_starts_after_the_last_task`, `test_a_standstill_counts_as_a_start` |
+
+- "Frühestens" und "erst, wenn" sind nötige Bedingungen. Kann der Ordner nicht gelöscht werden, versucht es das Backend stündlich wieder.
+- Eine fertige Kopie, die nur auf cron wartet, bekommt nach 14 Tagen einmal einen Tag Aufschub. Sie ist keine offene Prüfung mehr, der Satz bleibt richtig.
+- Im französischen Satz steht vor dem Doppelpunkt ein geschütztes Leerzeichen, wie es `test_public_texts.py` für alle französischen Texte verlangt. Der Wortlaut ist der freigegebene.
+- Die Zeile zur fehlenden Frist ist in drei Sprachen weg, in PRODUCT.md der letzte Punkt der Liste "Geplant, nicht gebaut". Zählungen aus dem Plan: 0, 3 und 0 wie verlangt. `test_public_texts.py` und `test_trilingual.py`: 52 bestanden, Exit 0.
+
+### README gegen die Regel "beide Hälften zusammen aktualisieren"
+
+- **Was dort steht, stimmt:** gleiche Version nötig, Unterschied in der letzten Stelle erlaubt. Der Bruch aus Fund 3 liegt innerhalb von 0.1.0, veröffentlicht ist keine Fassung davor.
+- **Es fehlt der Hinweis zum Aktualisieren.** Er steht nur in `docs/install*.md`. Vorschlag für die README, hinter "dieselbe Version haben.", **nicht eingesetzt**:
+  - DE "Beide Apps immer zusammen aktualisieren."
+  - EN "Always update both apps together."
+  - FR "Mettez toujours à jour les deux applications ensemble."
+
+### Dabei gefunden, nicht geändert
+
+1. **`docs/install*.md` kennt die neue Karte nicht.** Die README verspricht dort "die Bedeutung jeder Meldung im Statusbereich". Vorschlag für die Liste:
+   - DE "**Fehler, „Das Backend kann sich nicht mit dieser App verbinden.“** Die PHP-App oder AppAPI lehnt das Backend ab, oder es erreicht Nextcloud nicht. Den Grund in den Protokollen von Nextcloud und des Backends nachlesen. Möglich ist ein Proxy, der Kopfzeilen entfernt oder Cookies ergänzt."
+   - EN "**Error, "The backend cannot connect to this app."** The PHP app or AppAPI refuses the backend, or it cannot reach Nextcloud. Look up the reason in the Nextcloud log and the backend log. One possible cause is a proxy that removes headers or adds cookies."
+   - FR "**Erreur, « Le backend ne parvient pas à se connecter à cette application. »** L'application PHP ou AppAPI refuse le backend, ou il n'atteint pas Nextcloud. Chercher la raison dans les journaux de Nextcloud et du backend. Une cause possible est un proxy qui supprime des en-têtes ou ajoute des cookies."
+2. **PRODUCT.md nennt "sieben Zustände der Gegen-App",** seit W2 sind es acht. Der Plan erlaubt dort nur die eine Änderung.
+
 
 ## Fund 3: eine andere ExApp kam als unser Backend durch (Sicherheit, vorbestehend)
 
@@ -189,6 +240,9 @@ Die Prüfung fand keinen Weg an der Behebung von Fund 3 vorbei, aber Lücken in 
 | H4, echte Anfrageklasse | behoben | derselbe Test wie W1 |
 | H5, composer.json | berichtigt | nur Beschreibung |
 | H2, H3 | für secure-phase festgehalten | siehe oben, Punkt 6 und 7 |
+| N1, N5 | behoben | Regel 1 auf Text ohne Kommentare, neue Regel 22 |
+| N2, N3 | behoben | `companion.py`, am echten Server gemessen |
+| N4 | behoben | Karte nennt beide Protokolle |
 
 ### W1: Wächter für neue Routen
 
@@ -215,19 +269,60 @@ Die Prüfung lehnt auch ab, wenn der Kopf `Cookie` fehlt, der Server aber `oc_se
 - **Neuer Zustand `companion_missing`**, Fehlerkarte mit dem Knopf "Apps öffnen". Abweichende Hauptversionen gehen vor, ein reiner Patch-Unterschied nicht.
 - **Kein Fehlalarm beim Start:** Nur das Wort `missing` zählt. Vor der Freigabe durch AppAPI meldet das Backend `unknown`, die Seite bleibt dann wie bisher.
 - **Zwei Ursachen für falschen Alarm dabei gefunden und behoben, beide in `companion.py`:** Eine Antwort 412 unterbrach die Zählung "dreimal in Folge nicht erreichbar" nicht. Und `/status` gab ein altes `missing` bis zu 30 Sekunden weiter, jetzt fragt es neu, solange der Stand nicht `ok` ist.
-- **Grenze:** Hängt der Rückweg, statt abzulehnen, kann `/status` länger als die 1,5 Sekunden der PHP-App brauchen. Dann steht dort "Das Backend antwortet nicht", also ebenfalls nicht Grün.
+- **Hängt der Rückweg,** gilt seit N3 der Abschnitt unten.
 
-**Texte, vom Owner noch nicht freigegeben.** Keiner der vorhandenen passt: "antwortet nicht" wäre hier falsch.
+**Texte, vom Owner am 27.12.2026 freigegeben** (Antwort wörtlich "Ok"), Fassung aus N4:
 
 | Sprache | Text |
 |---|---|
-| DE | Das Backend kann sich nicht mit dieser App verbinden. Es startet keine Analyse. Der Grund steht im Protokoll des Backends. |
-| EN | The backend cannot connect to this app. No analysis starts. The backend log shows the reason. |
-| FR | Le backend ne parvient pas à se connecter à cette application. Aucune analyse ne démarre. La raison figure dans le journal du backend. |
+| DE | Das Backend kann sich nicht mit dieser App verbinden. Es startet keine Analyse. Den Grund nennen die Protokolle von Nextcloud und des Backends. |
+| EN | The backend cannot connect to this app. No analysis starts. The Nextcloud log and the backend log show the reason. |
+| FR | Le backend ne parvient pas à se connecter à cette application. Aucune analyse ne démarre. Les journaux de Nextcloud et du backend en indiquent la raison. |
 
-**Karte im Browser:** 9 Prüfungen, davon 2 Gegenproben, 6 Bilder bei 1280 und 375 px in EN, DE und FR, Exit 0. Vorlage von PHP auf Nextcloud 34 gerendert, gebautes Skript, Stile des Servers, Antwort gefälscht. Geprüft: Text, Knopf, Fokus, kein Querscrollen, nicht grün, nach der nächsten Prüfung wieder grün. Bilder: `C:\Users\Student\pii-0445-handoff\out4\bilder`
+**Karte im Browser:** 9 Prüfungen, davon 2 Gegenproben, 6 Bilder bei 1280 und 375 px in EN, DE und FR, Exit 0. Vorlage von PHP auf Nextcloud 34 gerendert, gebautes Skript, Stile des Servers, Antwort gefälscht. Geprüft: Text, Knopf, Fokus, kein Querscrollen, nicht grün, nach der nächsten Prüfung wieder grün. Bilder: `C:\Users\Student\pii-0445-handoff\out4\bilder2`
 
 01-UI-SPEC.md nennt noch sieben Zustände, ich habe sie nicht geändert.
+
+### N1 und N5: letzte Lücken der Gates
+
+Alle Teile stimmen, je mit eigenem Negativfall, vorher übersehen, jetzt gemeldet:
+
+- **Code hinter einem Kommentar am Zeilenanfang,** ein- und mehrzeilig: Regel 1 liest nur noch den Text ohne Kommentare.
+- **Code in der Zeile der öffnenden Klammer:** Er zählt jetzt als erste Anweisung. Eine Anweisung mit eigenem `return` in dieser Zeile fiel schon vorher auf, eine Bedingung um die ganze Prüfung nicht.
+- **`AppApiAdminAccessWithoutUser`** lässt eine ExApp auf 33, 34 und 35 ohne `ExAppRequired` ein (`SecurityMiddleware`). In `php/lib` verboten, `BackendRoutesTest` zählt das Attribut ebenfalls als Route.
+- **`php/appinfo/routes.php`** lädt der Server zusätzlich zu den Attributen. Verboten als Regel 22.
+- **`BackendRoutesTest` ist Pflichtklasse** in php.yml, `test_workflows.py` verlangt es.
+
+### N2: dauerndes 412
+
+- **Nach fünf Minuten ununterbrochenem 412 meldet das Backend `missing`** (`reason: appapi_refused`), jede andere Antwort beginnt die Zeit neu.
+- **Warum fünf Minuten:** AppAPI setzt das Merkmal "aktiv" in der Datenbank, bevor es den Container startet und `/enabled` aufruft (gelesen auf 33, 34 und 35). Ein guter Container kommt also spätestens bei der nächsten Frage durch, das sind höchstens 15 Sekunden. Fünf Minuten sind rund zwanzig Fragen und für den Admin noch kurz genug.
+- **Aus- und Einschalten:** Der Aufruf `/enabled` setzt die Zeit zurück, ein lange deaktiviertes Backend wird beim Einschalten nicht rot. Im ausgeschalteten Zustand fragt die Seite das Backend gar nicht.
+
+### N3: hängender Rückweg
+
+- **`/status` wartet höchstens eine Sekunde,** dann kommt der letzte bekannte Stand. Der Handshake läuft im Hintergrund weiter, nie zwei zugleich, auch nicht mit dem Runner und der regelmäßigen Prüfung.
+- **Mitgeändert:** Die regelmäßige Prüfung sieht alle 15 Sekunden nach, ob der Stand unklar ist. Sonst bliebe ein durch `/status` entstandenes `unknown` bis zu fünf Minuten ungefragt und die Seite so lange grün.
+
+### Gemessen am echten Server, W2, N2 und N3 in einem Stück
+
+Der echte Backend-Prozess gegen Nextcloud 34 mit AppAPI, dazwischen ein eigener Vermittler, der den Rückweg stört. 17 Prüfungen grün, Exit 0. Bei hängendem Rückweg kam die Antwort immer in unter 1,13 Sekunden. Zwei Abfragen in der Lage "dauernd 412" brauchten 1,7 und 1,8 Sekunden, dabei lief nebenher eine Testreihe auf demselben Rechner; der angezeigte Stand war auch dort richtig.
+
+| Lage | Admin-Seite |
+|---|---|
+| Start, AppAPI lehnt noch mit 412 ab | grün, `unknown` |
+| Freigabe da | sofort `ok` |
+| Cookie auf dem Rückweg, 403 | `companion_missing`, im Protokoll von Nextcloud `reason: cookie` |
+| Köpfe von AppAPI entfernt, dauernd 412 | erst grün, nach fünf Minuten `companion_missing` |
+| Köpfe wieder da | sofort `ok` |
+| Backend 330 Sekunden aus | `backend_disabled`, die ganze Zeit |
+| wieder ein | sofort `ok`, kein Rot dazwischen |
+| Rückweg hängt | letzter Stand in rund 1,1 Sekunden, nach gut dreieinhalb Minuten `companion_missing` |
+| Rückweg wieder frei | sofort `ok` |
+
+**Rest:** Hängt der Rückweg, bleibt die Seite bis zu dreieinhalb Minuten grün, bei dauerndem 412 fünf Minuten. Der Prozess lief unter Windows ohne den Netzwächter des Backends, der dort schon das interne Socketpaar von Python sperrt. Im Container läuft er mit.
+
+**Mutanten:** 16 an `companion.py`, `main.py` und den Gates, am Ende alle rot. Zwei überlebten zuerst, ed028c0 schließt sie.
 
 ### H5: composer.json
 
@@ -240,17 +335,17 @@ php.yml fährt zusätzlich stable33 mit PHP 8.2 und stable35 mit PHP 8.3, je SQL
 - **Am Runner belegt das erst der nächste Push.**
 - **PostgreSQL gab es in php.yml nie.** Der Auftrag sprach von drei Datenbanken auf stable34, dort laufen zwei. Ich habe keine dritte ergänzt: Dafür fehlt ein geprüfter Digest des Abbilds, und Nachladen war nicht erlaubt. PostgreSQL ist nur lokal belegt.
 
-## Schlusslauf auf 8467880 und c5cc8b9
+## Schlusslauf auf ed028c0
 
 ### PHP-Suite, je frische Installation
 
 | Server | PHP | Datenbank | Ergebnis | Übersprungen | Exit |
 |---|---|---|---|---|---|
-| 34.0.7.2 | 8.2.36 | SQLite | 873 Tests, 13196 Zusicherungen | keiner | 0 |
-| 34.0.7.2 | 8.2.36 | MariaDB 11.8.9 | 873 Tests, 13194 Zusicherungen | `testHoldingAJobWritesItsRow` | 0 |
-| 34.0.7.2 | 8.2.36 | PostgreSQL 17.12 | 873 Tests, 13194 Zusicherungen | `testHoldingAJobWritesItsRow` | 0 |
-| 33.0.12.2 | 8.2.36 | SQLite | 873 Tests, 13176 Zusicherungen | keiner | 0 |
-| 35.0.4.3 | 8.3.37 | SQLite | 873 Tests, 13197 Zusicherungen | keiner | 0 |
+| 34.0.7.2 | 8.2.36 | SQLite | 874 Tests, 13198 Zusicherungen | keiner | 0 |
+| 34.0.7.2 | 8.2.36 | MariaDB 11.8.9 | 874 Tests, 13196 Zusicherungen | `testHoldingAJobWritesItsRow` | 0 |
+| 34.0.7.2 | 8.2.36 | PostgreSQL 17.12 | 874 Tests, 13196 Zusicherungen | `testHoldingAJobWritesItsRow` | 0 |
+| 33.0.12.2 | 8.2.36 | SQLite | 874 Tests, 13178 Zusicherungen | keiner | 0 |
+| 35.0.4.3 | 8.3.37 | SQLite | 874 Tests, 13199 Zusicherungen | keiner | 0 |
 
 In allen fünf Läufen ohne roten Fall und ohne Warnung der Suite: OverwriteGuardTest 10, OriginalGoneTest 28, CleanupJobTest 82, PublishWithdrawalTest 52. Je Lauf steht einmal `Undefined array key -1` aus `Files/Node/Root.php` des Servers in der Ausgabe, wie schon in 04-44.
 
@@ -277,22 +372,22 @@ Die Fälle zu Team-Ordnern sind dieselben wie im ersten Lauf: Kopie neben dem Or
 
 ### Karten der Prüfseite, aus dem ersten Lauf
 
-28 Prüfungen, 26 Bilder bei 1280 und 375 px, EN, DE und FR, Exit 0, gemessen auf b9737c6. Der Quelltext der Prüfseite und `php/css` sind seither unverändert, `php/l10n` hat nur den neuen Satz dazu. Bilder: `C:\Users\Student\pii-0445-handoff\out3\bilder`
+28 Prüfungen, 26 Bilder bei 1280 und 375 px, EN, DE und FR, Exit 0, gemessen auf b9737c6. Der Quelltext der Prüfseite und `php/css` sind seither unverändert, `php/l10n` hat nur den Satz zur Admin-Karte dazu. Bilder: `C:\Users\Student\pii-0445-handoff\out3\bilder`
 
 ### Python und Gates
 
 | Lauf | Ergebnis | Exit |
 |---|---|---|
-| Suite ohne Containermarker, Teil 1 | 1739 bestanden, 29 übersprungen | 0 |
-| Teil 2 | 1726 bestanden, 42 übersprungen | 0 |
-| Teil 3 | 1757 bestanden, 11 übersprungen | 0 |
+| Suite ohne Containermarker, Teil 1 | 1749 bestanden, 27 übersprungen | 0 |
+| Teil 2 | 1743 bestanden, 33 übersprungen | 0 |
+| Teil 3 | 1754 bestanden, 22 übersprungen | 0 |
 | ruff und ruff format, `backend`, `scripts` und `ci` | sauber | je 0 |
 | pyright (`latest`, 1.1.414) | 0 Fehler | 0 |
 | vulture | sauber | 0 |
 | Vue: typecheck und build, Abhängigkeiten genau nach Lockdatei, ohne Netz | sauber, 3 Bündel | je 0 |
 | `tsc` über `ci/playwright` | sauber | 0 |
 
-Summe: 5222 bestanden und 82 übersprungen, zusammen 5304, gleich der Zahl gesammelter Fälle (5304 von 5605). Ein erster Durchgang auf 8467880 hatte zwei rote Fälle, siehe Abweichungen 7 und 8. Der Testsatz lag nicht vor, `PII_TESTSET_DIR` zeigte auf einen leeren Ordner.
+Summe: 5246 bestanden und 82 übersprungen, zusammen 5328, gleich der Zahl gesammelter Fälle (5328 von 5629). Der Testsatz lag nicht vor, `PII_TESTSET_DIR` zeigte auf einen leeren Ordner. `tsc` über `ci/playwright` stammt aus dem Lauf davor, dort ist seither nichts geändert.
 
 ## Umgebung
 
@@ -305,14 +400,15 @@ Summe: 5222 bestanden und 82 übersprungen, zusammen 5304, gleich der Zahl gesam
 | Abbild PHP 8.3 | `php@sha256:9e2a4e9b1704c05cc469fddbf9b0f0f205e2bb13efd249bbad177289ebdc5c7c` |
 
 - Bind-Mount auf den Worktree phase04-p45. sha256 von `BackendOnly.php` außen und im Container gleich: `0c87a019f8420053f3f0e2c38eab5d8230f34c5df23b1416ad199c5f3c154e23`
-- Tor offen am 27.12. um 00:14:17 mit 5728072 KiB und um 01:10:25 mit 4865924 KiB, je ohne laufenden Container und ohne andere Testreihe. Tiefster Wert 3248564 KiB, kein Abbruch.
+- Tor offen am 27.12. um 01:59 mit 4606352 KiB und um 02:54 mit 4364092 KiB, je ohne laufenden Container und ohne andere Testreihe. Tiefster Wert 2482504 KiB, kein Abbruch.
+- Frühere Läufe: Tor offen am 27.12. um 00:14:17 mit 5728072 KiB und um 01:10:25 mit 4865924 KiB, je ohne laufenden Container und ohne andere Testreihe. Tiefster Wert 3248564 KiB, kein Abbruch.
 - Ein Container zur Zeit, höchstens 2 GB. Am Ende sind eigene Container, `php/vendor` und `php/.phpunit.cache` entfernt. Fremde Container nicht angefasst.
-- Messskripte und Ausgaben: `C:\Users\Student\pii-0445-handoff`, der erste Lauf in `out2\lauf1`, die Behebung in `out2\behebung`, der Lauf auf 704b7ad in `out2\lauf2`. Nichts davon im Repo.
+- Messskripte und Ausgaben: `C:\Users\Student\pii-0445-handoff`, der erste Lauf in `out2\lauf1`, die Behebung in `out2\behebung`, der Lauf auf 704b7ad in `out2\lauf2`, der auf 8467880 in `out2\lauf3`, die Messung zu N2 und N3 in `out2\live34.txt`. Nichts davon im Repo.
 
 ## Abweichungen vom Plan
 
 1. **Produktcode in diesem Plan** (Hauptsitzung): Der Plan sah nur Messungen vor, die drei Funde sind auf demselben Zweig behoben.
-2. **Reihenfolge getauscht** (Hauptsitzung): Task 2 vor Task 1.
+2. **Reihenfolge getauscht** (Hauptsitzung): Task 2 vor Task 1. Der letzte Schlusslauf enthält beide.
 3. **MariaDB und PostgreSQL im selben Container**, die drei Suiten auf stable34 gleichzeitig (Owner-Ja zur Speicherregel).
 4. **app_api aus lokalen Abbildern**, der Quellcode des Servers enthält es nicht. Zum Lesen und Kopieren lagen kurz `pii-0445-cp` an, nie gestartet, wieder entfernt.
 5. **Angriff vorher auf 35 zuletzt gemessen** (im Lauf auf 704b7ad, danach nicht wiederholt): Dafür lagen die drei Controller aus 2114bf4 kurz im Worktree, danach mit `git checkout` zurückgeholt.
@@ -320,11 +416,15 @@ Summe: 5222 bestanden und 82 übersprungen, zusammen 5304, gleich der Zahl gesam
 7. **Eigener Fehler, vom Schlusslauf gefunden:** Die neuen Fälle zu W1 lasen eine Datei schon beim Einsammeln, `test_collection_reads_no_files.py` war rot. Behoben mit c5cc8b9, danach lief die ganze Python-Suite noch einmal.
 8. **Einmal rot unter Last:** Ein Zeittest in `test_ci_convert_corpus.py` brauchte 1,88 statt höchstens 0,9 Sekunden, während drei Teile gleichzeitig liefen. Test und Skript sind hier nicht geändert, allein und im zweiten Durchgang grün.
 9. **`companion.py` und `status.py` mitgeändert:** nötig, damit die neue Karte keinen falschen Alarm zeigt.
+10. **Abnahmezeile zu den Übersetzungen überholt:** Der Plan verlangt `php/l10n` und `backend/l10n` gleich wie auf a322839. Mit den vom Owner freigegebenen neuen Texten (`storage_full`, `not_readable`, `companion_missing`) geht das nicht mehr, der Vergleich endet mit 1.
+11. **Eigene Zeile über der Länge,** vom Gate gefunden: d2cf00e war bei `ruff` rot, b46aca1 ebenso, 0e13c75 behebt es. Der ganze Python-Lauf danach ist sauber.
+12. **Neue Commits an `companion.py`** ändern Produktcode, von der Hauptsitzung beauftragt.
 
 ## Nicht geprüft
 
-- Task 1, jeder README-Satz
-- W2 in einem Stück: ein echtes Backend, das wirklich abgewiesen wird, mit offener Admin-Seite. Beide Hälften sind einzeln geprüft, `admin.spec.ts` hat einen neuen Fall, der erst am Runner läuft.
+- die Admin-Seite im Browser am echten Server mit abgewiesenem Backend: gemessen ist die Antwort, die "Erneut prüfen" bekommt, die Karte selbst mit gefälschter Antwort. `admin.spec.ts` hat einen neuen Fall, der erst am Runner läuft.
+- N2 und N3 auf 33 und 35 und mit HaRP; verworfene Pakete einer Firewall. Gemessen ist ein Rückweg, der verbindet und nicht antwortet.
+- der Ablauf der 14 und 45 Tage in echter Zeit, belegt ist er mit gestellter Uhr
 - H2 am laufenden Server, und ob das Geheimnis über `options` abgreifbar ist
 - Fund 3 mit HaRP, mit einem Reverse Proxy und mit einer echten zweiten ExApp; gemessen ist eine registrierte zweite Kennung mit eigenem Geheimnis
 - die neue Matrix am Runner
@@ -336,12 +436,12 @@ Summe: 5222 bestanden und 82 übersprungen, zusammen 5304, gleich der Zahl gesam
 
 ## Übergaben
 
+- **Kein Push:** Das Repo ist öffentlich, die Behebung von Fund 3 darf vorerst nicht sichtbar werden (Hauptsitzung).
 - **secure-phase:** T-01-12-01, T-01-18-05, H2 und H3, siehe oben.
-- **Owner:** die Texte zu `companion_missing` in drei Sprachen freigeben oder ändern.
+- **Owner:** drei Vorschläge aus Task 1: Satz zum gemeinsamen Aktualisieren, neue Zeile in `docs/install*.md`, "acht Zustände" in PRODUCT.md.
 - **Owner:** ob und wie der Befund zu AppAPI gemeldet wird.
 - **Hauptsitzung:** ob PostgreSQL in php.yml dazukommt.
-- **Task 1** nach der Owner-Antwort.
-- **Tor zum Zusammenführen** aus 04-42: Code-Review über alle vier Pläne samt d94e4a9, 173a8e6 und 8467880, secure-phase über T-04-130 bis T-04-158, dann main, dann die Freigabe des Owners für genau einen SHA.
+- **Tor zum Zusammenführen** aus 04-42: Code-Review über alle vier Pläne samt d94e4a9, 173a8e6, 8467880, 6faf30a und 69e7c1e, secure-phase über T-04-130 bis T-04-158, dann main, dann die Freigabe des Owners für genau einen SHA.
 - **Abnahme-Instanz:** Beide Hälften auf denselben Stand bringen. `occ app:disable` und `occ app:enable` reichen, damit der CleanupJob eingetragen wird (04-43, IN-06).
 - **Phase 10:** Liste zu `updated_at` und `expires_at`.
 - **Beleg am Runner** (php.yml, python.yml, sandbox.yml, deploy-harp.yml) durch den Plan, der pusht. deploy-harp.yml belegt dann auch Fund 3 mit dem echten Container.
@@ -350,11 +450,11 @@ Summe: 5222 bestanden und 82 übersprungen, zusammen 5304, gleich der Zahl gesam
 
 | Bedrohung | Stand |
 |---|---|
-| T-04-156 | offen, gehört zu Task 1 |
+| T-04-156 | belegt, Tabelle in Task 1 |
 | T-04-157 | belegt auf 33, 34 und 35, auf 34 mit drei Datenbanken |
 | T-04-158 | belegt auf 33, 34 und 35 |
 | T-01-12-01 | Angriff behoben und gemessen, Eintrag in 01-SECURITY.md durch secure-phase zu erneuern |
 
-## Self-Check: Task 2 erfüllt, Plan offen
+## Self-Check: PASSED
 
-Kein Self-Check PASSED für den ganzen Plan, denn Task 1 fehlt. Geprüft: alle Commits oben liegen auf phase04-p45, alle genannten Dateien gibt es, die Zahlen stammen aus den Ausgabedateien in `out2`.
+Geprüft für den ganzen Plan: beide Tasks mit ihren Abnahmezeilen, Ausnahme nur Abweichung 10. Alle Commits oben liegen auf phase04-p45, alle genannten Dateien gibt es, die Zahlen stammen aus den Ausgabedateien in `out2`, `docker ps -a --filter name=pii-0445` zeigt keinen Container, kein Push. Keine Platzhalter und keine Stubs in den geänderten Dateien.
