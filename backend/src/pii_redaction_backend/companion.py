@@ -2,23 +2,24 @@
 
 The PHP app (the companion) owns the file action, the jobs, the queue and the
 job bound gateway; without it the container has nothing to work for and no
-way to read a file. The container asks the handshake route of the PHP app at
-its start and every five minutes (nc.fetch_handshake) and keeps one of three
-states:
+way to read a file. The container asks the handshake route of the PHP app
+(nc.fetch_handshake) at its start, every five minutes while all is well and
+more often while it is not (_due), and keeps one of three states:
 
 - ``ok``: the PHP app answered 200 with a version that looks like a version.
   Whether that version matches this backend (lockstep) is judged by /status,
   which shows both.
 - ``missing``: the PHP app answered 404 (not installed or not enabled) or 403
-  (it does not take this container for its backend), the instance could not be
-  reached three times in a row, or AppAPI has refused this container with 412
-  for REFUSED_UNTIL_MISSING_SECONDS without a break.
-- ``unknown``: nothing asked yet, an answer without a valid version, fewer
-  than three failures in a row, or a 412 for a shorter time: AppAPI has not
+  (it does not take this container for its backend), three questions in a row
+  got no answer, or no question got a good answer for
+  DOUBT_UNTIL_MISSING_SECONDS, whatever came instead.
+- ``unknown``: nothing asked yet, or for a shorter time an answer without a
+  valid version, fewer than three failures in a row, or a 412: AppAPI has not
   enabled this container yet (it asks at its start, before the enable call).
 
 There is never more than one handshake under way: everybody who asks waits for
-the same one, and /status waits only STATUS_WAIT_SECONDS for it.
+the same one, and /status waits only STATUS_WAIT_SECONDS for it. The handshake
+itself ends after HANDSHAKE_SECONDS, because nobody who waits can end it.
 
 The runner only claims work while the state is ``ok`` (``may_work``).
 A change of state is logged once, with the state and a reason code only; no
@@ -29,7 +30,7 @@ import asyncio
 import logging
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Final
 
@@ -42,9 +43,15 @@ MISSING: Final = "missing"
 UNKNOWN: Final = "unknown"
 
 CHECK_INTERVAL_SECONDS: Final = 300
-# While the state is unknown (above all right after the start, before AppAPI
-# enabled the container) the periodic check asks again this soon.
+# While the state is not ok the periodic check asks again this soon: right after
+# the start, before AppAPI enabled the container, and after an outage, because
+# the queue stands until the next good answer. The runner asks for nothing
+# meanwhile, so the server gets fewer requests than from a container at work,
+# which asks for a task every ten seconds.
 RETRY_SECONDS: Final = 15
+# After a clear no of the PHP app (403, 404): it logs each 403, and only an admin
+# can change the answer.
+REFUSED_RETRY_SECONDS: Final = 60
 # /status asks again when the last ok is older than this, so a change shows
 # up in the admin section without waiting for the next periodic round.
 STALE_SECONDS: float = 30.0
@@ -52,18 +59,26 @@ STALE_SECONDS: float = 30.0
 # state. ExAppService::STATUS_TIMEOUT_SECONDS gives the whole answer 1.5 s; the
 # rest is for the way through AppAPI and HaRP.
 STATUS_WAIT_SECONDS: float = 1.0
+# The whole handshake, from the connection to the last byte. httpx limits only
+# each read (nc.py), so an answer that drips would never end. Longer than one
+# read and the connection may take together.
+HANDSHAKE_SECONDS: float = 90.0
 FAILURES_UNTIL_MISSING: Final = 3
-# An unbroken row of 412 for this long is no start any more: a proxy strips the
-# headers of AppAPI, or the secret is wrong. AppAPI marks the container enabled
-# before it calls /enabled, and that call starts the time anew (enable_changed),
-# so a good container is through at the next question, at most RETRY_SECONDS
-# later. Five minutes are twenty such questions, and still soon enough for the
-# admin who has just set the app up.
-REFUSED_UNTIL_MISSING_SECONDS: Final = 300.0
+# This long without one good answer is no start any more: a proxy strips the
+# headers of AppAPI, NEXTCLOUD_URL leads to a page that answers everything with
+# 200, the secret is wrong. AppAPI marks the container enabled before it calls
+# /enabled, and that call starts the time anew (enable_changed), so a good
+# container is through at the next question, at most RETRY_SECONDS later. Five
+# minutes are twenty such questions, and still soon enough for the admin who
+# has just set the app up.
+DOUBT_UNTIL_MISSING_SECONDS: Final = 300.0
 _MISSING_STATUS: Final = frozenset({403, 404})
 # AppAPI's answer to a call from an ExApp it has not enabled (yet).
 _EXAPP_DISABLED: Final = 412
 _OK_STATUS: Final = 200
+_NOT_FOUND: Final = "not_found"
+_FORBIDDEN: Final = "forbidden"
+_FAILED: Final = "failed"
 # The same shape the PHP app accepts for a version (ExAppService VERSION_PATTERN).
 VERSION_PATTERN: Final = re.compile(r"\d{1,5}\.\d{1,5}(?:\.[0-9A-Za-z][0-9A-Za-z.-]{0,19})?")
 
@@ -80,10 +95,13 @@ class CompanionState:
 _INITIAL: Final = CompanionState(state=UNKNOWN, version=None, checked_at=None)
 _current: CompanionState = _INITIAL
 _failures: int = 0
-# Since when AppAPI refuses with 412 without a break; None after any other answer.
-_refused_since: float | None = None
+# The first answer that was not ok since the last one that was; None while all is well.
+_doubt_since: float | None = None
+# The reason code of the last answer.
+_reason: str = ""
 _asking: asyncio.Task[None] | None = None
 _clock: Callable[[], float] = time.monotonic
+_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
 
 
 def current() -> CompanionState:
@@ -98,19 +116,21 @@ def may_work() -> bool:
 
 def reset() -> None:
     """Forget everything, as at the start of the process."""
-    global _current, _failures, _refused_since, _asking  # one state per process, by design
+    global _current, _failures, _doubt_since, _reason, _asking  # one state per process, by design
     _current = _INITIAL
     _failures = 0
-    _refused_since = None
+    _doubt_since = None
+    _reason = ""
     _asking = None
 
 
 def enable_changed() -> None:
-    """AppAPI enabled or disabled this container: the refusals before that count no longer."""
-    global _current, _refused_since
-    if _refused_since is not None and _current.state == MISSING:
+    """AppAPI enabled or disabled this container: the bad answers before that count no longer."""
+    global _current, _failures, _doubt_since
+    if _current.state == MISSING:
         _current = CompanionState(state=UNKNOWN, version=None, checked_at=_current.checked_at)
-    _refused_since = None
+    _failures = 0
+    _doubt_since = None
 
 
 def _valid_version(value: str | None) -> str | None:
@@ -120,41 +140,49 @@ def _valid_version(value: str | None) -> str | None:
 
 
 def _judge(status: int | None, version: str | None) -> tuple[str, str | None, str]:
-    """State, version and reason code for one answer; counts failures in a row."""
-    global _failures, _refused_since
-    if status != _EXAPP_DISABLED:
-        _refused_since = None
-    if status == _OK_STATUS:
+    """State, version and reason code for one answer; counts failures in a row and the time without ok."""
+    global _failures, _doubt_since
+    valid = _valid_version(version) if status == _OK_STATUS else None
+    if valid is not None:
         _failures = 0
-        valid = _valid_version(version)
-        return (OK, valid, "answered") if valid is not None else (UNKNOWN, None, "no_version")
+        _doubt_since = None
+        return OK, valid, "answered"
+    now = _clock()
+    if _doubt_since is None:
+        _doubt_since = now
     if status in _MISSING_STATUS:
         _failures = 0
-        return MISSING, None, "not_found" if status == 404 else "forbidden"
-    if status == _EXAPP_DISABLED:
-        # Says nothing about the PHP app, but the instance answered: the row of failures ends here.
+        return MISSING, None, _NOT_FOUND if status == 404 else _FORBIDDEN
+    if status in {_OK_STATUS, _EXAPP_DISABLED}:
+        # Says nothing about the PHP app, but somebody answered: the row of failures ends here.
         _failures = 0
-        now = _clock()
-        if _refused_since is None:
-            _refused_since = now
-        if now - _refused_since >= REFUSED_UNTIL_MISSING_SECONDS:
-            return MISSING, None, "appapi_refused"
-        return UNKNOWN, None, "exapp_disabled"
-    _failures += 1
-    if _failures >= FAILURES_UNTIL_MISSING:
-        return MISSING, None, "unreachable"
-    return UNKNOWN, None, "unreachable"
+        reason = "no_version" if status == _OK_STATUS else "exapp_disabled"
+    else:
+        _failures += 1
+        reason = "unreachable"
+    late = now - _doubt_since >= DOUBT_UNTIL_MISSING_SECONDS
+    return MISSING if late or _failures >= FAILURES_UNTIL_MISSING else UNKNOWN, None, reason
 
 
 async def _ask() -> None:
-    """One handshake and its verdict. Never raises: nobody may be waiting for it any more."""
-    global _current
+    """One handshake and its verdict. Never raises: nobody may be waiting for it any more.
+
+    A question that takes too long or cannot be asked at all, for example
+    because NPA_NC_CERT names a file that is not there, counts like silence.
+    """
+    global _current, _reason
+    status, version, failed = None, None, False
     try:
-        status, version = await nc.fetch_handshake()
+        async with asyncio.timeout(HANDSHAKE_SECONDS):
+            status, version = await nc.fetch_handshake()
+    except TimeoutError:
+        LOGGER.debug("handshake took too long")
     except Exception as exc:
-        LOGGER.error("companion check failed", extra={"exc_type": type(exc).__name__})
-        return
+        failed = True
+        if _reason != _FAILED:  # once, not with every question
+            LOGGER.error("companion check failed", extra={"exc_type": type(exc).__name__})
     state, valid, reason = _judge(status, version)
+    _reason = reason = _FAILED if failed else reason
     previous = _current.state
     _current = CompanionState(state=state, version=valid, checked_at=_clock())
     if state != previous:
@@ -201,18 +229,23 @@ async def refresh_if_stale() -> CompanionState:
 
 
 def _due(interval_s: float) -> bool:
-    """Whether the periodic check has to ask now: in doubt always, else once per interval."""
+    """Whether the periodic check has to ask now: once per interval while ok, else as soon as it looks.
+
+    Only a clear no waits a little longer (REFUSED_RETRY_SECONDS).
+    """
     checked_at = _current.checked_at
-    if checked_at is None or _current.state == UNKNOWN or _refused_since is not None:
+    if checked_at is None:
         return True
+    if _current.state != OK:
+        interval_s = REFUSED_RETRY_SECONDS if _reason in {_NOT_FOUND, _FORBIDDEN} else 0
     return _clock() - checked_at >= interval_s
 
 
 async def run_periodic(interval_s: int = CHECK_INTERVAL_SECONDS, retry_s: int = RETRY_SECONDS) -> None:
-    """Ask at once, then every ``interval_s`` seconds until cancelled; every ``retry_s`` while in doubt.
+    """Ask at once, then every ``interval_s`` seconds until cancelled; more often while not ok (_due).
 
-    In doubt is unknown and an unbroken 412. The state is looked at every
-    ``retry_s``, because /status can turn it to unknown in between.
+    The state is looked at every ``retry_s``, because /status and the runner
+    can change it in between.
     """
     while True:
         try:
@@ -220,4 +253,4 @@ async def run_periodic(interval_s: int = CHECK_INTERVAL_SECONDS, retry_s: int = 
                 await check_once()
         except Exception as exc:  # the loop must outlive any single round
             LOGGER.error("companion check failed", extra={"exc_type": type(exc).__name__})
-        await asyncio.sleep(min(retry_s, interval_s))
+        await _sleep(min(retry_s, interval_s))
