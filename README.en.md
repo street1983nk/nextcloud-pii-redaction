@@ -55,7 +55,8 @@ The PHP app checks the user's permissions at every step and hands the file to th
 - Notifications name no file, they only link to the review page
 - The app's tables in the Nextcloud database store no file names, only file ID, user and state of the job
 - Intermediate data (file, PDF, page image) is kept in the container's data volume; the backend deletes it as soon as the copy is created or the job ends
-- Version 0.1.0 does not yet delete open reviews after a period
+- Open reviews end 14 days after the last change to the job, then the backend deletes the intermediate data. This requires Nextcloud's background jobs and the backend to be running
+- Otherwise, the backend deletes the intermediate data itself: at the earliest 45 days after it last worked on it, and only once it has run for an hour without an analysis
 
 ## License
 

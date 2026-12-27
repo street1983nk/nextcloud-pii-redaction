@@ -55,7 +55,8 @@ Die PHP-App prüft bei jedem Schritt die Rechte des Nutzers und liefert die Date
 - Benachrichtigungen nennen keinen Dateinamen, sie verlinken nur auf die Prüfseite
 - Die Tabellen der App in der Nextcloud-Datenbank speichern keine Dateinamen, nur Datei-ID, Nutzer und Stand des Auftrags
 - Zwischendaten (Datei, PDF, Seitenbild) liegen im Datenvolumen des Containers; das Backend löscht sie, sobald die Kopie angelegt ist oder der Auftrag endet
-- Version 0.1.0 löscht offene Prüfungen noch nicht nach einer Frist
+- Offene Prüfungen enden 14 Tage nach der letzten Änderung am Auftrag, danach löscht das Backend die Zwischendaten. Dafür müssen die Hintergrundaufgaben von Nextcloud und das Backend laufen
+- Andernfalls löscht das Backend die Zwischendaten selbst: frühestens 45 Tage nachdem es zuletzt daran gearbeitet hat und erst, wenn es eine Stunde ohne Analyse gelaufen ist
 
 ## Lizenz
 

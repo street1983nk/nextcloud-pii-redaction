@@ -55,7 +55,8 @@ L'application PHP vérifie les droits de l'utilisateur à chaque étape et trans
 - Les notifications ne nomment aucun fichier, elles renvoient seulement à la page de vérification
 - Les tables de l'application dans la base de données de Nextcloud n'enregistrent aucun nom de fichier, seulement l'ID du fichier, l'utilisateur et l'état de la tâche
 - Les données intermédiaires (fichier, PDF, image de page) restent dans le volume de données du conteneur ; le backend les supprime dès que la copie est créée ou que la tâche se termine
-- La version 0.1.0 ne supprime pas encore les vérifications ouvertes après un délai
+- Les vérifications ouvertes prennent fin 14 jours après la dernière modification de la tâche, puis le backend supprime les données intermédiaires. Pour cela, les tâches d'arrière-plan de Nextcloud et le backend doivent fonctionner
+- Sinon, le backend supprime lui-même les données intermédiaires : au plus tôt 45 jours après leur dernier traitement, et seulement après une heure de fonctionnement sans analyse
 
 ## Licence
 
