@@ -109,7 +109,8 @@ SWEEP_AFTER_SECONDS: Final = 60 * 60.0
 # More wall clock than this between two rounds means that nothing ran. They are 10 s
 # apart, and a round without a task ends within ASK_SECONDS.
 STANDSTILL_SECONDS: Final = 600
-# The claim and, when it finds the PHP app gone, the handshake; httpx limits only each read.
+# The claim and, when it finds the PHP app gone, the handshake; each has a limit of its
+# own as well (nc.ANSWER_SECONDS, companion.HANDSHAKE_SECONDS).
 ASK_SECONDS: Final = 300.0
 # state.db itself is broken and stays so, unlike a lock.
 _DAMAGED_STATE: Final = frozenset({sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB})
@@ -419,13 +420,18 @@ class Runner:
     # -- the loop -----------------------------------------------------------------
 
     async def run(self, stop: asyncio.Event) -> None:
-        """Rounds until ``stop`` is set: 1 s after work, doubling up to 10 s while idle."""
-        self._client = self._client_factory()
+        """Rounds until ``stop`` is set: 1 s after work, doubling up to 10 s while idle.
+
+        Nothing but the cancellation ends it: without the runner no job is
+        worked on and none is purged, and nobody would start it again. The
+        client is made in the first round that needs it (run_once), so a CA
+        file that is missing for a while costs those rounds and no more.
+        """
         self._idle_since = self._clock()
         self._seen_at = self._now()
         try:
             # No conversion of this container runs yet, so every profile is a leftover of a killed one.
-            await asyncio.to_thread(soffice.sweep_profiles)
+            await self._sweep_profiles()
             while not stop.is_set():
                 self._note_standstill()
                 try:
@@ -510,7 +516,13 @@ class Runner:
                 await asyncio.to_thread(self._sweep_work, self._now())
             except Exception as exc:  # the loop must outlive any single cleanup
                 LOGGER.error("cleanup failed", extra={"exc_type": type(exc).__name__})
+            await self._sweep_profiles()
+
+    async def _sweep_profiles(self) -> None:
+        try:
             await asyncio.to_thread(soffice.sweep_profiles)
+        except Exception as exc:  # the loop must outlive any single cleanup
+            LOGGER.error("cleanup failed", extra={"exc_type": type(exc).__name__})
 
     def _sweep_work(self, now: int) -> int:
         """Delete the folder and then the row of every job nobody worked on for WORK_MAX_AGE_SECONDS.

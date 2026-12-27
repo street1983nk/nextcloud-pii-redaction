@@ -172,7 +172,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     stop = asyncio.Event()
     worker = Runner()
     app.state.runner = worker
-    start_background(worker.run(stop), "runner")
+    app.state.runner_task = start_background(worker.run(stop), "runner")
     try:
         yield
     finally:
@@ -183,6 +183,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         cancelled = await stop_background()
         await companion.stop()
         app.state.runner = None
+        app.state.runner_task = None
         LOGGER.info("stopped", extra={"cancelled_tasks": cancelled})
 
 

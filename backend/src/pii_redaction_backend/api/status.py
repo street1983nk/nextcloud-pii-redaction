@@ -10,7 +10,11 @@ disabled, the admin section and the next start see ok again without waiting
 for the five minute round of companion.run_periodic. A handshake that hangs is
 not waited for: the PHP app gives this route 1.5 s, and without an answer it
 would call the backend silent instead of cut off.
+
+``ready`` says that the runner is at work, not only that it was started.
 """
+
+import asyncio
 
 from fastapi import APIRouter, Request
 
@@ -25,7 +29,8 @@ router = APIRouter()
 async def status(request: Request) -> dict[str, object]:
     """``{version, ready, companion, busy, lastChild, sandbox}`` with numbers and words only."""
     worker = getattr(request.app.state, "runner", None)
-    ready = isinstance(worker, Runner)
+    task = getattr(request.app.state, "runner_task", None)
+    ready = isinstance(worker, Runner) and isinstance(task, asyncio.Task) and not task.done()
     last = last_child()
     state = await companion.refresh_if_stale()
     sandbox = probe.current()
