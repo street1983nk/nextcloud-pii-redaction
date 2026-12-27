@@ -3,15 +3,18 @@
 No request leaves the computer: a test hands in an ``httpx.AsyncClient`` on an
 ``httpx.MockTransport`` that records what the container sent and answers like
 the PHP app would (OCS envelope, ``X-Pii-Etag``, 409 for a changed file). Only
-the cookie test uses the real client, against a server on the loopback.
+the cookie test and those about answers that never end use the real client,
+against a server on the loopback.
 """
 
+import asyncio
 import base64
 import hashlib
 import json
 import logging
 import threading
-from collections.abc import Callable, Iterator
+import time
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -19,10 +22,11 @@ from pathlib import Path
 import httpx
 import pytest
 
-from pii_redaction_backend import logs, nc
+from pii_redaction_backend import config, logs, nc
 from pii_redaction_backend.index.model import Hint, HintType
 from pii_redaction_backend.model import AckResult, Reason, Stage, Task
 from tests.conftest import SECRET
+from tests.drip_server import dripping
 
 TOKEN = "0123456789abcdef0123456789abcdef"  # noqa: S105 - a test value in the shape of a claim token
 ETAG = "6a1f3c0e9b2d4"
@@ -697,6 +701,75 @@ async def test_an_existing_target_is_replaced_only_on_success(tmp_path: Path) ->
         await nc.fetch_source(client, _claim(), target, max_bytes=1 << 20)
 
     assert target.read_bytes() == b"old"
+
+
+# -- answers that never end ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize("call", ["claim", "claim_purge", "progress", "ack"])
+async def test_an_answer_of_the_queue_that_drips_is_no_answer(monkeypatch: pytest.MonkeyPatch, call: str) -> None:
+    """Each read brings a byte in time, so only a limit for the whole answer ends it."""
+    monkeypatch.setattr(nc, "ANSWER_SECONDS", 0.3)
+    with dripping() as server:
+        monkeypatch.setenv("NEXTCLOUD_URL", server.address)
+        async with nc.new_client() as client, asyncio.timeout(10):
+            if call == "claim":
+                assert await nc.claim(client) is None
+            elif call == "claim_purge":
+                assert await nc.claim_purge(client) is None
+            elif call == "progress":
+                outcome = await nc.progress_outcome(client, _claim(), Stage.FETCHING, None, None)
+                assert outcome is nc.Outcome.UNREACHABLE
+            else:
+                assert await nc.ack_outcome(client, _claim(), AckResult.PURGED) is nc.Outcome.UNREACHABLE
+    assert server.requests == 1
+
+
+async def test_a_source_that_drips_is_given_up(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The heartbeat keeps the claim alive meanwhile, so nobody else would ever end such a job."""
+    monkeypatch.setattr(nc, "FETCH_GRACE_SECONDS", 0.3)
+    with dripping() as server:
+        monkeypatch.setenv("NEXTCLOUD_URL", server.address)
+        async with nc.new_client() as client, asyncio.timeout(10):
+            result = await nc.fetch_source(client, _claim(), tmp_path / "src", max_bytes=1 << 28)
+
+    # No status: nobody decided about the file, the job is handed out again.
+    assert (result.ok, result.stale, result.http_status) == (False, False, None)
+    assert _entries(tmp_path) == []
+
+
+async def test_a_slow_source_that_goes_on_arrives_whole(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Longer than the grace, faster than the lowest rate: no fixed limit cuts a large file off."""
+    monkeypatch.setattr(nc, "FETCH_GRACE_SECONDS", 1.0)
+    monkeypatch.setattr(nc, "FETCH_MIN_BYTES_PER_SECOND", 8 * 1024)
+    monkeypatch.setattr(nc, "CHUNK_SIZE", 1024)
+    block = b"x" * 8192
+
+    class Slow(httpx.AsyncByteStream):
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            for _ in range(20):
+                await asyncio.sleep(0.1)
+                yield block
+
+    php = Recorder(lambda _request: httpx.Response(200, stream=Slow(), headers={"X-Pii-Etag": ETAG}))
+    started = time.monotonic()
+    async with php.client() as client:
+        result = await nc.fetch_source(client, _claim(), tmp_path / "src", max_bytes=1 << 20)
+
+    assert (result.ok, result.size) == (True, 20 * len(block))
+    assert time.monotonic() - started > nc.FETCH_GRACE_SECONDS
+
+
+def test_the_limits_leave_room_for_one_slow_read_and_for_the_largest_file() -> None:
+    read, connect = nc._TIMEOUT.read, nc._TIMEOUT.connect
+    assert read is not None
+    assert connect is not None
+    assert read + connect < nc.ANSWER_SECONDS
+    # The first block, at the lowest rate and after one slow read, is there before the grace is over.
+    assert read + nc.CHUNK_SIZE / nc.FETCH_MIN_BYTES_PER_SECOND < nc.FETCH_GRACE_SECONDS
+    # The largest file ends far below the fourteen days of the PHP app, three times over.
+    longest = nc.FETCH_GRACE_SECONDS + config.MAX_SOURCE_BYTES / nc.FETCH_MIN_BYTES_PER_SECOND
+    assert 3600 < longest < 2 * 3600
 
 
 # -- the hints of a review ack (plan 03-13) ---------------------------------------------

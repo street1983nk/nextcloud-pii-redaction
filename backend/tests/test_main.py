@@ -69,6 +69,15 @@ def test_a_signed_status_request_answers_with_codes_and_numbers(client: TestClie
     assert body["busy"] is False
 
 
+def test_status_is_not_ready_once_the_runner_has_ended(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def ends(_self: Runner, _stop: asyncio.Event) -> None:
+        return
+
+    monkeypatch.setattr(Runner, "run", ends)
+    with TestClient(main.APP) as running:
+        assert running.get("/status", headers=signed_headers()).json()["ready"] is False
+
+
 def test_the_end_of_the_lifespan_ends_a_handshake_under_way(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[str] = []
 

@@ -9,12 +9,13 @@ import io
 import json
 import logging
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 import pytest
 
 from pii_redaction_backend import companion, logs, nc
 from tests.conftest import REPO_ROOT
+from tests.drip_server import dripping
 
 CANARY = "PIIKANARIE7Q4XZ9"
 
@@ -182,7 +183,7 @@ async def test_the_periodic_check_survives_a_failing_round(
     assert record.exc_info is None
 
 
-# -- a 412 that does not end ---------------------------------------------------------
+# -- a doubt that does not end ---------------------------------------------------------
 
 
 class Clock:
@@ -199,26 +200,88 @@ async def test_a_412_that_does_not_end_is_missing(monkeypatch: pytest.MonkeyPatc
     _script(monkeypatch, (412, None))
 
     await companion.check_once()
-    clock.now += companion.REFUSED_UNTIL_MISSING_SECONDS - 1
+    clock.now += companion.DOUBT_UNTIL_MISSING_SECONDS - 1
     assert (await companion.check_once()).state == "unknown"
     clock.now += 1
     assert (await companion.check_once()).state == "missing"
     assert companion.may_work() is False
 
 
-@pytest.mark.parametrize("between", [(200, "0.1.0"), (404, None), (500, None), (None, None)])
-async def test_any_other_answer_starts_the_412_anew(
-    monkeypatch: pytest.MonkeyPatch, between: tuple[int | None, str | None]
+Answer = tuple[int | None, str | None]
+REFUSED: Answer = (412, None)
+SILENCE: Answer = (None, None)
+
+
+@pytest.mark.parametrize(
+    "round_of_answers",
+    [
+        # A page for logging in behind NEXTCLOUD_URL that answers everything with 200.
+        [(200, None)],
+        [(200, "Anmelden")],
+        # A lasting 412 with a gap now and then.
+        [*[REFUSED] * 18, SILENCE],
+        [REFUSED, REFUSED, (503, None)],
+        [(200, None), REFUSED, SILENCE, SILENCE],
+        # The PHP app goes, and then AppAPI refuses.
+        [(404, None), REFUSED, REFUSED],
+    ],
+)
+async def test_five_minutes_without_ok_are_missing_whatever_the_answers(
+    monkeypatch: pytest.MonkeyPatch, round_of_answers: list[Answer]
 ) -> None:
     clock = Clock(monkeypatch)
-    _script(monkeypatch, (412, None), between, (412, None), (412, None))
+    _script(monkeypatch, *round_of_answers * 200)
+    start = clock.now
+    states: list[tuple[float, str]] = []
+    while clock.now - start < 4 * 3600:
+        states.append((clock.now - start, (await companion.check_once()).state))
+        clock.now += companion.RETRY_SECONDS
+
+    first = [state for at, state in states if at < companion.DOUBT_UNTIL_MISSING_SECONDS]
+    assert "unknown" in first
+    assert {state for at, state in states if at >= companion.DOUBT_UNTIL_MISSING_SECONDS} == {"missing"}
+
+
+async def test_the_reason_in_the_log_is_the_last_answer(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    clock = Clock(monkeypatch)
+    _script(monkeypatch, (200, None))
     await companion.check_once()
-    clock.now += companion.REFUSED_UNTIL_MISSING_SECONDS
+    clock.now += companion.DOUBT_UNTIL_MISSING_SECONDS
+    with caplog.at_level(logging.WARNING):
+        await companion.check_once()
+    changes = [r for r in caplog.records if r.getMessage() == "companion state changed"]
+    assert [(getattr(r, "companion", None), getattr(r, "reason", None)) for r in changes] == [("missing", "no_version")]
+
+
+async def test_a_good_answer_starts_the_doubt_anew(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = Clock(monkeypatch)
+    _script(monkeypatch, REFUSED, (200, "0.1.0"), REFUSED, REFUSED)
     await companion.check_once()
+    clock.now += companion.DOUBT_UNTIL_MISSING_SECONDS
+    assert (await companion.check_once()).state == "ok"
 
     assert (await companion.check_once()).state == "unknown"
-    clock.now += companion.REFUSED_UNTIL_MISSING_SECONDS - 1
+    clock.now += companion.DOUBT_UNTIL_MISSING_SECONDS - 1
     assert (await companion.check_once()).state == "unknown"
+
+
+async def test_a_question_that_cannot_be_asked_counts_like_silence(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """NPA_NC_CERT names a CA file that is not there: the real client cannot even be made."""
+    monkeypatch.setenv("NEXTCLOUD_URL", "https://127.0.0.1:9")
+    monkeypatch.setenv("NPA_NC_CERT", "/nowhere/" + CANARY + ".pem")
+    with caplog.at_level(logging.INFO):
+        states = [await companion.check_once() for _ in range(4)]
+
+    assert [state.state for state in states] == ["unknown", "unknown", "missing", "missing"]
+    assert all(state.checked_at is not None for state in states)
+    # Once, not with every question, and without the path.
+    failed = [r for r in caplog.records if r.getMessage() == "companion check failed"]
+    assert [getattr(r, "exc_type", None) for r in failed] == ["FileNotFoundError"]
+    assert CANARY not in caplog.text
 
 
 async def test_the_enable_call_starts_the_412_anew(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -235,18 +298,35 @@ async def test_the_enable_call_starts_the_412_anew(monkeypatch: pytest.MonkeyPat
     assert (await companion.check_once()).state == "unknown"
 
 
-async def test_the_enable_call_leaves_every_other_verdict(monkeypatch: pytest.MonkeyPatch) -> None:
-    _script(monkeypatch, (404, None))
+@pytest.mark.parametrize("answer", [(404, None), (200, None), SILENCE, REFUSED])
+async def test_after_the_enable_call_the_answers_are_judged_anew(
+    monkeypatch: pytest.MonkeyPatch, answer: Answer
+) -> None:
+    clock = Clock(monkeypatch)
+    _script(monkeypatch, answer)
+    for _ in range(3):
+        await companion.check_once()
+    clock.now += 3 * 3600
+    assert (await companion.check_once()).state == "missing"
+
+    companion.enable_changed()
+
+    # Only a clear refusal of the PHP app is a fault at once, as at every start.
+    assert (await companion.check_once()).state == ("missing" if answer == (404, None) else "unknown")
+
+
+async def test_the_enable_call_leaves_a_good_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+    _script(monkeypatch, (200, "0.1.0"))
     await companion.check_once()
     companion.enable_changed()
-    assert companion.current().state == "missing"
+    assert companion.may_work() is True
 
 
 async def test_a_long_412_ends_with_the_first_good_answer(monkeypatch: pytest.MonkeyPatch) -> None:
     clock = Clock(monkeypatch)
     _script(monkeypatch, (412, None), (412, None), (200, "0.1.0"))
     await companion.check_once()
-    clock.now += companion.REFUSED_UNTIL_MISSING_SECONDS
+    clock.now += companion.DOUBT_UNTIL_MISSING_SECONDS
     assert (await companion.check_once()).state == "missing"
     assert (await companion.refresh_if_stale()).state == "ok"
 
@@ -309,6 +389,44 @@ async def test_every_asker_shares_the_one_handshake(monkeypatch: pytest.MonkeyPa
     assert (hanging.calls, hanging.most) == (1, 1)
 
 
+async def test_a_handshake_that_never_ends_gives_the_way_free(monkeypatch: pytest.MonkeyPatch) -> None:
+    """It counts like an instance that cannot be reached, and the next question goes out."""
+    hanging = Hanging()
+    monkeypatch.setattr(nc, "fetch_handshake", hanging)
+    monkeypatch.setattr(companion, "HANDSHAKE_SECONDS", 0.02)
+
+    seen = [(await asyncio.wait_for(companion.check_once(), 5)).state for _ in range(3)]
+
+    assert seen == ["unknown", "unknown", "missing"]
+    assert (hanging.calls, hanging.open, hanging.most) == (3, 0, 1)
+
+
+async def test_an_answer_that_drips_does_not_hold_the_questions_after_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The real client against a real server: every read brings a byte, so no read ever takes too long."""
+    good = json.dumps({"ocs": {"meta": {"status": "ok"}, "data": {"version": "0.1.0"}}}).encode()
+    monkeypatch.setattr(companion, "HANDSHAKE_SECONDS", 1.0)
+    monkeypatch.setattr(companion, "STATUS_WAIT_SECONDS", 0.1)
+    with dripping(lambda number: (200, good) if number in {1, 4} else None if number < 4 else (404, b"")) as server:
+        monkeypatch.setenv("NEXTCLOUD_URL", server.address)
+        assert (await companion.check_once()).state == "ok"
+        assert (await asyncio.wait_for(companion.check_once(), 20)).state == "unknown"
+        # /status answers from what is known while the next one drips.
+        assert (await asyncio.wait_for(companion.refresh_if_stale(), 5)).state == "unknown"
+        assert (await asyncio.wait_for(companion.check_once(), 20)).state == "unknown"
+        # The proxy is repaired: the next question gets through, and so does the bad news after it.
+        assert (await companion.check_once()).state == "ok"
+        assert (await companion.check_once()).state == "missing"
+        assert server.requests == 5
+
+
+async def test_a_handshake_may_take_longer_than_one_read() -> None:
+    # Or a slow answer within the patience of nc.py would be cut off here.
+    read, connect = nc._TIMEOUT.read, nc._TIMEOUT.connect
+    assert read is not None
+    assert connect is not None
+    assert read + connect < companion.HANDSHAKE_SECONDS < companion.DOUBT_UNTIL_MISSING_SECONDS
+
+
 async def test_the_shutdown_leaves_no_handshake_behind(monkeypatch: pytest.MonkeyPatch) -> None:
     hanging = Hanging()
     monkeypatch.setattr(nc, "fetch_handshake", hanging)
@@ -363,7 +481,7 @@ async def test_the_periodic_check_goes_on_asking_after_a_long_412(monkeypatch: p
     clock = Clock(monkeypatch)
     script = _script(monkeypatch, (412, None), (412, None), (200, "0.1.0"))
     await companion.check_once()
-    clock.now += companion.REFUSED_UNTIL_MISSING_SECONDS
+    clock.now += companion.DOUBT_UNTIL_MISSING_SECONDS
     assert (await companion.check_once()).state == "missing"
 
     task = asyncio.create_task(companion.run_periodic(interval_s=300, retry_s=0))
@@ -372,3 +490,63 @@ async def test_the_periodic_check_goes_on_asking_after_a_long_412(monkeypatch: p
     task.cancel()
     await asyncio.gather(task, return_exceptions=True)
     assert (script.calls, companion.current().state) == (3, "ok")
+
+
+# -- how often the periodic check asks -------------------------------------------------
+
+
+class Asked:
+    """run_periodic on a clock of the test: when it asked, for as long as it is told."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, answer: Callable[[float], Answer]) -> None:
+        self.clock = Clock(monkeypatch)
+        self.start = self.clock.now
+        self.at: list[float] = []
+
+        async def fetch(_client: object = None) -> Answer:
+            self.at.append(self.clock.now - self.start)
+            return answer(self.at[-1])
+
+        monkeypatch.setattr(nc, "fetch_handshake", fetch)
+
+        async def sleep(seconds: float) -> None:
+            self.clock.now += seconds
+            if self.clock.now - self.start > self.until:
+                raise asyncio.CancelledError
+
+        monkeypatch.setattr(companion, "_sleep", sleep)
+        self.until = 0.0
+
+    async def run(self, seconds: float) -> list[float]:
+        self.until = seconds
+        with pytest.raises(asyncio.CancelledError):
+            await companion.run_periodic()
+        return self.at
+
+
+async def test_after_an_outage_the_container_is_back_within_one_short_round(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Nextcloud in maintenance for forty seconds: the queue must not stand for five minutes."""
+    asked = Asked(monkeypatch, lambda at: SILENCE if at < 40 else (200, "0.1.0"))
+    assert await asked.run(120) == [0, 15, 30, 45]
+    assert companion.may_work() is True
+
+
+@pytest.mark.parametrize(
+    ("answer", "most"),
+    [
+        # Every five minutes while all is well.
+        ((200, "0.1.0"), 13),
+        # In doubt, and as long as nobody answers, every 15 seconds: less than the claims of a
+        # container at work, which come every ten.
+        (SILENCE, 241),
+        (REFUSED, 241),
+        ((200, None), 241),
+        # A clear no. The PHP app logs each 403, so once a minute is enough.
+        ((403, None), 61),
+        ((404, None), 61),
+    ],
+)
+async def test_the_load_of_the_periodic_check_is_bounded(
+    monkeypatch: pytest.MonkeyPatch, answer: Answer, most: int
+) -> None:
+    assert len(await Asked(monkeypatch, lambda _at: answer).run(3600)) == most

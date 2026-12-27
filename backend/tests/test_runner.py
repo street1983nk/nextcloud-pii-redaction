@@ -29,7 +29,7 @@ import httpx
 import pymupdf
 import pytest
 
-from pii_redaction_backend import logs, nc
+from pii_redaction_backend import companion, logs, nc
 from pii_redaction_backend.index.model import MAX_HINT_COUNT, MAX_HINTS, Hint, HintType
 from pii_redaction_backend.intake import limits
 from pii_redaction_backend.model import AckResult, Reason, Stage, Task
@@ -2078,6 +2078,70 @@ async def test_an_answer_that_never_ends_does_not_put_the_cleanup_off(
     worker = fake.runner(may_work=clock.step(SILENCE), clock=clock, **seams)
     await _idle_rounds(fake, worker, monkeypatch, 1)
     assert not _is_dir(old)
+
+
+async def test_a_handshake_that_never_ends_does_not_hold_the_runner(
+    fake: Fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With the real check: it goes on without its caller, so only its own limit ends it."""
+    asked = 0
+
+    async def for_ever(_client: object = None) -> tuple[int | None, str | None]:
+        nonlocal asked
+        asked += 1
+        await asyncio.Event().wait()
+        return None, None
+
+    companion.reset()
+    monkeypatch.setattr(nc, "fetch_handshake", for_ever)
+    monkeypatch.setattr(companion, "HANDSHAKE_SECONDS", 0.02)
+    monkeypatch.setattr(runner, "ASK_SECONDS", 2.0)
+    fake.claim_gone = 404
+    worker = fake.runner(recheck_companion=companion.check_once)
+    try:
+        for _ in range(3):
+            assert await asyncio.wait_for(worker.run_once(), 10) is False
+        assert (asked, companion.current().state) == (3, "missing")
+    finally:
+        await companion.stop()
+        companion.reset()
+
+
+async def test_the_runner_outlives_a_client_that_cannot_be_made(
+    fake: Fake, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """NPA_NC_CERT names a CA file that comes later: the work starts without a restart of the container."""
+    made = 0
+
+    def factory() -> object:
+        nonlocal made
+        made += 1
+        if made < 3:
+            raise FileNotFoundError
+        return object()
+
+    fake.claims = [_claim()]
+    with caplog.at_level(logging.ERROR):
+        await _idle_rounds(fake, fake.runner(client_factory=factory), monkeypatch, 4)
+
+    assert made == 3
+    assert [ack[1] for ack in fake.acks()] == ["review"]
+    assert [getattr(r, "exc_type", None) for r in caplog.records if r.getMessage() == "runner round failed"] == [
+        "FileNotFoundError"
+    ] * 2
+
+
+async def test_the_runner_outlives_a_cleanup_that_fails(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken() -> None:
+        raise RuntimeError
+
+    monkeypatch.setattr(soffice, "sweep_profiles", broken)
+    clock = Clock()
+    worker = fake.runner(may_work=clock.step(SILENCE), clock=clock)
+    await _idle_rounds(fake, worker, monkeypatch, 1)
+    fake.claims = [_claim()]
+    await _idle_rounds(fake, worker, monkeypatch, 1)
+    assert [ack[1] for ack in fake.acks()] == ["review"]
 
 
 async def test_a_wall_clock_that_jumps_deletes_nothing(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
