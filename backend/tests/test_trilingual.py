@@ -162,7 +162,8 @@ ADMIN_BANNER_KEYS = (
     "The backend is not installed. Without it, no analysis starts.",
     "The backend is disabled. No analysis starts until it is enabled again.",
     "The backend does not respond. Check that it is running and that the deploy daemon can be reached.",
-    "The backend cannot connect to this app. No analysis starts. The Nextcloud log and the backend log show the reason.",
+    "The backend cannot connect to this app. No analysis starts. "
+    "The Nextcloud log and the backend log show the reason.",
     "AppAPI is not enabled. The backend only runs through AppAPI.",
     "The state could not be checked again. Shown is the state from when the page was loaded.",
 )
