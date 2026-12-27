@@ -625,6 +625,9 @@ final class JobService {
 			if ($still !== null && !$still()) {
 				return false;
 			}
+			// A run before this one may have released the claim, and the lock
+			// took that back in the database only.
+			$job->setClaimToken($token);
 			$stored = $this->jobs->updateFrom($job, $from, $due, $held);
 			// The container may have claimed the job, or claimed it again,
 			// since the caller read it. The update holds the row, so the token
