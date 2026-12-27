@@ -151,7 +151,7 @@ Der erste Schlusslauf brachte drei Funde, die unabhängige Prüfung der Behebung
 
 Text-Gates (`test_public_texts.py`, `test_trilingual.py`, `test_release_archives.py`): 69 bestanden, Exit 0.
 
-**Stimmt die Zeile in `docs/install*.md` nach WR-02 noch?** Ja, sie wird nicht falsch: "es erreicht Nextcloud nicht" deckt auch das fehlende Zertifikat und die Anmeldeseite, und der Verweis auf die Protokolle führt zum Grund (`reason: no_version` oder `failed`). Als Beispiel nennt sie aber nur den Proxy. Vorschlag für einen Satz dahinter, **nicht eingesetzt**:
+**Stimmt die Zeile in `docs/install*.md` nach WR-02 noch?** Ja, sie wird nicht falsch: "es erreicht Nextcloud nicht" deckt auch das fehlende Zertifikat und die Anmeldeseite, und der Verweis auf die Protokolle führt zum Grund (`reason: no_version` oder `failed`). Als Beispiel nennt sie aber nur den Proxy. Ein Satz dahinter ist ergänzt, **vom Owner am 27.12.2026 freigegeben** (Frage "Soll ich diesen Satz in die drei PII-Installationsanleitungen aufnehmen?", Antwort wörtlich "Ok"):
 
 - DE "Oder die Nextcloud-Adresse in den AppAPI-Einstellungen führt zu einer anderen Seite, oder dem Container fehlt das Zertifikat."
 - EN "Or the Nextcloud address in the AppAPI settings leads to another page, or the container lacks the certificate."
@@ -515,7 +515,7 @@ Summe: 5246 bestanden und 82 übersprungen, zusammen 5328, gleich der Zahl gesam
 
 - **Kein Push:** Das Repo ist öffentlich, die Behebung von Fund 3 darf vorerst nicht sichtbar werden (Hauptsitzung).
 - **secure-phase:** T-01-12-01, T-01-18-05, H2 und H3, siehe oben.
-- **Owner:** ein Satz mehr in `docs/install*.md`, Vorschlag unter Task 1.
+- **Erledigt:** ein Satz mehr in `docs/install*.md`, vom Owner freigegeben, siehe Task 1.
 - **Dieser Plan:** die Läufe unter "Offen in Docker", danach Status auf complete.
 - **Owner:** ob und wie der Befund zu AppAPI gemeldet wird.
 - **Hauptsitzung:** ob PostgreSQL in php.yml dazukommt.

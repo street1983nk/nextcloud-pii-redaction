@@ -35,7 +35,7 @@ The status section under Administration settings, PII Redaction shows exactly on
 - **Error, "The backend is not installed."** `pii_redaction_backend` is missing. Install the External App.
 - **Error, "The backend is disabled."** `pii_redaction_backend` is installed but off. Enable it under Apps.
 - **Error, "The backend does not respond."** The container is not running or HaRP cannot be reached. Check under Apps and in the AppAPI settings.
-- **Error, "The backend cannot connect to this app."** The PHP app or AppAPI refuses the backend, or it cannot reach Nextcloud. Look up the reason in the Nextcloud log and the backend log. One possible cause is a proxy that removes headers or adds cookies.
+- **Error, "The backend cannot connect to this app."** The PHP app or AppAPI refuses the backend, or it cannot reach Nextcloud. Look up the reason in the Nextcloud log and the backend log. One possible cause is a proxy that removes headers or adds cookies. Or the Nextcloud address in the AppAPI settings leads to another page, or the container lacks the certificate.
 - **Error, "AppAPI is not enabled."** Without AppAPI the backend does not run. Enable AppAPI and set up HaRP.
 - **Warning, "The state could not be checked again."** "Check again" did not get through; shown stays the state from when the page was loaded. Check again later.
 
