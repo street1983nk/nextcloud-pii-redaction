@@ -4,8 +4,8 @@ No route in info.xml points here; ExAppService::status() calls it signed
 (01-SKELETON.md "Signierte Container-Endpunkte"). The answer carries no name,
 no path and no job number.
 
-The companion state is asked again first when it is unknown or older than
-companion.STALE_SECONDS (as in AVS): after the PHP app came back from being
+The companion state is asked again first unless it is ok and at most
+companion.STALE_SECONDS old: after the PHP app came back from being
 disabled, the admin section and the next start see ok again without waiting
 for the five minute round of companion.run_periodic.
 """

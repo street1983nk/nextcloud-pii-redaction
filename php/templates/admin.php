@@ -7,7 +7,7 @@ declare(strict_types=1);
  * "Check again" (UI-SPEC Fläche 5), in this order. Audio & Video Search
  * without its test switch.
  *
- * All seven state banners are rendered here, the current one visible and the
+ * All eight state banners are rendered here, the current one visible and the
  * others hidden, plus the hidden warning for a failed recheck, plus the
  * area for reduced protection (plan 02-20, D-02-11): one line
  * per layer (data-layer seccomp, landlock, jail), visible when the container
@@ -42,7 +42,7 @@ $icons = [
 ];
 
 // The parameters, read defensively.
-$states = ['ok', 'version_patch_differs', 'version_drift', 'backend_missing', 'backend_disabled', 'backend_unreachable', 'no_app_api'];
+$states = ['ok', 'version_patch_differs', 'version_drift', 'backend_missing', 'backend_disabled', 'backend_unreachable', 'companion_missing', 'no_app_api'];
 $state = in_array($_['state'] ?? null, $states, true) ? $_['state'] : 'backend_unreachable';
 $unknown = $l->t('unknown');
 $own = is_string($_['ownVersion'] ?? null) && $_['ownVersion'] !== '' ? $_['ownVersion'] : $unknown;
@@ -112,6 +112,8 @@ $banners = [
 		'text' => $l->t('The backend is disabled. No analysis starts until it is enabled again.')],
 	'backend_unreachable' => ['kind' => 'error', 'action' => true,
 		'text' => $l->t('The backend does not respond. Check that it is running and that the deploy daemon can be reached.')],
+	'companion_missing' => ['kind' => 'error', 'action' => true,
+		'text' => $l->t('The backend cannot connect to this app. No analysis starts. The backend log shows the reason.')],
 	'no_app_api' => ['kind' => 'error', 'action' => true,
 		'text' => $l->t('AppAPI is not enabled. The backend only runs through AppAPI.')],
 ];

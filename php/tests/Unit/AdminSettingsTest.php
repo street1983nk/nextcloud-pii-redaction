@@ -28,7 +28,7 @@ use Psr\Log\LoggerInterface;
 final class AdminSettingsTest extends TestCase {
 	private const FIRST = '/index.php/apps/appstore';
 	private const SECOND = '/index.php/settings/apps';
-	private const ERROR_STATES = ['version_drift', 'backend_missing', 'backend_disabled', 'backend_unreachable', 'no_app_api'];
+	private const ERROR_STATES = ['version_drift', 'backend_missing', 'backend_disabled', 'backend_unreachable', 'companion_missing', 'no_app_api'];
 
 	/**
 	 * The template as the settings page renders it, as a DOM.
@@ -99,6 +99,15 @@ final class AdminSettingsTest extends TestCase {
 		$visible = $dom->query("//div[@data-state='{$state}' and not(@hidden)]");
 		self::assertNotFalse($visible);
 		self::assertSame(1, $visible->length);
+	}
+
+	/** The banner of an unknown word is backend_unreachable, so every state needs its own. */
+	public function testEveryStateOfTheServiceHasItsBanner(): void {
+		foreach (ExAppService::STATES as $state) {
+			$visible = $this->renderTemplate($state)->query("//div[@data-state='{$state}' and not(@hidden)]");
+			self::assertNotFalse($visible);
+			self::assertSame(1, $visible->length, $state);
+		}
 	}
 
 	public function testTheCalmStatesOfferNoLink(): void {

@@ -126,8 +126,8 @@ jobs:
           retention-days: 7
 
   phpunit:
-    # The SQLite leg keeps the name it always had.
-    name: ${{ matrix.database == 'sqlite' && 'PHPUnit over the PHP app' || 'PHPUnit over the PHP app on MariaDB' }}
+    # The SQLite leg of stable34 keeps the name it always had.
+    name: PHPUnit over the PHP app${{ matrix.leg }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -136,20 +136,40 @@ jobs:
         # The race tests need MariaDB: on SQLite the server locks the whole
         # database at the start of a transaction (BEGIN IMMEDIATE), so a job
         # row that nobody holds looks the same there as a held one (04-40).
+        # The two other servers that php/appinfo/info.xml promises run on SQLite:
+        # what differs there is the interface of the server, not the database
+        # (04-45: a class since 34 and a missing return type were red on 33).
+        # php-version: the oldest one the server of the leg runs on.
         # skipped: the one test that is about SQLite, and only that one.
         include:
-          - database: sqlite
+          - server-version: stable34
+            php-version: '8.2'
+            database: sqlite
             skipped: ''
-          - database: mariadb
+            leg: ''
+          - server-version: stable34
+            php-version: '8.2'
+            database: mariadb
             skipped: 'testHoldingAJobWritesItsRow'
+            leg: ' on MariaDB'
+          - server-version: stable33
+            php-version: '8.2'
+            database: sqlite
+            skipped: ''
+            leg: ' on Nextcloud 33'
+          - server-version: stable35
+            php-version: '8.3'
+            database: sqlite
+            skipped: ''
+            leg: ' on Nextcloud 35'
     env:
       DB_KIND: ${{ matrix.database }}
       EXPECTED_SKIPPED: ${{ matrix.skipped }}
       # The branch the suite mocks OCP against. It also decides the PHPUnit
-      # major: nextcloud/server pins phpunit/phpunit ^11.5 on this branch, and
-      # the suite runs in the same process as the server bootstrap. Moving this
-      # value means moving the pin in php/composer.json with it.
-      SERVER_VERSION: stable34
+      # major: nextcloud/server pins phpunit/phpunit ^11.5 on stable34, and
+      # the suite runs in the same process as the server bootstrap. Another
+      # branch in the matrix has to take the pin in php/composer.json too.
+      SERVER_VERSION: ${{ matrix.server-version }}
       # Test-only credentials of a throwaway instance that dies with the runner.
       ADMIN_PASS: password
       DB_NAME: 'nextcloud'
@@ -211,7 +231,7 @@ jobs:
       - name: Set up PHP
         uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with:
-          php-version: '8.2'
+          php-version: ${{ matrix.php-version }}
           extensions: mbstring, iconv, fileinfo, intl, sqlite, pdo_sqlite, mysql, pdo_mysql, gd, zip
           coverage: none
           tools: composer:v2

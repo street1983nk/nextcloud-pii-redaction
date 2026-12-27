@@ -40,7 +40,7 @@ CHECK_INTERVAL_SECONDS: Final = 300
 # While the state is unknown (above all right after the start, before AppAPI
 # enabled the container) the periodic check asks again this soon.
 RETRY_SECONDS: Final = 15
-# /status asks again when the last answer is older than this, so a change shows
+# /status asks again when the last ok is older than this, so a change shows
 # up in the admin section without waiting for the next periodic round.
 STALE_SECONDS: float = 30.0
 FAILURES_UNTIL_MISSING: Final = 3
@@ -100,7 +100,8 @@ def _judge(status: int | None, version: str | None) -> tuple[str, str | None, st
         _failures = 0
         return MISSING, None, "not_found" if status == 404 else "forbidden"
     if status == _EXAPP_DISABLED:
-        # Says nothing about the PHP app, so it does not count as a failure.
+        # Says nothing about the PHP app, but the instance answered: the row of failures ends here.
+        _failures = 0
         return UNKNOWN, None, "exapp_disabled"
     _failures += 1
     if _failures >= FAILURES_UNTIL_MISSING:
@@ -124,9 +125,13 @@ async def check_once() -> CompanionState:
 
 
 async def refresh_if_stale() -> CompanionState:
-    """Ask again while unknown or when the last answer is older than STALE_SECONDS."""
+    """Ask again unless the last answer was ok and is at most STALE_SECONDS old.
+
+    The admin section shows ``missing`` as a fault, so an answer from before
+    the fault ended must not stand there after "Check again".
+    """
     checked_at = _current.checked_at
-    if _current.state == UNKNOWN or checked_at is None or time.monotonic() - checked_at > STALE_SECONDS:
+    if _current.state != OK or checked_at is None or time.monotonic() - checked_at > STALE_SECONDS:
         return await check_once()
     return _current
 

@@ -36,9 +36,8 @@ use Psr\Log\LoggerInterface;
  *   GET /jobs/{id}/output        -> PDF stream or 404
  *
  * The state of the other half is read in two steps: the registration in
- * AppAPI first, without a network call, then GET /status. Seven codes come out
- * of it; a job may only start in ok and version_patch_differs, and only while
- * the container does not report the PHP half as missing.
+ * AppAPI first, without a network call, then GET /status. Eight codes come out
+ * of it; a job may only start in ok and version_patch_differs.
  *
  * @final Not meant to be extended. The keyword is missing only because PHPUnit
  *        cannot double a final class, and the AppAPI class is absent from the
@@ -65,12 +64,14 @@ class ExAppService {
 	/** How long a verdict is trusted before it is determined again. */
 	public const STATE_MAX_AGE_SECONDS = 60;
 
-	/** The seven states of the other half, in the order they are checked. */
+	/** The eight states of the other half, in the order they are checked. */
 	public const STATE_NO_APP_API = 'no_app_api';
 	public const STATE_BACKEND_MISSING = 'backend_missing';
 	public const STATE_BACKEND_DISABLED = 'backend_disabled';
 	public const STATE_VERSION_DRIFT = 'version_drift';
 	public const STATE_BACKEND_UNREACHABLE = 'backend_unreachable';
+	/** The container answers, but its own calls into this app are refused or do not arrive. */
+	public const STATE_COMPANION_MISSING = 'companion_missing';
 	public const STATE_VERSION_PATCH_DIFFERS = 'version_patch_differs';
 	public const STATE_OK = 'ok';
 
@@ -80,6 +81,7 @@ class ExAppService {
 		self::STATE_BACKEND_DISABLED,
 		self::STATE_VERSION_DRIFT,
 		self::STATE_BACKEND_UNREACHABLE,
+		self::STATE_COMPANION_MISSING,
 		self::STATE_VERSION_PATCH_DIFFERS,
 		self::STATE_OK,
 	];
@@ -256,13 +258,13 @@ class ExAppService {
 	// -- the state of the other half --------------------------------------------
 
 	/**
-	 * Whether a new job may start: the state is ok or only the patch differs,
-	 * and the container does not report this half as missing.
+	 * Whether a new job may start: the state is ok or only the patch differs.
+	 * A container that reports this half as missing has a state of its own.
 	 */
 	public function startAllowed(): bool {
 		$state = $this->backendState();
 
-		return in_array($state['state'], self::STARTABLE_STATES, true) && $state['companion'] !== 'missing';
+		return in_array($state['state'], self::STARTABLE_STATES, true);
 	}
 
 	/**
@@ -375,6 +377,13 @@ class ExAppService {
 		$backend = $result['backendVersion'] ?? '';
 		if ($this->drifts($own, $backend)) {
 			$result['state'] = self::STATE_VERSION_DRIFT;
+			return $result;
+		}
+
+		// Only the word missing: right after its start the container says unknown
+		// until AppAPI has enabled it, and that ends by itself.
+		if ($result['companion'] === 'missing') {
+			$result['state'] = self::STATE_COMPANION_MISSING;
 			return $result;
 		}
 

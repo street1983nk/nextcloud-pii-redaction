@@ -2338,9 +2338,20 @@ def test_self_the_step_log_rule_fires_on_an_upload_of_the_folder(workflow: str) 
     assert f"{workflow}: an upload step names the folder of the step logs" in step_log_findings(leaked, workflow)
 
 
-# -- php.yml: the PHPUnit suite on SQLite and on MariaDB (plan 04-40) --------------
+# -- php.yml: the PHPUnit suite on SQLite and on MariaDB (plan 04-40), on every server (plan 04-45) --
 
-PHPUNIT_LEGS = {"sqlite": "", "mariadb": "testHoldingAJobWritesItsRow"}
+# (server branch, PHP, database, expected skip): every Nextcloud of php/appinfo/info.xml has a leg.
+PHPUNIT_LEGS = [
+    ("stable33", "8.2", "sqlite", ""),
+    ("stable34", "8.2", "mariadb", "testHoldingAJobWritesItsRow"),
+    ("stable34", "8.2", "sqlite", ""),
+    ("stable35", "8.3", "sqlite", ""),
+]
+_PHPUNIT_LEG = re.compile(
+    r"^ {10}- server-version: (\w+)\n {12}php-version: '([0-9.]+)'\n {12}database: (\w+)\n"
+    r" {12}skipped: '(\w*)'\n {12}leg: '([^']*)'$",
+    re.MULTILINE,
+)
 # The classes that ask the real database or real files; a leg without them proves nothing.
 DATABASE_CLASSES = ("NotificationRaceTest", "JobServiceTest", "PublishWithdrawalTest", "QueueMapperTest")
 _MARIADB_IMAGE = re.compile(r"'(mariadb:[^']+)'")
@@ -2350,9 +2361,17 @@ def phpunit_findings(source: str, deploy: str) -> list[str]:
     source = _without_comments(source)
     job = job_text(source, "phpunit")
     findings = []
-    legs = dict(re.findall(r"^ {10}- database: (\w+)\n {12}skipped: '(\w*)'$", job, re.MULTILINE))
-    if legs != PHPUNIT_LEGS:
+    legs = _PHPUNIT_LEG.findall(job)
+    if sorted(leg[:4] for leg in legs) != PHPUNIT_LEGS or job.count("- server-version: ") != len(PHPUNIT_LEGS):
         findings.append(f"the suite runs on {legs}")
+    if len({leg[4] for leg in legs}) != len(legs) or "    name: PHPUnit over the PHP app${{ matrix.leg }}\n" not in job:
+        findings.append("two legs share a name")
+    if (
+        "      SERVER_VERSION: ${{ matrix.server-version }}\n" not in job
+        or "          ref: ${{ env.SERVER_VERSION }}\n" not in job
+        or "          php-version: ${{ matrix.php-version }}\n" not in job
+    ):
+        findings.append("a leg does not use its server or its PHP")
     images = _MARIADB_IMAGE.findall(job)
     if len(images) != 1 or not re.fullmatch(r"mariadb:[0-9.]+@sha256:[0-9a-f]{64}", images[0]):
         findings.append("the MariaDB service is not pinned by digest")
@@ -2380,10 +2399,25 @@ def test_the_phpunit_suite_runs_on_sqlite_and_on_mariadb() -> None:
     assert phpunit_findings(php_source(), deploy_source()) == []
 
 
+def test_the_phpunit_suite_runs_on_every_promised_nextcloud() -> None:
+    info = (REPO_ROOT / "php" / "appinfo" / "info.xml").read_text(encoding="utf-8")
+    promised = re.search(r'<nextcloud min-version="(\d+)" max-version="(\d+)"/>', info)
+
+    assert promised is not None
+    versions = range(int(promised[1]), int(promised[2]) + 1)
+    assert {leg[0] for leg in PHPUNIT_LEGS} == {f"stable{version}" for version in versions}
+
+
 @pytest.mark.parametrize(
     ("old", "new", "finding"),
     [
-        ("- database: mariadb", "- database: sqlite", "the suite runs on"),
+        ("            database: mariadb\n", "            database: sqlite\n", "the suite runs on"),
+        ("- server-version: stable33", "- server-version: stable34", "the suite runs on"),
+        ("php-version: '8.3'", "php-version: '8.2'", "the suite runs on"),
+        ("leg: ' on Nextcloud 35'", "leg: ' on Nextcloud 33'", "two legs share a name"),
+        ("SERVER_VERSION: ${{ matrix.server-version }}", "SERVER_VERSION: stable34", "a leg does not use its server"),
+        ("ref: ${{ env.SERVER_VERSION }}", "ref: stable34", "a leg does not use its server"),
+        ("php-version: ${{ matrix.php-version }}", "php-version: '8.2'", "a leg does not use its server"),
         ("skipped: 'testHoldingAJobWritesItsRow'", "skipped: ''", "the suite runs on"),
         ("@sha256:c4124d1a", "@sha256:0", "the MariaDB service is not pinned by digest"),
         ("@sha256:c4124d1a", "@sha256:c4124d1b", "php.yml and deploy-harp.yml use another MariaDB"),

@@ -42,6 +42,8 @@ use Psr\Log\LoggerInterface;
  * version the container saw (JOB-04). No header carries a file name.
  */
 final class GatewayController extends OCSController {
+	use BackendOnly;
+
 	/** The header that names the etag of the delivered version. */
 	public const ETAG_HEADER = 'X-Pii-Etag';
 
@@ -152,25 +154,5 @@ final class GatewayController extends OCSController {
 	private static function noStore(DataResponse|StreamResponse $response): DataResponse|StreamResponse {
 		$response->addHeader('Cache-Control', 'no-store');
 		return $response;
-	}
-
-	/**
-	 * ExAppRequired admits every registered ExApp; without this comparison
-	 * any other container of the instance could read the job files. AppAPI
-	 * puts the authenticated app id into this header; whoever can forge it
-	 * has broken the AppAPI trust model itself.
-	 */
-	private function rejectForeignCaller(): ?DataResponse {
-		$callerAppId = $this->request->getHeader('EX-APP-ID');
-		if ($callerAppId === Application::BACKEND_APP_ID) {
-			return null;
-		}
-
-		$this->logger->warning('PII Redaction: content gateway called by a foreign ExApp', ['app' => $callerAppId]);
-
-		return new DataResponse(
-			['error' => 'This route is reserved for the PII Redaction backend.'],
-			Http::STATUS_FORBIDDEN,
-		);
 	}
 }

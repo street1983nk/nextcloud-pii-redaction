@@ -129,6 +129,34 @@ async def test_refresh_asks_again_while_unknown_and_not_while_fresh(monkeypatch:
     assert companion.current().state == "ok"
 
 
+async def test_refresh_asks_again_while_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The admin section calls this a fault: an answer from before the fault ended must not be shown."""
+    script = _script(monkeypatch, (404, None), (200, "0.1.0"))
+    await companion.check_once()
+    assert companion.current().state == "missing"
+
+    assert (await companion.refresh_if_stale()).state == "ok"
+
+    assert script.calls == 2
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        # Before AppAPI has enabled the container, as many rounds as it takes.
+        [(412, None)] * 12,
+        # Nextcloud comes up later than the container: less than three in a row.
+        [(None, None), (503, None), (412, None), (None, None), (None, None)],
+    ],
+)
+async def test_a_normal_start_is_never_missing(
+    monkeypatch: pytest.MonkeyPatch, answers: list[tuple[int | None, str | None]]
+) -> None:
+    _script(monkeypatch, *answers, (200, "0.1.0"))
+    seen = [(await companion.check_once()).state for _ in range(len(answers) + 1)]
+    assert seen == ["unknown"] * len(answers) + ["ok"]
+
+
 async def test_the_periodic_check_survives_a_failing_round(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

@@ -6,7 +6,11 @@ decided here, on every local test run. Taken over from Audio & Video Search
 (rules 1 to 11) and extended by the rules of PII Redaction (12 to 21):
 
 1. Every method carrying ``ExAppRequired`` opens with
-   ``$foreign = $this->rejectForeignCaller();``.
+   ``$foreign = $this->rejectForeignCaller();`` and returns its answer. That
+   method exists once, in the trait ``Controller/BackendOnly.php``: it lets
+   only the backend app id through and no request with a cookie. A route the
+   gate cannot read (alias, annotation, attribute apart from its method) is a
+   finding too; ``BackendRoutesTest.php`` asks PHP itself.
 2. No ``PublicPage`` anywhere in ``php/lib``.
 3. ``exAppRequest(`` appears exactly once, in ``php/lib/Service/ExAppService.php``.
 4. ``->getById(`` and ``->getFirstNodeById(`` appear in ``FileAccess.php`` only.
@@ -45,6 +49,8 @@ passes.
 
 import json
 import re
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -57,7 +63,25 @@ LIB = PHP_ROOT / "lib"
 SKIPPED_DIRECTORIES = {"vendor", "node_modules", ".phpunit.cache", "js"}
 
 GUARD_STATEMENT = "$foreign = $this->rejectForeignCaller();"
+GUARD_RETURN = ("if ($foreign !== null) {", "return $foreign;", "}")
+GUARD_HOME = "php/lib/Controller/BackendOnly.php"
+# PHP ignores the case of a method name, and a method of the class wins over the trait.
+GUARD_DECLARATION = re.compile(r"\bfunction\s+&?\s*rejectForeignCaller\s*\(", re.IGNORECASE)
+GUARD_REFUSAL = "return new DataResponse("
+# The one way through: this app id, and no cookie. A session with a mark of
+# AppAPI from an earlier request says nothing about who sent this one.
+GUARD_OPENING = (
+    "$callerAppId = $this->request->getHeader('EX-APP-ID');",
+    "$withCookie = $this->request->getHeader('Cookie') !== ''",
+    "|| $this->request->getCookie(self::SESSION_KEY_COOKIE) !== null",
+    "|| $this->request->getCookie((string)session_name()) !== null;",
+    "if ($callerAppId === Application::BACKEND_APP_ID && !$withCookie) {",
+    "return null;",
+    "}",
+)
 EXAPP_ATTRIBUTE = "ExAppRequired"
+_EXAPP_MENTION = re.compile(EXAPP_ATTRIBUTE, re.IGNORECASE)
+_EXAPP_ANNOTATION = re.compile(r"@\s*" + EXAPP_ATTRIBUTE, re.IGNORECASE)
 FORBIDDEN_ATTRIBUTE = "PublicPage"
 PROXY_CALL = "exAppRequest("
 PROXY_HOME = "php/lib/Service/ExAppService.php"
@@ -90,7 +114,11 @@ _TIME_CALL = re.compile(r"(?<![\w>:$])time\(\)")
 
 _CSS_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
 _HIDDEN_RULE = re.compile(r"([^{}]*\[hidden\])\s*\{")
-_FUNCTION = re.compile(r"^\s*(?:public|protected|private)\s+(?:static\s+)?function\s+(\w+)\s*\(")
+_FUNCTION = re.compile(
+    r"^\s*(?:(?:final|abstract|public|protected|private|static)\s+)*function\s+&?\s*(\w+)\s*\(", re.IGNORECASE
+)
+# A string is matched first, so nothing inside it passes for a comment; #[ opens an attribute.
+_PHP_COMMENT = re.compile(r"""('(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")|/\*.*?\*/|//[^\n]*|#(?!\[)[^\n]*""", re.DOTALL)
 _LOGGER_CALL = re.compile(r"->logger->(?:debug|info|notice|warning|error|critical|alert|emergency|log)\(")
 _CONTEXT_KEY = re.compile(r"""(['"])(\w+)\1\s*=>""")
 _NOT_A_STATEMENT = ("//", "/*", "*", "#")
@@ -140,18 +168,14 @@ def _attributes_above(lines: list[str], index: int) -> list[str]:
     return collected
 
 
-def _first_statement(lines: list[str], index: int) -> str:
-    """The first line inside the body of the method declared at index."""
+def _statements(lines: list[str], index: int) -> list[str]:
+    """The lines of the body of the method declared at index, trimmed, without blank lines and comments."""
     start = len(lines)
     for cursor in range(index, len(lines)):
         if lines[cursor].rstrip().endswith("{"):
             start = cursor + 1
             break
-    for line in lines[start:]:
-        stripped = line.strip()
-        if stripped and not stripped.startswith(_NOT_A_STATEMENT):
-            return stripped
-    return ""
+    return [text for line in lines[start:] if (text := line.strip()) and not text.startswith(_NOT_A_STATEMENT)]
 
 
 def _method_body(lines: list[str], index: int) -> str:
@@ -167,6 +191,10 @@ def _method_body(lines: list[str], index: int) -> str:
         if opened and depth <= 0:
             break
     return "\n".join(body)
+
+
+def _without_comments(source: str) -> str:
+    return _PHP_COMMENT.sub(lambda match: match.group(1) or " ", source)
 
 
 def _methods_with(source: str, attribute: str) -> list[tuple[str, str]]:
@@ -214,7 +242,7 @@ def misplaced(sources: dict[str, str], needle: str, home: str) -> list[str]:
 
 
 def unguarded_exapp_methods(source: str) -> list[str]:
-    """Methods with ExAppRequired whose first statement is not the guard."""
+    """Methods with ExAppRequired that do not open with the guard and return its answer."""
     lines = source.splitlines()
     findings = []
     for index, line in enumerate(lines):
@@ -223,9 +251,58 @@ def unguarded_exapp_methods(source: str) -> list[str]:
             continue
         if not any(EXAPP_ATTRIBUTE in attribute for attribute in _attributes_above(lines, index)):
             continue
-        if _first_statement(lines, index) != GUARD_STATEMENT:
+        if tuple(_statements(lines, index)[:4]) != (GUARD_STATEMENT, *GUARD_RETURN):
             findings.append(match.group(1))
     return findings
+
+
+def unread_exapp_mentions(source: str) -> list[str]:
+    """What names ExAppRequired without being a route the gate read: another spelling hides a route."""
+    findings = []
+    if _EXAPP_ANNOTATION.search(source):
+        findings.append("the annotation @ExAppRequired, which the server reads like the attribute")
+    mentions = len(_EXAPP_MENTION.findall(_without_comments(source)))
+    routes = len(_methods_with(source, EXAPP_ATTRIBUTE))
+    if mentions != routes:
+        findings.append(f"ExAppRequired {mentions} times, but {routes} routes the gate can read")
+    return findings
+
+
+def guard_problems(sources: dict[str, str]) -> list[str]:
+    """Rule 1: the guard is the one of the trait, everywhere, and lets nobody else through."""
+    code = {name: _without_comments(text) for name, text in sources.items()}
+    home = code.get(GUARD_HOME, "")
+    if len(GUARD_DECLARATION.findall(home)) != 1:
+        return [f"{GUARD_HOME} does not declare the guard exactly once"]
+    problems = [
+        f"{name} declares a guard of its own"
+        for name, text in code.items()
+        if name != GUARD_HOME and GUARD_DECLARATION.search(text)
+    ]
+    lines = home.splitlines()
+    index = next(number for number, line in enumerate(lines) if GUARD_DECLARATION.search(line))
+    if tuple(_statements(lines, index)[: len(GUARD_OPENING)]) != GUARD_OPENING:
+        problems.append(f"{GUARD_HOME} does not open with the check of the app id and the cookie")
+    returns = re.findall(r"\breturn\b[^\n]*", home, re.IGNORECASE)
+    if returns != ["return null;", GUARD_REFUSAL]:
+        problems.append(f"{GUARD_HOME} has more than one way through")
+    for name, text in sources.items():
+        if _methods_with(text, EXAPP_ATTRIBUTE) and "\tuse BackendOnly;\n" not in text:
+            problems.append(f"{name} has an ExAppRequired route without the trait")
+    return problems
+
+
+def rule1_problems(sources: dict[str, str]) -> list[str]:
+    """Rule 1 as a whole: every route is judged, every judged route is guarded, and the guard holds."""
+    return [
+        *(f"{name}: {finding}" for name, text in sources.items() for finding in unread_exapp_mentions(text)),
+        *(
+            f"{name}: {method} is not guarded"
+            for name, text in sources.items()
+            for method in unguarded_exapp_methods(text)
+        ),
+        *guard_problems(sources),
+    ]
 
 
 def proxy_problems(sources: dict[str, str]) -> list[str]:
@@ -440,6 +517,7 @@ def test_the_tree_is_not_empty() -> None:
 PHASE1_FILES = (
     "AppInfo/Application.php",
     "BackgroundJob/PublishJob.php",
+    "Controller/BackendOnly.php",
     "Controller/GatewayController.php",
     "Controller/HandshakeController.php",
     "Controller/JobController.php",
@@ -519,6 +597,14 @@ def test_self_the_tree_rule_fires_on_a_missing_file(tmp_path: Path) -> None:
 def test_rule1_every_exapp_route_opens_with_the_foreign_caller_guard() -> None:
     findings = {name: unguarded_exapp_methods(text) for name, text in _lib_sources().items()}
     assert {name: methods for name, methods in findings.items() if methods} == {}
+    unread = {name: unread_exapp_mentions(text) for name, text in _lib_sources().items()}
+    assert {name: found for name, found in unread.items() if found} == {}
+    routes = [method for text in _lib_sources().values() for method, _ in _methods_with(text, EXAPP_ATTRIBUTE)]
+    assert sorted(routes) == ["ack", "claim", "claimPurge", "file", "handshake", "progress"]
+
+
+def test_rule1_the_guard_exists_once_and_checks_the_cookie() -> None:
+    assert guard_problems(_lib_sources()) == []
 
 
 def test_rule2_no_public_page_in_lib() -> None:
@@ -659,6 +745,106 @@ def test_self_rule1_fires_on_a_route_without_the_guard() -> None:
     assert unguarded_exapp_methods(GUARDED_ROUTE.replace(GUARD_STATEMENT, "$x = 1;")) == ["get"]
     plain = GUARDED_ROUTE.replace("#[\\OCP\\AppFramework\\Http\\Attribute\\ExAppRequired]\n", "")
     assert unguarded_exapp_methods(plain.replace(GUARD_STATEMENT, "$x = 1;")) == []
+    assert unguarded_exapp_methods(GUARDED_ROUTE.replace("return $foreign;", "$x = 1;")) == ["get"]
+    assert unguarded_exapp_methods(GUARDED_ROUTE.replace("!== null", "=== null")) == ["get"]
+
+
+def test_self_rule1_fires_on_a_weaker_guard_and_on_a_second_one() -> None:
+    home = (REPO_ROOT / GUARD_HOME).read_text(encoding="utf-8")
+    route = "final class XController extends OCSController {\n\tuse BackendOnly;\n" + GUARDED_ROUTE + "}\n"
+    good = {GUARD_HOME: home, "php/lib/Controller/XController.php": route}
+    assert guard_problems(good) == []
+    weaker = f"{GUARD_HOME} does not open with the check of the app id and the cookie"
+    for old, new in (
+        (" && !$withCookie", ""),
+        ("$callerAppId === Application::BACKEND_APP_ID && ", ""),
+        ("getHeader('Cookie')", "getHeader('Accept')"),
+        ("!$withCookie)", "$withCookie)"),
+        ("=== Application", "== Application"),
+        ("|| $this->request->getCookie(self::SESSION_KEY_COOKIE) !== null", ""),
+        ("|| $this->request->getCookie((string)session_name()) !== null", ""),
+    ):
+        assert home.count(old) == 1, old
+        assert guard_problems({**good, GUARD_HOME: home.replace(old, new)}) == [weaker]
+    second = home.replace("\t\treturn new DataResponse(", "\t\treturn null;\n\t\treturn new DataResponse(")
+    assert guard_problems({**good, GUARD_HOME: second}) == [f"{GUARD_HOME} has more than one way through"]
+    own = route.replace(
+        "}\n}\n", "}\n\n\tprivate function rejectForeignCaller(): ?DataResponse {\n\t\treturn null;\n\t}\n}\n"
+    )
+    assert guard_problems({**good, "php/lib/Controller/XController.php": own}) == [
+        "php/lib/Controller/XController.php declares a guard of its own"
+    ]
+    bare = route.replace("\tuse BackendOnly;\n", "")
+    assert guard_problems({**good, "php/lib/Controller/XController.php": bare}) == [
+        "php/lib/Controller/XController.php has an ExAppRequired route without the trait"
+    ]
+    assert guard_problems({"php/lib/Controller/XController.php": route}) == [
+        f"{GUARD_HOME} does not declare the guard exactly once"
+    ]
+
+
+_CONTROLLER = "php/lib/Controller/XController.php"
+_NAMED = "\t#[\\OCP\\AppFramework\\Http\\Attribute\\ExAppRequired]\n"
+_OPEN_ROUTE = "\n" + _NAMED + "\tpublic function open(): DataResponse {\n\t\treturn new DataResponse([]);\n\t}\n"
+_ALIAS = "use OCP\\AppFramework\\Http\\Attribute\\ExAppRequired as Backend;\n"
+_OWN_GUARD = "\n\tprivate function {}(): ?DataResponse {{\n\t\treturn null;\n\t}}\n"
+
+
+def _staged(extra: str = "", *, before: str = "", home: tuple[str, str] = ("", "")) -> dict[str, str]:
+    """The guard and one guarded controller, with the violation added."""
+    route = (
+        before + "final class XController extends OCSController {\n\tuse BackendOnly;\n" + GUARDED_ROUTE + extra + "}\n"
+    )
+    return {GUARD_HOME: (REPO_ROOT / GUARD_HOME).read_text(encoding="utf-8").replace(*home), _CONTROLLER: route}
+
+
+@pytest.mark.parametrize(
+    "staged",
+    # Built inside the test: collection must not read a file (test_collection_reads_no_files.py).
+    [
+        # The server reads the annotation as well as the attribute
+        # (ControllerMethodReflector::hasAnnotationOrAttribute, 33 to 35), in any case.
+        pytest.param(
+            partial(_staged, _OPEN_ROUTE.replace(_NAMED, "\t/**\n\t * @ExAppRequired\n\t */\n")), id="annotation"
+        ),
+        pytest.param(
+            partial(_staged, _OPEN_ROUTE.replace(_NAMED, "\t/**\n\t * @Exapprequired\n\t */\n")), id="annotation_case"
+        ),
+        pytest.param(
+            partial(
+                _staged, _OPEN_ROUTE.replace(_NAMED, _NAMED + "\t#[ApiRoute(\n\t\tverb: 'GET',\n\t\turl: '/x',\n\t)]\n")
+            ),
+            id="attribute_over_several_lines",
+        ),
+        pytest.param(
+            partial(_staged, _OPEN_ROUTE.replace(_NAMED, _NAMED + "\t/**\n\t * What it does.\n\t */\n")),
+            id="docblock_between",
+        ),
+        pytest.param(partial(_staged, _OPEN_ROUTE.replace(_NAMED, _NAMED + "\n")), id="blank_line_between"),
+        pytest.param(
+            partial(_staged, _OPEN_ROUTE.replace("public function", "final public function")), id="final_method"
+        ),
+        pytest.param(partial(_staged, _OPEN_ROUTE.replace("public function", "function")), id="no_visibility"),
+        pytest.param(partial(_staged, _OPEN_ROUTE.replace(_NAMED, "\t#[Backend]\n"), before=_ALIAS), id="alias"),
+        pytest.param(partial(_staged, _OPEN_ROUTE.replace("ExAppRequired", "exapprequired")), id="attribute_case"),
+        # PHP ignores the case of a method name, and the class wins over the trait.
+        pytest.param(partial(_staged, _OWN_GUARD.format("rejectforeigncaller")), id="own_guard_case"),
+        pytest.param(partial(_staged, _OWN_GUARD.format("rejectForeignCaller ")), id="own_guard_space"),
+        pytest.param(
+            partial(_staged, home=("\t\treturn new DataResponse(", "\t\treturn NULL;\n\t\treturn new DataResponse(")),
+            id="second_way_through_case",
+        ),
+        pytest.param(
+            partial(_staged, home=("\t\treturn new DataResponse(", "\t\treturn $none ?? new DataResponse(")),
+            id="another_answer",
+        ),
+    ],
+)
+def test_self_rule1_fires_on_every_other_spelling(staged: Callable[[], dict[str, str]]) -> None:
+    sources = staged()
+    assert rule1_problems(_staged()) == []
+    assert sources != _staged()
+    assert rule1_problems(sources) != []
 
 
 def test_self_rule2_fires_on_a_public_page_attribute() -> None:
