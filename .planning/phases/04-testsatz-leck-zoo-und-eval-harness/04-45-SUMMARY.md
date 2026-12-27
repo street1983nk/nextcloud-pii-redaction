@@ -370,7 +370,7 @@ Alle fünf stimmen, keiner ist widerlegt. Einzelheiten je Befund und Commit: `04
 | ohne ok wieder fragen | 15 s | der Abruf der Warteschlange, sonst alle 10 s, ruht solange |
 | nach 403 oder 404 | 60 s | die PHP-App schreibt je 403 eine Warnung ins Protokoll |
 
-- **Runner:** Er läuft nach jeder Ausnahme weiter, ein Neustart ist nicht nötig. Die einzige Stelle, an der er sterben konnte, war das Anlegen des Clients vor der Schleife. Kommt die CA-Datei später, arbeitet er ohne Neustart los.
+- **Runner:** Er läuft nach jeder Ausnahme weiter, ein Neustart ist nicht nötig. Sterben konnte er beim Anlegen des Clients vor der Schleife und beim Aufräumen der LibreOffice-Profile, beides ist abgefangen. Kommt die CA-Datei später, arbeitet er ohne Neustart los.
 - **`ready` wertet die PHP-App nicht aus.** Sie liest den Wert, zeigt ihn aber nirgends. Mit dem weiterlaufenden Runner ist das ohne Folge.
 - **Andere Aufrufe im selben Muster:** Im Backend gibt es drei httpx-Aufrufe, alle drei haben jetzt eine Gesamtgrenze. **Die Ablage der Kopie war nicht betroffen:** Der Client von Nextcloud nimmt auf 33, 34 und 35 immer curl, auch mit `stream`, und dessen Zeitgrenze gilt für die ganze Antwort. Gemessen auf 34: Bei 2 Sekunden Grenze bricht ein tröpfelnder Abruf nach 2001 ms ab. Damit ist die Kopie nach höchstens 120 Sekunden da oder wird später neu geholt. Das Aufräumen beim Ausschalten (`settings.unregister`) hängt höchstens die eigene Anfrage.
 - **IN-03, mitgefunden:** Nach einer Sperre der Datenbank läuft der Schritt noch einmal. Meine erste Fassung hatte das Token dann vergessen und den Schritt verworfen, zwei vorhandene Tests fingen das, e621c51 behebt es.
@@ -388,7 +388,7 @@ Derselbe Aufbau wie bei N2 und N3 oben, Stand e621c51, 29 Prüfungen grün, Exit
 | Anmeldeseite antwortet mit 200 | nach gut fünfeinhalb Minuten rot (303 s) |
 | dauernd 412, jede sechste Anfrage ohne Antwort | nach gut fünfeinhalb Minuten rot (302 s) |
 
-Start, Freigabe, 403, 330 Sekunden aus und das Einschalten verhalten sich wie zuvor, ohne falsches Rot. Nach jeder Lage kam die Verbindung ohne Zutun zurück. Bei Rot kamen in 60 Sekunden 4 Anfragen an. Ausgabe: `out2\live34.txt`
+Start, Freigabe, 403, 330 Sekunden aus und das Einschalten verhalten sich wie zuvor, ohne falsches Rot. Nach jeder Lage kam die Verbindung ohne Zutun zurück. Bei Rot kamen in 60 Sekunden 4 Anfragen an, beim Tröpfeln keine, weil die laufende noch offen war. Ausgabe: `out2\live34.txt`
 
 ### Offen in Docker
 
