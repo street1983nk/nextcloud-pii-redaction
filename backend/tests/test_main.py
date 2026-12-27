@@ -69,6 +69,18 @@ def test_a_signed_status_request_answers_with_codes_and_numbers(client: TestClie
     assert body["busy"] is False
 
 
+def test_the_end_of_the_lifespan_ends_a_handshake_under_way(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+
+    async def stop() -> None:
+        calls.append("stop")
+
+    monkeypatch.setattr(companion, "stop", stop)
+    with TestClient(main.APP):
+        assert calls == []
+    assert calls == ["stop"]
+
+
 def test_the_runner_starts_with_the_lifespan_and_stops_with_it() -> None:
     with TestClient(main.APP) as running:
         worker = running.app.state.runner  # pyright: ignore[reportAttributeAccessIssue]

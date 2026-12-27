@@ -356,3 +356,19 @@ async def test_the_periodic_check_soon_asks_again_after_status_found_the_app_gon
     task.cancel()
     await asyncio.gather(task, return_exceptions=True)
     assert (script.calls, companion.current().state) == (4, "missing")
+
+
+async def test_the_periodic_check_goes_on_asking_after_a_long_412(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The fault ends in the proxy, without a call to this container: the claims must not wait for the long round."""
+    clock = Clock(monkeypatch)
+    script = _script(monkeypatch, (412, None), (412, None), (200, "0.1.0"))
+    await companion.check_once()
+    clock.now += companion.REFUSED_UNTIL_MISSING_SECONDS
+    assert (await companion.check_once()).state == "missing"
+
+    task = asyncio.create_task(companion.run_periodic(interval_s=300, retry_s=0))
+    for _ in range(20):
+        await asyncio.sleep(0)
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+    assert (script.calls, companion.current().state) == (3, "ok")
