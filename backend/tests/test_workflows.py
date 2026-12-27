@@ -2354,6 +2354,8 @@ _PHPUNIT_LEG = re.compile(
 )
 # The classes that ask the real database or real files; a leg without them proves nothing.
 DATABASE_CLASSES = ("NotificationRaceTest", "JobServiceTest", "PublishWithdrawalTest", "QueueMapperTest")
+# Asks PHP for every route the server opens to an ExApp; without it only the text gate is left.
+REQUIRED_CLASSES = (*DATABASE_CLASSES, "BackendRoutesTest")
 _MARIADB_IMAGE = re.compile(r"'(mariadb:[^']+)'")
 
 
@@ -2382,7 +2384,7 @@ def phpunit_findings(source: str, deploy: str) -> list[str]:
     proof = [step for step in steps_of(job) if "EXPECTED_SKIPPED" in step and "exit($failed ? 1 : 0);" in step]
     if len(proof) != 1 or "if:" in proof[0] or "continue-on-error" in job:
         findings.append("nothing proves that the database tests ran")
-    findings += [f"{name} is not asked for" for name in DATABASE_CLASSES if not proof or f'"{name}"' not in proof[0]]
+    findings += [f"{name} is not asked for" for name in REQUIRED_CLASSES if not proof or f'"{name}"' not in proof[0]]
     if "--filter" in job or "--exclude" in job:
         findings.append("the suite does not run whole")
     rights = re.findall(r"^permissions:\n((?: {2}.*\n)+)", source, re.MULTILINE)

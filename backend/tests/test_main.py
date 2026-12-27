@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from pii_redaction_backend import main, nc, offline, settings
+from pii_redaction_backend import companion, main, nc, offline, settings
 from pii_redaction_backend.runner.runner import Runner
 from tests.conftest import real_install_network_guard, signed_headers
 from tests.test_server_guard import GUARD_NAME
@@ -127,6 +127,18 @@ async def test_enabling_and_disabling_both_remove_the_form_of_earlier_builds() -
     assert await main.enabled_handler(False, _fake_nc(api)) == ""
 
     assert api.unregistered == [settings.FORM_ID, settings.FORM_ID]
+
+
+@pytest.mark.parametrize("fail", [False, True])
+async def test_every_enable_call_tells_the_companion_check(monkeypatch: pytest.MonkeyPatch, fail: bool) -> None:
+    """The refusals from the time while AppAPI had this container disabled must not count any more."""
+    calls: list[str] = []
+    monkeypatch.setattr(companion, "enable_changed", lambda: calls.append("changed"))
+
+    await main.enabled_handler(True, _fake_nc(_FakeSettingsApi(fail=fail)))
+    await main.enabled_handler(False, _fake_nc(_FakeSettingsApi(fail=fail)))
+
+    assert calls == ["changed", "changed"]
 
 
 async def test_a_failing_enable_returns_a_message_and_logs_the_type(caplog: pytest.LogCaptureFixture) -> None:
