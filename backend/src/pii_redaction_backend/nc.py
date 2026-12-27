@@ -131,7 +131,21 @@ ETAG_HEADER: Final = "X-Pii-Etag"
 
 _DEFAULT_AA_VERSION: Final = "2.2.0"
 # Connect fast or fail; a block of a large file may take a while on slow storage.
+# The 60 s are the limit of each single read, not of an answer: one that brings a
+# byte now and then would never end. Hence the two limits below; the one of the
+# handshake is in companion.py.
 _TIMEOUT: Final = httpx.Timeout(60.0, connect=10.0)
+# The whole of a claim, a report or an ack. Their answers are a few hundred bytes,
+# so only the time until the first one counts: the connection and one long read.
+ANSWER_SECONDS: float = 90.0
+# The whole of a source is limited by its pace, not by a fixed time: this long, and
+# one second more for every FETCH_MIN_BYTES_PER_SECOND that have arrived. The rate
+# is half a megabit per second, far below any line a server and its container
+# share, and the largest file (MAX_SOURCE_BYTES) still gets 70 minutes. An answer
+# that drips ends after two minutes instead of holding the one worker for ever:
+# the heartbeat goes on meanwhile, so the claim would never run out.
+FETCH_GRACE_SECONDS: float = 120.0
+FETCH_MIN_BYTES_PER_SECOND: int = 64 * 1024
 # One mebibyte per block (Findling's measured value); nothing is kept per block.
 CHUNK_SIZE: Final = 1024 * 1024
 _OK: Final = 200
@@ -355,16 +369,17 @@ def _parse_claim(data: object) -> Claim | None:
 
 
 async def _post(client: httpx.AsyncClient, path: str, body: dict[str, object]) -> httpx.Response | None:
-    """POST one queue route; None when the instance could not be reached."""
+    """POST one queue route; None when the instance could not be reached or did not finish its answer."""
     try:
-        return await client.post(
-            _base_url() + path,
-            params={"format": "json"},
-            json=body,
-            headers=app_api_headers() | {"Accept": "application/json"},
-            follow_redirects=False,
-        )
-    except httpx.HTTPError as exc:
+        async with asyncio.timeout(ANSWER_SECONDS):
+            return await client.post(
+                _base_url() + path,
+                params={"format": "json"},
+                json=body,
+                headers=app_api_headers() | {"Accept": "application/json"},
+                follow_redirects=False,
+            )
+    except (httpx.HTTPError, TimeoutError) as exc:
         # Debug only: the runner counts the rounds that came back like this and
         # owns the log policy for them (Findling Poller._retreat).
         LOGGER.debug("queue not reached", extra={"exc_type": type(exc).__name__})
@@ -709,7 +724,10 @@ def _refused(job_id: int, reason: str, status: int | None, *, stale: bool = Fals
     return FetchResult(ok=False, stale=stale, sha256=None, size=0, etag=None, http_status=status)
 
 
-async def _stream(client: httpx.AsyncClient, claim: Claim, part: Path, max_bytes: int) -> FetchResult:
+async def _stream(
+    client: httpx.AsyncClient, claim: Claim, part: Path, max_bytes: int, limit: asyncio.Timeout
+) -> FetchResult:
+    started = asyncio.get_running_loop().time()
     digest = hashlib.sha256()
     size = 0
     async with client.stream(
@@ -738,6 +756,7 @@ async def _stream(client: httpx.AsyncClient, claim: Claim, part: Path, max_bytes
                 size += len(chunk)
                 if size > max_bytes:
                     return _refused(claim.job_id, "too_large", status)
+                limit.reschedule(started + FETCH_GRACE_SECONDS + size / FETCH_MIN_BYTES_PER_SECOND)
                 digest.update(chunk)
                 await asyncio.to_thread(_write, handle, chunk)
         finally:
@@ -754,12 +773,14 @@ async def fetch_source(client: httpx.AsyncClient, claim: Claim, target: Path, *,
     ``target`` only after a complete, valid download; on every other way out
     the part file is deleted and ``target`` stays as it was. 409 is ``stale``;
     any other status, a redirect, a missing etag header, more than
-    ``max_bytes``, a short read or a broken stream is not ``ok``.
+    ``max_bytes``, a short read, a broken stream or one slower than
+    FETCH_MIN_BYTES_PER_SECOND is not ``ok``.
     """
     part = target.with_name(target.name + ".part")
     try:
-        result = await _stream(client, claim, part, max_bytes)
-    except httpx.HTTPError as exc:
+        async with asyncio.timeout(FETCH_GRACE_SECONDS) as limit:
+            result = await _stream(client, claim, part, max_bytes, limit)
+    except (httpx.HTTPError, TimeoutError) as exc:
         LOGGER.warning("source download broke off", extra={"job_id": claim.job_id, "exc_type": type(exc).__name__})
         result = FetchResult(ok=False, stale=False, sha256=None, size=0, etag=None, http_status=None)
     except OSError as exc:
@@ -800,7 +821,9 @@ async def fetch_handshake(client: httpx.AsyncClient | None = None) -> tuple[int 
     200 with the version string as the PHP app sent it (unchecked, companion.py
     validates it), an error status as it came (404: not installed or not
     enabled, 412: AppAPI has not enabled this container yet), and
-    ``(None, None)`` when the instance could not be reached. Never raises.
+    ``(None, None)`` when the instance could not be reached. Raises when no
+    client can be made (a CA file that is missing). The caller limits the time
+    of the whole answer (companion.HANDSHAKE_SECONDS).
     """
     if client is not None:
         return await _ask_handshake(client)
