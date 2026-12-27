@@ -49,6 +49,8 @@ passes.
 
 import json
 import re
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -797,38 +799,49 @@ def _staged(extra: str = "", *, before: str = "", home: tuple[str, str] = ("", "
 
 
 @pytest.mark.parametrize(
-    "sources",
+    "staged",
+    # Built inside the test: collection must not read a file (test_collection_reads_no_files.py).
     [
         # The server reads the annotation as well as the attribute
         # (ControllerMethodReflector::hasAnnotationOrAttribute, 33 to 35), in any case.
-        pytest.param(_staged(_OPEN_ROUTE.replace(_NAMED, "\t/**\n\t * @ExAppRequired\n\t */\n")), id="annotation"),
-        pytest.param(_staged(_OPEN_ROUTE.replace(_NAMED, "\t/**\n\t * @Exapprequired\n\t */\n")), id="annotation_case"),
         pytest.param(
-            _staged(_OPEN_ROUTE.replace(_NAMED, _NAMED + "\t#[ApiRoute(\n\t\tverb: 'GET',\n\t\turl: '/x',\n\t)]\n")),
+            partial(_staged, _OPEN_ROUTE.replace(_NAMED, "\t/**\n\t * @ExAppRequired\n\t */\n")), id="annotation"
+        ),
+        pytest.param(
+            partial(_staged, _OPEN_ROUTE.replace(_NAMED, "\t/**\n\t * @Exapprequired\n\t */\n")), id="annotation_case"
+        ),
+        pytest.param(
+            partial(
+                _staged, _OPEN_ROUTE.replace(_NAMED, _NAMED + "\t#[ApiRoute(\n\t\tverb: 'GET',\n\t\turl: '/x',\n\t)]\n")
+            ),
             id="attribute_over_several_lines",
         ),
         pytest.param(
-            _staged(_OPEN_ROUTE.replace(_NAMED, _NAMED + "\t/**\n\t * What it does.\n\t */\n")), id="docblock_between"
+            partial(_staged, _OPEN_ROUTE.replace(_NAMED, _NAMED + "\t/**\n\t * What it does.\n\t */\n")),
+            id="docblock_between",
         ),
-        pytest.param(_staged(_OPEN_ROUTE.replace(_NAMED, _NAMED + "\n")), id="blank_line_between"),
-        pytest.param(_staged(_OPEN_ROUTE.replace("public function", "final public function")), id="final_method"),
-        pytest.param(_staged(_OPEN_ROUTE.replace("public function", "function")), id="no_visibility"),
-        pytest.param(_staged(_OPEN_ROUTE.replace(_NAMED, "\t#[Backend]\n"), before=_ALIAS), id="alias"),
-        pytest.param(_staged(_OPEN_ROUTE.replace("ExAppRequired", "exapprequired")), id="attribute_case"),
-        # PHP ignores the case of a method name, and the class wins over the trait.
-        pytest.param(_staged(_OWN_GUARD.format("rejectforeigncaller")), id="own_guard_case"),
-        pytest.param(_staged(_OWN_GUARD.format("rejectForeignCaller ")), id="own_guard_space"),
+        pytest.param(partial(_staged, _OPEN_ROUTE.replace(_NAMED, _NAMED + "\n")), id="blank_line_between"),
         pytest.param(
-            _staged(home=("\t\treturn new DataResponse(", "\t\treturn NULL;\n\t\treturn new DataResponse(")),
+            partial(_staged, _OPEN_ROUTE.replace("public function", "final public function")), id="final_method"
+        ),
+        pytest.param(partial(_staged, _OPEN_ROUTE.replace("public function", "function")), id="no_visibility"),
+        pytest.param(partial(_staged, _OPEN_ROUTE.replace(_NAMED, "\t#[Backend]\n"), before=_ALIAS), id="alias"),
+        pytest.param(partial(_staged, _OPEN_ROUTE.replace("ExAppRequired", "exapprequired")), id="attribute_case"),
+        # PHP ignores the case of a method name, and the class wins over the trait.
+        pytest.param(partial(_staged, _OWN_GUARD.format("rejectforeigncaller")), id="own_guard_case"),
+        pytest.param(partial(_staged, _OWN_GUARD.format("rejectForeignCaller ")), id="own_guard_space"),
+        pytest.param(
+            partial(_staged, home=("\t\treturn new DataResponse(", "\t\treturn NULL;\n\t\treturn new DataResponse(")),
             id="second_way_through_case",
         ),
         pytest.param(
-            _staged(home=("\t\treturn new DataResponse(", "\t\treturn $none ?? new DataResponse(")),
+            partial(_staged, home=("\t\treturn new DataResponse(", "\t\treturn $none ?? new DataResponse(")),
             id="another_answer",
         ),
     ],
 )
-def test_self_rule1_fires_on_every_other_spelling(sources: dict[str, str]) -> None:
+def test_self_rule1_fires_on_every_other_spelling(staged: Callable[[], dict[str, str]]) -> None:
+    sources = staged()
     assert rule1_problems(_staged()) == []
     assert sources != _staged()
     assert rule1_problems(sources) != []
