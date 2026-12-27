@@ -38,6 +38,13 @@ final class BackendStateTest extends TestCase {
 		self::assertSame(ExAppService::STATE_BACKEND_DISABLED, $service->backendState(true)['state']);
 	}
 
+	/** AppAPI refuses a disabled container, which may call that missing after a while: no fault to report. */
+	public function testADisabledBackendIsNotAskedWhatItMisses(): void {
+		$service = $this->service(['enabled' => 0] + self::ENABLED, fn () => $this->statusAnswer(['companion' => 'missing']));
+		self::assertSame(ExAppService::STATE_BACKEND_DISABLED, $service->backendState(true)['state']);
+		self::assertSame([], $this->calls);
+	}
+
 	public function testARegisteredMinorDriftIsDriftAndTheContainerIsNotAsked(): void {
 		$service = $this->service(['version' => '0.2.0'] + self::ENABLED, fn () => $this->statusAnswer([]));
 		self::assertSame(ExAppService::STATE_VERSION_DRIFT, $service->backendState(true)['state']);
