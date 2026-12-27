@@ -911,15 +911,9 @@ final class QueueControllerTest extends TestCase {
 	public function testAReportDoesNotTouchTheNextClaimOfTheSameJob(): void {
 		$claim = $this->claimedAnalyze();
 		$again = null;
-		$next = function () use (&$again): void {
+		$this->atTheSecondLook = function () use (&$again): void {
 			$this->clock += JobMapper::LEASE_ANALYZE;
 			$again = $this->mapper->claimNext();
-		};
-		// The third look at the clock: after the check of the lease and its extension.
-		$this->meanwhile = function () use ($next): void {
-			$this->meanwhile = function () use ($next): void {
-				$this->meanwhile = $next;
-			};
 		};
 
 		$response = $this->controller()->progress($claim['jobId'], $claim['token'], 'checking', 2, 3);
