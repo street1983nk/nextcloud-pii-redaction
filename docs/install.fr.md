@@ -35,6 +35,7 @@ La section d'état dans Paramètres d'administration, PII Redaction montre exact
 - **Erreur, « Le backend n'est pas installé. »** `pii_redaction_backend` manque. Installer l'External App.
 - **Erreur, « Le backend est désactivé. »** `pii_redaction_backend` est installé mais arrêté. L'activer dans Applications.
 - **Erreur, « Le backend ne répond pas. »** Le conteneur ne tourne pas ou HaRP n'est pas joignable. Vérifier dans Applications et dans les paramètres d'AppAPI.
+- **Erreur, « Le backend ne parvient pas à se connecter à cette application. »** L'application PHP ou AppAPI refuse le backend, ou il n'atteint pas Nextcloud. Chercher la raison dans les journaux de Nextcloud et du backend. Une cause possible est un proxy qui supprime des en-têtes ou ajoute des cookies.
 - **Erreur, « AppAPI n'est pas activé. »** Sans AppAPI, le backend ne fonctionne pas. Activer AppAPI et configurer HaRP.
 - **Avertissement, « L'état n'a pas pu être vérifié de nouveau. »** « Vérifier à nouveau » n'a pas abouti ; l'affichage reste celui du chargement de la page. Vérifier plus tard.
 

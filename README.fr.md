@@ -31,7 +31,7 @@ PII Redaction doit repérer les données personnelles dans les fichiers PDF, DOC
 | PII Redaction | `pii_redaction` | Application PHP : action de fichier, page de vérification, contrôle des droits, notifications, dépôt de la copie, section d'état |
 | PII Redaction Backend | `pii_redaction_backend` | External App (conteneur Python) : conversion en PDF, image de page, PDF provisoire |
 
-Les deux applications doivent être installées et porter la même version. Si les versions ne diffèrent que par le dernier chiffre, les analyses continuent ; sinon aucune nouvelle analyse ne démarre tant que les deux applications ne correspondent pas.
+Les deux applications doivent être installées et porter la même version. Mettez toujours à jour les deux applications ensemble. Si les versions ne diffèrent que par le dernier chiffre, les analyses continuent ; sinon aucune nouvelle analyse ne démarre tant que les deux applications ne correspondent pas.
 
 ## Prérequis
 

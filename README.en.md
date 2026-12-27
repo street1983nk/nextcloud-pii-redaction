@@ -31,7 +31,7 @@ PII Redaction is meant to find personal data in PDF, DOCX and ODT files in Nextc
 | PII Redaction | `pii_redaction` | PHP app: file action, review page, permission checks, notifications, placing the copy, status section |
 | PII Redaction Backend | `pii_redaction_backend` | External App (Python container): conversion to PDF, page image, placeholder PDF |
 
-Both apps have to be installed and carry the same version. If the versions differ only in the last digit, analyses keep running; otherwise no new analysis starts until both apps match again.
+Both apps have to be installed and carry the same version. Always update both apps together. If the versions differ only in the last digit, analyses keep running; otherwise no new analysis starts until both apps match again.
 
 ## Requirements
 

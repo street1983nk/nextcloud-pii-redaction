@@ -42,7 +42,7 @@ Version 0.1.0:
 - Ein Auftrag zur Zeit mit Warteschlange; DOCX und ODT werden mit LibreOffice in PDF umgewandelt.
 - Prüfseite mit Fortschritt und Seite 1 als Bild, „Vorschau ohne Erkennung“.
 - Platzhalter-Kopie neben dem Original: einseitige PDF ohne Originalinhalt, Name mit `_geschwärzt`, `_redacted` oder `_caviardé`.
-- Benachrichtigungen ohne Dateinamen; Statusbereich mit sieben Zuständen der Gegen-App plus gescheiterter Neuprüfung.
+- Benachrichtigungen ohne Dateinamen; Statusbereich mit acht Zuständen der Gegen-App plus gescheiterter Neuprüfung.
 
 Geplant, nicht gebaut (Quelle PROJECT.md): Erkennung personenbezogener Daten, Vorschlagsliste mit Annehmen und Ablehnen, echte Schwärzung und Pseudonymisierung, OCR für Scans, Vier-Augen-Freigabe, Schwärzungsprotokoll, automatische Leck-Nachprüfung.
 

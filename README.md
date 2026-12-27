@@ -31,7 +31,7 @@ PII Redaction soll personenbezogene Daten in PDF-, DOCX- und ODT-Dateien in Next
 | PII Redaction | `pii_redaction` | PHP-App: Dateiaktion, Prüfseite, Rechteprüfung, Benachrichtigungen, Ablage der Kopie, Statusbereich |
 | PII Redaction Backend | `pii_redaction_backend` | External App (Python-Container): Umwandlung in PDF, Seitenbild, Platzhalter-PDF |
 
-Beide Apps müssen installiert sein und dieselbe Version haben. Unterscheiden sich die Versionen nur in der letzten Stelle, laufen Analysen weiter; sonst startet keine neue Analyse, bis beide Apps wieder zusammenpassen.
+Beide Apps müssen installiert sein und dieselbe Version haben. Beide Apps immer zusammen aktualisieren. Unterscheiden sich die Versionen nur in der letzten Stelle, laufen Analysen weiter; sonst startet keine neue Analyse, bis beide Apps wieder zusammenpassen.
 
 ## Anforderungen
 
