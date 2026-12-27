@@ -760,6 +760,29 @@ async def test_a_slow_source_that_goes_on_arrives_whole(monkeypatch: pytest.Monk
     assert time.monotonic() - started > nc.FETCH_GRACE_SECONDS
 
 
+async def test_a_source_below_the_lowest_rate_is_given_up(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Whole blocks keep coming in time, but each of them buys only the time it is worth."""
+    monkeypatch.setattr(nc, "FETCH_GRACE_SECONDS", 0.5)
+    monkeypatch.setattr(nc, "CHUNK_SIZE", 1024)
+    sent = 0
+
+    class Crawl(httpx.AsyncByteStream):
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            nonlocal sent
+            for _ in range(100):
+                await asyncio.sleep(0.05)
+                sent += 1
+                yield b"x" * 1024
+
+    php = Recorder(lambda _request: httpx.Response(200, stream=Crawl(), headers={"X-Pii-Etag": ETAG}))
+    async with php.client() as client:
+        result = await nc.fetch_source(client, _claim(), tmp_path / "src", max_bytes=1 << 20)
+
+    assert (result.ok, result.http_status) == (False, None)
+    assert 0 < sent < 100
+    assert _entries(tmp_path) == []
+
+
 def test_the_limits_leave_room_for_one_slow_read_and_for_the_largest_file() -> None:
     read, connect = nc._TIMEOUT.read, nc._TIMEOUT.connect
     assert read is not None
