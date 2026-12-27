@@ -9,6 +9,7 @@ use OCA\PiiRedaction\AppInfo\Application;
 use OCA\PiiRedaction\Controller\BackendOnly;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
+use OCP\AppFramework\Http\Attribute\AppApiAdminAccessWithoutUser;
 use OCP\AppFramework\Http\Attribute\ExAppRequired;
 use OCP\AppFramework\Http\Attribute\ExAppRequired as Backend;
 use OCP\AppFramework\Http\DataResponse;
@@ -22,10 +23,11 @@ use Psr\Log\LoggerInterface;
 
 /**
  * Every route the server opens to an ExApp, found the way the server finds
- * it: the attribute under any name or the annotation in the docblock, on any
- * method of any controller. Whoever adds one gets it judged here without
- * naming it. Rule 1 of backend/tests/test_php_gates.py reads the same in the
- * text; this test asks PHP.
+ * it: the attribute under any name, the annotation in the docblock or the
+ * attribute for admin access without a user, on any method of any controller.
+ * Whoever adds one gets it judged here without naming it. Rule 1 of
+ * backend/tests/test_php_gates.py reads the same in the text; this test asks
+ * PHP.
  *
  * The requests are the real class of the server, so the test also shows that
  * the header Cookie arrives where the guard looks for it.
@@ -70,6 +72,7 @@ final class BackendRoutesTest extends TestCase {
 		return array_values(array_filter(
 			(new \ReflectionClass($class))->getMethods(),
 			static fn (\ReflectionMethod $method): bool => $method->getAttributes(ExAppRequired::class) !== []
+				|| $method->getAttributes(AppApiAdminAccessWithoutUser::class) !== []
 				|| preg_match('/@\s*ExAppRequired/i', (string)$method->getDocComment()) === 1,
 		));
 	}
@@ -221,13 +224,17 @@ final class BackendRoutesTest extends TestCase {
 			public function alias(): void {
 			}
 
+			#[AppApiAdminAccessWithoutUser]
+			public function adminAccess(): void {
+			}
+
 			public function rejectforeigncaller(): ?DataResponse {
 				return NULL;
 			}
 		};
 
 		self::assertSame(
-			['annotation', 'severalLines', 'docblockBetween', 'blankLine', 'finalMethod', 'withoutVisibility', 'alias'],
+			['annotation', 'severalLines', 'docblockBetween', 'blankLine', 'finalMethod', 'withoutVisibility', 'alias', 'adminAccess'],
 			array_map(static fn (\ReflectionMethod $method): string => $method->getName(), self::exAppMethods($staged::class)),
 		);
 		self::assertFalse(self::usesTheSharedGuard($staged::class));
