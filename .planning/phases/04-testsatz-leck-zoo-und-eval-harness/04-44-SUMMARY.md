@@ -230,7 +230,7 @@ Kein Fund wurde widerlegt. WR-01 bis WR-06, IN-01 und IN-02 fielen am Server 34.
 
 1. **Löschen auf externem Speicher scheiterte unter cron (Regel 1, dad1d29, df42443).** Die Sitzung von cron hat keinen Nutzer, ein externer Speicher dann keinen Besitzer. Der Papierkorb wirft mitten im Löschen eine `NotFoundException` und bleibt bis zum Ende des Prozesses aus, spätere Löschungen gehen also am Papierkorb vorbei. Betroffen war auch das Zurückziehen aus Task 2. PublishJob läuft jetzt mit dem Initiator als Nutzer der Sitzung.
 2. **Eine Datei eines Horchers zählte als eigene (Regel 1, 733f8ba, 7c8e38a).** Schrieb ein Horcher im selben Prozess vorher eine Datei unter dem Namen der Kopie, hielt der Wächter das für das eigene Schreiben. Jetzt zählt nur ein Schreiben, das aus unserem Strom gelesen hat.
-3. **Eigene Karte für `not_readable`.** Bei entzogener Freigabe war sie bis zur zweiten Nachbesserung nicht zu sehen, die Seite antwortete mit 404. Bisher stand dort "Die Analyse ist fehlgeschlagen". Neu in DE, EN und FR, ebenso der Satz zu `storage_full`. Die Texte hat noch niemand freigegeben.
+3. **Eigene Karte für `not_readable`.** Bei entzogener Freigabe war sie bis zur zweiten Nachbesserung nicht zu sehen, die Seite antwortete mit 404. Bisher stand dort "Die Analyse ist fehlgeschlagen". Neu in DE, EN und FR, ebenso der Satz zu `storage_full`. Der Owner hat die Texte am 27.12.2026 im gebauten Wortlaut freigegeben, Frage "Soll ich alle vier Punkte so angehen?", Antwort wörtlich "Ok" (von der Hauptsitzung übermittelt).
 
 ### Gegenprobe zu WR-03
 

@@ -113,7 +113,7 @@ $banners = [
 	'backend_unreachable' => ['kind' => 'error', 'action' => true,
 		'text' => $l->t('The backend does not respond. Check that it is running and that the deploy daemon can be reached.')],
 	'companion_missing' => ['kind' => 'error', 'action' => true,
-		'text' => $l->t('The backend cannot connect to this app. No analysis starts. The backend log shows the reason.')],
+		'text' => $l->t('The backend cannot connect to this app. No analysis starts. The Nextcloud log and the backend log show the reason.')],
 	'no_app_api' => ['kind' => 'error', 'action' => true,
 		'text' => $l->t('AppAPI is not enabled. The backend only runs through AppAPI.')],
 ];

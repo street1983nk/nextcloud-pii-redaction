@@ -131,6 +131,7 @@ def install_network_guard() -> None:
 
 async def enabled_handler(enabled: bool, nc: AsyncNextcloudApp) -> str:
     """Remove the settings page of earlier builds. An empty string is success for AppAPI."""
+    companion.enable_changed()
     try:
         await settings.unregister(nc)
     except Exception as exc:
@@ -180,6 +181,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         checker.cancel()
         stop.set()
         cancelled = await stop_background()
+        await companion.stop()
         app.state.runner = None
         LOGGER.info("stopped", extra={"cancelled_tasks": cancelled})
 

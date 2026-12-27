@@ -10,7 +10,8 @@ decided here, on every local test run. Taken over from Audio & Video Search
    method exists once, in the trait ``Controller/BackendOnly.php``: it lets
    only the backend app id through and no request with a cookie. A route the
    gate cannot read (alias, annotation, attribute apart from its method) is a
-   finding too; ``BackendRoutesTest.php`` asks PHP itself.
+   finding too; ``BackendRoutesTest.php`` asks PHP itself. No
+   ``AppApiAdminAccessWithoutUser``, the other attribute that lets an ExApp in.
 2. No ``PublicPage`` anywhere in ``php/lib``.
 3. ``exAppRequest(`` appears exactly once, in ``php/lib/Service/ExAppService.php``.
 4. ``->getById(`` and ``->getFirstNodeById(`` appear in ``FileAccess.php`` only.
@@ -40,6 +41,7 @@ decided here, on every local test run. Taken over from Audio & Video Search
     its read-only ``nextCandidate(`` check or in the branch without a
     candidate, the same for ``JobMapper::claimPurge``, and ``nextCandidate``,
     ``claimPurgeOnly``, both claim routes and their ``handOut`` write nothing.
+22. No ``php/appinfo/routes.php``: it can open a route outside ``lib/Controller``.
 
 The gates judge the files that exist (later plans add controllers and
 services); plan 17 adds the check that every file of phase 1 is present. Each
@@ -81,6 +83,7 @@ GUARD_OPENING = (
 )
 EXAPP_ATTRIBUTE = "ExAppRequired"
 _EXAPP_MENTION = re.compile(EXAPP_ATTRIBUTE, re.IGNORECASE)
+_ADMIN_ACCESS = re.compile("AppApiAdminAccessWithoutUser", re.IGNORECASE)
 _EXAPP_ANNOTATION = re.compile(r"@\s*" + EXAPP_ATTRIBUTE, re.IGNORECASE)
 FORBIDDEN_ATTRIBUTE = "PublicPage"
 PROXY_CALL = "exAppRequest("
@@ -121,7 +124,6 @@ _FUNCTION = re.compile(
 _PHP_COMMENT = re.compile(r"""('(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")|/\*.*?\*/|//[^\n]*|#(?!\[)[^\n]*""", re.DOTALL)
 _LOGGER_CALL = re.compile(r"->logger->(?:debug|info|notice|warning|error|critical|alert|emergency|log)\(")
 _CONTEXT_KEY = re.compile(r"""(['"])(\w+)\1\s*=>""")
-_NOT_A_STATEMENT = ("//", "/*", "*", "#")
 
 
 def php_files(root: Path) -> list[Path]:
@@ -169,13 +171,15 @@ def _attributes_above(lines: list[str], index: int) -> list[str]:
 
 
 def _statements(lines: list[str], index: int) -> list[str]:
-    """The lines of the body of the method declared at index, trimmed, without blank lines and comments."""
-    start = len(lines)
-    for cursor in range(index, len(lines)):
-        if lines[cursor].rstrip().endswith("{"):
-            start = cursor + 1
-            break
-    return [text for line in lines[start:] if (text := line.strip()) and not text.startswith(_NOT_A_STATEMENT)]
+    """The lines after the opening brace of the method declared at index, trimmed, without blank lines.
+
+    For a source without comments. What stands on the line of the brace is the first statement.
+    """
+    text = "\n".join(lines[index:])
+    parameters = text.index("(")
+    signature = parameters + len(_call_arguments(text, parameters)) + 2
+    body = text[text.find("{", signature) + 1 :]
+    return [statement for line in body.splitlines() if (statement := line.strip())]
 
 
 def _method_body(lines: list[str], index: int) -> str:
@@ -243,7 +247,7 @@ def misplaced(sources: dict[str, str], needle: str, home: str) -> list[str]:
 
 def unguarded_exapp_methods(source: str) -> list[str]:
     """Methods with ExAppRequired that do not open with the guard and return its answer."""
-    lines = source.splitlines()
+    lines = _without_comments(source).splitlines()
     findings = []
     for index, line in enumerate(lines):
         match = _FUNCTION.match(line)
@@ -261,6 +265,8 @@ def unread_exapp_mentions(source: str) -> list[str]:
     findings = []
     if _EXAPP_ANNOTATION.search(source):
         findings.append("the annotation @ExAppRequired, which the server reads like the attribute")
+    if _ADMIN_ACCESS.search(source):
+        findings.append("AppApiAdminAccessWithoutUser, which lets an ExApp in without ExAppRequired")
     mentions = len(_EXAPP_MENTION.findall(_without_comments(source)))
     routes = len(_methods_with(source, EXAPP_ATTRIBUTE))
     if mentions != routes:
@@ -389,6 +395,12 @@ def weak_hidden_rules(source: str) -> list[str]:
 def routes_without_recheck(source: str, attribute: str) -> list[str]:
     """Rule 12: route methods whose body never calls recheck*()."""
     return [name for name, body in _methods_with(source, attribute) if RECHECK_CALL.search(body) is None]
+
+
+def route_file_problems(php_root: Path) -> list[str]:
+    """Rule 22: routes come from the attributes in lib/Controller, where rule 1 and BackendRoutesTest look."""
+    name = "appinfo/routes.php"
+    return [f"{name} can open a route outside lib/Controller"] if (php_root / name).exists() else []
 
 
 def forbidden_columns(source: str) -> list[str]:
@@ -722,6 +734,10 @@ def test_rule21_an_idle_claim_reads_only() -> None:
     assert idle_claim_writes(mapper, controller) == []
 
 
+def test_rule22_no_route_file() -> None:
+    assert route_file_problems(PHP_ROOT) == []
+
+
 # -- the self tests: every rule has to fire on a staged violation --------------------
 
 GUARDED_ROUTE = """
@@ -787,6 +803,9 @@ _CONTROLLER = "php/lib/Controller/XController.php"
 _NAMED = "\t#[\\OCP\\AppFramework\\Http\\Attribute\\ExAppRequired]\n"
 _OPEN_ROUTE = "\n" + _NAMED + "\tpublic function open(): DataResponse {\n\t\treturn new DataResponse([]);\n\t}\n"
 _ALIAS = "use OCP\\AppFramework\\Http\\Attribute\\ExAppRequired as Backend;\n"
+_GUARDED_OPEN = GUARDED_ROUTE.replace("get(", "open(")
+_FIRST_COMMENT = "// a comment first is fine"
+_EARLY = "if ($jobId > 5) { return new DataResponse([]); }"
 _OWN_GUARD = "\n\tprivate function {}(): ?DataResponse {{\n\t\treturn null;\n\t}}\n"
 
 
@@ -837,6 +856,32 @@ def _staged(extra: str = "", *, before: str = "", home: tuple[str, str] = ("", "
         pytest.param(
             partial(_staged, home=("\t\treturn new DataResponse(", "\t\treturn $none ?? new DataResponse(")),
             id="another_answer",
+        ),
+        # Code in front of the guard, in places the eye skips.
+        pytest.param(
+            partial(_staged, _GUARDED_OPEN.replace(_FIRST_COMMENT, "/* short */ " + _EARLY)), id="code_behind_a_comment"
+        ),
+        pytest.param(
+            partial(_staged, _GUARDED_OPEN.replace(_FIRST_COMMENT, "/* long\n\t\t */ " + _EARLY)),
+            id="code_behind_a_long_comment",
+        ),
+        pytest.param(
+            partial(_staged, _GUARDED_OPEN.replace("DataResponse {", "DataResponse { " + _EARLY)),
+            id="code_behind_the_brace",
+        ),
+        # The guard stands inside a condition then, and only looks like the first statement.
+        pytest.param(
+            partial(
+                _staged,
+                _GUARDED_OPEN.replace("DataResponse {", "DataResponse { if ($jobId > 5) {").replace(
+                    "\n\t}\n", "\n\t}}\n"
+                ),
+            ),
+            id="block_behind_the_brace",
+        ),
+        # The other door of the server for an ExApp, without ExAppRequired (SecurityMiddleware, 33 to 35).
+        pytest.param(
+            partial(_staged, _OPEN_ROUTE.replace("ExAppRequired", "AppApiAdminAccessWithoutUser")), id="admin_access"
         ),
     ],
 )
@@ -1218,3 +1263,11 @@ def test_self_job_hints_gate_fires_on_a_cleanup() -> None:
         assert event_deletion_paths({"php/lib/Service/Cleanup.php": f"<?php\n{elsewhere}\n"}) == [
             "php/lib/Service/Cleanup.php"
         ], elsewhere
+
+
+def test_self_rule22_fires_on_a_route_file(tmp_path: Path) -> None:
+    (tmp_path / "appinfo").mkdir()
+    (tmp_path / "appinfo" / "info.xml").write_text("<info/>", encoding="utf-8")
+    assert route_file_problems(tmp_path) == []
+    (tmp_path / "appinfo" / "routes.php").write_text("<?php return ['routes' => []];", encoding="utf-8")
+    assert route_file_problems(tmp_path) == ["appinfo/routes.php can open a route outside lib/Controller"]

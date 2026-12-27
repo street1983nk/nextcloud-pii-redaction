@@ -44,7 +44,7 @@ Version 0.1.0:
 - Platzhalter-Kopie neben dem Original: einseitige PDF ohne Originalinhalt, Name mit `_geschwärzt`, `_redacted` oder `_caviardé`.
 - Benachrichtigungen ohne Dateinamen; Statusbereich mit sieben Zuständen der Gegen-App plus gescheiterter Neuprüfung.
 
-Geplant, nicht gebaut (Quelle PROJECT.md): Erkennung personenbezogener Daten, Vorschlagsliste mit Annehmen und Ablehnen, echte Schwärzung und Pseudonymisierung, OCR für Scans, Vier-Augen-Freigabe, Schwärzungsprotokoll, automatische Leck-Nachprüfung, Löschung offener Prüfungen nach 14 Tagen.
+Geplant, nicht gebaut (Quelle PROJECT.md): Erkennung personenbezogener Daten, Vorschlagsliste mit Annehmen und Ablehnen, echte Schwärzung und Pseudonymisierung, OCR für Scans, Vier-Augen-Freigabe, Schwärzungsprotokoll, automatische Leck-Nachprüfung.
 
 Out of Scope:
 

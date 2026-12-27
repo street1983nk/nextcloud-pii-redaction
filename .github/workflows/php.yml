@@ -315,7 +315,8 @@ jobs:
       # would a suite that ended up on SQLite after all. The one test about
       # SQLite asks the connection of the suite which database it is: it is
       # skipped on MariaDB and only there, so the list of the skipped tests
-      # gives both away. The named classes have to be in the run.
+      # gives both away. The named classes have to be in the run;
+      # BackendRoutesTest asks PHP which routes the server opens to an ExApp.
       - name: Prove that the database tests ran, on the database of this leg
         working-directory: apps/pii_redaction
         run: |
@@ -332,7 +333,7 @@ jobs:
             sort($expected);
             $failed = $skipped !== $expected;
             echo "skipped: ", implode(" ", $skipped) ?: "none", ", expected: ", implode(" ", $expected) ?: "none", "\n";
-            foreach (["NotificationRaceTest", "JobServiceTest", "PublishWithdrawalTest", "QueueMapperTest"] as $class) {
+            foreach (["NotificationRaceTest", "JobServiceTest", "PublishWithdrawalTest", "QueueMapperTest", "BackendRoutesTest"] as $class) {
               echo $class, ": ", $ran[$class] ?? 0, " tests ran\n";
               $failed = $failed || !isset($ran[$class]);
             }

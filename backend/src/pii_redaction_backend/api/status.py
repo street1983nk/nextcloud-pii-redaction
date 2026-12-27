@@ -7,7 +7,9 @@ no path and no job number.
 The companion state is asked again first unless it is ok and at most
 companion.STALE_SECONDS old: after the PHP app came back from being
 disabled, the admin section and the next start see ok again without waiting
-for the five minute round of companion.run_periodic.
+for the five minute round of companion.run_periodic. A handshake that hangs is
+not waited for: the PHP app gives this route 1.5 s, and without an answer it
+would call the backend silent instead of cut off.
 """
 
 from fastapi import APIRouter, Request
