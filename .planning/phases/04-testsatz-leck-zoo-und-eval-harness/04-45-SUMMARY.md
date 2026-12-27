@@ -2,7 +2,7 @@
 phase: 04-testsatz-leck-zoo-und-eval-harness
 plan: 45
 subsystem: schlusslauf
-status: complete
+status: in_progress
 tags: [schlusslauf, nextcloud-33, nextcloud-35, team-ordner, claim-purge, sicherheit, JOB-04, readme, T-04-156, T-04-157, T-04-158, T-01-12-01]
 requires: [04-42, 04-43, 04-44]
 provides:
@@ -19,6 +19,7 @@ key-files:
   created:
     - php/lib/Controller/BackendOnly.php
     - php/tests/Unit/BackendRoutesTest.php
+    - backend/tests/drip_server.py
   modified:
     - README.md
     - README.en.md
@@ -38,7 +39,14 @@ key-files:
     - backend/src/pii_redaction_backend/api/status.py
     - backend/src/pii_redaction_backend/main.py
     - ci/playwright/admin.spec.ts
+    - backend/src/pii_redaction_backend/runner/runner.py
+    - php/lib/Db/JobMapper.php
+    - php/lib/Service/JobService.php
+    - docs/install.md
+    - docs/install.en.md
+    - docs/install.fr.md
     - backend/tests/test_nc.py
+    - backend/tests/test_runner.py
     - backend/tests/test_php_gates.py
     - backend/tests/test_workflows.py
     - backend/tests/test_companion.py
@@ -58,26 +66,28 @@ key-files:
 decisions:
   - Die Container-Routen lehnen jede Anfrage mit Cookie ab, das Backend behält keine Cookies mehr
   - companion missing ist ein eigener Zustand (companion_missing) und nicht mehr grün
-  - Fünf Minuten ununterbrochenes 412 gelten als missing, /status wartet höchstens eine Sekunde auf den Handshake
+  - Fünf Minuten ohne eine gute Antwort gelten als missing, gleich aus welchem Grund, /status wartet höchstens eine Sekunde auf den Handshake
   - "Owner 27.12.2026: alle offenen Texte freigegeben, Antwort wörtlich 'Ok'"
+  - "Owner 27.12.2026: die drei Textvorschläge aus Task 1 eingesetzt, Antwort wörtlich 'Ok'"
+  - Was der Container meldet, gilt nur, solange seine Ausgabe die aktuelle ist, geprüft im selben UPDATE
 metrics:
   completed: 2026-12-27
 actuals:
-  tokens: 30353  # Zeichen durch 4 über den Diff ohne .planning
+  tokens: 42822  # Zeichen durch 4 über den Diff ohne .planning
   tasks: 2
-  commits: 24  # gemessen: git rev-list --count b9737c6..HEAD, vor dem Commit dieses Standes
+  commits: 41  # gemessen: git rev-list --count b9737c6..HEAD, vor dem Commit dieses Standes
 plan_head_before: b9737c6686bc79ab4ed7155526ca5546022ef4c6
-plan_head_after: ed028c083c94d07da630b39f54267d682945eda5
+plan_head_after: e621c5196974235a5d8b27cec8296cc75a7e2a10
 ---
 
 # Phase 4 Plan 45: Schlusslauf Summary
 
-Der erste Schlusslauf brachte drei Funde, die unabhängige Prüfung der Behebung sieben weitere, die Gegenprüfung fünf Hinweise. Alles davon ist behoben, bis auf zwei Punkte für secure-phase. Danach lief Task 2 noch einmal ganz von vorn auf ed028c0: **grün auf Nextcloud 33, 34 und 35.**
+Der erste Schlusslauf brachte drei Funde, die unabhängige Prüfung der Behebung sieben weitere, die Gegenprüfung fünf Hinweise, das Code-Review über alle vier Pläne fünf Befunde. Alles davon ist behoben, bis auf zwei Punkte für secure-phase. **Der volle Schlusslauf in Docker steht nach den Befunden des Code-Reviews noch aus,** Liste unter "Offen in Docker". Der letzte volle Lauf stammt von ed028c0, grün auf Nextcloud 33, 34 und 35.
 
 | Task | Stand |
 |---|---|
-| 1, README in drei Sprachen | erfüllt, 69b4a7d |
-| 2, Schlusslauf | erfüllt auf ed028c0. Die Karten der Prüfseite stammen aus dem ersten Lauf, ihr Quelltext ist seither unverändert. |
+| 1, README in drei Sprachen | erfüllt, 69b4a7d und dea7195 |
+| 2, Schlusslauf | erfüllt auf ed028c0, auf e621c51 zu wiederholen. Die Karten der Prüfseite stammen aus dem ersten Lauf, ihr Quelltext ist seither unverändert. |
 
 | Commit | Inhalt |
 |---|---|
@@ -100,6 +110,13 @@ Der erste Schlusslauf brachte drei Funde, die unabhängige Prüfung der Behebung
 | d2cf00e, b46aca1, 0e13c75 | N4, neuer Kartentext, danach nur Zeilenlänge |
 | 69b4a7d | Task 1, README und PRODUCT.md |
 | ed028c0 | zwei Tests für überlebende Mutanten |
+| 92bb39f, 8a4fef7 | Code-Review, Tests, absichtlich rot |
+| bd119e1 | IN-02, Grenze für Quelle und Warteschlange |
+| 0eb7e1c, 3208902 | WR-01, WR-02 und IN-01 |
+| 5632700, e621c51 | IN-03 |
+| 28ac8e0, f4bac17 | Grenze für die Kopie, wieder zurückgenommen, siehe Abweichung 13 |
+| dea7195 | drei Texte, vom Owner freigegeben |
+| dfedc34, 2ec4630, 288e27a | Tests nachgeschärft |
 
 ## Task 1: README, jeder Halbsatz am Code belegt
 
@@ -122,19 +139,23 @@ Der erste Schlusslauf brachte drei Funde, die unabhängige Prüfung der Behebung
 ### README gegen die Regel "beide Hälften zusammen aktualisieren"
 
 - **Was dort steht, stimmt:** gleiche Version nötig, Unterschied in der letzten Stelle erlaubt. Der Bruch aus Fund 3 liegt innerhalb von 0.1.0, veröffentlicht ist keine Fassung davor.
-- **Es fehlt der Hinweis zum Aktualisieren.** Er steht nur in `docs/install*.md`. Vorschlag für die README, hinter "dieselbe Version haben.", **nicht eingesetzt**:
-  - DE "Beide Apps immer zusammen aktualisieren."
-  - EN "Always update both apps together."
-  - FR "Mettez toujours à jour les deux applications ensemble."
+- **Hinweis zum Aktualisieren eingesetzt** (dea7195), in der README hinter dem Satz zu derselben Version.
 
-### Dabei gefunden, nicht geändert
+### Drei Texte nachgetragen, dea7195
 
-1. **`docs/install*.md` kennt die neue Karte nicht.** Die README verspricht dort "die Bedeutung jeder Meldung im Statusbereich". Vorschlag für die Liste:
-   - DE "**Fehler, „Das Backend kann sich nicht mit dieser App verbinden.“** Die PHP-App oder AppAPI lehnt das Backend ab, oder es erreicht Nextcloud nicht. Den Grund in den Protokollen von Nextcloud und des Backends nachlesen. Möglich ist ein Proxy, der Kopfzeilen entfernt oder Cookies ergänzt."
-   - EN "**Error, "The backend cannot connect to this app."** The PHP app or AppAPI refuses the backend, or it cannot reach Nextcloud. Look up the reason in the Nextcloud log and the backend log. One possible cause is a proxy that removes headers or adds cookies."
-   - FR "**Erreur, « Le backend ne parvient pas à se connecter à cette application. »** L'application PHP ou AppAPI refuse le backend, ou il n'atteint pas Nextcloud. Chercher la raison dans les journaux de Nextcloud et du backend. Une cause possible est un proxy qui supprime des en-têtes ou ajoute des cookies."
-2. **PRODUCT.md nennt "sieben Zustände der Gegen-App",** seit W2 sind es acht. Der Plan erlaubt dort nur die eine Änderung.
+**Freigabe des Owners vom 27.12.2026,** von der Hauptsitzung übermittelt: Frage "Soll ich diese drei Textänderungen in PII einsetzen?", Antwort wörtlich "Ok".
 
+1. **README in drei Sprachen:** "Beide Apps immer zusammen aktualisieren.", "Always update both apps together.", "Mettez toujours à jour les deux applications ensemble."
+2. **`docs/install*.md`:** die Zeile zur Karte `companion_missing`, im freigegebenen Wortlaut, hinter "Das Backend antwortet nicht."
+3. **PRODUCT.md:** "acht Zuständen der Gegen-App".
+
+Text-Gates (`test_public_texts.py`, `test_trilingual.py`, `test_release_archives.py`): 69 bestanden, Exit 0.
+
+**Stimmt die Zeile in `docs/install*.md` nach WR-02 noch?** Ja, sie wird nicht falsch: "es erreicht Nextcloud nicht" deckt auch das fehlende Zertifikat und die Anmeldeseite, und der Verweis auf die Protokolle führt zum Grund (`reason: no_version` oder `failed`). Als Beispiel nennt sie aber nur den Proxy. Vorschlag für einen Satz dahinter, **nicht eingesetzt**:
+
+- DE "Oder die Nextcloud-Adresse in den AppAPI-Einstellungen führt zu einer anderen Seite, oder dem Container fehlt das Zertifikat."
+- EN "Or the Nextcloud address in the AppAPI settings leads to another page, or the container lacks the certificate."
+- FR "Ou l'adresse de Nextcloud dans les paramètres d'AppAPI mène à une autre page, ou le certificat manque dans le conteneur."
 
 ## Fund 3: eine andere ExApp kam als unser Backend durch (Sicherheit, vorbestehend)
 
@@ -295,7 +316,7 @@ Alle Teile stimmen, je mit eigenem Negativfall, vorher übersehen, jetzt gemelde
 
 ### N2: dauerndes 412
 
-- **Nach fünf Minuten ununterbrochenem 412 meldet das Backend `missing`** (`reason: appapi_refused`), jede andere Antwort beginnt die Zeit neu.
+- **Nach fünf Minuten meldet das Backend `missing`.** Seit WR-02 gilt das für jeden Zweifel, nicht nur für ununterbrochenes 412.
 - **Warum fünf Minuten:** AppAPI setzt das Merkmal "aktiv" in der Datenbank, bevor es den Container startet und `/enabled` aufruft (gelesen auf 33, 34 und 35). Ein guter Container kommt also spätestens bei der nächsten Frage durch, das sind höchstens 15 Sekunden. Fünf Minuten sind rund zwanzig Fragen und für den Admin noch kurz genug.
 - **Aus- und Einschalten:** Der Aufruf `/enabled` setzt die Zeit zurück, ein lange deaktiviertes Backend wird beim Einschalten nicht rot. Im ausgeschalteten Zustand fragt die Seite das Backend gar nicht.
 
@@ -328,6 +349,57 @@ Der echte Backend-Prozess gegen Nextcloud 34 mit AppAPI, dazwischen ein eigener 
 
 Der Eintrag steht unter `_comment` und ist nur Beschreibung. Er nennt jetzt stable33, stable34 und stable35, alle drei tragen `phpunit/phpunit ^11.5` (nachgelesen). Der Satz "No composer.lock in the repository yet" war ebenfalls überholt und ist berichtigt. `composer validate --strict` Exit 0, `composer.lock` unverändert. Gegenprobe: Eine geänderte Paketversion meldet Exit 2.
 
+## Befunde des Code-Reviews
+
+Alle fünf stimmen, keiner ist widerlegt. Einzelheiten je Befund und Commit: `04-45-REVIEW-FIX.md`.
+
+**Vorher und nachher, derselbe Ablauf** gegen einen Server auf der eigenen Maschine, der alle 10 Millisekunden ein Byte schickt und nie endet, Grenze je Leseschritt 0,2 Sekunden:
+
+| Ablauf | vorher | nachher |
+|---|---|---|
+| Handshake, claim, progress, Abruf der Quelle | läuft nach je 5 Sekunden noch | endet an der Gesamtgrenze |
+| ganzer Auftrag im Runner | hängt, 48 Lebenszeichen verlängern ihn | endet, die Reservierung kann ablaufen |
+| 200 ohne Version, 40 Fragen in gestellten 10 Stunden | immer `unknown` | `missing` |
+| CA-Datei fehlt | `unknown`, Runner tot | `missing`, Runner lebt |
+
+| Wert | Größe | Warum |
+|---|---|---|
+| ganzer Handshake | 90 s | länger als ein Leseschritt samt Verbindung (60 und 10 s) |
+| Antwort der Warteschlange | 90 s | derselbe Grund, die Antworten haben wenige hundert Byte |
+| Abruf der Quelle | 120 s und 1 s je 64 KiB | ein halbes Megabit in der Sekunde, 256 MiB dürfen 70 Minuten dauern |
+| ohne ok wieder fragen | 15 s | der Abruf der Warteschlange, sonst alle 10 s, ruht solange |
+| nach 403 oder 404 | 60 s | die PHP-App schreibt je 403 eine Warnung ins Protokoll |
+
+- **Runner:** Er läuft nach jeder Ausnahme weiter, ein Neustart ist nicht nötig. Die einzige Stelle, an der er sterben konnte, war das Anlegen des Clients vor der Schleife. Kommt die CA-Datei später, arbeitet er ohne Neustart los.
+- **`ready` wertet die PHP-App nicht aus.** Sie liest den Wert, zeigt ihn aber nirgends. Mit dem weiterlaufenden Runner ist das ohne Folge.
+- **Andere Aufrufe im selben Muster:** Im Backend gibt es drei httpx-Aufrufe, alle drei haben jetzt eine Gesamtgrenze. **Die Ablage der Kopie war nicht betroffen:** Der Client von Nextcloud nimmt auf 33, 34 und 35 immer curl, auch mit `stream`, und dessen Zeitgrenze gilt für die ganze Antwort. Gemessen auf 34: Bei 2 Sekunden Grenze bricht ein tröpfelnder Abruf nach 2001 ms ab. Damit ist die Kopie nach höchstens 120 Sekunden da oder wird später neu geholt. Das Aufräumen beim Ausschalten (`settings.unregister`) hängt höchstens die eigene Anfrage.
+- **IN-03, mitgefunden:** Nach einer Sperre der Datenbank läuft der Schritt noch einmal. Meine erste Fassung hatte das Token dann vergessen und den Schritt verworfen, zwei vorhandene Tests fingen das, e621c51 behebt es.
+
+**Mutanten:** 33 in Python und 8 in PHP, am Ende alle rot. Einer überlebte zuerst (Schonfrist je Block neu), 2ec4630 schließt ihn.
+
+### Gemessen am echten Server
+
+Derselbe Aufbau wie bei N2 und N3 oben, Stand e621c51, 29 Prüfungen grün, Exit 0. Die längste Antwort dauerte 1,08 Sekunden. Vier Lagen sind neu oder anders:
+
+| Lage | Admin-Seite |
+|---|---|
+| Rückweg hängt | nach gut dreieinhalb Minuten rot (187 s nach der ersten halben Minute) |
+| Antwort tröpfelt ohne Ende | nach gut fünf Minuten rot (272 s) |
+| Anmeldeseite antwortet mit 200 | nach gut fünfeinhalb Minuten rot (303 s) |
+| dauernd 412, jede sechste Anfrage ohne Antwort | nach gut fünfeinhalb Minuten rot (302 s) |
+
+Start, Freigabe, 403, 330 Sekunden aus und das Einschalten verhalten sich wie zuvor, ohne falsches Rot. Nach jeder Lage kam die Verbindung ohne Zutun zurück. Bei Rot kamen in 60 Sekunden 4 Anfragen an. Ausgabe: `out2\live34.txt`
+
+### Offen in Docker
+
+Findling hat Vorrang, deshalb sind diese Läufe auf e621c51 **noch nicht** gelaufen:
+
+1. PHP-Suite ganz auf 34 mit SQLite, MariaDB und PostgreSQL. **Belegt sind bisher nur Teile:** 13 Fälle zu IN-03 grün auf SQLite. Ein Lauf über drei Klassen mit 318 Tests hatte auf f4bac17 zwei rote Fälle, ihre Namen sind nicht festgehalten. Passend dazu macht der Mutant, der e621c51 zurücknimmt, genau zwei Fälle rot, beide zur Sperre der Datenbank. Der Lauf über alle drei Klassen ist danach nicht wiederholt.
+2. PHP-Suite auf 33 und 35, je SQLite
+3. Angriff samt Kontrolle und `cron.php` auf 34, dazu wie bisher 33 und 35
+4. Team-Ordner auf 34 und der zweite Nutzer auf 33
+5. `php -l`, composer validate, install im Probelauf und audit
+
 ## CI
 
 php.yml fährt zusätzlich stable33 mit PHP 8.2 und stable35 mit PHP 8.3, je SQLite. stable34 behält SQLite und MariaDB. `test_workflows.py` verlangt je Version aus `info.xml` einen Lauf, sechs neue Mutanten fallen auf.
@@ -335,7 +407,7 @@ php.yml fährt zusätzlich stable33 mit PHP 8.2 und stable35 mit PHP 8.3, je SQL
 - **Am Runner belegt das erst der nächste Push.**
 - **PostgreSQL gab es in php.yml nie.** Der Auftrag sprach von drei Datenbanken auf stable34, dort laufen zwei. Ich habe keine dritte ergänzt: Dafür fehlt ein geprüfter Digest des Abbilds, und Nachladen war nicht erlaubt. PostgreSQL ist nur lokal belegt.
 
-## Schlusslauf auf ed028c0
+## Letzter voller Schlusslauf, auf ed028c0, vor dem Code-Review
 
 ### PHP-Suite, je frische Installation
 
@@ -387,6 +459,8 @@ Die Fälle zu Team-Ordnern sind dieselben wie im ersten Lauf: Kopie neben dem Or
 | Vue: typecheck und build, Abhängigkeiten genau nach Lockdatei, ohne Netz | sauber, 3 Bündel | je 0 |
 | `tsc` über `ci/playwright` | sauber | 0 |
 
+**Auf e621c51 wiederholt, ohne Docker:** 5277 bestanden und 82 übersprungen in drei Teilen (1747 und 40, 1756 und 30, 1774 und 12), zusammen 5359, gleich der Zahl gesammelter Fälle, je Exit 0. ruff, ruff format, pyright und vulture je Exit 0.
+
 Summe: 5246 bestanden und 82 übersprungen, zusammen 5328, gleich der Zahl gesammelter Fälle (5328 von 5629). Der Testsatz lag nicht vor, `PII_TESTSET_DIR` zeigte auf einen leeren Ordner. `tsc` über `ci/playwright` stammt aus dem Lauf davor, dort ist seither nichts geändert.
 
 ## Umgebung
@@ -418,12 +492,15 @@ Summe: 5246 bestanden und 82 übersprungen, zusammen 5328, gleich der Zahl gesam
 9. **`companion.py` und `status.py` mitgeändert:** nötig, damit die neue Karte keinen falschen Alarm zeigt.
 10. **Abnahmezeile zu den Übersetzungen überholt:** Der Plan verlangt `php/l10n` und `backend/l10n` gleich wie auf a322839. Mit den vom Owner freigegebenen neuen Texten (`storage_full`, `not_readable`, `companion_missing`) geht das nicht mehr, der Vergleich endet mit 1.
 11. **Eigene Zeile über der Länge,** vom Gate gefunden: d2cf00e war bei `ruff` rot, b46aca1 ebenso, 0e13c75 behebt es. Der ganze Python-Lauf danach ist sauber.
-12. **Neue Commits an `companion.py`** ändern Produktcode, von der Hauptsitzung beauftragt.
+12. **Neue Commits an `companion.py`** ändern Produktcode, von der Hauptsitzung beauftragt. Dasselbe gilt für die Behebung der fünf Befunde aus dem Code-Review.
+13. **Eigener Irrtum, zurückgenommen:** 28ac8e0 gab der Ablage der Kopie eine eigene Grenze. Die Messung am echten Server zeigte, dass curl sie schon begrenzt, f4bac17 nimmt sie zurück.
+14. **Container einmal von der Speicherwache gestoppt:** am 27.12. um 04:58 bei 1484480 KiB. Die Messung davor zählt nicht, sie lief nach neuem Öffnen des Tors ganz von vorn.
 
 ## Nicht geprüft
 
 - die Admin-Seite im Browser am echten Server mit abgewiesenem Backend: gemessen ist die Antwort, die "Erneut prüfen" bekommt, die Karte selbst mit gefälschter Antwort. `admin.spec.ts` hat einen neuen Fall, der erst am Runner läuft.
-- N2 und N3 auf 33 und 35 und mit HaRP; verworfene Pakete einer Firewall. Gemessen ist ein Rückweg, der verbindet und nicht antwortet.
+- **die Läufe unter "Offen in Docker"**
+- WR-01, WR-02, N2 und N3 auf 33 und 35 und mit HaRP; verworfene Pakete einer Firewall. Gemessen ist ein Rückweg, der verbindet und nicht antwortet.
 - der Ablauf der 14 und 45 Tage in echter Zeit, belegt ist er mit gestellter Uhr
 - H2 am laufenden Server, und ob das Geheimnis über `options` abgreifbar ist
 - Fund 3 mit HaRP, mit einem Reverse Proxy und mit einer echten zweiten ExApp; gemessen ist eine registrierte zweite Kennung mit eigenem Geheimnis
@@ -438,7 +515,8 @@ Summe: 5246 bestanden und 82 übersprungen, zusammen 5328, gleich der Zahl gesam
 
 - **Kein Push:** Das Repo ist öffentlich, die Behebung von Fund 3 darf vorerst nicht sichtbar werden (Hauptsitzung).
 - **secure-phase:** T-01-12-01, T-01-18-05, H2 und H3, siehe oben.
-- **Owner:** drei Vorschläge aus Task 1: Satz zum gemeinsamen Aktualisieren, neue Zeile in `docs/install*.md`, "acht Zustände" in PRODUCT.md.
+- **Owner:** ein Satz mehr in `docs/install*.md`, Vorschlag unter Task 1.
+- **Dieser Plan:** die Läufe unter "Offen in Docker", danach Status auf complete.
 - **Owner:** ob und wie der Befund zu AppAPI gemeldet wird.
 - **Hauptsitzung:** ob PostgreSQL in php.yml dazukommt.
 - **Tor zum Zusammenführen** aus 04-42: Code-Review über alle vier Pläne samt d94e4a9, 173a8e6, 8467880, 6faf30a und 69e7c1e, secure-phase über T-04-130 bis T-04-158, dann main, dann die Freigabe des Owners für genau einen SHA.
@@ -455,6 +533,6 @@ Summe: 5246 bestanden und 82 übersprungen, zusammen 5328, gleich der Zahl gesam
 | T-04-158 | belegt auf 33, 34 und 35 |
 | T-01-12-01 | Angriff behoben und gemessen, Eintrag in 01-SECURITY.md durch secure-phase zu erneuern |
 
-## Self-Check: PASSED
+## Self-Check: offen
 
-Geprüft für den ganzen Plan: beide Tasks mit ihren Abnahmezeilen, Ausnahme nur Abweichung 10. Alle Commits oben liegen auf phase04-p45, alle genannten Dateien gibt es, die Zahlen stammen aus den Ausgabedateien in `out2`, `docker ps -a --filter name=pii-0445` zeigt keinen Container, kein Push. Keine Platzhalter und keine Stubs in den geänderten Dateien.
+Commits und Dateien geprüft, die Zahlen stammen aus den Ausgabedateien in `out2`, kein eigener Container läuft, kein Push. Offen sind die Läufe unter "Offen in Docker". Keine Platzhalter und keine Stubs in den geänderten Dateien.
