@@ -8,7 +8,6 @@ use OCA\PiiRedaction\Db\Job;
 use OCA\PiiRedaction\Db\JobMapper;
 use OCA\PiiRedaction\Model\Reason;
 use OCA\PiiRedaction\Model\Status;
-use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Files\File;
 use OCP\Files\Folder;
 use OCP\Files\NotPermittedException;
@@ -56,15 +55,6 @@ final class PublishService {
 	private const TEMP_IN_MEMORY = 'php://temp/maxmemory:8388608';
 	private const CHUNK_BYTES = 1048576;
 	private const MAX_IDLE_READS = 1000;
-	/**
-	 * The time limit of the request (ExAppService) holds for each read of a
-	 * stream alone. The whole copy gets this long and one second more for every
-	 * COPY_MIN_BYTES_PER_SECOND that have arrived, ten minutes at the most for
-	 * the largest one. Same rule and same rate as for the source in the
-	 * container (nc.py).
-	 */
-	private const COPY_GRACE_SECONDS = 120;
-	private const COPY_MIN_BYTES_PER_SECOND = 65536;
 	/** Free names tried when somebody else is faster every time. */
 	private const MAX_NAMES = 5;
 
@@ -74,7 +64,6 @@ final class PublishService {
 		private FileAccess $files,
 		private ReaderContext $readerContext,
 		private OverwriteGuard $guard,
-		private ITimeFactory $time,
 		private LoggerInterface $logger,
 	) {
 	}
@@ -95,7 +84,7 @@ final class PublishService {
 
 		$temp = fopen(self::TEMP_IN_MEMORY, 'w+b');
 		try {
-			$copied = $temp === false ? false : $this->copyHashed($response->getBody(), $temp);
+			$copied = $temp === false ? false : self::copyHashed($response->getBody(), $temp);
 			if ($temp === false || $copied === false) {
 				// The temporary folder is full.
 				$this->logger->warning('PII Redaction: copy not buffered, trying again later', ['jobId' => $jobId]);
@@ -475,13 +464,12 @@ final class PublishService {
 	/**
 	 * Copies a body (stream or string) into $temp, at most MAX_OUTPUT_BYTES,
 	 * and returns [sha256, size] of what arrived, null when it is larger or no
-	 * body at all, false when $temp did not take it. A body slower than
-	 * COPY_MIN_BYTES_PER_SECOND ends like one whose connection broke off.
+	 * body at all, false when $temp did not take it.
 	 *
 	 * @param resource $temp
 	 * @return array{0: string, 1: int}|false|null
 	 */
-	private function copyHashed(mixed $body, $temp): array|false|null {
+	private static function copyHashed(mixed $body, $temp): array|false|null {
 		$hash = hash_init('sha256');
 		$size = 0;
 		if (is_string($body)) {
@@ -499,11 +487,7 @@ final class PublishService {
 			return null;
 		}
 		$idle = 0;
-		$started = $this->time->getTime();
 		while (!feof($body)) {
-			if ($this->time->getTime() - $started > self::COPY_GRACE_SECONDS + intdiv($size, self::COPY_MIN_BYTES_PER_SECOND)) {
-				break;
-			}
 			$chunk = fread($body, self::CHUNK_BYTES);
 			// A stream that neither ends nor delivers must not spin forever.
 			if ($chunk === false || ($chunk === '' && ++$idle > self::MAX_IDLE_READS)) {

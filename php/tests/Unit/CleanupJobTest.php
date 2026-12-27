@@ -927,7 +927,6 @@ final class CleanupJobTest extends TestCase {
 			$this->access,
 			new ReaderContext($this->createMock(IUserSession::class), $this->createMock(IUserManager::class)),
 			new OverwriteGuard(),
-			$this->time(),
 			$this->logger(),
 		);
 		$publish = new PublishJob($this->time(), $publisher, $this->mapper, $this->service, $this->logger(), Server::get(IUserSession::class), Server::get(IUserManager::class));

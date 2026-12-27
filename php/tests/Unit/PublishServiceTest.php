@@ -10,7 +10,6 @@ use OCA\PiiRedaction\Service\ExAppService;
 use OCA\PiiRedaction\Service\OverwriteGuard;
 use OCA\PiiRedaction\Service\PublishService;
 use OCA\PiiRedaction\Service\ReaderContext;
-use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Files\NotPermittedException;
 use OCP\Http\Client\IResponse;
 use OCP\IUserManager;
@@ -36,7 +35,6 @@ final class PublishServiceTest extends TestCase {
 	protected function setUp(): void {
 		parent::setUp();
 		$this->setUpJobService();
-		PacedStream::$seconds = 0;
 	}
 
 	protected function tearDown(): void {
@@ -45,15 +43,12 @@ final class PublishServiceTest extends TestCase {
 	}
 
 	private function publisher(?ExAppService $exApp = null, ?LoggerInterface $logger = null): PublishService {
-		$time = $this->createMock(ITimeFactory::class);
-		$time->method('getTime')->willReturnCallback(fn (): int => $this->clock + PacedStream::$seconds);
 		return new PublishService(
 			$this->service,
 			$exApp ?? $this->exApp,
 			$this->access,
 			new ReaderContext($this->createMock(IUserSession::class), $this->createMock(IUserManager::class)),
 			new OverwriteGuard(),
-			$time,
 			$logger ?? $this->createMock(LoggerInterface::class),
 		);
 	}
@@ -83,23 +78,6 @@ final class PublishServiceTest extends TestCase {
 		$this->outputResponse = $response;
 	}
 
-	/** The container answers at this pace: $read bytes at most at a time, a second every $reads times. */
-	private function servingAt(string $bytes, int $read, int $reads): void {
-		stream_wrapper_register('paced', PacedStream::class);
-		PacedStream::$bytes = $bytes;
-		PacedStream::$at = 0;
-		PacedStream::$read = $read;
-		PacedStream::$reads = $reads;
-		PacedStream::$count = 0;
-		$stream = fopen('paced://copy', 'rb');
-		stream_wrapper_unregister('paced');
-		self::assertIsResource($stream);
-		$response = $this->createMock(IResponse::class);
-		$response->method('getStatusCode')->willReturn(200);
-		$response->method('getBody')->willReturn($stream);
-		$this->outputResponse = $response;
-	}
-
 	private function reloaded(Job $job): Job {
 		return $this->mapper->find($job->getId());
 	}
@@ -115,35 +93,6 @@ final class PublishServiceTest extends TestCase {
 		self::assertSame(Status::Published, $after->getStatusEnum());
 		self::assertSame(99, $after->getOutputFileId());
 		self::assertContains('copy_created', $this->subjects());
-	}
-
-	/**
-	 * The time limit of the request holds for each read alone. A copy that
-	 * drips would keep the cron process for days, so it is given up like one
-	 * whose connection broke off, and CleanupJob queues it again.
-	 */
-	public function testACopyThatDripsIsGivenUp(): void {
-		$bytes = str_repeat('x', 20000);
-		$job = $this->verified(hash('sha256', $bytes), strlen($bytes));
-		$this->servingAt($bytes, 1, 1);
-
-		$this->publisher()->publish($job);
-
-		self::assertLessThan(10 * 60, PacedStream::$seconds);
-		self::assertSame([], $this->created);
-		self::assertSame(Status::Verified, $this->reloaded($job)->getStatusEnum());
-	}
-
-	/** Longer than any fixed limit for a drip, but it goes on: 80 KiB a second. */
-	public function testASlowCopyThatGoesOnIsPlaced(): void {
-		$bytes = str_repeat('0123456789abcdef', 1048576);
-		$job = $this->verified(hash('sha256', $bytes), strlen($bytes));
-		$this->servingAt($bytes, 8192, 10);
-
-		$this->publisher()->publish($job);
-
-		self::assertGreaterThan(200, PacedStream::$seconds);
-		self::assertSame(Status::Published, $this->reloaded($job)->getStatusEnum());
 	}
 
 	public function testTheNameFollowsTheLanguageOfTheInitiator(): void {
@@ -371,34 +320,5 @@ final class PublishServiceTest extends TestCase {
 
 		self::assertSame([], $this->created);
 		self::assertSame(Status::Queued, $this->reloaded($job)->getStatusEnum());
-	}
-}
-
-/** A body that arrives at a pace of its own; $seconds is the time it has taken. */
-final class PacedStream {
-	public static int $seconds = 0;
-	public static string $bytes = '';
-	public static int $at = 0;
-	public static int $read = 1;
-	public static int $reads = 1;
-	public static int $count = 0;
-	/** @var resource|null */
-	public $context;
-
-	public function stream_open(string $path): bool {
-		return true;
-	}
-
-	public function stream_read(int $count): string {
-		if (++self::$count % self::$reads === 0) {
-			self::$seconds++;
-		}
-		$chunk = substr(self::$bytes, self::$at, min($count, self::$read));
-		self::$at += strlen($chunk);
-		return $chunk;
-	}
-
-	public function stream_eof(): bool {
-		return self::$at >= strlen(self::$bytes);
 	}
 }
