@@ -974,8 +974,16 @@ def deny_connect_argv(
 
 # The profiles whose product jail refuses connect(): a gate in the container.
 # soffice, render, precheck and sanitize since 17.11.; detect and ocr since
-# 28.11. (owner, after sandbox run 46123496042), so now every profile.
-CONNECT_REFUSED = ("soffice", "render", "precheck", "sanitize", "detect", "ocr", "index", "index_ocr")
+# 28.11. (owner, after sandbox run 46123496042), so now every profile. The nine
+# of the leak checker (plan 05-01) are born closed.
+LEAK_PROFILES = (
+    *("leak_pypdf", "leak_pdfminer", "leak_pdfium", "leak_raw", "leak_render"),
+    *("leak_images", "leak_export", "leak_judge", "check_request"),
+)
+CONNECT_REFUSED = (
+    *("soffice", "render", "precheck", "sanitize", "detect", "ocr", "index", "index_ocr"),
+    *LEAK_PROFILES,
+)
 
 
 async def test_soffice_reaches_no_socket(capsys: pytest.CaptureFixture[str]) -> None:
@@ -1539,6 +1547,9 @@ def profile_works(pdf: Path, docx: Path, png: Path, models: Path, tesseract: str
     # outdir and Tesseract's language data; its work in the jail is the ladder
     # of plan 03-14, so here it says what it did not measure.
     works.append(absent_line("index_ocr", "index_ocr", "ladder-03-14"))
+    # Plan 05-01: the children of the leak checker are built in later plans of phase 5; their
+    # work in the jail is the ladder of plan 05-16, so here too it says what is not measured.
+    works += [absent_line(name, name, "ladder-05-16") for name in LEAK_PROFILES]
     if tesseract is None:
         # A measurement has to say what it did not measure; the gate that makes
         # a test stage without Tesseract red is a test of its own below.

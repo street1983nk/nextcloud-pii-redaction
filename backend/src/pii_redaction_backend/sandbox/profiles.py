@@ -217,6 +217,73 @@ PROFILES: Final[Mapping[str, Profile]] = types.MappingProxyType(
             read_paths=(*SYSTEM_READ, TESSDATA),
             deny_connect=True,
         ),
+        # The children of the leak checker (phase 5, plan 05-01). The checker reads the
+        # output of the app like a foreign file, so each child gets a budget before it is
+        # built, and one of its own, so a value measured for one layer never loosens another.
+        # All nine: connect() refused, SYSTEM_READ only, no socket, no write path but the job
+        # paths of the run. None of the numbers below is measured on the child itself: every
+        # one is a Startwert, a start value. The ladder of plan 05-16 (1.25, 1.5 and 2 x
+        # VmPeak, amd64 and arm64) measures it, the owner decides in plan 05-17.
+        # Tesseract and LibreOffice get no new profile, they run in ocr and soffice.
+        #
+        # Text of the output through pypdf. The same load as the measured profile index,
+        # 300 pages of text, so its wall clock and address space; the text file is small.
+        # Startwert, ladder in 05-16, owner decision in 05-17.
+        "leak_pypdf": _profile(
+            "leak_pypdf", wall_s=510, address_space=1024 * MIB, file_size=64 * MIB, deny_connect=True
+        ),
+        # Text of the output through pdfminer.six, the second pure Python reader. The same
+        # load as index; a profile apart from leak_pypdf, so each reader keeps its own value.
+        # Startwert, ladder in 05-16, owner decision in 05-17.
+        "leak_pdfminer": _profile(
+            "leak_pdfminer", wall_s=510, address_space=1024 * MIB, file_size=64 * MIB, deny_connect=True
+        ),
+        # Text of the output through PDFium, the third engine. The same load as index.
+        # D-05-04: the prebuilt PDFium binary runs here, so deny_connect and Landlock are a
+        # condition of using it at all.
+        # Startwert, ladder in 05-16, owner decision in 05-17.
+        "leak_pdfium": _profile(
+            "leak_pdfium", wall_s=510, address_space=1024 * MIB, file_size=64 * MIB, deny_connect=True
+        ),
+        # The raw layer: every stream of the file decompressed and searched with the standard
+        # library, against a decompression bomb by the address space.
+        # Startwert, ladder in 05-16, owner decision in 05-17.
+        "leak_raw": _profile("leak_raw", wall_s=300, address_space=1024 * MIB, file_size=64 * MIB, deny_connect=True),
+        # PDFium renders one page per child to an image for Tesseract: one A4 page at 300 dpi
+        # is about 26 MB, the file size is the one of the profile render.
+        # D-05-04: the prebuilt PDFium binary runs here, so deny_connect and Landlock are a
+        # condition of using it at all.
+        # Startwert, ladder in 05-16, owner decision in 05-17.
+        "leak_render": _profile(
+            "leak_render", wall_s=60, address_space=1024 * MIB, file_size=512 * MIB, deny_connect=True
+        ),
+        # The images inside the output, taken out one by one for Tesseract; more than one per
+        # run, so twice the wall clock of leak_render.
+        # D-05-04: the prebuilt PDFium binary runs here, so deny_connect and Landlock are a
+        # condition of using it at all.
+        # Startwert, ladder in 05-16, owner decision in 05-17.
+        "leak_images": _profile(
+            "leak_images", wall_s=120, address_space=1024 * MIB, file_size=512 * MIB, deny_connect=True
+        ),
+        # Reads only the text file LibreOffice exported from the DOCX or ODT, no document
+        # format, so half the address space of the readers (child leak_read_export).
+        # Startwert, ladder in 05-16, owner decision in 05-17.
+        "leak_export": _profile(
+            "leak_export", wall_s=60, address_space=512 * MIB, file_size=64 * MIB, deny_connect=True
+        ),
+        # Compares the text of every layer with the check request, 300 pages of it: the same
+        # load as index. The wall clock also ends a fuzzy match that does not come to an end.
+        # Startwert, ladder in 05-16, owner decision in 05-17.
+        "leak_judge": _profile(
+            "leak_judge", wall_s=510, address_space=1024 * MIB, file_size=64 * MIB, deny_connect=True
+        ),
+        # Writes the check request from the position index. A child of the producer side
+        # (workers/check_request.py), and a profile apart from index, whose file size of
+        # 256 MiB it does not need: the request is a short list of values and places.
+        # Startwert, ladder in 05-16, owner decision in 05-17.
+        "check_request": _profile(
+            "check_request", wall_s=60, address_space=512 * MIB, file_size=16 * MIB, deny_connect=True
+        ),
     }
 )
 

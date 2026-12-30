@@ -82,7 +82,7 @@ Added by plan 02-41 (owner 2026-12-14 in AR-02-12, "Ja, umsetzen"):
   AR-02-12 (T-02-61). The wait stays: it keeps the reading of pytest after
   the one flood out of the window as far as a wait can.
 * l_02_12_oom_adj_<profile>: the probe probes/oom_adj.py in the jail of every
-  one of the six profiles (in sbx, no "memflood" in the name). The parent
+  one of the profiles (in sbx, no "memflood" in the name). The parent
   sees exactly 1000, and the probe fails to write 0. In the jail it is
   Landlock that refuses the write: /proc is in no write path of a profile.
 * l_02_12_oom_adj_unjailed: the same probe outside the jail measures the
@@ -172,7 +172,9 @@ JOBS: Final[Mapping[str, int]] = {
     "flood_capped": 990_961,
     "vmpeak": 990_962,
     "ladder": 990_963,
-    # Plus the index of the profile in sorted(PROFILES): 990_970 to 990_975.
+    # Plus the index of the profile in sorted(PROFILES): 990_970 to 990_986 with 17 profiles.
+    # The numbers from 990_980 on stand in two other modules as well; here they only name a
+    # folder below tmp_path of one test, so they never meet.
     "oom_adj": 990_970,
 }
 

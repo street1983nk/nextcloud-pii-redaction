@@ -36,7 +36,10 @@ SERVER_MODULES = (
     "pii_redaction_backend.nc",
     "pii_redaction_backend.companion",
 )
-PARSER_ROOTS = frozenset({"pymupdf", "fitz", "lxml", "pikepdf", "pypdf", "pdfminer", "docx", "odf"})
+# The same list as in tests/test_server_boundary.py, which compares the two.
+PARSER_ROOTS = frozenset(
+    {"pymupdf", "fitz", "lxml", "pikepdf", "pypdf", "pdfminer", "docx", "odf", "pypdfium2", "pypdfium2_raw"}
+)
 INDEX_PACKAGE = "pii_redaction_backend.index"
 
 
