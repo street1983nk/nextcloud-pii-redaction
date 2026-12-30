@@ -1,9 +1,19 @@
 ---
 phase: 04-testsatz-leck-zoo-und-eval-harness
-verified: 2026-12-25T18:00:00Z
-status: gaps_found
-score: 3/4 must-haves verified
+verified: 2026-12-30T12:46:39Z
+status: human_needed
+score: 4/4 must-haves verified
 covered_files:
+  - ".github/workflows/annotate.yml"
+  - ".github/workflows/deploy-harp.yml"
+  - ".github/workflows/docker.yml"
+  - ".github/workflows/gate.yml"
+  - ".github/workflows/php.yml"
+  - ".github/workflows/python.yml"
+  - ".github/workflows/release.yml"
+  - ".github/workflows/sandbox.yml"
+  - ".github/workflows/scorecard.yml"
+  - ".github/workflows/security.yml"
   - ".planning/phases/04-testsatz-leck-zoo-und-eval-harness/04-01-PLAN.md"
   - ".planning/phases/04-testsatz-leck-zoo-und-eval-harness/04-01-SUMMARY.md"
   - ".planning/phases/04-testsatz-leck-zoo-und-eval-harness/04-02-PLAN.md"
@@ -76,46 +86,218 @@ covered_files:
   - ".planning/phases/04-testsatz-leck-zoo-und-eval-harness/04-35-SUMMARY.md"
   - ".planning/phases/04-testsatz-leck-zoo-und-eval-harness/04-36-PLAN.md"
   - ".planning/phases/04-testsatz-leck-zoo-und-eval-harness/04-36-SUMMARY.md"
+  - ".planning/phases/04-testsatz-leck-zoo-und-eval-harness/04-37-PLAN.md"
+  - ".planning/phases/04-testsatz-leck-zoo-und-eval-harness/04-37-SUMMARY.md"
+  - ".planning/phases/04-testsatz-leck-zoo-und-eval-harness/04-38-PLAN.md"
+  - ".planning/phases/04-testsatz-leck-zoo-und-eval-harness/04-38-SUMMARY.md"
+  - ".planning/phases/04-testsatz-leck-zoo-und-eval-harness/04-39-PLAN.md"
+  - ".planning/phases/04-testsatz-leck-zoo-und-eval-harness/04-39-SUMMARY.md"
+  - ".planning/phases/04-testsatz-leck-zoo-und-eval-harness/04-40-PLAN.md"
+  - ".planning/phases/04-testsatz-leck-zoo-und-eval-harness/04-40-SUMMARY.md"
+  - ".planning/phases/04-testsatz-leck-zoo-und-eval-harness/04-41-PLAN.md"
+  - ".planning/phases/04-testsatz-leck-zoo-und-eval-harness/04-41-SUMMARY.md"
+  - ".planning/phases/04-testsatz-leck-zoo-und-eval-harness/04-42-PLAN.md"
+  - ".planning/phases/04-testsatz-leck-zoo-und-eval-harness/04-42-SUMMARY.md"
+  - ".planning/phases/04-testsatz-leck-zoo-und-eval-harness/04-43-PLAN.md"
+  - ".planning/phases/04-testsatz-leck-zoo-und-eval-harness/04-43-SUMMARY.md"
+  - ".planning/phases/04-testsatz-leck-zoo-und-eval-harness/04-44-PLAN.md"
+  - ".planning/phases/04-testsatz-leck-zoo-und-eval-harness/04-44-SUMMARY.md"
+  - ".planning/phases/04-testsatz-leck-zoo-und-eval-harness/04-45-PLAN.md"
+  - ".planning/phases/04-testsatz-leck-zoo-und-eval-harness/04-45-SUMMARY.md"
+  - "PRODUCT.md"
+  - "README.en.md"
+  - "README.fr.md"
+  - "README.md"
+  - "backend/appinfo/info.xml"
+  - "backend/src/pii_redaction_backend/api/status.py"
+  - "backend/src/pii_redaction_backend/companion.py"
+  - "backend/src/pii_redaction_backend/logs.py"
+  - "backend/src/pii_redaction_backend/main.py"
+  - "backend/src/pii_redaction_backend/model.py"
+  - "backend/src/pii_redaction_backend/nc.py"
+  - "backend/src/pii_redaction_backend/runner/runner.py"
+  - "backend/src/pii_redaction_backend/store/repo.py"
+  - "backend/src/pii_redaction_backend/workers/soffice.py"
+  - "backend/tests/conftest.py"
+  - "backend/tests/drip_server.py"
+  - "backend/tests/test_api_routes.py"
+  - "backend/tests/test_build_testset_multilingual.py"
+  - "backend/tests/test_ci_corpus.py"
+  - "backend/tests/test_ci_corpus_budget.py"
+  - "backend/tests/test_collection_reads_no_files.py"
+  - "backend/tests/test_companion.py"
+  - "backend/tests/test_container_zoo_cropped.py"
+  - "backend/tests/test_log_calls.py"
+  - "backend/tests/test_logs.py"
+  - "backend/tests/test_main.py"
+  - "backend/tests/test_model.py"
+  - "backend/tests/test_nc.py"
+  - "backend/tests/test_owner_name_guard.py"
+  - "backend/tests/test_php_gates.py"
+  - "backend/tests/test_php_schema.py"
+  - "backend/tests/test_playwright_contract.py"
+  - "backend/tests/test_queue_silence.py"
+  - "backend/tests/test_render.py"
+  - "backend/tests/test_runner.py"
+  - "backend/tests/test_store_metadata.py"
+  - "backend/tests/test_trilingual.py"
+  - "backend/tests/test_ui_assets.py"
+  - "backend/tests/test_workflows.py"
+  - "backend/tests/test_zoo_acrobat.py"
+  - "backend/tests/test_zoo_audit_runs.py"
+  - "backend/tests/test_zoo_builder_com_paths.py"
+  - "backend/tests/test_zoo_class_proof.py"
+  - "backend/tests/test_zoo_cropped_image.py"
+  - "backend/tests/test_zoo_engine_rule.py"
+  - "backend/tests/test_zoo_independence.py"
   - "backend/tests/test_zoo_manifest.py"
+  - "backend/tests/test_zoo_ocr_languages.py"
+  - "backend/tests/test_zoo_person_fields.py"
+  - "backend/tests/test_zoo_positive_controls.py"
   - "backend/tests/test_zoo_stage_b.py"
+  - "backend/tests/zoo_engine.py"
+  - "ci/corpus/local_manifest.json"
+  - "ci/eval/e2_scan.py"
   - "ci/eval/gate_run.py"
   - "ci/eval/holdout.sha256"
   - "ci/eval/metrics.py"
   - "ci/eval/report.py"
+  - "ci/owner_name_guard.json"
+  - "ci/owner_name_guard.py"
+  - "ci/playwright/admin.spec.ts"
+  - "ci/playwright/helpers.ts"
+  - "ci/playwright/notification.spec.ts"
+  - "ci/playwright/review.spec.ts"
+  - "ci/zoo/build_windows.ps1"
   - "ci/zoo/check_manifest.py"
   - "ci/zoo/classes.json"
+  - "ci/zoo/files/docx_chart_cache.docx"
   - "ci/zoo/files/docx_cropped_image.docx"
+  - "ci/zoo/files/docx_data_binding.docx"
+  - "ci/zoo/files/docx_glossary.docx"
+  - "ci/zoo/files/docx_header_variants.docx"
+  - "ci/zoo/files/docx_properties.docx"
+  - "ci/zoo/files/docx_smartart.docx"
+  - "ci/zoo/files/docx_textbox_fallback.docx"
+  - "ci/zoo/files/pdf_structtree.pdf"
+  - "ci/zoo/files/stage_b_neutral.docx"
+  - "ci/zoo/files/stage_b_neutral.pdf"
+  - "ci/zoo/manifest.acrobat.json"
   - "ci/zoo/manifest.stage_b.json"
-covered_digest: "v4:sha256:01fb2440acf89225037a631a6115eb3c77d36fd2b6cc2526b8e744088839e4aa"
+  - "ci/zoo/proof.py"
+  - "ci/zoo/reading_z07.py"
+  - "ci/zoo/recipes/acrobat.md"
+  - "ci/zoo/recipes/stage_b.md"
+  - "docs/install.en.md"
+  - "docs/install.fr.md"
+  - "docs/install.md"
+  - "php/appinfo/info.xml"
+  - "php/composer.json"
+  - "php/l10n/de.js"
+  - "php/l10n/de.json"
+  - "php/l10n/de_DE.js"
+  - "php/l10n/de_DE.json"
+  - "php/l10n/en.js"
+  - "php/l10n/en.json"
+  - "php/l10n/fr.js"
+  - "php/l10n/fr.json"
+  - "php/lib/AppInfo/Application.php"
+  - "php/lib/BackgroundJob/CleanupJob.php"
+  - "php/lib/BackgroundJob/PublishJob.php"
+  - "php/lib/Controller/BackendOnly.php"
+  - "php/lib/Controller/GatewayController.php"
+  - "php/lib/Controller/HandshakeController.php"
+  - "php/lib/Controller/JobController.php"
+  - "php/lib/Controller/QueueController.php"
+  - "php/lib/Controller/ReviewController.php"
+  - "php/lib/Controller/SettingsController.php"
+  - "php/lib/Db/JobHintMapper.php"
+  - "php/lib/Db/JobMapper.php"
+  - "php/lib/Listener/FileLifecycleListener.php"
+  - "php/lib/Model/Reason.php"
+  - "php/lib/Service/ExAppService.php"
+  - "php/lib/Service/FileAccess.php"
+  - "php/lib/Service/JobService.php"
+  - "php/lib/Service/NotificationSender.php"
+  - "php/lib/Service/OverwriteGuard.php"
+  - "php/lib/Service/PublishService.php"
+  - "php/lib/Service/Suffix.php"
+  - "php/src/ReviewPlaceholder.vue"
+  - "php/src/admin.ts"
+  - "php/templates/admin.php"
+  - "php/tests/Race/EntryTableApp.php"
+  - "php/tests/Race/JobAction.php"
+  - "php/tests/Race/rival.php"
+  - "php/tests/Unit/AdminSettingsTest.php"
+  - "php/tests/Unit/BackendRoutesTest.php"
+  - "php/tests/Unit/BackendStateTest.php"
+  - "php/tests/Unit/CleanupJobTest.php"
+  - "php/tests/Unit/ExAppServiceTest.php"
+  - "php/tests/Unit/FileAccessTest.php"
+  - "php/tests/Unit/FileLifecycleListenerTest.php"
+  - "php/tests/Unit/GatewayControllerTest.php"
+  - "php/tests/Unit/HandshakeControllerTest.php"
+  - "php/tests/Unit/JobControllerTest.php"
+  - "php/tests/Unit/JobServiceFactory.php"
+  - "php/tests/Unit/JobServiceTest.php"
+  - "php/tests/Unit/ModelTest.php"
+  - "php/tests/Unit/NotificationRaceTest.php"
+  - "php/tests/Unit/NotificationSenderTest.php"
+  - "php/tests/Unit/OriginalGoneTest.php"
+  - "php/tests/Unit/OverwriteGuardTest.php"
+  - "php/tests/Unit/PublishServiceTest.php"
+  - "php/tests/Unit/PublishTroubleTest.php"
+  - "php/tests/Unit/PublishWithdrawalTest.php"
+  - "php/tests/Unit/QueueControllerTest.php"
+  - "php/tests/Unit/QueueMapperTest.php"
+  - "php/tests/Unit/RealFiles.php"
+  - "php/tests/Unit/ReviewControllerTest.php"
+  - "php/tests/Unit/SettingsControllerTest.php"
+  - "php/tests/Unit/ShakyStorage.php"
+  - "php/tests/bootstrap.php"
+covered_digest: "v4:sha256:e6d87bba4793b6444c92fb470029c9e59936baf35f7ff13be625c7c65dc96e5b"
 behavior_unverified: 0
 overrides_applied: 0
-gaps:
-  - truth: "Der Leck-Zoo enthält je Leckklasse (u. a. ... beschnittene Bilder ...) Dateien mit Kanarienwerten, erzeugt mit Word, LibreOffice, Acrobat, qpdf oder Scannern (ROADMAP Erfolgskriterium 1)"
-    status: partial
-    reason: "Z07 docx_cropped_image ist gebaut (Word 16.0.20625.20232), eingefroren und gepinnt, hat aber keinen Eintrag in einem Manifest-Bruchstück. Der strenge Manifestlauf endet mit Exit 1 (open=1). Ein Werkzeug, das die Klassen aus dem Manifest liest (Mutationstest der Phase 5, Recall 100 % je Leckklasse), sieht die Klasse nicht. Der Owner hat AR-04-08 am 25.12.2026 ausdrücklich nicht als Restrisiko angenommen, sondern einen Folgeplan vor Phase 5 verlangt (FP-2). Kein späterer Roadmap-Abschnitt deckt das ab, also keine Zurückstellung nach Schritt 9b."
-    artifacts:
-      - path: "ci/zoo/manifest.stage_b.json"
-        issue: "kein Eintrag für docx_cropped_image"
-      - path: "backend/tests/test_zoo_manifest.py"
-        issue: "OPEN_WITH_OWNER_DECISION hält Z07 als einzige erlaubte offene Klasse; verlässt die Tabelle erst mit dem Eintrag"
-    missing:
-      - "Containerfall von Z07 mit der gepinnten Engine (Tesseract 5.5.0) messen"
-      - "Eintrag docx_cropped_image in ci/zoo/manifest.stage_b.json schreiben (key, file, sha256 d6f4fff5...39df, bytes 24920, markers, proof embedded_image_ocr@300, origin, licence)"
-      - "Eintragstests: fehlende Engine als benannte Verweigerung statt rot behandeln; docx_cropped_image im selben Commit aus OPEN_WITH_OWNER_DECISION nehmen; check_manifest.py --strict muss Exit 0 liefern"
+re_verification:
+  previous_status: gaps_found
+  previous_score: 3/4
+  gaps_closed:
+    - "Kriterium 1: Z07 docx_cropped_image hat einen Manifest-Eintrag, der strenge Lauf endet mit Exit 0 (entries=30 findings=0 open=0)"
+  gaps_remaining: []
+  regressions: []
 human_verification:
-  - test: "Herkunft der eingefrorenen Stufe-B-Dateien (Word, Acrobat) bestätigen"
-    expected: "Der Owner bestätigt, dass die 17 Dateien unter ci/zoo/files/ mit den im Manifest genannten Werkzeugen und Fassungen (Word 16.0.20625.20232, Acrobat 26.003.22210) von Hand gebaut wurden"
-    why_human: "Die Herkunft eines Handbaus ist im Repo nur als Aussage (origin im Manifest, Rezept in ci/zoo/recipes/) plus sha256-Pin und Kanalbeleg belegt; ob das Werkzeug wirklich Word oder Acrobat war, lässt sich aus der Datei allein nicht beweisen. Kein Blocker: die Kanalbelege laufen unabhängig von der Herkunft."
+  - test: "Herkunft der elf Word-Dateien der Stufe B in ihrer heutigen Fassung bestätigen"
+    expected: "Der Owner bestätigt, dass die elf Dateien (acht DOCX-Klassen, pdf_structtree.pdf, stage_b_neutral.docx und stage_b_neutral.pdf) am 26.12.2026 auf seinem Rechner mit Word 16.0.20625.20254 über ci/zoo/build_windows.ps1 gebaut wurden"
+    why_human: "Seine Bestätigung vom 25.12.2026 galt Word 16.0.20625.20232. Alle elf Dateien sind am 26.12.2026 neu gebaut (04-37, 04-41), eine wörtliche Bestätigung dafür ist nicht zu finden. Die Dateien selbst nennen nur Microsoft Office Word 16 und Microsoft Word für Microsoft 365, nicht die Build-Nummer. Kein Blocker: Die Kanalbelege laufen unabhängig von der Herkunft."
 ---
 
 # Phase 4: Testsatz, Leck-Zoo und Eval-Harness, Verifikationsbericht
 
 **Phasenziel:** Es gibt einen nachprüfbaren Maßstab für "nichts Geschwärztes steckt mehr drin": ein Leck-Zoo je Leckklasse aus fremden Werkzeugen und ein eigener Testsatz mit Leckrate als Hauptkennzahl, beides unabhängig von der späteren Umsetzung.
-**Geprüft:** 25.12.2026, Arbeitsbaum auf `2e5c9e3` (lokal 5 Commits vor, 1 hinter origin/main `9a7f871`); die fünf lokalen Commits ändern gegenüber dem gepushten `9e7924f` nur `.planning/` (6 Dateien, nur Dokumente).
-**Status:** gaps_found (eine enge Lücke: Z07 ohne Manifest-Eintrag)
-**Re-Verifikation:** Nein, Erstverifikation
+**Geprüft:** 30.12.2026, `main` auf `6e3b4ab722ac1886cff0524edf67097195a514c5`, gleich origin/main. Gegenüber `76f7ed3` ändert der letzte Commit nur drei Dateien unter `.planning/`.
+**Status:** human_needed (alle vier Kriterien belegt, eine Bestätigung des Owners offen)
+**Re-Verifikation:** Ja, nach dem Lückenschluss mit 04-37 bis 04-45. Die Erstfassung vom 25.12.2026 (gaps_found, 3 von 4) steht in Commit 8752e36, ihr Nachtrag in c036a45.
 
-Haltung: die SUMMARYs wurden nicht als Beleg gelesen. Geprüft wurden Code, Tests, Manifeste, Dateigrößen und die vom Runner gemeldeten Läufe (nur lesend über `gh run view`). Siegel, Schlüssel, Gold und `C:\Users\Student\pii-testset` wurden nicht berührt, `PII_HOLDOUT_KEY*` wurde nie gesetzt.
+Die SUMMARYs zählen hier nicht als Beleg. Geprüft wurden Code, Tests, Manifeste und Dateien, eigene Läufe, Protokolle der CI (nur lesend) und die Rohausgaben des Schlusslaufs. Kein Docker. Siegel, Holdout, Gold, Schlüssel und `C:\Users\Student\pii-testset` blieben unberührt, `PII_HOLDOUT_KEY*` war nie gesetzt.
+
+## Die Lücke der Erstverifikation
+
+**Geschlossen.** Die drei Punkte unter `missing`:
+
+| Forderung | Stand | Beleg |
+|---|---|---|
+| Containerfall mit der gepinnten Engine messen | erfüllt | Sandbox-Lauf 51963469072 (dad37b5), Zeile `ZOO-Z07` auf amd64 und arm64: Tesseract 5.5.0-1+b1, `stored_exact=true`, `probe_found=1`, `probe_missing=0`, `probe_refused=0`, `cropped_exact=false`, `cropped_fuzzy=false`, `cropped_top_text=true`, `control_found=true`. `ci/zoo` und der Containertest sind seither unverändert (`git diff dad37b5 HEAD`). |
+| Eintrag in `ci/zoo/manifest.stage_b.json` | erfüllt | `docx_cropped_image`, sha256 `ad4194ee6e2fbebe4dfea5a2dd34bb56dd005f66c482f3501d92b7e4cf2b4552`, 24924 Byte, Kanal `embedded_image_ocr` bei 300 dpi, Herkunft und Lizenz. Hash und Größe selbst gerechnet, beide gleich. Die in der Erstfassung genannte Prüfsumme `d6f4fff5...39df` ist überholt, die Datei ist neu gebaut. |
+| Eintragstests, Haltetabelle leer, strenger Lauf | erfüllt | `check_manifest.py ../ci/zoo --strict`: `entries=30 findings=0 open=0 strict=ja`, Exit 0. `OPEN_WITH_OWNER_DECISION` ist leer (`test_zoo_manifest.py:776`), `HELD_BACK` ebenso (`test_zoo_audit_runs.py:60`). Regel der benannten Verweigerung in `backend/tests/zoo_engine.py`, `PII_OCR_REQUIRED=1` im Testschritt von `python.yml`. |
+
+**Eigene Gegenproben:**
+
+- Kopie des Zoos ohne den Eintrag: Exit 1, `open: docx_cropped_image`. Kopie mit einem gekippten Bit in `docx_glossary.docx`: Exit 2, die Datei wird beim Namen genannt.
+- Z07 mit einem eigenen Skript ohne `proof.py` gelesen (Tesseract 5.4.0): srcRect unten 45 Prozent, Schnitt bei Bildzeile 231 von 420. Aus dem ganzen Bild wird die Kanarie gelesen, nach dem Zuschnitt nicht, die obere Zeile dagegen schon. Im XML steht sie nirgends. Beide Autorfelder sind neutral.
+
+## Pins, Manifest und Dateien nach 04-41
+
+17 Dateien, 881.858 Byte. Alle 14 Einträge der Stufe B stimmen mit sha256 und Byte-Zahl, die drei Gegenkontrollen (`stage_b_neutral.docx`, `stage_b_neutral.pdf`, `acrobat_sanitized.pdf`) stimmen mit den Pins in `test_zoo_stage_b.py`. Seit der Erstverifikation geändert sind genau die elf Word-Dateien, die sechs Acrobat-Dateien sind unverändert.
 
 ## Zielerreichung
 
@@ -123,98 +305,109 @@ Haltung: die SUMMARYs wurden nicht als Beleg gelesen. Geprüft wurden Code, Test
 
 | # | Wahrheit | Status | Beleg |
 |---|----------|--------|-------|
-| 1 | Leck-Zoo mit Kanarienwerten je Leckklasse aus fremden Werkzeugen | FAILED (partiell, 22 von 23 Klassen mit Manifest-Eintrag) | `ci/zoo/classes.json` (30 Einträge), 29 Manifest-Einträge, `check_manifest.py --strict` Exit 1: `open: docx_cropped_image (Z07, stage B, plan 04-11) has no entry`. Datei vorhanden: `ci/zoo/files/docx_cropped_image.docx`, sha256 `d6f4fff5f4779116a325d580b95d6ad4a763707045783b4d4b3a9cd3262e39df` selbst gemessen und gleich dem Pin. Siehe Abschnitt "Kriterium 1". |
-| 2 | Positivkontrollen des Spikes (Overlay, inkrementelles Speichern) werden vom Harness als Leck erkannt | VERIFIED | `backend/tests/test_zoo_positive_controls.py` und `test_zoo_acrobat.py` grün (Lauf 1 und 2, unten); Containerbeleg Sandbox-Läufe 51358712064, 51741747554, 51800647153 (Jobs `Container suite amd64` und `arm64` success). |
-| 3 | Harness berichtet Leckrate (Zeichen), Dokumentanteil, Recall je Kategorie, Format, Dokumenttyp, Namensherkunft; Holdout von anderer Hand, nur zum Gate geöffnet | VERIFIED | `ci/eval/metrics.py` (`leak_rate` Z. 282, `doc_leak_share` Z. 309, `recall_overlap` Z. 333, `recall_exact` Z. 347, `wilson` Z. 398), `ci/eval/report.py` AXES Z. 79 (`category, format, doctype, name_origin, language`); 268 + 438 Tests grün; Gate-Lauf 51753899970 (Workflow "Release gate over the sealed holdout", success); `.github/workflows/gate.yml` wiegt den Pin vor dem Öffnen (Z. 66 bis 74), Pin `ci/eval/holdout.sha256` = `f0e9f00b...6ab8`. |
-| 4 | Kleines lizenzfreies CI-Korpus im Repo, große Korpora nur lokal mit sha256-Manifest | VERIFIED | Selbst gemessen: `ci/zoo/files` 881.809 Byte in 17 Dateien, `ci/corpus/ci_corpus` 486.107 Byte in 11 Dateien (gleich 04-GATE.md, unter den Grenzen 2.000.000 und 3.000.000); `test_ci_corpus_budget.py` grün; `ci/corpus/local_manifest.json` mit 400 Zeilen; Holdout nur als Pin im Baum. |
+| 1 | Leck-Zoo mit Kanarienwerten je Leckklasse aus fremden Werkzeugen | VERIFIED | 30 von 30 Einträgen, alle 23 Leckklassen im Manifest, strenger Lauf Exit 0. `test_every_criterion_word_stands_in_the_roadmap_and_is_covered_once` grün. Stufe A baut der Container je Lauf neu (`ZOO-MANIFEST entries=30 findings=0` auf beiden Architekturen, 51963469072). |
+| 2 | Positivkontrollen des Spikes (Overlay, inkrementelles Speichern) werden als Leck erkannt | VERIFIED | `test_zoo_positive_controls.py` und `test_zoo_acrobat.py` grün, lokal und im Lauf 52744421417 |
+| 3 | Harness berichtet Leckrate, Dokumentanteil, Recall je Kategorie, Format, Dokumenttyp, Namensherkunft; Holdout von anderer Hand, nur zum Gate geöffnet | VERIFIED | `metrics.py`, `report.py`, `gate_run.py` und der Pin `f0e9f00b...6ab8` sind seit dem Gate-Lauf 51753899970 unverändert. Tests zu Kennzahlen, Bericht, Sperre und Siegel grün. Das Öffnungsregister hat weiter 17 Zeilen. |
+| 4 | Kleines lizenzfreies CI-Korpus im Repo, große Korpora nur lokal mit sha256-Manifest | VERIFIED | `ci/corpus/ci_corpus` 11 Dateien, 486.107 Byte, unverändert; `test_ci_corpus_budget.py` und `test_local_manifest.py` grün |
 
-**Wertung:** 3 von 4 Wahrheiten verifiziert; Kriterium 1 mit einer benannten Lücke.
+**Wertung:** 4 von 4. Kein Rückschritt.
 
-### Kriterium 1: Klasse für Klasse
+Grenzen, die der Owner angenommen hat: MRC (Z09) ist nur ersatzweise geprüft (AR-04-01), echte Scans und echte Behördendateien fehlen bis zum Release-Tor in Phase 15 (AR-04-06).
 
-Aus `04-GATE.md` Abschnitt 1 und `ci/zoo/classes.json`, am Code gegengeprüft: die 16 Klassenwörter des Kriteriums stehen im ROADMAP-Text und werden von `test_zoo_manifest.py::test_every_criterion_word_stands_in_the_roadmap_and_is_covered_once` je einmal gedeckt. 15 davon haben einen Manifest-Eintrag mit Werkzeug, Fassung, Kanälen und sha256 beziehungsweise `rebuilt_each_run`; Stufe A (LibreOffice 26.8.3.1, qpdf 12.2.0) wird in jedem Containerlauf neu gebaut, Stufe B (Word, Acrobat) ist eingefroren und gepinnt. Das ist die Forderung "nicht mit dem eigenen Code": `ci/zoo/build_ci.py` und `build_mrc.py` steuern nur fremde Werkzeuge.
+### Ziele der Pläne 04-37 bis 04-45
 
-- Beschnittene Bilder (Z07): Datei vorhanden und gepinnt, Kanalbeleg (`embedded_image_ocr@300`) im Runner und lokal grün, aber kein Manifest-Eintrag. Das Kriterium verlangt Dateien je Klasse; die Datei ist da, die Klasse ist aber für jedes Werkzeug, das aus dem Manifest liest, unsichtbar. Die Lücke ist ehrlich benannt (04-GATE.md Abschnitt 0 und 6, FP-2; 04-ACCEPTED-RISKS.md AR-04-08) und im Test festgeschrieben (`OPEN_WITH_OWNER_DECISION`), wurde aber vom Owner ausdrücklich nicht akzeptiert. Deshalb zählt sie als Lücke.
-- MRC (Z09): nur Ersatzprüfung ohne Scanner (D-04-01, AR-04-01, vom Owner am 25.12.2026 angenommen, echter Scan vor Phase 12). Kein eigener Befund, aber der schwächste Nachweis der Phase.
-- Beim lokalen Lauf wurden vier Tests übersprungen: Z07-Klassenfälle (Haltefall in `test_zoo_stage_b.py`, beabsichtigt), ein Z02-Fall und ein MRC-Fall ohne LibreOffice auf dem lokalen Rechner (Stufe A wird im Container gebaut, dort grün).
+`verify.artifacts` und `verify.key-links` sind für alle neun Pläne ohne Befund (25 Artefakte, 24 Verbindungen).
+
+| Plan | Ziel | Status | Beleg |
+|---|---|---|---|
+| 04-37 | Z07 zeigt seine Klasse wirklich, Messung mit gepinnter Engine | VERIFIED | eigene Messung oben, `test_zoo_cropped_image.py`, `ZOO-Z07` auf beiden Architekturen, `sandbox.yml:732` |
+| 04-38 | Eintrag, benannte Verweigerung statt Überspringen | VERIFIED | strenger Lauf, `test_zoo_engine_rule.py`; im CI-Protokoll keine `EngineRefusal` |
+| 04-39 | Beleg am Runner auf amd64 und arm64 | VERIFIED | 51937114080 (a322839) und 51963469072 (dad37b5), je erster Versuch grün |
+| 04-40 | Höchstens eine Benachrichtigung je Auftrag, passend zum Zustand | VERIFIED | `NotificationSender.php` hält die Zeile in der Transaktion, `NotificationRaceTest` grün; `notification.spec.ts` grün im Lauf 51963469017 (dad37b5), `retries: 0`. Auf dem heutigen SHA noch ausstehend. |
+| 04-41 | Word-Dateien ohne Klarnamen, Klassen gleich, Wächter über den Baum | VERIFIED | `test_zoo_person_fields.py`, `test_owner_name_guard.py`, `test_zoo_class_proof.py` grün. Der Wächter lief bei mir und in der CI nur gegen die Digests (Warnung `OwnerNameRefusal`), der Abgleich mit der Namensdatei wurde nicht wiederholt. |
+| 04-42 | Backend löscht weder zu früh noch gar nicht | VERIFIED | `runner.py:659-687, 1052-1071`, `nc.py`, `soffice.py`; benannte Fälle in `test_runner.py` (1552, 1573, 1760, 1799, 2617, 2636, 671, 592, 2322), alle grün |
+| 04-43 | Jeder Auftrag endet, eigene Route für Löschaufträge | VERIFIED | `CleanupJob.php`, `FileLifecycleListener.php`, Route `claim-purge`; `OriginalGoneTest`, `CleanupJobTest`, `QueueControllerTest` grün |
+| 04-44 | Kopie entsteht einmal, überschreibt und löscht nichts Fremdes | VERIFIED | `OverwriteGuard.php`, `PublishService.php`; `OverwriteGuardTest` (darunter `testWithoutAProofNothingIsWritten`) und `PublishWithdrawalTest` grün |
+| 04-45 | README stimmt mit dem Verhalten, Zusammenspiel auf 33 bis 35 und drei Datenbanken | VERIFIED | README in drei Sprachen nennt 14 und 45 Tage, gleich `JobMapper::RETENTION` und `WORK_MAX_AGE_SECONDS`. PHP-Lauf 52744421352. PostgreSQL und das Abholen eines Löschauftrags am echten Server nur aus den Rohausgaben des lokalen Schlusslaufs (`pii-0445-handoff\out2`): je 884 Fälle ohne Rot, je 122 Prüfungen ohne Rot auf 33, 34 und 35. |
 
 ### Anforderungen
 
-| Anforderung | Quelle | Status | Beleg |
-|-------------|--------|--------|-------|
-| REL-01 (Testsatz mit Leckrate in Zeichen und Dokumentanteil, je Kategorie, Format, Dokumenttyp; Recall nach Namensherkunft; Holdout von anderer Hand) | ROADMAP Phase 4, REQUIREMENTS "Complete" | SATISFIED | Kriterien 3 und 4 oben; Basislinie und Obergrenze in `04-BASELINE.json` (laut 04-GATE.md alle 8 Berichtsprüfungen ok; Positivkontrolle Holdout 2235 von 2235, Obergrenze 0 von 24756 Zeichen); Gold des Holdouts von zwei Fremdmodellen gegengeprüft (04-ANNOTATION.md), Pin `f0e9f00b`, Gate-Lauf 51753899970. Grenze: Echtmaterial (Stufe C) fehlt, vom Owner als hartes Release-Tor in Phase 15 festgeschrieben (AR-04-06, REL-05). |
-| LEAK-04 (Zoo je Leckklasse aus fremden Werkzeugen; Prüfer-Recall 100 % ist Release-Gate) | ROADMAP Phase 4, REQUIREMENTS "Partial" (Owner 25.12.2026) | PARTIAL, wie eingetragen | Zoo-Teil: 22 von 23 Klassen im Manifest, Z07 offen (Lücke oben). Prüfer-Recall ist Phase 5 (ROADMAP Phase 5, Kriterium 3). Der Stand "Partial" ist richtig; der Phase-4-Teil ist erst mit FP-2 vollständig. |
+| Anforderung | Status | Beleg |
+|-------------|--------|-------|
+| REL-01 | SATISFIED | Kriterien 3 und 4 |
+| LEAK-04, Zoo-Teil | SATISFIED | Kriterium 1. In REQUIREMENTS bleibt "Partial" richtig, der Prüfer-Recall wird in Phase 5 gemessen. |
+| JOB-02, JOB-04 (in 04-40 und 04-42 bis 04-45 genannt) | nicht Teil dieser Wertung | REQUIREMENTS ordnet beide Phase 1 zu und führt sie als Pending |
 
-Verwaiste Anforderungen: keine (REQUIREMENTS ordnet Phase 4 nur REL-01 und den Zoo-Teil von LEAK-04 zu).
+Verwaiste Anforderungen: keine.
 
-### Schlüsselverbindungen und Datenfluss
+### Eigene Testläufe
 
-| Von | Nach | Via | Status |
-|-----|------|-----|--------|
-| `ci/zoo/classes.json` | Manifest-Bruchstücke | `check_manifest.py` (einzige Zusammenlegung) | WIRED, 29 Einträge, 0 Befunde, 1 offen |
-| Zoo-Datei | Nachweiskanäle | `ci/zoo/proof.py`, Regel "jeder Kanal findet jeden Slot" | WIRED (Tests grün) |
-| Harness | Holdout | Laufzeitsperre, Pfad-Tor, `gate.yml` mit sha256-Vergleich vor dem Öffnen | WIRED (`test_holdout_lock.py`, `test_holdout_seal.py` grün) |
-| `metrics.py` | `report.py` | Schichtung je Achse, Zellen unter 30 Spannen ohne Prozentwert | WIRED (`test_eval_report.py` grün) |
-| Messseite | Produkt | Importsperre in beide Richtungen | WIRED (`test_zoo_independence.py` grün) |
+Je Teil ein neuer, leerer Ordner für `PII_TESTSET_DIR`. Ausgaben und Exit-Codes liegen unter `C:\Users\Student\AppData\Local\Temp\claude\s\924926303049\scratchpad\verify4\`.
 
-Datenfluss: der Bericht trägt echte Zählungen (k von n) aus dem Korpus, kein statischer Rückgabewert. Beachtenswert und ehrlich benannt: die Zahlen der Basislinie sind keine Güte eines Erkenners, sondern der Nachweis, dass das Messgerät beide Enden richtig zeigt (ungeschwärzt leckt alles, voll geschwärzt nichts). Echte Recall-Werte entstehen erst ab Phase 6 und 8.
+| Lauf | Ergebnis | Exit |
+|------|----------|------|
+| Strenger Manifestlauf | `entries=30 findings=0 open=0` | 0 |
+| Ganze Python-Suite ohne Containerfälle, in 23 Teilen nacheinander | 5507 passed, 77 skipped, 0 failed (`test_zoo_stage_b.py` lief zweimal und ist einmal gezählt) | alle 0 |
 
-### Verhaltens-Stichproben und Testläufe (selbst ausgeführt)
+- Zusammen 5584 Fälle, so viele wie im CI-Lauf 52744421417 (5565 passed, 19 skipped). Lokal werden mehr übersprungen, weil Fälle für Linux unter Windows nicht laufen.
+- Zwei Zoo-Fälle sind lokal und in `python.yml` übersprungen: Z02 aus Phase 3 und der MRC-Bau, beide brauchen LibreOffice. Der Container baut diese Klassen.
+- **Speicher:** Die Vorgabe von 4 GB frei war nicht durchgehend eingehalten. Beim Harness-Teil fiel der freie Speicher bis auf 3,22 GB, mein Anteil lag bei höchstens 0,39 GB. Danach brach eine Wache eigene Teile nach 10 Sekunden unter 4 GB ab. Drei Teile wurden so abgebrochen und später vollständig wiederholt, kurze Unterschreitungen bis 3,71 GB kamen weiter vor.
 
-PII_TESTSET_DIR zeigte auf je einen neuen, leeren Ordner unter `C:\Users\Student\AppData\Local\Temp\claude\s\473230209320\scratchpad\pii-verify4\`; Ausgaben und echte Exit-Codes liegen dort als Dateien.
+### CI auf 6e3b4ab (nur lesend, letzte Abfrage 30.12.2026, 13:44 Uhr)
 
-| Lauf | Befehl (aus `backend/`) | Ergebnis | Exit |
-|------|-------------------------|----------|------|
-| 1 | `uv run pytest -q -m "not container"` auf test_zoo_manifest, test_zoo_positive_controls, test_ci_corpus_budget, test_zoo_independence, test_eval_metrics, test_eval_report, test_eval_match, test_eval_baseline | 268 passed, 1 deselected | 0 (`run1.exit`) |
-| 2 | dito auf test_zoo_stage_b, test_zoo_acrobat, test_zoo_class_proof, test_zoo_cross_phase3, test_zoo_audit_runs, test_holdout_lock, test_holdout_seal, test_ci_corpus, test_corpus, test_zoo_mrc | 438 passed, 4 skipped, 78 deselected | 0 (`run2.exit`) |
-| 3 | `uv run python ../ci/zoo/check_manifest.py ../ci/zoo --strict` | `entries=29 findings=0 open=1 strict=ja`, Zeile `open: docx_cropped_image ...` | 1 (`strict.exit`) |
-| 4 | derselbe Aufruf ohne `--strict` | `entries=29 findings=0 open=1 strict=nein` | 0 |
+| Lauf | Workflow | Ergebnis |
+|------|----------|----------|
+| 52744421417 | Python gates | success, 5565 passed, 19 skipped |
+| 52744421352 | PHP gates | success, je 884 Tests auf Nextcloud 33, 34, 35 und auf MariaDB (dort 1 übersprungen) |
+| 52744421467 | Multi-arch image | success |
+| 52744421373 | Security scans | success |
+| 52744421335 | OpenSSF Scorecard | success |
+| 52744421446 | Sandbox and network proof | **ausstehend**, amd64 und arm64 laufen |
+| 52744421359 | Deploy through HaRP | **ausstehend**, vier Upgrade-Aufträge grün, sieben Deploy-Aufträge laufen |
 
-Lauf 3 bestätigt die Lücke unabhängig von den SUMMARYs. Die Vollsuite (4948 passed, 78 skipped laut 04-36) wurde nicht wiederholt.
-
-### CI-Läufe (nur lesend, `gh run view`)
-
-| Lauf | Workflow | SHA | Ergebnis |
-|------|----------|-----|----------|
-| 51800647183 | Python gates | 9e7924f | success |
-| 51800647153 | Sandbox and network proof (Jobs amd64 und arm64) | 9e7924f | success, beide Jobs success |
-| 51741747554 | Sandbox and network proof | f977376 | success |
-| 51741747545 | Python gates | f977376 | success |
-| 51753899970 | Release gate over the sealed holdout | f977376 | success |
-| 51358712064 | Sandbox and network proof | 4ed74c4 | success |
-
-`gh run list --commit 9e7924f`: alle sechs Workflows des SHA success. Der Lauf `51800647139` (Security scans) und `51800647112` (Scorecard) sind darin ebenfalls success.
-
-### Probe-Ausführung
-
-Keine Phase-4-Skripte der Form `scripts/*/tests/probe-*.sh` deklariert; die Probes der Phase sind die Pytest-Fälle oben. Entfällt.
+Zuletzt grün waren beide ausstehenden Workflows auf `main` mit dad37b5 (51963469072, 51963469017), also vor 04-42 bis 04-45.
 
 ### Anti-Muster
 
-Suche nach TBD, FIXME, XXX in `ci/` (ohne `node_modules`) und den Phase-4-Tests: kein Treffer in eigenem Code. Der einzige Treffer ist ein Datenfeld in `ci/corpus/sources.json` (Beleg, dass Namen in einer Quelle durch "XXX" ersetzt sind), kein Schuldenmarker. Kein Stub, kein Platzhalter.
+TBD, FIXME, XXX, TODO und HACK in allen seit `2e5c9e3` geänderten Dateien: ein Treffer, `release.yml:120`, und der sucht selbst nach solchen Markern. Kein Stub, kein Platzhalter.
 
-### Sicherheit und akzeptierte Risiken
+### Sicherheit
 
-`04-SECURITY.md`: `threats_total 102`, `threats_closed 102`, `threats_open 0`, `pending_push_gate []`, Status verified (Frontmatter selbst gelesen). `04-ACCEPTED-RISKS.md`: AR-04-01 bis AR-04-07 angenommen, AR-04-08 nicht angenommen (Folgeplan). Zu AR-04-08 steht in T-04-05 und T-04-56 die Gegenmaßnahme "benannt, gepinnt, je Lauf nachgemessen, einzige erlaubte offene Klasse"; das schließt die Bedrohung "stillschweigend fehlende Klasse", nicht die Lücke in Kriterium 1.
+`04-SECURITY.md` nennt 165 Bedrohungen, 163 geschlossen, 0 sperrend offen, dazu T-04-113 und T-04-136.
+
+- **T-04-113:** Die Re-Verifikation nach dem Push liegt mit diesem Bericht vor.
+- **T-04-136:** nicht von mir beurteilt. Dazu gehört: `04-45-REVIEW.md` reicht bis `891ac12`. Die Commits danach bis `76f7ed3`, darunter 8c0798c, dc81bb5 und 76f7ed3 mit Produktcode, deckt nur die Nachprüfung in `04-SECURITY.md` ab, kein eigenes Code-Review.
 
 ### Hinweise (keine Blocker)
 
-- `04-GATE.md` nennt 15 Zeilen im Register `.planning/holdout-openings.jsonl`; heute sind es 17. Die Zeilen 16 und 17 stammen aus der Wiederherstellungsprobe (Plan 04-33, Commit 730c800) und tragen je einen Owner-Grund. Kein Befund, nur Stand des Berichts.
-- Die Probelizenz von Acrobat endet am 29.12.2026; drei Klassen nennen Acrobat als Mutationswerkzeug (04-GATE.md Abschnitt 5, Punkt 6). Das ist eine offene Planungsfrage für Phase 5, kein Fehler der Phase 4.
-- Folgepunkte FP-1 (Fallenzonen im Gold), FP-3 (zwölfte CI-Korpus-Zelle `ci/fr/pdf_scan`) und FP-4 (Buchführung) sind in 04-GATE.md benannt und lassen kein Erfolgskriterium kippen.
+1. **Roter geplanter Sandbox-Lauf:** 52096564591 vom 27.12.2026 auf dad37b5, amd64, `test_container_soffice.py:1872`. Die Kontrollvariante `control-omp-limit-1` endete mit `exit=-11`, also durch ein Signal und nicht durch die Zeitgrenze, wie es in NEXT.md steht. Der Test gehört zu Phase 2, `ZOO-Z07` war im selben Lauf in Ordnung. Unter `.planning/` ist der Lauf nirgends festgehalten.
+2. **AR-04-10 bis AR-04-13** stehen nur in `04-SECURITY.md`. `04-ACCEPTED-RISKS.md` endet bei AR-04-09.
+3. **`04-GATE.md`** ist beim Stand vom 26.12.2026 stehen geblieben: Abschnitt 1 nennt für die Word-Dateien 16.0.20625.20232, Abschnitt 4 nennt 881.809 Byte, Abschnitt 8 nennt den Runner-Beleg noch offen.
+4. **`STATE.md`** führt 04-42 bis 04-45 noch als offen und zählt 36 Pläne.
+5. **Gate-Workflow:** seit f977376 nicht erneut gelaufen. Kennzahlen, Bericht, Gate-Skript und Pin sind unverändert, geändert sind Sperre und Siegelwerkzeuge (`holdout.py`, `seal_holdout.py`), die nur ihre Tests belegen.
 
-### Zusammenfassung der Lücken
+## Bestätigung durch den Owner
 
-Eine Lücke: Z07 (beschnittene Bilder) hat Datei, Pin und Kanalbeleg, aber keinen Manifest-Eintrag. Schließung laut Owner-Entscheid AR-04-08 und FP-2: Containerfall mit gepinnter Engine messen, Eintrag in `ci/zoo/manifest.stage_b.json` schreiben, Eintragstests auf benannte Verweigerung statt rot umstellen, Z07 im selben Commit aus `OPEN_WITH_OWNER_DECISION` nehmen, `check_manifest.py --strict` muss mit Exit 0 enden. Der Plan gehört vor Phase 5, weil der Mutationstest dort Recall 100 % je Klasse aus dem Manifest liest. Danach ist Kriterium 1 erfüllt und der Phasenstatus `passed` (vorbehaltlich der Herkunftsbestätigung des Owners).
+**Herkunft der eingefrorenen Stufe-B-Dateien.** Was seit der Erstverifikation belegt ist:
+
+- **Acrobat, bestätigt:** Der Nachtrag vom 25.12.2026 (c036a45) hält die Frage der Hauptsitzung fest: "Soll ich deine Bestätigung der Bauversionen so in 04-VERIFICATION.md eintragen und die Prüfung der Acrobat-Klassen vor dem 29.12. einplanen?", Antwort wörtlich "Ja". Die sechs Dateien sind seither unverändert. `pdf_signature.pdf` und `pdf_incremental.pdf` tragen die Fassung 26.003.22210 auch selbst.
+- **Word, offen:** Dieselbe Antwort galt Word 16.0.20625.20232. Alle elf Word-Dateien sind danach neu gebaut. Der Owner hat den Neubau freigegeben (A1 und B1, 25.12.2026, wörtlich "ja"), das ist keine Bestätigung des Ergebnisses. Gesucht wurde in `.planning`, in der Git-Historie und in den Übergabenotizen.
+
+**Zu bestätigen:** Die elf Word-Dateien wurden am 26.12.2026 auf dem Rechner des Owners mit Word 16.0.20625.20254 über `ci/zoo/build_windows.ps1` gebaut.
+
+## Ungeprüft
+
+- Sandbox und Deploy auf dem heutigen SHA (ausstehend, siehe oben), damit auch der neue Fall in `admin.spec.ts` und die geänderten Fälle in `review.spec.ts`
+- PostgreSQL und das Zusammenspiel mit dem echten Server: nicht selbst gefahren, nur Rohausgaben gelesen
+- PHP lokal: kein PHP auf dem Rechner, deshalb nur aus der CI
+- Abgleich des Namenswächters mit dem Klarnamen
+- "Klasse vor und nach dem Neubau gleich" (04-41): heute findet jeder Kanal jeden Marker, der Vergleich mit den alten Dateien wurde nicht wiederholt
+
+## Lücken
+
+Keine. Mit der Bestätigung zu den Word-Dateien und grünem Abschluss der zwei ausstehenden Workflows spricht aus dieser Prüfung nichts gegen den Abschluss der Phase.
 
 ---
 
-_Verifiziert: 2026-12-25_
+_Verifiziert: 2026-12-30_
 _Prüfer: Claude (gsd-verifier)_
-
-## Nachtrag 25.12.2026: Human-needed zu den Bauversionen erledigt
-
-- **Owner-Bestätigung:** Frage der Hauptsitzung "Soll ich deine Bestätigung der Bauversionen so in 04-VERIFICATION.md eintragen und die Prüfung der Acrobat-Klassen vor dem 29.12. einplanen?", Antwort wörtlich "Ja" (25.12.2026). Damit bestätigt der Owner, dass die Stufe-B-Dateien mit Word 16.0.20625.20232 und Adobe Acrobat 26.003.22210 gebaut wurden.
-- **Belege daneben:** Word-Build am 17.12.2026 beim Bau gemessen (`04-11-SUMMARY.md`, Herstellungsprotokoll); Acrobat-Build steht im Signaturwörterbuch der Dateien selbst (`04-13-SUMMARY.md`). Installiert am 25.12.2026: Acrobat 26.3.22210.0 (seit 08.12.2026), Word 16.0.20625.20254 (Update am 25.12.2026 um 02:20, also nach dem letzten Zoo-Commit vom 23.12.2026). Neue Word-Dateien ab jetzt protokollieren die dann gemessene Build-Nummer.
-- **Acrobat-Klassen eingefroren (Prüfung vor dem Lizenzende 29.12.2026):** Alle 5 Einträge in `ci/zoo/manifest.acrobat.json` (pdf_acrobat_sanitize, pdf_acrobat_incremental, pdf_signature, pdf_incremental, pdf_named_dests) haben eine vorhandene Datei, deren sha256 dem Pin gleicht, und eine Herkunft mit Werkzeug, Version 26.003.22210, Betriebssystem, Baudatum und Rezept `recipes/acrobat.md` (vorhanden). Phase 5 (Plan 05-18) verwendet nur diese gepinnten Dateien und baut nichts nach. Ergebnis: Die Lizenz muss für Phase 5 nicht verlängert werden; nur ein Neubau einer Acrobat-Datei nach dem 29.12. bräuchte eine neue Entscheidung.
-- Der Status dieser Verifikation bleibt `gaps_found` wegen Z07 (Folgeplan 04-37).
