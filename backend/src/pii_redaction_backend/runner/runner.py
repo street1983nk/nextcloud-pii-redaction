@@ -375,7 +375,8 @@ class Runner:
         ack: Callable[..., Awaitable[nc.Outcome]] = nc.ack_outcome,
         fetch_source: Callable[..., Awaitable[nc.FetchResult]] = nc.fetch_source,
         may_work: Callable[[], bool] = companion.may_work,
-        note_queue: Callable[[bool], None] = companion.note_queue,
+        note_queue: Callable[[bool, bool], None] = companion.note_queue,
+        note_report: Callable[[bool], None] = companion.note_report,
         recheck_companion: Callable[[], Awaitable[object]] = companion.check_once,
         admit: Callable[[str], bool] = memory_guard.admit,
         run_child: Callable[..., Awaitable[None]] = child.run_child,
@@ -398,6 +399,7 @@ class Runner:
         self._may_work = may_work
         self._recheck_companion = recheck_companion
         self._note_queue = note_queue
+        self._note_report = note_report
         self._admit = admit
         self._run_child = run_child
         self._convert = convert
@@ -441,10 +443,16 @@ class Runner:
                 except Exception as exc:  # the loop must outlive any single round
                     LOGGER.error("runner round failed", extra={"exc_type": type(exc).__name__})
                     worked = False
+                slept = False
                 if worked:
-                    self._seen_at = self._now()  # the time of a task is no standstill
+                    # The time of a task is no standstill, but the host may have slept in
+                    # it: then a job approved meanwhile gets its turn before the cleanup.
+                    now = self._now()
+                    slept, self._seen_at = now - self._seen_at > STANDSTILL_SECONDS, now
                 else:
                     self._note_standstill()
+                # After a purge as well: one that comes back for ever leaves no empty round.
+                if not slept:
                     await self._tidy()
                 self.delay = next_delay(worked, self.delay)
                 with contextlib.suppress(TimeoutError):
@@ -480,6 +488,7 @@ class Runner:
                 LOGGER.info("not enough memory to take a task", extra={"reason": "out_of_memory"})
                 ask = self._claim_purge
             answered = False
+            claimed: nc.Claim | None = None
             try:
                 if self._client is None:
                     self._client = self._client_factory()
@@ -495,7 +504,7 @@ class Runner:
                     except nc.QueueSilent:
                         return False
             finally:
-                self._note_queue(answered)
+                self._note_queue(answered, claimed is not None)
                 if not answered:
                     # A client reads the CA file of NPA_NC_CERT once, the handshake
                     # reads it every time: after a change only a new client gets through.
@@ -646,6 +655,7 @@ class Runner:
         stage.closing = True
         for attempt in range(1, ACK_ATTEMPTS + 1):
             outcome = await self._ack(self._client, job, result, **fields)
+            self._note_report(outcome is not nc.Outcome.UNREACHABLE)
             if outcome is nc.Outcome.OK:
                 return outcome
             if outcome is nc.Outcome.REFUSED:

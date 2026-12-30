@@ -12,7 +12,7 @@ not waited for: the PHP app gives this route 1.5 s, and without an answer it
 would call the backend silent instead of cut off.
 
 The word for it is ``missing`` as well while the handshake is fine and only the
-queue gives the runner no answer (companion.reported).
+queue gives the runner no answer or its reports do not arrive (companion.reported).
 
 ``ready`` says that the runner is at work, not only that it was started.
 """

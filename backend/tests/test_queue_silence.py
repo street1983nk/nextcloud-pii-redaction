@@ -6,6 +6,7 @@ only the clock is moved.
 
 import json
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 
@@ -56,6 +57,51 @@ async def test_a_silent_queue_is_reported_and_its_return_too(
         assert seen == ["ok"] * 5 + ["missing"] * 2
 
         queue[0] = EMPTY_QUEUE
-        await worker.run_once()
+        for _ in range(companion.DOUBT_MAX_WEIGHT):
+            await worker.run_once()
+        assert companion.reported(companion.current()) == "ok"
+        await worker._drop_client()
+
+
+@pytest.mark.parametrize("answer", [(403, b"<html>"), (500, b""), (200, b"<html>")], ids=["403", "500", "foreign page"])
+async def test_reports_that_do_not_arrive_are_reported_and_their_return_too(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, answer: tuple[int, bytes]
+) -> None:
+    """Something in between takes the empty question and not the report: the same purge comes back for ever."""
+    now = [1000.0]
+    monkeypatch.setattr(companion, "_clock", lambda: now[0])
+    purge = {"jobId": 7, "task": "purge", "token": "0123456789abcdef" * 2, "fileId": 42, "userId": "alice"}
+    purge |= {"etag": "6a1f3c0e9b2d4", "leaseSeconds": 60}
+    task = (200, json.dumps({"ocs": {"meta": {}, "data": purge}}).encode())
+    ack = [answer]
+    servers: list[DripServer] = []
+
+    def answers(_number: int) -> tuple[int, bytes] | None:
+        if servers[0].method == "GET":
+            return HANDSHAKE
+        return ack[0] if servers[0].path.endswith("/7/ack") else task
+
+    async def no_pause(_seconds: float) -> None:
+        return
+
+    with dripping(answers) as server:
+        servers.append(server)
+        monkeypatch.setenv("NEXTCLOUD_URL", server.address)
+        worker = Runner(
+            admit=lambda _kind: True,
+            sleep=no_pause,
+            state_db=lambda: tmp_path / "state.db",
+            work_dir=lambda job: tmp_path / "work" / str(job),
+        )
+        seen: list[str] = []
+        for _ in range(7):
+            state = await companion.check_once()
+            assert await worker.run_once() is True
+            seen.append(companion.reported(state))
+            now[0] += STEP_SECONDS
+        assert seen == ["ok"] * 5 + ["missing"] * 2
+
+        ack[0] = (200, json.dumps({"ocs": {"meta": {}, "data": {"ok": True}}}).encode())
+        assert await worker.run_once() is True
         assert companion.reported(companion.current()) == "ok"
         await worker._drop_client()

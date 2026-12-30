@@ -479,6 +479,14 @@ REPORTS = {
 
 
 @pytest.mark.parametrize("report", sorted(REPORTS))
+@pytest.mark.parametrize("status", [200, 400, 403, 404, 413])
+async def test_an_answer_of_somebody_else_decides_nothing_about_a_report(report: str, status: int) -> None:
+    # A proxy that does not let the body through, or a login page: the PHP app never saw the report.
+    async with Recorder(lambda _request: httpx.Response(status, text="<html>")).client() as client:
+        assert await REPORTS[report](client) is nc.Outcome.UNREACHABLE
+
+
+@pytest.mark.parametrize("report", sorted(REPORTS))
 @pytest.mark.parametrize("status", [500, 502, 503, 504, 408, 429, 302, 307, 204])
 async def test_a_server_error_is_no_refusal(report: str, status: int) -> None:
     # Maintenance mode, a proxy or an overloaded server answered, not the PHP

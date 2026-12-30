@@ -205,7 +205,9 @@ class Fake:
         # The queue route gives no usable answer (a 5xx, no connection, no JSON).
         self.claim_unanswered = False
         # What the runner told the companion state about the queue, in order.
-        self.heard: list[bool] = []
+        self.asked: list[tuple[bool, bool]] = []
+        # The same for each attempt to close a task.
+        self.reported: list[bool] = []
         self.sleeps: list[float] = []
         self.beats = asyncio.Event()
 
@@ -375,7 +377,8 @@ class Fake:
             "fetch_source": self.fetch,
             "may_work": lambda: self.companion,
             "recheck_companion": self.recheck,
-            "note_queue": self.heard.append,
+            "note_queue": lambda answered, task: self.asked.append((answered, task)),
+            "note_report": self.reported.append,
             "admit": lambda _kind: self.memory,
             "run_child": self.run_child,
             "convert": self.convert,
@@ -464,7 +467,43 @@ async def test_every_question_is_told_to_the_companion_state(fake: Fake) -> None
     await worker.run_once()
     fake.companion = False
     await worker.run_once()  # nothing asked, nothing told
-    assert fake.heard == [True, True, False, False]
+    assert [answered for answered, _task in fake.asked] == [True, True, False, False]
+
+
+async def test_the_companion_state_learns_whether_a_task_arrived(fake: Fake) -> None:
+    fake.claims = [_claim(Task.PURGE)]
+    worker = fake.runner()
+    for _ in range(2):
+        await worker.run_once()
+    assert fake.asked == [(True, True), (True, False)]
+
+
+async def test_every_attempt_to_close_a_task_is_told_to_the_companion_state(fake: Fake) -> None:
+    fake.ack_outcomes = [nc.Outcome.UNREACHABLE, nc.Outcome.OK, nc.Outcome.REFUSED, *[nc.Outcome.UNREACHABLE] * 3]
+    fake.claims = [_claim(Task.PURGE), _claim(Task.PURGE), _claim(Task.PURGE)]
+    worker = fake.runner()
+    for _ in range(3):
+        await worker.run_once()
+    # A refusal is an answer of the PHP app: the report arrived.
+    assert fake.reported == [False, True, True, False, False, False]
+
+
+async def test_a_purge_that_comes_back_for_ever_does_not_put_the_cleanup_off(
+    fake: Fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its report never arrives, so every round has the same task and none is empty."""
+    old = _old_job(fake, 7, LIMIT)
+    clock, seen = Clock(), []
+
+    def may_work() -> bool:
+        seen.append(_is_dir(old))
+        clock.now += SILENCE / 4
+        fake.claims = [_claim(Task.PURGE, 9)]
+        return True
+
+    fake.ack_outcomes = [nc.Outcome.UNREACHABLE] * 100
+    await _idle_rounds(fake, fake.runner(may_work=may_work, clock=clock), monkeypatch, 6)
+    assert seen == [True] * 4 + [False] * 2
 
 
 async def test_a_question_that_fails_in_any_other_way_counts_as_silence(fake: Fake) -> None:
@@ -479,7 +518,7 @@ async def test_a_question_that_fails_in_any_other_way_counts_as_silence(fake: Fa
 
     with pytest.raises(FileNotFoundError):
         await fake.runner(client_factory=no_client).run_once()
-    assert fake.heard == [False, False]
+    assert fake.asked == [(False, False)] * 2
 
 
 async def test_silence_makes_a_new_client_and_an_answer_keeps_it(fake: Fake) -> None:
@@ -573,7 +612,7 @@ async def test_a_silent_purge_route_is_counted_and_asks_no_handshake(fake: Fake,
     assert fake.rechecks == 0
     assert fake.companion is True
     assert fake.events == []
-    assert fake.heard == [False]
+    assert fake.asked == [(False, False)]
 
 
 @pytest.mark.parametrize("task", ["analyze", "apply"])
@@ -1962,7 +2001,7 @@ async def test_purge_tasks_do_not_put_the_cleanup_off(fake: Fake, monkeypatch: p
     with undeletable(_leave_profile(9)) if held else contextlib.nullcontext():
         worker = fake.runner(may_work=may_work, clock=clock, claim_purge=fake.claim_purge)
         await _idle_rounds(fake, worker, monkeypatch, 8)
-    assert seen == [True] * 7 + [False]
+    assert seen == [True] * 6 + [False] * 2
     assert fake.claim_calls == 0
 
 

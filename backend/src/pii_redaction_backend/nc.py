@@ -482,8 +482,8 @@ class Outcome(StrEnum):
     ``refused`` is an answer of the PHP app against this report (409 for a lost
     token or lease, 400 and every other 4xx but 408 and 429): the runner stops
     working on the job. ``unreachable`` is everything else but 200, no answer at
-    all, a 5xx of a server in maintenance or a redirect of a proxy: then the PHP
-    app decided nothing, the lease may still be alive, and the runner may try
+    all, a 5xx of a server in maintenance, or a redirect, a page or a refusal of
+    a proxy: then the PHP app decided nothing, the lease may still be alive, and the runner may try
     again (plan 04-42).
     """
 
@@ -504,6 +504,10 @@ def is_refusal(status: int) -> bool:
 async def _report(client: httpx.AsyncClient, path: str, job: Claim, body: dict[str, object]) -> Outcome:
     response = await _post(client, path.format(job_id=job.job_id), body)
     if response is None:
+        return Outcome.UNREACHABLE
+    if "data" not in _ocs_envelope(response):
+        # A login page or the refusal of a proxy: the PHP app never saw the report.
+        LOGGER.info("queue report not taken", extra={"job_id": job.job_id, "http_status": response.status_code})
         return Outcome.UNREACHABLE
     if response.status_code == _OK:
         return Outcome.OK

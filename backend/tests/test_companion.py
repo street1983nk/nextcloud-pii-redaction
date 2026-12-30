@@ -583,8 +583,42 @@ async def test_a_queue_without_an_answer_for_five_minutes_is_missing(monkeypatch
     # The runner must go on asking, or it would never find back.
     assert companion.may_work() is True
 
-    companion.note_queue(answered=True)
+    companion.note_queue(answered=True, task=True)
     assert _reported() == "ok"
+
+
+async def test_empty_answers_between_lost_ones_do_not_hide_the_loss(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The answer with a task gets lost, the PHP app has handed it out, and the next question finds nothing."""
+    clock = await _ok(monkeypatch)
+    seen = []
+    for _ in range(12):
+        for answered in (False, False, False, True):
+            companion.note_queue(answered=answered)
+            clock.now += 15.0
+        seen.append(_reported())
+    assert seen == ["ok"] * 5 + ["missing"] * 7
+
+
+async def test_a_queue_that_answers_every_other_time_is_no_fault(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = await _ok(monkeypatch)
+    for number in range(400):
+        companion.note_queue(answered=number % 2 == 1)
+        clock.now += 10.0
+        assert _reported() == "ok"
+
+
+async def test_after_a_long_outage_a_few_empty_answers_are_enough(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = await _ok(monkeypatch)
+    for _ in range(500):
+        companion.note_queue(answered=False)
+        clock.now += 10.0
+    seen = []
+    for _ in range(companion.DOUBT_MAX_WEIGHT):
+        assert _reported() == "missing"
+        companion.note_queue(answered=True)
+        seen.append(_reported())
+    assert seen == ["missing"] * (companion.DOUBT_MAX_WEIGHT - 1) + ["ok"]
+    assert companion.DOUBT_MAX_WEIGHT == 5
 
 
 async def test_one_answer_of_the_queue_starts_the_time_anew(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -644,11 +678,84 @@ async def test_a_silent_queue_is_logged_once_and_its_end_too(monkeypatch: pytest
     for _ in range(3):
         companion.note_queue(answered=False)
         clock.now += companion.DOUBT_UNTIL_MISSING_SECONDS
-    companion.note_queue(answered=True)
-    companion.note_queue(answered=True)
+    for _ in range(6):
+        companion.note_queue(answered=True)
 
     lines = [json.loads(text) for text in buffer.getvalue().strip().splitlines()]
     assert [(line["level"], line["msg"]) for line in lines] == [
         ("warning", "queue does not answer"),
         ("info", "queue answers again"),
+    ]
+
+
+async def test_a_handshake_that_comes_and_goes_does_not_hide_a_silent_queue(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every other handshake fails: the state is never missing by itself, and unknown is no reason for green."""
+    clock = await _ok(monkeypatch)
+    companion.note_queue(answered=False)
+    clock.now += companion.DOUBT_UNTIL_MISSING_SECONDS
+    companion.note_queue(answered=False)
+    _script(monkeypatch, *[(500, None), (200, "0.1.0")] * 5)
+    seen = []
+    for _ in range(10):
+        seen.append((await companion.check_once()).state)
+        assert _reported() == "missing"
+    assert seen == ["unknown", "ok"] * 5
+
+
+async def test_reports_that_do_not_arrive_for_five_minutes_are_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = await _ok(monkeypatch)
+    companion.note_report(answered=False)
+    # The queue goes on handing out tasks, and that says nothing about the reports.
+    companion.note_queue(answered=True)
+    clock.now += companion.DOUBT_UNTIL_MISSING_SECONDS - 1
+    companion.note_report(answered=False)
+    assert _reported() == "ok"
+    clock.now += 1
+    companion.note_report(answered=False)
+    companion.note_queue(answered=True)
+    assert _reported() == "missing"
+    assert companion.may_work() is True
+
+    companion.note_report(answered=True)
+    assert _reported() == "ok"
+
+
+async def test_old_failures_of_reports_do_not_block_new_checks_for_ever(monkeypatch: pytest.MonkeyPatch) -> None:
+    """While missing no new check starts, so maybe nothing is left that could be reported after the repair."""
+    clock = await _ok(monkeypatch)
+    companion.note_report(answered=False)
+    clock.now += companion.DOUBT_UNTIL_MISSING_SECONDS
+    companion.note_report(answered=False)
+    clock.now += companion.REPORT_MEMORY_SECONDS - 1
+    assert _reported() == "missing"
+    clock.now += 1
+    assert _reported() == "ok"
+    # One later failure is a new beginning, not the end of the old five minutes.
+    companion.note_report(answered=False)
+    assert _reported() == "ok"
+
+
+async def test_the_enable_call_forgets_the_reports_that_failed(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = await _ok(monkeypatch)
+    companion.note_report(answered=False)
+    clock.now += companion.DOUBT_UNTIL_MISSING_SECONDS
+    companion.note_report(answered=False)
+    companion.enable_changed()
+    assert _reported() == "ok"
+
+
+async def test_reports_that_do_not_arrive_are_logged_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = await _ok(monkeypatch)
+    buffer = io.StringIO()
+    monkeypatch.setattr("sys.stdout", buffer)
+    logs.configure("info")
+    for _ in range(4):
+        companion.note_report(answered=False)
+        clock.now += companion.DOUBT_UNTIL_MISSING_SECONDS
+    companion.note_report(answered=True)
+    companion.note_report(answered=True)
+    lines = [json.loads(text) for text in buffer.getvalue().strip().splitlines()]
+    assert [(line["level"], line["msg"]) for line in lines] == [
+        ("warning", "reports to the queue do not arrive"),
+        ("info", "reports to the queue arrive again"),
     ]

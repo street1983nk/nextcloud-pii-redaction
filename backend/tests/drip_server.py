@@ -16,6 +16,7 @@ class DripServer:
         self.requests = 0
         # GET or POST of the request that is being answered.
         self.method = ""
+        self.path = ""
         # Requests whose answer is still dripping.
         self.open = 0
         self.stop = threading.Event()
@@ -30,6 +31,7 @@ def dripping(answers: Callable[[int], tuple[int, bytes] | None] = lambda _number
             self.rfile.read(int(self.headers.get("Content-Length", "0")))
             state.requests += 1
             state.method = self.command
+            state.path = self.path.split("?")[0]
             answer = state.answers(state.requests)
             self.send_response(200 if answer is None else answer[0])
             self.send_header("Content-Type", "application/json")

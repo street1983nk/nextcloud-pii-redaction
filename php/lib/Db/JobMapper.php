@@ -542,6 +542,9 @@ final class JobMapper extends QBMapper {
 	}
 
 	/**
+	 * The one that waits longest first. By id alone, a purge whose report never
+	 * arrives would come back after its lease before all the others.
+	 *
 	 * @return array{job: Job, token: string, lease: int}|null
 	 */
 	private function claimPurge(int $now, string $token): ?array {
@@ -551,7 +554,8 @@ final class JobMapper extends QBMapper {
 				->from(self::TABLE_NAME)
 				->where($qb->expr()->eq('task', $qb->createNamedParameter(Task::Purge->value)))
 				->andWhere($qb->expr()->lte('lease_until', $qb->createNamedParameter($now, IQueryBuilder::PARAM_INT)))
-				->orderBy('id', 'ASC')
+				->orderBy('lease_until', 'ASC')
+				->addOrderBy('id', 'ASC')
 				->setMaxResults(1);
 			$candidates = $this->findEntities($qb);
 			if ($candidates === []) {

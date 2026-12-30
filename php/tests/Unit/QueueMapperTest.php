@@ -158,6 +158,28 @@ final class QueueMapperTest extends TestCase {
 		self::assertNull($this->mapper->claimPurgeOnly(), 'the same purge was handed out twice');
 	}
 
+	/** A purge whose report never arrives comes back after its lease, behind those that were not tried yet. */
+	public function testAPurgeThatComesBackLetsTheOthersGoFirst(): void {
+		$ids = [];
+		foreach ([10, 11, 12] as $fileId) {
+			$ended = $this->waiting($fileId);
+			$ended->setStatus(Status::Cancelled->value);
+			$ended->setTask(Task::Purge->value);
+			$this->mapper->update($ended);
+			$ids[] = $ended->getId();
+		}
+
+		$handedOut = [];
+		for ($round = 0; $round < 6; $round++) {
+			$claim = $this->mapper->claimPurgeOnly();
+			self::assertNotNull($claim);
+			$handedOut[] = $claim['job']->getId();
+			$this->now += JobMapper::LEASE_PURGE + 1;
+		}
+
+		self::assertSame([...$ids, ...$ids], $handedOut);
+	}
+
 	public function testApplyGoesBeforeAnalyze(): void {
 		$this->waiting(10);
 		$approved = $this->waiting(11);

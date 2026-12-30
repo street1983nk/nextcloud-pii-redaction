@@ -27,10 +27,14 @@ URL, no path, no answer content.
 
 The handshake is a GET, the queue is asked with a POST, and something in
 between can stop only the second. So the runner tells how its questions ended
-(``note_queue``): no answer of the queue for DOUBT_UNTIL_MISSING_SECONDS while
+(``note_queue``): mostly no answer of the queue for DOUBT_UNTIL_MISSING_SECONDS while
 the handshake is ok, and /status says ``missing`` as well (``reported``).
 ``may_work`` stays with the handshake, or the runner would stop asking and
 never learn that the queue is back.
+
+The report that closes a task has a time of its own (``note_report``): with it
+lost, the PHP app hands the same task out again and again, and each time the
+queue answers well.
 """
 
 import asyncio
@@ -79,6 +83,16 @@ FAILURES_UNTIL_MISSING: Final = 3
 # minutes are twenty such questions, and still soon enough for the admin who
 # has just set the app up.
 DOUBT_UNTIL_MISSING_SECONDS: Final = 300.0
+# An empty queue takes back one question without an answer, not all of them: when
+# the answer with a task gets lost, the PHP app has handed the task out already
+# and says "nothing" to the next question. No more than this many count, so after
+# an outage as many rounds are enough, less than a minute.
+DOUBT_MAX_WEIGHT: Final = 5
+# So long after the last lost report the lost ones count no more. While they do,
+# no new check starts, so after the repair there may be nothing left to report.
+# Longer than the way from one lost report to the next: three attempts of
+# nc.ANSWER_SECONDS each, or the longest lease of the PHP app (300 s).
+REPORT_MEMORY_SECONDS: Final = 900.0
 _MISSING_STATUS: Final = frozenset({403, 404})
 # AppAPI's answer to a call from an ExApp it has not enabled (yet).
 _EXAPP_DISABLED: Final = 412
@@ -107,9 +121,12 @@ _doubt_since: float | None = None
 # The reason code of the last answer.
 _reason: str = ""
 _asking: asyncio.Task[None] | None = None
-# The first question to the queue without an answer since the last one with; None while all is well.
+# The first question without an answer that the later answers have not made up for; None while all is well.
 _queue_doubt_since: float | None = None
+_queue_doubt_weight: int = 0
 _queue_silent: bool = False
+# The first and the last lost report since the last one that arrived.
+_reports_lost: tuple[float, float] | None = None
 _clock: Callable[[], float] = time.monotonic
 _sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
 
@@ -127,37 +144,45 @@ def may_work() -> bool:
 def reset() -> None:
     """Forget everything, as at the start of the process."""
     global _current, _failures, _doubt_since, _reason, _asking  # one state per process, by design
-    global _queue_doubt_since, _queue_silent
+    global _queue_doubt_since, _queue_doubt_weight, _queue_silent, _reports_lost
     _current = _INITIAL
     _failures = 0
     _doubt_since = None
     _reason = ""
     _asking = None
     _queue_doubt_since = None
+    _queue_doubt_weight = 0
     _queue_silent = False
+    _reports_lost = None
 
 
 def enable_changed() -> None:
     """AppAPI enabled or disabled this container: the bad answers before that count no longer."""
-    global _current, _failures, _doubt_since, _queue_doubt_since, _queue_silent
+    global _current, _failures, _doubt_since, _queue_doubt_since, _queue_doubt_weight, _queue_silent, _reports_lost
     if _current.state == MISSING:
         _current = CompanionState(state=UNKNOWN, version=None, checked_at=_current.checked_at)
     _failures = 0
     _doubt_since = None
     _queue_doubt_since = None
+    _queue_doubt_weight = 0
     _queue_silent = False
+    _reports_lost = None
 
 
-def note_queue(answered: bool) -> None:
-    """The runner asked the queue for a task; an empty queue is an answer too."""
-    global _queue_doubt_since, _queue_silent
+def note_queue(answered: bool, task: bool = False) -> None:
+    """The runner asked the queue: a task proves that answers arrive, an empty queue only a little."""
+    global _queue_doubt_since, _queue_doubt_weight, _queue_silent
     if answered:
+        _queue_doubt_weight = 0 if task else max(0, _queue_doubt_weight - 1)
+        if _queue_doubt_weight > 0:
+            return
         if _queue_silent:
             LOGGER.info("queue answers again")
         _queue_doubt_since = None
         _queue_silent = False
         return
     now = _clock()
+    _queue_doubt_weight = min(DOUBT_MAX_WEIGHT, _queue_doubt_weight + 1)
     if _queue_doubt_since is None:
         _queue_doubt_since = now
     if not _queue_silent and now - _queue_doubt_since >= DOUBT_UNTIL_MISSING_SECONDS:
@@ -165,9 +190,36 @@ def note_queue(answered: bool) -> None:
         LOGGER.warning("queue does not answer")
 
 
+def _reports_missing(lost: tuple[float, float] | None) -> bool:
+    return (
+        lost is not None
+        and lost[1] - lost[0] >= DOUBT_UNTIL_MISSING_SECONDS
+        and _clock() - lost[1] < REPORT_MEMORY_SECONDS
+    )
+
+
+def note_report(answered: bool) -> None:
+    """The runner tried to close a task; a refusal of the PHP app is an answer too."""
+    global _reports_lost
+    before = _reports_missing(_reports_lost)
+    if answered:
+        _reports_lost = None
+        if before:
+            LOGGER.info("reports to the queue arrive again")
+        return
+    now = _clock()
+    fresh = _reports_lost is None or now - _reports_lost[1] >= REPORT_MEMORY_SECONDS
+    _reports_lost = (now if fresh or _reports_lost is None else _reports_lost[0], now)
+    if not before and _reports_missing(_reports_lost):
+        LOGGER.warning("reports to the queue do not arrive")
+
+
 def reported(state: CompanionState) -> str:
-    """The word for /status: missing too while only the queue gives no answer."""
-    return MISSING if state.state == OK and _queue_silent else state.state
+    """The word for /status: missing too while only the queue or the reports get no answer.
+
+    Also while the handshake is unknown: one that comes and goes would hide it.
+    """
+    return MISSING if _queue_silent or _reports_missing(_reports_lost) else state.state
 
 
 def _valid_version(value: str | None) -> str | None:
@@ -222,9 +274,10 @@ async def _ask() -> None:
     _reason = reason = _FAILED if failed else reason
     previous = _current.state
     _current = CompanionState(state=state, version=valid, checked_at=_clock())
-    if state != previous:
+    if state == OK and previous == MISSING:
         # Nobody asked the queue meanwhile: its next answer decides, and the time goes on.
         _queue_silent = False
+    if state != previous:
         level = logging.WARNING if state == MISSING else logging.INFO
         LOGGER.log(
             level, "companion state changed", extra={"companion": state, "reason": reason, "http_status": status}
