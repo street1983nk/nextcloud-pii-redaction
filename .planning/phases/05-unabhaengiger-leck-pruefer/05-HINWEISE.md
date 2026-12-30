@@ -23,3 +23,19 @@ Aus der vierten Planprüfung (30.12.2026, Stand 74b542b: 0 Blocker, 0 Warnungen)
 - **05-18:** Die Gegenstücke der drei verschlüsselten Dateien melden weiterhin `encrypted`.
 - **05-23:** `embedded_images` allein an `unused_image` steht in `ONLY_LAYER` als ungemessen.
 - **Allgemein:** Jeder neue Tesseract-Aufruf in Tests muss in `backend/tests/test_zoo_ocr_languages.py` eingetragen sein, sonst wird die Gesamtreihe rot.
+
+## Befunde aus dem Bau von 05-05 (31.12.2026, Beleg: 05-05-SUMMARY.md)
+
+- **05-11, Groß- und Kleinschreibung:** Weder 05-05 noch 05-11 regelt sie, `normalize` lässt sie stehen. Ein Leck in anderer Schreibweise darf nicht als sauber gelten: ohne Unterscheidung suchen, Fehlalarme messen und in 05-17 nennen.
+- **05-11:** `refuted_points(heads, plan)` vor der Antwort abfragen; jeder Punkt darin braucht `met=False`, sonst ist der Lauf failed statt blind. Ein ungelesenes Kontrollbild widerlegt die Pixelschicht auf allen Seiten.
+- **05-11:** Werte mit Bindestrich auch ohne ihn suchen ("Kai-" und "Uwe" am Zeilenende werden "KaiUwe"). Bei Treffern über zwei Zeilen je Zeile ein Rechteck.
+- **05-11, Phase 8:** 05-05 lässt genau einen erwarteten Wert für `office_text` zu, 05-11 will jedes Pseudonym gefunden sehen. Mehrere Pseudonyme in DOCX und ODT sind so nicht ausdrückbar; in Phase 8 entscheiden.
+- **05-09, 05-23:** Der Server trägt `languages` und `control_image` per `dataclasses.replace` nach und führt die Seitenköpfe der Pixelschicht zu einem zusammen.
+- **05-13:** `plan_layers` aus 05-05 heißt dort `layer_plan`; in 05-05 liegt nur `full_coverage(request)`.
+- **05-13, 05-22:** Der Kopf aus dem zweiten Lauf auf einer Altrevision gehört nicht in `Answers.heads`, seine Funde gehen über `findings`.
+- **05-13, 05-23:** Weniger Bilder als genannt ist failed (05-13), nicht "Kontrolle nicht erfüllt" (05-23).
+- **05-16, 05-21:** Boxen gerundet schreiben. Hochgerechnet ergeben 300 sehr dichte Seiten rund 52 MB bei einer Grenze von 64 MiB.
+- **05-18:** Eine Leerseite mit weißem Untergrundbild gilt als blind und hält die Ausgabe an. Häufigkeit zählen und dem Owner in 05-17 nennen.
+- **05-21:** Rohtext samt U+FFFE unverändert an `normalize` geben und je Rohzeichen eine Box schreiben.
+- **05-34:** Vorschaubilder und weitere Einzelbilder brauchen eine eigene Nummer.
+- **05-06:** Modulnamen dürfen mit einer Ziffer beginnen (mypyc).
