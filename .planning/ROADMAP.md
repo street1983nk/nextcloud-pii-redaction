@@ -299,7 +299,7 @@ Plans:
   3. Der Mutationstest über den Leck-Zoo erreicht Prüfer-Recall 100 % je Leckklasse und ist als Gate in CI verankert.
   4. Findet der Prüfer etwas, entsteht keine Ausgabe, es gibt keinen Abschaltschalter, und das Ergebnis steht im Prüfergebnis für das Protokoll.
 
-**Plans**: 26 plans in 12 Wellen (überarbeitet am 30.12.2026 nach dem Planabgleich, Owner-Entscheide D-05-08 bis D-05-12; je Welle höchstens ein Docker-Strang)
+**Plans**: 27 plans in 12 Wellen (überarbeitet am 30.12.2026 nach dem Planabgleich, Owner-Entscheide D-05-08 bis D-05-12; je Welle höchstens ein Docker-Strang)
 
 Plans:
 
@@ -309,6 +309,7 @@ Plans:
 - [ ] 05-04-PLAN.md: Textrunde für Fehlerkarten und Prüfwege DE/EN/FR (Welle 1, Owner-Freigabe)
 - [ ] 05-05-PLAN.md: Modell des Prüfers, Deckungsregel mit erfüllbarer Kontrolle je Schicht, eigene Normalisierung (Welle 1)
 - [ ] 05-19-PLAN.md: Mutationsbauer für den Leck-Zoo mit qpdf und ZIP-Ersetzung (Welle 1)
+- [ ] 05-27-PLAN.md: Neue Wörter für Stufe und Gründe im Gleichstand auf beiden Seiten (Welle 1, Docker)
 - [ ] 05-06-PLAN.md: Importgrenze statisch und zur Laufzeit, Trennmatrix (Welle 2)
 - [ ] 05-20-PLAN.md: Zoo-Zugang für jede Schicht, Marker zoo, Mutationen im Container (Welle 2, Docker)
 - [ ] 05-07-PLAN.md: Rohschicht mit Strukturkontrolle, Filtern, Kodierungen, Containern (Welle 3)
@@ -321,7 +322,7 @@ Plans:
 - [ ] 05-10-PLAN.md: Office-Schicht mit LibreOffice-Textexport (Welle 5, Docker)
 - [ ] 05-12-PLAN.md: Bericht ohne Klartext, Zuordnung Schicht auf Prüfweg (Welle 5)
 - [ ] 05-13-PLAN.md: Ablaufsteuerung run_check, Schichtplan je Format, Urteil (Welle 6)
-- [ ] 05-25-PLAN.md: Weg zur PHP-App, neue Wörter, Tabelle, Statusabfrage (Welle 6, Docker)
+- [ ] 05-25-PLAN.md: Weg zur PHP-App, Tabelle, Statusabfrage (Welle 6, Docker)
 - [ ] 05-14-PLAN.md: Prüfauftrag für die heutige Platzhalterdatei (Welle 7)
 - [ ] 05-15-PLAN.md: Fehlerkarten und Fortschrittsstufe dreisprachig (Welle 7, Docker)
 - [ ] 05-24-PLAN.md: Scharfer Anschluss im Runner, Fail-closed-Tor, Grenze der Ausgabegröße N-16 (Welle 8, Docker)
@@ -512,7 +513,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 →
 | 2. Sicherer Dateieingang und Kindprozess-Sandbox | 41/41 | In Progress|  |
 | 3. Positionsindex und Dokumentmodell | 17/18 | In Progress|  |
 | 4. Testsatz, Leck-Zoo und Eval-Harness | 45/45 | Complete | 2026-12-30 |
-| 5. Unabhängiger Leck-Prüfer | 0/26 | Planned | - |
+| 5. Unabhängiger Leck-Prüfer | 0/27 | Planned | - |
 | 6. Echte Schwärzung Text-PDF | 0/TBD | Not started | - |
 | 7. Echte Schwärzung DOCX/ODT und Ausgabe-PDF | 0/TBD | Not started | - |
 | 8. Erkennung | 0/TBD | Not started | - |

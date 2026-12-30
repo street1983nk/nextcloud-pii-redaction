@@ -1,6 +1,6 @@
 # Phase 5: Abdeckung der Quellen durch die Pläne
 
-Stand: 30.12.2026, nach der Überarbeitung (26 Pläne, 12 Wellen). Quellen: ROADMAP (GOAL), REQUIREMENTS (REQ), RESEARCH, 05-CONTEXT (CONTEXT), dazu die Pflichten aus Phase 4 und der Planabgleich vom 30.12.2026. Kein Punkt ist ohne Plan; was in eine spätere Phase gehört, steht dort als Erfolgskriterium.
+Stand: 30.12.2026, nach der Überarbeitung (27 Pläne, 12 Wellen). Quellen: ROADMAP (GOAL), REQUIREMENTS (REQ), RESEARCH, 05-CONTEXT (CONTEXT), dazu die Pflichten aus Phase 4 und der Planabgleich vom 30.12.2026. Kein Punkt ist ohne Plan; was in eine spätere Phase gehört, steht dort als Erfolgskriterium.
 
 ## GOAL: Erfolgskriterien
 
@@ -17,7 +17,7 @@ Stand: 30.12.2026, nach der Überarbeitung (26 Pläne, 12 Wellen). Quellen: ROAD
 |----|------|--------|
 | LEAK-01 | 05-01, 05-02, 05-03, 05-05, 05-06, 05-14, 05-16, 05-17, 05-26 | COVERED |
 | LEAK-02 | 05-02, 05-03, 05-05, 05-07 bis 05-11, 05-13, 05-16, 05-18 bis 05-23, 05-26 | COVERED |
-| LEAK-03 | 05-04, 05-05, 05-11 bis 05-15, 05-17, 05-24, 05-25, 05-26 | COVERED |
+| LEAK-03 | 05-04, 05-05, 05-11 bis 05-15, 05-17, 05-24 bis 05-27 | COVERED |
 | LEAK-04 | 05-18, 05-26 (Zoo selbst: Phase 4) | COVERED |
 
 ## RESEARCH: Muster, Fallgruben, Annahmen
@@ -56,7 +56,7 @@ Stand: 30.12.2026, nach der Überarbeitung (26 Pläne, 12 Wellen). Quellen: ROAD
 | D-05-04 Sicherungen für pypdfium2 | 05-01, 05-02, 05-16, 05-21 | COVERED |
 | D-05-05 rapidocr nur als Rückfallweg | 05-18 (Frage bei Lücke) | COVERED |
 | D-05-06 Digest nur zur Laufzeit | 05-05, 05-12, 05-25 | COVERED |
-| D-05-07 Ursache, Prüfweg, Seite, Weg zurück | 05-04, 05-15, 05-25 | COVERED |
+| D-05-07 Ursache, Prüfweg, Seite, Weg zurück | 05-04, 05-12, 05-15, 05-25, 05-27 | COVERED |
 | D-05-08 pypdfium2 zugelassen | 05-02 | COVERED |
 | D-05-09 keine Acrobat-Lizenz | 05-18, 05-19 | COVERED |
 | D-05-10 scharf an der Platzhalterdatei | 05-14, 05-24; ROADMAP Phase 6, 7, 9 | COVERED |
@@ -90,8 +90,8 @@ Stand: 30.12.2026, nach der Überarbeitung (26 Pläne, 12 Wellen). Quellen: ROAD
 | B5 | Bedingung aus AR-04-04 fehlt | 05-19, 05-18 |
 | B6 | Prüfauftrag fußt auf Daten, die es nicht gibt | 05-14 |
 | B7 | Ergebnis erreicht die PHP-App nicht | 05-25 |
-| B8 | neue Wörter nur in Python | 05-25, 05-15 |
+| B8 | neue Wörter nur in Python | 05-27, 05-15 |
 
 ## Threats
 
-T-05-01 bis T-05-98 sind je genau einmal vergeben, dazu T-05-SC für die Paketinstallation (05-02). Die nächste freie Kennung ist T-05-99.
+T-05-01 bis T-05-100 sind je genau einmal vergeben, dazu T-05-SC für die Paketinstallation (05-02). Die nächste freie Kennung ist T-05-101.
