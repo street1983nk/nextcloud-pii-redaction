@@ -381,12 +381,13 @@ sich auf den Rohstromkanal bei gezeichnetem Text nicht verlassen.
 ### Drei Befunde, die keiner vorher kannte
 
 **1. Acrobat schreibt den Bearbeiternamen in jede Annotation.** Die erste Fassung von
-Z19 trug `/T(Khaled Cherif)` in der Redaktionsannotation, den Klarnamen des Owners, in
+Z19 trug `/T([Klarname des Owners])` in der Redaktionsannotation, den Klarnamen des Owners, in
 einer Datei, die in ein oeffentliches Repository gehen sollte. Die Voreinstellung unter
 Identitaet half nicht: Acrobat nimmt den Namen aus dem angemeldeten Konto, und eine
 geaenderte Einstellung wirkt ohnehin nur auf neue Anmerkungen. Geaendert wurde er an
 der Annotation selbst. Beide eingefrorenen Dateien tragen jetzt ausschliesslich
 `Sachbearbeitung Fachbereich 3`, ueber alle Revisionen geprueft.
+Name am 26.12.2026 durch den Platzhalter ersetzt (Plan 04-41, B1).
 
 Fuer eine Behoerde heisst das: Wer eine Datei mit Markierungen oder Kommentaren
 herausgibt, verraet, wer sie bearbeitet hat, auch wenn der Inhalt sauber ist. Der

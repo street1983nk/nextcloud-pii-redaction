@@ -4,7 +4,7 @@ Stand: 25.12.2026, Plan 04-21 Task 2. Format nach `03-ACCEPTED-RISKS.md`: je Res
 
 Messquellen, wenn nicht anders genannt: `04-MEASUREMENTS.json` (Containerbelege aus Lauf 51358712064 auf amd64 und arm64, Abschnitte `neuauswertung_lauf2` und `drittes_push_tor`), `04-BASELINE.json`, `04-ANNOTATION.md` und `04-GATE.md`. Kein Eintrag trägt einen Markerwert, einen Gold-Wert oder Wortlaut des Holdouts. Wo kein Messwert vorliegt, steht "Messwert: fehlt, Nachweis nötig".
 
-**Stand der Entscheide: alle entschieden am 25.12.2026.** Der Owner hat die Sammelvorlage der Hauptsitzung (AR-04-01 bis AR-04-07 annehmen, AR-04-08 als Folgeplan vor Phase 5, Z09 ohne Gerätekauf) mit einem gemeinsamen "Ok" angenommen, nicht Eintrag für Eintrag; AR-04-06 hat er danach mit "Ja" zum harten Release-Tor nachgeschärft. Je Eintrag steht unten, was damit angenommen ist. Kein offener Entscheid blockiert den Phasenabschluss.
+**Stand der Entscheide: alle entschieden am 25.12.2026.** Der Owner hat die Sammelvorlage der Hauptsitzung (AR-04-01 bis AR-04-07 annehmen, AR-04-08 als Folgeplan vor Phase 5, Z09 ohne Gerätekauf) mit einem gemeinsamen "Ok" angenommen, nicht Eintrag für Eintrag; AR-04-06 hat er danach mit "Ja" zum harten Release-Tor nachgeschärft. Je Eintrag steht unten, was damit angenommen ist. Kein offener Entscheid blockiert den Phasenabschluss. **Nachtrag 26.12.2026:** Das gilt für AR-04-01 bis AR-04-08. Die drei zunächst offenen Punkte in AR-04-09 hat der Owner am selben Tag mit der Push-Freigabe angenommen.
 
 Übersicht:
 
@@ -17,7 +17,8 @@ Messquellen, wenn nicht anders genannt: `04-MEASUREMENTS.json` (Containerbelege 
 | AR-04-05 | Vorschaumodell `gemini-3.1-pro-preview` kann verschwinden | T-04-46, T-04-55 | annehmen | entschieden 25.12. |
 | AR-04-06 | Stufe C fehlt: keine echten Scans, keine echten Behördendateien im Maßstab | T-04-12, T-04-13, T-04-25 | annehmen nur bis zum harten Release-Tor (Phase 15) | entschieden 25.12. |
 | AR-04-07 | Kosten der Fremdmodell-Messung | T-04-47 | annehmen | entschieden 25.12. |
-| AR-04-08 | Z07 beschnittenes Bild ohne Manifest-Eintrag | T-04-05, T-04-56 | nicht angenommen: Folgeplan vor Phase 5 | entschieden 25.12.; erledigt durch 04-37 und 04-38, Runner-Beleg mit 04-39 |
+| AR-04-08 | Z07 beschnittenes Bild ohne Manifest-Eintrag | T-04-05, T-04-56 | nicht angenommen: Folgeplan vor Phase 5 | entschieden 25.12.; erledigt durch 04-37 und 04-38, Runner-Beleg 04-39 am 26.12. |
+| AR-04-09 | Klarname des Owners in Autorfeldern eingefrorener Dateien und in der Git-Historie | T-04-118, T-04-124, T-04-125 | aktueller Stand bereinigt, Historie bleibt | B1 und C1 entschieden 25.12., Spendenlinks, Digestdatei, rsid und Adresse in Dateien 26.12.; umgesetzt durch 04-41, Runner-Beleg für amd64 und arm64 am 26.12. |
 
 ---
 
@@ -162,4 +163,32 @@ Messquellen, wenn nicht anders genannt: `04-MEASUREMENTS.json` (Containerbelege 
   - **Eintrag:** Commit `aab5461`, sha256 `ad4194ee6e2fbebe4dfea5a2dd34bb56dd005f66c482f3501d92b7e4cf2b4552`, 24924 Byte. Im selben Commit ist `OPEN_WITH_OWNER_DECISION` leer geworden und der Haltepin entfallen.
   - **Strenger Lauf:** `ZOO-MANIFEST entries=30 findings=0 open=0 strict=ja`, Exit 0.
   - **Eintragstests:** `backend/tests/zoo_engine.py` (Commit `f1d9944`). Ohne Engine im Suchpfad 389 Fälle grün mit der Warnung `EngineRefusal` an den drei Z07-Fällen, keiner davon übersprungen; mit `PII_OCR_REQUIRED=1` ohne Engine genau diese drei rot; mit lokaler Engine (Tesseract 5.4.0, deu und eng) alle grün ohne Warnung.
+  - **Runner-Beleg (04-39, SHA a322839, Lauf 51937114080):** amd64 (Job 160579082522) und arm64 (Job 160579082222) mit Tesseract 5.5.0 und gleichen Werten: stored_exact true, probe_found 1, probe_missing 0, probe_refused 0, cropped_exact false, cropped_fuzzy false, cropped_top_text true, control_found true. Damit ist auch arm64 gemessen.
   - **Restwirkung:** Auf einem Rechner ohne Engine ist Z07 nicht belegt, sondern benannt verweigert. Den Beleg tragen der Testschritt von `python.yml` und der Container, dort ist eine Verweigerung rot.
+
+---
+
+## AR-04-09
+
+**Titel:** Klarname des Owners in Autorfeldern eingefrorener Dateien und in der Git-Historie
+
+- **Threat-ID(s):** T-04-118 (Information Disclosure, Klarname im aktuellen öffentlichen Stand), T-04-124 (Information Disclosure, Digestdatei des Wächters), T-04-125 (Information Disclosure, alte Dateien in der Historie und Nachname in der Commit-Adresse)
+- **Befund:** Word hatte beim Bau am 18.12.2026 den Namen des Office-Kontos in die Autorfelder geschrieben. Die Nachmessung am 26.12.2026 fand die volle Form in 10 Dateien unter `ci/zoo/files/` mit zusammen 21 Vorkommen (Paketeigenschaften, eine eingebettete Arbeitsmappe, Info und XMP zweier PDF), dazu die Kurzform in 2 Prosazitaten und in 11 Urheberzeilen unter `php/`. Der Kontoordner des Windows-Kontos stand in keiner Datei des Zoos.
+- **Messwert nach dem Neubau (26.12.2026, Word 16.0.20625.20254):** 948 verfolgte Dateien, 28 Container geöffnet, 0 Fundstellen, 11 Ausnahmen. Jede der acht Klassen zeigt jeden Marker in denselben Teilen und gleich oft wie vorher, `missing` und `refused` leer. Werte je Datei in `04-MEASUREMENTS.json`, Abschnitt `autorname_0441`.
+- **Belege (Tests):** `backend/tests/test_zoo_person_fields.py` (Positivliste der Personenfelder über alle elf Word-Dateien), `backend/tests/test_zoo_acrobat.py` (dieselbe Frage über alle sechs Dateien der Acrobat-Runden, jede Revision, je Datei vier Lockvögel), `backend/tests/test_owner_name_guard.py` (89 Fälle, darunter Lockvögel je Kodierung und Behälter), `backend/tests/test_zoo_stage_b.py`. Eine zweite Suche mit git grep, unzip, iconv und pikepdf findet ebenfalls 0 Stellen; 6 von 6 gepflanzten Kopien findet sie.
+- **Wirksame Gegenmaßnahmen:** Der Erzeuger setzt die neutrale Identität für jede Klasse, verweigert den Bau, wenn sie nicht wirkt, und stellt das Office-Profil danach zurück. Der Wächter `ci/owner_name_guard.py` läuft als Test in jedem Lauf von `python.yml` und kennt den Namen nur als gesalzene Digests.
+- **Restwirkung:**
+  1. **Historie (T-04-125, B1):** Die alten Dateien, die zwei Prosazitate und die Spendenlinks stehen weiter in der Git-Historie und sind dort öffentlich abrufbar.
+  2. **Adresse:** Der Nachname steht in der Adresse, mit der die Commits gemacht werden (T-04-125; das folgt aus der Commit-Regel in CLAUDE.md, B1 nennt nur die Historie). Dieselbe Adresse steht außerdem in 58 verfolgten Dateien (`CLAUDE.md` und Dateien unter `.planning/`). Vom Owner am 26.12.2026 angenommen.
+  3. **Digestdatei (T-04-124):** Salz und Digests sind öffentlich; mit einem Wörterbuch lässt sich der Name daraus zurückrechnen. Sie verhindern den Klartext, sie sind kein Geheimnis. Vom Owner am 26.12.2026 angenommen.
+  4. Die Kurzform steht nach Entscheid C1 weiter in den elf Urheberzeilen.
+  5. **Spendenlinks, entfernt am 26.12.2026:** Beide `info.xml` trugen den Namen ohne Trenner als Kontonamen. Das Element ist weg, ein Test in `test_store_metadata.py` hält es draußen; die alte Fassung bleibt in der Historie (Punkt 1).
+  6. **Grenzen des Wächters:** Er sieht keinen Namen, der ohne Trenner geschrieben ist, in Bildpunkten steht, in Glyphennummern oder durch Kerning zerlegt ist, in PDF-Filtern außer Flate oder in JSON- oder URL-Maskierung. Archive, die er nicht öffnet, und Reste außerhalb eines ZIP-Verzeichnisses meldet er als Fundstelle; Ausnahmen sind lz4 und eine PDF als Anhang einer PDF (`deferred-items.md`, heute ohne Wirkung). Am Runner fehlt die Namensdatei, dort steht die Warnung `OwnerNameRefusal` statt des Klarnamen-Abgleichs.
+  7. **rsid:** Zwei Kennungen der Word-Bearbeitungssitzung (`w:rsid` in `word/settings.xml`) sind in allen acht ersetzten DOCX gleich, in der alten und in der neuen Fassung, und stehen auch in Z07. Vermutlich kommen sie aus der `Normal.dotm` des Erzeugerrechners (nicht geprüft). Sie nennen niemanden, machen aber Dateien desselben Rechners einander zuordenbar. Vom Owner am 26.12.2026 angenommen.
+- **Bedingung für Neubewertung:** Der Owner will den Namen auch aus der Historie oder den Urheberzeilen nehmen, eine neue Datei kommt aus einem Office-Programm in den Baum, oder das Repo zieht um.
+- **Owner-Entscheid B1, 25.12.2026:** Frage der Hauptsitzung "Nimmst du die Empfehlung so an: Fassung 3 freigeben, A1 und B1?", Antwort des Owners wörtlich "ja". B1 ist der Neubau der übrigen Dateien in einem eigenen Plan; die Historie wird nicht umgeschrieben.
+- **Owner-Entscheid C1, 25.12.2026:** Frage der Hauptsitzung "Nimmst du C1 (Urheberzeilen bleiben, Prosazitate werden ersetzt, Wächter mit Ausnahme nur für SPDX)?", Antwort des Owners wörtlich "empfehlung übernehmen".
+- **Owner-Entscheid Spendenlinks, 26.12.2026:** wörtlich "Spendelink können raus da kommt nichts dabei raus".
+- **Owner-Entscheid zu den Punkten 2, 3 und 7, 26.12.2026: annehmen.** Frage der Hauptsitzung "Darf ich genau den Commit `dad37b5861e643e512d2b958dd0bcf737a164c91` auf `main` von `street1983nk/nextcloud-pii-redaction` pushen, und nimmst du die drei Restrisiken so an?", Antwort des Owners wörtlich "Ja". Es ist eine gemeinsame Antwort auf Push und Restrisiken. Genannt waren in der Frage: die öffentlichen Prüfsummen des Namens, die Commit-Adresse mit Nachnamen in 58 Dateien und die zwei Word-Kennungen (rsid), an denen Dateien desselben Rechners erkennbar sein können.
+- **Runner-Beleg, erster Teil (SHA dad37b5):** `python.yml` Lauf 51963469032: 5241 passed, 19 skipped, 301 deselected, Warnung `OwnerNameRefusal` steht im Bericht, der Wächter mit Namensdatei findet im Protokoll nichts.
+- **Runner-Beleg, zweiter Teil (SHA dad37b5, `sandbox.yml` Lauf 51963469072, Versuch 1):** amd64 (Job 160661797171): 298 passed; arm64 (Job 160661797656): 297 passed, 1 skipped (`test_container_soffice_risk.py:121`, nur für amd64 bestimmt). Auf beiden `ZOO-MANIFEST entries=30 findings=0` und Schrittausgaben `hits=0`. Der Wächter mit Namensdatei findet in den Protokollen aller sieben Läufe nichts.

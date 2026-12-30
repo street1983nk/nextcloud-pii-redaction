@@ -590,7 +590,7 @@ ueber Acrobat erst nach der Runde gesagt werden darf.
 
 | Befund | Messung |
 |---|---|
-| Der PDF-Export von Word schreibt schon bei **einem** Speichern zwei `%%EOF` | `stage_b_neutral.pdf` (27425 Byte): `%%EOF` an Position 27239 und 27420, zwei `startxref`, ein `/Prev` und ein `/XRefStm`. Gleiches Bild bei `pdf_structtree.pdf` und `pdf_named_dests.pdf` |
+| Der PDF-Export von Word schreibt schon bei **einem** Speichern zwei `%%EOF` | `stage_b_neutral.pdf` (27425 Byte): `%%EOF` an Position 27239 und 27420, zwei `startxref`, ein `/Prev` und ein `/XRefStm`. Gleiches Bild bei `pdf_structtree.pdf` und `pdf_named_dests.pdf`. Nachgemessen am 26.12.2026 an den neu gebauten Dateien (Plan 04-41, Word 16.0.20625.20254): 27430 Byte, `%%EOF` an Position 27244 und 27425, sonst gleich; `pdf_structtree.pdf` 34069 Byte, `%%EOF` an 33883 und 34064 |
 | Der PDF-Export von LibreOffice schreibt **eine** Revision | dieselbe `stage_b_neutral.docx`, mit LibreOffice 26.2.4.2 nach PDF ausgegeben (18138 Byte): ein `%%EOF` an Position 18132, ein `startxref`, kein `/Prev` |
 | Ein vollstaendiger Neuschrieb entfernt die zweite Revision restlos | eine von Hand gebaute Datei mit zwei Revisionen (1063 Byte, Marke in der ersten Revision) nach `pypdf.PdfWriter(clone_from=...)`: 732 Byte, eine Revision, die Marke auch in der Rohsuche nicht mehr auffindbar |
 | qpdf steht auf diesem Rechner nicht zur Verfuegung | `shutil.which("qpdf")` ist `None`; qpdf laeuft nur im Container (Debian trixie, siehe `recipes/stage_a.md`) |
@@ -614,7 +614,7 @@ Adobe. Bis dahin ist diese Zeile leer, und sie bleibt lieber leer als falsch gef
 ## Drei Befunde der Runde, die keiner von uns vorher kannte
 
 **1. Acrobat schreibt den Bearbeiternamen in jede Annotation.** Die erste Fassung von
-Z19 trug `/T(Khaled Cherif)`, den Klarnamen des Owners, in der Redaktionsannotation.
+Z19 trug `/T([Klarname des Owners])`, den Klarnamen des Owners, in der Redaktionsannotation.
 Weder in den XMP-Metadaten noch sonstwo, aber dort. Fuer eine Behoerde heisst das: Wer
 eine Datei mit Schwaerzungsmarkierungen oder Kommentaren herausgibt, verraet damit,
 welcher Sachbearbeiter sie bearbeitet hat, auch wenn der Inhalt sauber ist. Die
@@ -623,6 +623,7 @@ angemeldeten Konto nimmt und eine geaenderte Einstellung ohnehin nur auf neue
 Anmerkungen wirkt; geaendert wurde er an der Annotation selbst, ueber
 `Eigenschaften > Allgemein > Verfasser`. Beide eingefrorenen Dateien tragen jetzt
 ausschliesslich `Sachbearbeitung Fachbereich 3`, ueber alle Revisionen geprueft.
+Name am 26.12.2026 durch den Platzhalter ersetzt (Plan 04-41, B1).
 
 **Pflicht fuer Phase 5:** Der Pruefer muss Annotationsfelder als eigene Quelle
 personenbezogener Daten behandeln, nicht nur Seitentext, Metadaten und Altrevisionen.

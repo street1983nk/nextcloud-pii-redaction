@@ -112,6 +112,15 @@ def test_the_links_point_at_this_repository() -> None:
     assert text(root, "repository") == f"{REPOSITORY}.git"
 
 
+def test_no_half_of_the_app_asks_for_a_donation() -> None:
+    """The owner took the links out on 26.12.2026 (plan 04-41, AR-04-09)."""
+    halves = [REPO_ROOT / half / "appinfo" / "info.xml" for half in ("php", "backend")]
+
+    asking = [path.parent.parent.name for path in halves if "donation" in path.read_text(encoding="utf-8").lower()]
+
+    assert asking == []
+
+
 def test_screenshots_point_into_store_media_and_exist() -> None:
     # Optional while the app is young; SKELETON.md asks for one before the first
     # store release. An address no image stands behind shows an empty frame.
