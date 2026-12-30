@@ -98,7 +98,8 @@ HEARTBEAT_SECONDS: Final = 30.0
 # A heartbeat without an answer must be given up and sent again while the lease it was
 # to extend still runs, 120 s for an analysis (JobMapper::LEASE_ANALYZE), or one lost
 # request costs the whole task. So it waits far shorter than any other report
-# (nc.ANSWER_SECONDS) and comes again after a short pause: two may get lost in a row.
+# (nc.ANSWER_SECONDS) and comes again after a short pause: two may get lost in a row. In a
+# purge only one (JobMapper::LEASE_PURGE, 60 s); after a second it is handed out again.
 HEARTBEAT_ANSWER_SECONDS: Final = 20.0
 HEARTBEAT_RETRY_SECONDS: Final = 5.0
 # 45 days (owner 2026-12-26, E5): longer than three times 14 days without contact to the

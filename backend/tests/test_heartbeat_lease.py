@@ -164,6 +164,8 @@ def test_the_heartbeat_fits_into_the_lease_of_the_php_app() -> None:
     answer = runner.HEARTBEAT_ANSWER_SECONDS
     shortest = min(_php_lease("LEASE_ANALYZE"), _php_lease("LEASE_APPLY"))
     assert runner.HEARTBEAT_SECONDS + 2 * lost + answer < shortest
+    # A purge has the shortest lease: one lost request, and the next still leaves in time.
+    assert runner.HEARTBEAT_SECONDS + lost < _php_lease("LEASE_PURGE") <= runner.HEARTBEAT_SECONDS + 2 * lost
     assert runner.HEARTBEAT_RETRY_SECONDS < runner.HEARTBEAT_SECONDS
     # Longer than the connection may take, or a slow one would never get through.
     assert nc._TIMEOUT.connect is not None
