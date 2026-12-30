@@ -39,8 +39,8 @@ Tasks (01-SKELETON.md):
   nothing is reported and the PHP app hands the task out again.
 
 Everything that touches a foreign file runs in a child (workers/child.py).
-While a task runs, a heartbeat repeats the current stage every 30 s, which
-extends the lease; a refused report stops the task (the child is killed by
+While a task runs, a heartbeat repeats the current stage every 30 s, sooner
+after one without an answer, which extends the lease; a refused report stops the task (the child is killed by
 the cancellation). Once the ack is on its way the heartbeat stops nothing any
 more: the PHP app gives the claim free before its answer arrives, so only the
 answer to the ack counts (plan 04-42).
@@ -95,6 +95,12 @@ LOGGER = logging.getLogger(__name__)
 IDLE_MIN_SECONDS: Final = 1.0
 IDLE_MAX_SECONDS: Final = 10.0
 HEARTBEAT_SECONDS: Final = 30.0
+# A heartbeat without an answer must be given up and sent again while the lease it was
+# to extend still runs, 120 s for an analysis (JobMapper::LEASE_ANALYZE), or one lost
+# request costs the whole task. So it waits far shorter than any other report
+# (nc.ANSWER_SECONDS) and comes again after a short pause: two may get lost in a row.
+HEARTBEAT_ANSWER_SECONDS: Final = 20.0
+HEARTBEAT_RETRY_SECONDS: Final = 5.0
 # 45 days (owner 2026-12-26, E5): longer than three times 14 days without contact to the
 # container, review, hints confirmed, approved, claimed. The attempts of the PHP app to
 # place a finished copy are not covered (JobMapper::RETENTION): each begins 14 days of its
@@ -628,12 +634,21 @@ class Runner:
 
         ``closing`` is read when the answer arrives, not when the request goes
         out: a request sent before the ack may be handled after it.
+
+        Only the time limit counts as no answer. The end of the task cancels
+        this coroutine, and that goes through (asyncio.timeout tells them apart).
         """
+        pause = HEARTBEAT_SECONDS
         while not work.done():
-            await self._sleep(HEARTBEAT_SECONDS)
+            await self._sleep(pause)
             if work.done():
                 return
-            outcome = await self._progress(self._client, job, stage.value, stage.done, stage.total)
+            try:
+                async with asyncio.timeout(HEARTBEAT_ANSWER_SECONDS):
+                    outcome = await self._progress(self._client, job, stage.value, stage.done, stage.total)
+            except TimeoutError:
+                outcome = nc.Outcome.UNREACHABLE
+            pause = HEARTBEAT_RETRY_SECONDS if outcome is nc.Outcome.UNREACHABLE else HEARTBEAT_SECONDS
             self._note_report(outcome.arrived, companion.PROGRESS)
             if outcome.stops and not stage.closing:
                 stage.aborted = True

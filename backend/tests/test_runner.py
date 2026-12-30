@@ -364,7 +364,7 @@ class Fake:
     async def sleep(self, seconds: float) -> None:
         # The fake clock: a heartbeat pause lasts until a test lets beats through.
         self.sleeps.append(seconds)
-        if seconds == runner.HEARTBEAT_SECONDS:
+        if seconds in (runner.HEARTBEAT_SECONDS, runner.HEARTBEAT_RETRY_SECONDS):
             await self.beats.wait()
         await asyncio.sleep(0)
 
