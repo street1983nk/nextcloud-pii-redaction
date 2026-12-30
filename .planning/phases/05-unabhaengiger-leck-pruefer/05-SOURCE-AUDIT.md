@@ -1,13 +1,13 @@
 # Phase 5: Abdeckung der Quellen durch die Pläne
 
-Stand: 30.12.2026, nach der zweiten Planprüfung (33 Pläne, 13 Wellen). Quellen: ROADMAP (GOAL), REQUIREMENTS (REQ), RESEARCH, 05-CONTEXT (CONTEXT), dazu die Pflichten aus Phase 4 und der Planabgleich vom 30.12.2026. Kein Punkt ist ohne Plan; was in eine spätere Phase gehört, steht dort als Erfolgskriterium.
+Stand: 30.12.2026, nach der dritten Planprüfung (34 Pläne, 13 Wellen). Quellen: ROADMAP (GOAL), REQUIREMENTS (REQ), RESEARCH, 05-CONTEXT (CONTEXT), dazu die Pflichten aus Phase 4 und der Planabgleich vom 30.12.2026. Kein Punkt ist ohne Plan; was in eine spätere Phase gehört, steht dort als Erfolgskriterium.
 
 ## GOAL: Erfolgskriterien
 
 | ID | Inhalt | Plan | Status |
 |----|--------|------|--------|
 | K1 | getrennter Prüfer, Importgrenze per AST-Test | 05-01, 05-05, 05-06, 05-16 | COVERED |
-| K2 | zwei Extraktoren, Rohsuche, Revisionen, OCR, LibreOffice, Positionen | 05-07 bis 05-11, 05-21 bis 05-23, 05-28, 05-31, 05-33, 05-13 | COVERED |
+| K2 | zwei Extraktoren, Rohsuche, Revisionen, OCR, LibreOffice, Positionen | 05-07 bis 05-11, 05-21 bis 05-23, 05-28, 05-31, 05-33, 05-34, 05-13 | COVERED |
 | K3 | Mutationstest, Recall 100 % je Klasse, Tor in CI | 05-19, 05-20, 05-18 | COVERED |
 | K4 | Fund stoppt die Ausgabe, kein Schalter, Ergebnis für das Protokoll | 05-12, 05-14, 05-24, 05-25, 05-30, 05-15 | COVERED |
 
@@ -16,7 +16,7 @@ Stand: 30.12.2026, nach der zweiten Planprüfung (33 Pläne, 13 Wellen). Quellen
 | ID | Plan | Status |
 |----|------|--------|
 | LEAK-01 | 05-01, 05-02, 05-03, 05-05, 05-06, 05-14, 05-16, 05-17, 05-26, 05-29, 05-32 | COVERED |
-| LEAK-02 | 05-02, 05-03, 05-05, 05-07 bis 05-11, 05-13, 05-16, 05-18 bis 05-23, 05-26, 05-28, 05-29, 05-31 bis 05-33 | COVERED |
+| LEAK-02 | 05-02, 05-03, 05-05, 05-07 bis 05-11, 05-13, 05-16, 05-18 bis 05-23, 05-26, 05-28, 05-29, 05-31 bis 05-34 | COVERED |
 | LEAK-03 | 05-04, 05-05, 05-11 bis 05-15, 05-17, 05-24 bis 05-27, 05-30 | COVERED |
 | LEAK-04 | 05-18, 05-26 (Zoo selbst: Phase 4) | COVERED |
 
@@ -124,6 +124,33 @@ Stand: 30.12.2026, nach der zweiten Planprüfung (33 Pläne, 13 Wellen). Quellen
 | Hinweis 4 | Zoo-Fälle ohne `PII_ZOO` schlafen | 05-14, 05-23 |
 | Hinweis 5 | Push nur aus sauberem Baum | 05-17 |
 
+## Punkte aus der dritten Planprüfung
+
+| Nr | Inhalt | Plan |
+|----|--------|------|
+| Blocker 1 | Bildinhalt, den die Seite nicht zeigt, geht ohne lesbares Wort als sauber durch | 05-31 Task 3 (Bildteil unter einer Fläche, neben der Seite, weggeschnitten, durchsichtig, in der Maske), 05-23 (Farbe unter voller Durchsicht), 05-28 (Muster und Weichmaskengruppen), 05-34 Task 3 (Beschnitt in Office), Dateien in 05-32 Task 3, Ende zu Ende 05-13 und 05-18 |
+| Warnung 1 | zwei Pläne erzeugen dieselbe Aussage über Bilder | 05-05 (ein Erzeuger je Aussage), 05-11 (Seiten), 05-34 (Bilder) |
+| Warnung 2 | Vertrag des Bildsatzes ohne Lesedrehung, Vergrößerung und Rand | 05-05 (`ImageRecord`, `ImageReading`), 05-09, 05-23, 05-34 |
+| Warnung 3 | failed ohne Schicht wird von der PHP-App abgelehnt | 05-05 (`FailureCause`), 05-12, 05-13, 05-25, 05-30 (Zeilen je Urteil, Task 2 gegen den echten Controller), 05-24, 05-15 |
+| Warnung 4 | Schwärzungsfläche ohne erkannten Text | ROADMAP Phase 6, Kriterium 10; Grenze benannt in 05-05 und 05-17 |
+| Warnung 5 | Sperrquote der Office-Regeln ungemessen | 05-18 (sieben Behörden-DOCX gezählt, Weg zur Messung mit Bild), 05-17 (E7 bis E9 mit Zahl der Dateien oder dem Wort ungemessen) |
+| Hinweis 1 | sichtbare Handschrift neben lesbarem Text ohne Hinweis | 05-17 (Risikoliste), 05-34 |
+| Hinweis 2 | Pfade in einer Weichmaskengruppe | 05-28 |
+| Hinweis 3 | kurzer Name aus wenigen Rechtecken | 05-31 (`TOUCHING_BOX_LIMIT`) |
+| Hinweis 4 | Plangröße | 05-14 und 05-26 verkleinert, 05-34 aus 05-11 und 05-23 herausgelöst; über 100000 bleiben 05-10, 05-11, 05-16, 05-18, 05-23, 05-24 und 05-28 (Schätzung, Vertrauen niedrig) |
+| Hinweis 5 | bash -n belegt nur Syntax | 05-VALIDATION |
+| Verhältnismäßigkeit | 05-14 Task 2, 05-26 Task 2 | 05-14 (Ausschluss aus einem Vergleichsbau statt gepflegter Liste, kein Korpuslauf), 05-26 (Belege aus 05-17 gelten weiter, solange ihre Dateien unverändert sind) |
+
+## Gemessene Folgen aus 05-19
+
+| Befund | Plan |
+|----|------|
+| Aufruf nur mit dem Python der App, Aufbau von `mutations.json`, Exit 2 ohne Datei, Z02 nur über einen Kanal, Gegenstücke von Z07 und Z09 ohne Bild | 05-20, 05-18 |
+| Z02: PDFium liest den Marker, nicht das gemalte Wort; pypdf und pdfminer finden ihn nicht | 05-21 |
+| Textexport zeigt den Marker nur bei Z13 | 05-10 |
+| Z19 stoppt schon ohne Wert, das Tor verlangt den Slot | 05-18, 05-10 |
+| Mutationen belegen den Leser für Glyphen-Nummern nicht | 05-07, 05-28 |
+
 ## Eigene Suche nach derselben Fehlerklasse
 
 Frage: Wo ergibt ein Weg sauber, obwohl eine Schicht nichts lesen konnte oder der Ort unsichtbar ist? Gemessen am 30.12.2026, nur Zahlen.
@@ -138,6 +165,10 @@ Frage: Wo ergibt ein Weg sauber, obwohl eine Schicht nichts lesen konnte oder de
 | Vorschaubild einer ODT | 1 Wort in Originalgröße, 11 Wörter dreifach vergrößert | 05-23 |
 | verborgener Office-Text, unbekannte Teile im Paket | 15 Office-Dateien des Repos tragen als fremden Teil nur `mimetype` | 05-07, 05-10 |
 | Seite ohne Wort, aber mit Bild als leer gemeldet | Prüfauftrag nennt nur Seiten ohne Bild leer | 05-14 |
+| Bildteil ohne Wort unter einer Fläche, neben der Seite, weggeschnitten oder durchsichtig | alle gebauten Fälle gefunden; 49 gezeichnete Bilder in 23 öffentlichen PDFs, 2 mit verborgenem Teil, 0 Funde ab 3 Punkt Rand | 05-31 |
+| Beschnitt über `a:srcRect`, VML und `fo:clip` | das Ausgabe-PDF behält alle Bildpunkte; `fo:clip` rechnet mit der Auflösung des Bildes, sonst 96 dpi | 05-34 |
+| Bild, Text oder Umriss nur in einem Kachelmuster oder in einer Weichmaskengruppe | PDFium nennt sie nicht als Seitenobjekt; 0 in 31 Dateien, Positivkontrolle gefunden | 05-28, 05-23 |
+| erkanntes, aber falsches Wort in Handschrift unterdrückt den Hinweis | 22 von 36 Namen in 12 Schreibschriften ergeben irgendein Wort, richtig nur 5 | 05-34 |
 
 ## Offene Entscheide des Owners
 
@@ -156,4 +187,4 @@ Gebaut wird je die strenge Fassung; keine Frage hält einen Plan vor 05-17 an, a
 
 ## Threats
 
-T-05-01 bis T-05-153 sind je genau einmal vergeben, dazu T-05-SC für die Paketinstallation (05-02). Die nächste freie Kennung ist T-05-154.
+T-05-01 bis T-05-172 sind je genau einmal vergeben, dazu T-05-SC für die Paketinstallation (05-02). Die nächste freie Kennung ist T-05-173.
