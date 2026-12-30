@@ -207,7 +207,7 @@ class Fake:
         # What the runner told the companion state about the queue, in order.
         self.asked: list[tuple[bool, bool]] = []
         # The same for each attempt to close a task.
-        self.reported: list[bool] = []
+        self.reported: list[tuple[bool, str]] = []
         self.sleeps: list[float] = []
         self.beats = asyncio.Event()
 
@@ -378,7 +378,7 @@ class Fake:
             "may_work": lambda: self.companion,
             "recheck_companion": self.recheck,
             "note_queue": lambda answered, task: self.asked.append((answered, task)),
-            "note_report": self.reported.append,
+            "note_report": lambda answered, kind: self.reported.append((answered, kind)),
             "admit": lambda _kind: self.memory,
             "run_child": self.run_child,
             "convert": self.convert,
@@ -479,13 +479,52 @@ async def test_the_companion_state_learns_whether_a_task_arrived(fake: Fake) -> 
 
 
 async def test_every_attempt_to_close_a_task_is_told_to_the_companion_state(fake: Fake) -> None:
-    fake.ack_outcomes = [nc.Outcome.UNREACHABLE, nc.Outcome.OK, nc.Outcome.REFUSED, *[nc.Outcome.UNREACHABLE] * 3]
-    fake.claims = [_claim(Task.PURGE), _claim(Task.PURGE), _claim(Task.PURGE)]
+    lost = [nc.Outcome.UNREACHABLE] * 3
+    fake.ack_outcomes = [nc.Outcome.UNREACHABLE, nc.Outcome.OK, nc.Outcome.REFUSED, nc.Outcome.REJECTED, *lost]
+    fake.claims = [_claim(Task.PURGE)] * 4
     worker = fake.runner()
-    for _ in range(3):
+    for _ in range(4):
         await worker.run_once()
-    # A refusal is an answer of the PHP app: the report arrived.
-    assert fake.reported == [False, True, True, False, False, False]
+    # A conflict is a decision about the task, any other refusal means the report was not understood.
+    assert fake.reported == [(answered, "purge") for answered in (False, True, True, False, False, False, False)]
+
+
+@pytest.mark.parametrize("outcome", list(nc.Outcome))
+async def test_the_stage_reports_are_told_to_the_companion_state(fake: Fake, outcome: nc.Outcome) -> None:
+    fake.progress_outcome = outcome
+    fake.claims = [_claim()]
+    await fake.runner().run_once()
+    told = {answered for answered, kind in fake.reported if kind == "progress"}
+    assert told == {outcome in (nc.Outcome.OK, nc.Outcome.REFUSED)}
+    assert {kind for _answered, kind in fake.reported} <= {"progress", "check"}
+
+
+@pytest.mark.parametrize("slept", [False, True], ids=["awake", "slept in the first purge"])
+async def test_an_approved_job_behind_purges_comes_before_the_cleanup(
+    fake: Fake, monkeypatch: pytest.MonkeyPatch, slept: bool
+) -> None:
+    """Its folder is over the limit, and it is next in the queue: the cleanup waits for an empty round."""
+    old = _old_job(fake, 8, LIMIT)
+    clock, wall, seen = Clock(), [NOW], []
+
+    async def ack(client: object, job: nc.Claim, result: AckResult, **fields: Any) -> nc.Outcome:
+        if slept and not fake.acks():
+            clock.now += 50 * 86400
+            wall[0] += 50 * 86400
+        return await fake.ack(client, job, result, **fields)
+
+    def may_work() -> bool:
+        seen.append(_is_dir(old))
+        # The quiet hour is over in round 2, a second after an empty round.
+        clock.now += {1: SILENCE - 1.0, 2: 1.0}.get(len(seen), 0.0)
+        if len(seen) == 2:
+            fake.claims = [_claim(Task.PURGE, 21), _claim(Task.PURGE, 22), _claim(Task.PURGE, 23)]
+        return True
+
+    worker = fake.runner(may_work=may_work, clock=clock, now=lambda: wall[0], ack=ack)
+    await _idle_rounds(fake, worker, monkeypatch, 6)
+    # Rounds 2 to 4 are the purges, round 5 finds nothing more to do.
+    assert seen == [True] * 5 + [False]
 
 
 async def test_a_purge_that_comes_back_for_ever_does_not_put_the_cleanup_off(
@@ -1584,6 +1623,24 @@ async def test_the_heartbeat_goes_on_while_the_ack_waits(fake: Fake) -> None:
     assert [ack[1] for ack in fake.acks()] == ["verified"]
 
 
+async def test_every_heartbeat_is_told_to_the_companion_state(fake: Fake) -> None:
+    # One check can take longer than the companion state remembers a lost ack.
+    _with_index(fake)
+    fake.claims = [_claim(Task.APPLY)]
+    fake.ack_gate = asyncio.Event()
+    round_ = asyncio.ensure_future(fake.runner().run_once())
+    await _until(lambda: fake.acks())
+    fake.reported.clear()
+    for outcome in (nc.Outcome.UNREACHABLE, nc.Outcome.OK):
+        fake.progress_outcome = outcome
+        await _one_beat(fake)
+    fake.ack_gate.set()
+    assert await asyncio.wait_for(round_, timeout=5) is True
+    beats = [answered for answered, kind in fake.reported if kind == "progress"]
+    assert beats[0] is False
+    assert beats[-1] is True
+
+
 @pytest.mark.parametrize("task", [Task.ANALYZE, Task.APPLY])
 async def test_a_refused_heartbeat_does_not_stop_the_repetition_of_a_failed_ack(fake: Fake, task: Task) -> None:
     # The first failed ack finds no answer; the 409 of the heartbeat in between must not swallow the second.
@@ -2001,7 +2058,7 @@ async def test_purge_tasks_do_not_put_the_cleanup_off(fake: Fake, monkeypatch: p
     with undeletable(_leave_profile(9)) if held else contextlib.nullcontext():
         worker = fake.runner(may_work=may_work, clock=clock, claim_purge=fake.claim_purge)
         await _idle_rounds(fake, worker, monkeypatch, 8)
-    assert seen == [True] * 6 + [False] * 2
+    assert seen == [True] * 7 + [False]
     assert fake.claim_calls == 0
 
 

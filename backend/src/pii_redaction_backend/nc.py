@@ -479,17 +479,30 @@ def _count(value: int | None) -> int | None:
 class Outcome(StrEnum):
     """How a report to the queue ended.
 
-    ``refused`` is an answer of the PHP app against this report (409 for a lost
-    token or lease, 400 and every other 4xx but 408 and 429): the runner stops
-    working on the job. ``unreachable`` is everything else but 200, no answer at
-    all, a 5xx of a server in maintenance, or a redirect, a page or a refusal of
-    a proxy: then the PHP app decided nothing, the lease may still be alive, and the runner may try
-    again (plan 04-42).
+    ``refused`` is the decision of the PHP app about the job (409 for a lost
+    token or lease). ``rejected`` is any other answer of Nextcloud against the
+    report (400 and every other 4xx but 408 and 429): it did not get through as
+    one. After both the runner stops working on the job (``stops``).
+    ``unreachable`` is everything else but 200, no answer at all, a 5xx of a
+    server in maintenance, or a redirect, a page or a refusal of a proxy: then
+    the PHP app decided nothing, the lease may still be alive, and the runner
+    may try again (plan 04-42).
     """
 
     OK = "ok"
     REFUSED = "refused"
+    REJECTED = "rejected"
     UNREACHABLE = "unreachable"
+
+    @property
+    def stops(self) -> bool:
+        """The runner gives the job up."""
+        return self in (Outcome.REFUSED, Outcome.REJECTED)
+
+    @property
+    def arrived(self) -> bool:
+        """The PHP app took the report for one, whatever it decided."""
+        return self in (Outcome.OK, Outcome.REFUSED)
 
 
 # 4xx answers that ask for another try instead of refusing: request timeout and too many requests.
@@ -513,7 +526,7 @@ async def _report(client: httpx.AsyncClient, path: str, job: Claim, body: dict[s
         return Outcome.OK
     if is_refusal(response.status_code):
         LOGGER.info("queue report refused", extra={"job_id": job.job_id, "http_status": response.status_code})
-        return Outcome.REFUSED
+        return Outcome.REFUSED if response.status_code == _CONFLICT else Outcome.REJECTED
     LOGGER.info("queue report not taken", extra={"job_id": job.job_id, "http_status": response.status_code})
     return Outcome.UNREACHABLE
 

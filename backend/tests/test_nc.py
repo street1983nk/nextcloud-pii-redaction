@@ -503,7 +503,10 @@ async def test_a_server_error_is_no_refusal(report: str, status: int) -> None:
 @pytest.mark.parametrize("status", [400, 401, 403, 404, 409, 412, 423, 451, 499])
 async def test_an_answer_of_the_app_against_a_report_is_a_refusal(report: str, status: int) -> None:
     async with Recorder(lambda _request: _ocs(None, status)).client() as client:
-        assert await REPORTS[report](client) is nc.Outcome.REFUSED
+        outcome = await REPORTS[report](client)
+    # 409 is a decision about the task; with any other the PHP app did not take the report for one.
+    assert outcome is (nc.Outcome.REFUSED if status == 409 else nc.Outcome.REJECTED)
+    assert outcome.stops
 
 
 @pytest.mark.parametrize(

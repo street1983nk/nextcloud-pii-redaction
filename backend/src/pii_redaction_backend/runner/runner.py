@@ -376,7 +376,7 @@ class Runner:
         fetch_source: Callable[..., Awaitable[nc.FetchResult]] = nc.fetch_source,
         may_work: Callable[[], bool] = companion.may_work,
         note_queue: Callable[[bool, bool], None] = companion.note_queue,
-        note_report: Callable[[bool], None] = companion.note_report,
+        note_report: Callable[[bool, str], None] = companion.note_report,
         recheck_companion: Callable[[], Awaitable[object]] = companion.check_once,
         admit: Callable[[str], bool] = memory_guard.admit,
         run_child: Callable[..., Awaitable[None]] = child.run_child,
@@ -414,6 +414,8 @@ class Runner:
         self._swept_at: float | None = None
         # The end of the last analysis or apply, before the first one the start (monotonic clock).
         self._idle_since = 0.0
+        # The end of the last round without a task, before the first one the start (monotonic clock).
+        self._empty_at = 0.0
         # When the loop was last seen running (wall clock).
         self._seen_at = 0
         # The purges already logged as incomplete, by job and what was left.
@@ -431,7 +433,7 @@ class Runner:
         client is made in the first round that needs it (run_once), so a CA
         file that is missing for a while costs those rounds and no more.
         """
-        self._idle_since = self._clock()
+        self._idle_since = self._empty_at = self._clock()
         self._seen_at = self._now()
         try:
             # No conversion of this container runs yet, so every profile is a leftover of a killed one.
@@ -443,16 +445,18 @@ class Runner:
                 except Exception as exc:  # the loop must outlive any single round
                     LOGGER.error("runner round failed", extra={"exc_type": type(exc).__name__})
                     worked = False
-                slept = False
                 if worked:
-                    # The time of a task is no standstill, but the host may have slept in
-                    # it: then a job approved meanwhile gets its turn before the cleanup.
+                    # The time of a task is no standstill, but the host may have slept in it.
                     now = self._now()
-                    slept, self._seen_at = now - self._seen_at > STANDSTILL_SECONDS, now
+                    if now - self._seen_at > STANDSTILL_SECONDS:
+                        self._empty_at = self._clock()
+                    self._seen_at = now
                 else:
                     self._note_standstill()
-                # After a purge as well: one that comes back for ever leaves no empty round.
-                if not slept:
+                    self._empty_at = self._clock()
+                # An approved job may wait behind the purges, so the cleanup comes in an
+                # empty round. A purge that comes back for ever leaves none: then after an hour.
+                if not worked or self._clock() - self._empty_at >= SWEEP_AFTER_SECONDS:
                     await self._tidy()
                 self.delay = next_delay(worked, self.delay)
                 with contextlib.suppress(TimeoutError):
@@ -630,7 +634,8 @@ class Runner:
             if work.done():
                 return
             outcome = await self._progress(self._client, job, stage.value, stage.done, stage.total)
-            if outcome is nc.Outcome.REFUSED and not stage.closing:
+            self._note_report(outcome.arrived, companion.PROGRESS)
+            if outcome.stops and not stage.closing:
                 stage.aborted = True
                 work.cancel()
                 return
@@ -647,7 +652,8 @@ class Runner:
             )
         )
         outcome = await self._progress(self._client, job, value, done, total)
-        if outcome is nc.Outcome.REFUSED:
+        self._note_report(outcome.arrived, companion.PROGRESS)
+        if outcome.stops:
             raise _Abort
 
     async def _close(self, job: nc.Claim, stage: "_StageBox", result: AckResult, **fields: Any) -> nc.Outcome:
@@ -655,10 +661,10 @@ class Runner:
         stage.closing = True
         for attempt in range(1, ACK_ATTEMPTS + 1):
             outcome = await self._ack(self._client, job, result, **fields)
-            self._note_report(outcome is not nc.Outcome.UNREACHABLE)
+            self._note_report(outcome.arrived, companion.PURGE if job.task is Task.PURGE else companion.CHECK)
             if outcome is nc.Outcome.OK:
                 return outcome
-            if outcome is nc.Outcome.REFUSED:
+            if outcome.stops:
                 LOGGER.info("ack refused", extra={"job_id": job.job_id, "status": result.value})
                 return outcome
             LOGGER.info("ack not delivered", extra={"job_id": job.job_id, "attempt": attempt})

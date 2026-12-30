@@ -759,3 +759,31 @@ async def test_reports_that_do_not_arrive_are_logged_once(monkeypatch: pytest.Mo
         ("warning", "reports to the queue do not arrive"),
         ("info", "reports to the queue arrive again"),
     ]
+
+
+@pytest.mark.parametrize("lost", ["check", "purge", "progress"])
+async def test_reports_of_one_kind_do_not_hide_the_loss_of_another(monkeypatch: pytest.MonkeyPatch, lost: str) -> None:
+    clock = await _ok(monkeypatch)
+    # Any report that closes a task makes up for lost stages, a stage for nothing but stages.
+    other = "progress" if lost != "progress" else None
+    for _ in range(6):
+        companion.note_report(answered=False, kind=lost)
+        for kind in {"check": ["purge", "progress"], "purge": ["check", "progress"]}.get(lost, []):
+            companion.note_report(answered=True, kind=kind)
+        clock.now += 60.0
+    assert _reported() == "missing"
+    if other is not None:
+        companion.note_report(answered=True, kind=other)
+        assert _reported() == "missing"
+    companion.note_report(answered=True, kind=lost)
+    assert _reported() == "ok"
+
+
+async def test_a_closed_task_makes_up_for_its_lost_stages(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = await _ok(monkeypatch)
+    for _ in range(11):
+        companion.note_report(answered=False, kind="progress")
+        clock.now += 30.0
+    assert _reported() == "missing"
+    companion.note_report(answered=True, kind="check")
+    assert _reported() == "ok"
