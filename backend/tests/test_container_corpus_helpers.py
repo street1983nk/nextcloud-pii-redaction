@@ -17,11 +17,11 @@ import pymupdf
 import pytest
 
 from pii_redaction_backend import nc
+from pii_redaction_backend.config import TESSDATA
 from pii_redaction_backend.model import AckResult, Reason, Task
 from pii_redaction_backend.runner import runner
 from pii_redaction_backend.sandbox import probe
 from pii_redaction_backend.workers import child, soffice
-from pii_redaction_backend.workers.index_ocr import TESSDATA
 from tests import product_path
 from tests.test_container_corpus import (
     CAP_PROBE,

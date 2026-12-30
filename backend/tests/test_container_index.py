@@ -119,6 +119,7 @@ from typing import Any, Final
 
 import pytest
 
+from pii_redaction_backend.config import TESSDATA
 from pii_redaction_backend.index import store
 from pii_redaction_backend.index.model import INDEX_DIR, Origin, Visibility
 from pii_redaction_backend.index.normalize import search
@@ -127,7 +128,7 @@ from pii_redaction_backend.resources import hardware
 from pii_redaction_backend.sandbox.profiles import PROFILES
 from pii_redaction_backend.sandbox.reaper import become_subreaper
 from pii_redaction_backend.workers import child, soffice
-from pii_redaction_backend.workers.index_ocr import TESSDATA, answer_name
+from pii_redaction_backend.workers.index_ocr import answer_name
 from tests import product_path
 from tests.conftest import record_measurement
 from tests.index_markers import fingerprint, marker

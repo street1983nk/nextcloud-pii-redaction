@@ -47,8 +47,70 @@ def test_one_malloc_arena_per_child() -> None:
     assert child.SAFE_ENV["MALLOC_ARENA_MAX"] == "1"
 
 
+WORKERS = "pii_redaction_backend.workers"
+LEAK_CHILDREN = "pii_redaction_backend.leakcheck.children"
+# Written out, name by name (plan 05-01): the six children of phases 1 to 3 at the paths they
+# always had, and the nine of the leak checker. Their modules come with later plans of phase 5.
+CHILD_PATHS = {
+    "render": f"{WORKERS}.render",
+    "placeholder": f"{WORKERS}.placeholder",
+    "precheck": f"{WORKERS}.precheck",
+    "sanitize": f"{WORKERS}.sanitize",
+    "index": f"{WORKERS}.index",
+    "index_ocr": f"{WORKERS}.index_ocr",
+    "check_request": f"{WORKERS}.check_request",
+    "leak_extract_pypdf": f"{LEAK_CHILDREN}.extract_pypdf",
+    "leak_extract_pdfminer": f"{LEAK_CHILDREN}.extract_pdfminer",
+    "leak_extract_pdfium": f"{LEAK_CHILDREN}.extract_pdfium",
+    "leak_scan_raw": f"{LEAK_CHILDREN}.scan_raw",
+    "leak_render": f"{LEAK_CHILDREN}.render_page",
+    "leak_extract_images": f"{LEAK_CHILDREN}.extract_images",
+    "leak_read_export": f"{LEAK_CHILDREN}.read_export",
+    "leak_judge": f"{LEAK_CHILDREN}.judge",
+}
+
+
 def test_the_python_children_are_a_closed_list() -> None:
-    assert {"render", "placeholder", "precheck", "sanitize", "index", "index_ocr"} == child.PYTHON_CHILDREN
+    assert dict(child.PYTHON_CHILDREN) == CHILD_PATHS
+
+
+def test_the_table_of_the_children_cannot_be_changed_at_run_time() -> None:
+    with pytest.raises(TypeError):
+        child.PYTHON_CHILDREN["index"] = "os"  # type: ignore[index]
+
+
+def path_problems(table: dict[str, str]) -> list[str]:
+    """What no entry may be: a module outside the two child packages, or a path that two names share."""
+    found = [name for name, path in table.items() if path.rpartition(".")[0] not in {WORKERS, LEAK_CHILDREN}]
+    paths = list(table.values())
+    return found + [name for name, path in table.items() if paths.count(path) > 1]
+
+
+def test_every_child_lies_in_a_child_package_and_no_two_names_share_a_module() -> None:
+    assert path_problems(dict(child.PYTHON_CHILDREN)) == []
+    # Self test: a foreign module and a shared path are both named.
+    falsified = {"good": f"{WORKERS}.good", "foreign": "os.path", "one": f"{WORKERS}.same", "two": f"{WORKERS}.same"}
+    assert path_problems(falsified) == ["foreign", "one", "two"]
+
+
+def test_of_the_new_children_only_check_request_belongs_to_the_producer_side() -> None:
+    # It reads the position index; the leak checker proper stays out of workers/ (LEAK-01).
+    old = {"render", "placeholder", "precheck", "sanitize", "index", "index_ocr"}
+    in_workers = {name for name, path in child.PYTHON_CHILDREN.items() if path.startswith(f"{WORKERS}.")}
+    assert in_workers - old == {"check_request"}
+    assert {name for name in child.PYTHON_CHILDREN if name.startswith("leak_")} == set(CHILD_PATHS) - in_workers
+
+
+@pytest.mark.parametrize("name", sorted(CHILD_PATHS))
+def test_a_child_starts_isolated_with_the_module_of_the_table(name: str) -> None:
+    # The argument list only: python_child imports nothing, so the module need not exist yet.
+    assert child.python_child(name, "a") == [sys.executable, "-I", "-m", CHILD_PATHS[name], "a"]
+
+
+@pytest.mark.parametrize("name", ["", "judge", "extract_pypdf", "leak_unknown", CHILD_PATHS["leak_judge"], "os.system"])
+def test_a_name_outside_the_table_starts_nothing(name: str) -> None:
+    with pytest.raises(ValueError, match="unknown child"):
+        child.python_child(name, "a")
 
 
 class _Started(Exception):

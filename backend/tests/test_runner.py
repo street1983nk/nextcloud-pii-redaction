@@ -31,6 +31,7 @@ import pymupdf
 import pytest
 
 from pii_redaction_backend import companion, logs, nc
+from pii_redaction_backend.config import TESSDATA
 from pii_redaction_backend.index.model import MAX_HINT_COUNT, MAX_HINTS, Hint, HintType
 from pii_redaction_backend.intake import limits
 from pii_redaction_backend.model import AckResult, Reason, Stage, Task
@@ -38,7 +39,6 @@ from pii_redaction_backend.runner import runner
 from pii_redaction_backend.sandbox import probe
 from pii_redaction_backend.store import repo
 from pii_redaction_backend.workers import child, soffice
-from pii_redaction_backend.workers.index_ocr import TESSDATA
 from tests.conftest import link_folder, undeletable
 from tests.index_markers import CANARY, MARKERS, fingerprint
 
