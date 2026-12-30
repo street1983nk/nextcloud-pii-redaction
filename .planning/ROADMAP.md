@@ -299,21 +299,22 @@ Plans:
   3. Der Mutationstest über den Leck-Zoo erreicht Prüfer-Recall 100 % je Leckklasse und ist als Gate in CI verankert.
   4. Findet der Prüfer etwas, entsteht keine Ausgabe, es gibt keinen Abschaltschalter, und das Ergebnis steht im Prüfergebnis für das Protokoll.
 
-**Plans**: 27 plans in 12 Wellen (überarbeitet am 30.12.2026 nach dem Planabgleich, Owner-Entscheide D-05-08 bis D-05-12; je Welle höchstens ein Docker-Strang)
+**Plans**: 28 plans in 12 Wellen (überarbeitet am 30.12.2026 nach dem Planabgleich und der Planprüfung, Owner-Entscheide D-05-08 bis D-05-14; je Welle höchstens ein Docker-Strang)
 
 Plans:
 
 - [ ] 05-01-PLAN.md: Sandbox von Dokumentmodell und PyMuPDF entkoppeln, Kindtabelle für Prüfer-Kinder, neue Profile mit Startwerten (Welle 1)
-- [ ] 05-02-PLAN.md: pypdfium2 mit Hash sperren, Prüfer-Bibliotheken in die Laufzeit (Welle 1, Owner-Frage zu cryptography)
-- [ ] 05-03-PLAN.md: Kleindateien für alles, was der Zoo nicht hat, samt echter Altrevision ohne Größenschwelle (Welle 1)
+- [ ] 05-02-PLAN.md: pypdfium2 mit Hash sperren, Prüfer-Bibliotheken in die Laufzeit (Welle 1)
+- [ ] 05-03-PLAN.md: Kleindateien für alles, was der Zoo nicht hat: gelöschte Seite, Anhänge, je Schicht ein eigener Fund, Altrevision ohne Größenschwelle (Welle 1)
 - [ ] 05-04-PLAN.md: Textrunde für Fehlerkarten und Prüfwege DE/EN/FR (Welle 1, Owner-Freigabe)
 - [ ] 05-05-PLAN.md: Modell des Prüfers, Deckungsregel mit erfüllbarer Kontrolle je Schicht, eigene Normalisierung (Welle 1)
 - [ ] 05-19-PLAN.md: Mutationsbauer für den Leck-Zoo mit qpdf und ZIP-Ersetzung (Welle 1)
 - [ ] 05-27-PLAN.md: Neue Wörter für Stufe und Gründe im Gleichstand auf beiden Seiten (Welle 1, Docker)
 - [ ] 05-06-PLAN.md: Importgrenze statisch und zur Laufzeit, Trennmatrix (Welle 2)
 - [ ] 05-20-PLAN.md: Zoo-Zugang für jede Schicht, Marker zoo, Mutationen im Container (Welle 2, Docker)
-- [ ] 05-07-PLAN.md: Rohschicht mit Strukturkontrolle, Filtern, Kodierungen, Containern (Welle 3)
-- [ ] 05-08-PLAN.md: Schicht pypdf, Anmerkungsfelder als eigene Quelle, jede Anmerkung ein Fund (Welle 3)
+- [ ] 05-28-PLAN.md: Alle Ströme der Datei entpacken und Glyphen über die Zeichentabelle lesen, Lücken sind ein Fund (Welle 2)
+- [ ] 05-07-PLAN.md: Rohschicht mit Strukturkontrolle, Glyphentext, Kodierungen, jeder Anhang ein Fund (Welle 3)
+- [ ] 05-08-PLAN.md: Schicht pypdf, Anmerkungsfelder als eigene Quelle, jede Anmerkung und jeder Anhang ein Fund (Welle 3)
 - [ ] 05-09-PLAN.md: Pixelschicht mit PDFium-Rendern und Tesseract (Welle 3)
 - [ ] 05-21-PLAN.md: Schichten pdfminer.six und PDFium-Text mit Positionen (Welle 3)
 - [ ] 05-11-PLAN.md: Abgleich, Positionsregel und Kontrolle im Kind (Welle 4)
@@ -328,8 +329,8 @@ Plans:
 - [ ] 05-24-PLAN.md: Scharfer Anschluss im Runner, Fail-closed-Tor, Grenze der Ausgabegröße N-16 (Welle 8, Docker)
 - [ ] 05-16-PLAN.md: Messungen im echten Jail, Grenzen, Laufzeit, Netzsperre (Welle 9, Docker)
 - [ ] 05-18-PLAN.md: Schlusslauf am Zoo, Recall 100 % je Leckklasse und Kanal als Tor, gemessene Schwellen (Welle 10, Docker)
-- [ ] 05-17-PLAN.md: Code-Review, Messlauf auf beiden Architekturen nach Push-Freigabe, Owner-Entscheide, UI-Abnahme (Welle 11)
-- [ ] 05-26-PLAN.md: Code-Review, secure-phase, Verifikation, danach Push-Frage für genau einen SHA (Welle 12)
+- [ ] 05-17-PLAN.md: Code-Review, secure-phase vor dem ersten Push, Messlauf auf beiden Architekturen nach Freigabe, Owner-Entscheide, UI-Abnahme (Welle 11, Docker)
+- [ ] 05-26-PLAN.md: Code-Review, secure-phase für den Endstand, Verifikation, danach Push-Frage für genau einen SHA (Welle 12, Docker nur bei einer Behebung)
 
 **Research flag**: pypdfium2 als unabhängiger Renderer (Positivkontrollen wiederholen), Regel für erlaubte Vorkommen abgelehnter gleicher Werte.
 
