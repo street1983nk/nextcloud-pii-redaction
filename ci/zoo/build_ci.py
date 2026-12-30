@@ -53,7 +53,7 @@ down in ci/zoo/recipes/stage_a.md:
     XObject is not what is shared here.
 
 Standard library plus the channel module (which brings pypdf, pdfminer.six and
-rapidfuzz of the dev group). Lines of the job log:
+rapidfuzz). Lines of the job log:
 
     ZOO-BUILD key=<key> file=<name> bytes=<n> ms=<n> found=<slots> where=<channel:place> flags=<word> result=<word>
               open=<channel:slots>   the mute channel of a named open finding, or a dash

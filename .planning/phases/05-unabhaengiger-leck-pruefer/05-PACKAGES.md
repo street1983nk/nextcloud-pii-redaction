@@ -62,3 +62,14 @@ Der Plan nannte `pycparser` nicht. Es kommt über cffi zwingend mit.
 Kein Produktmodul importiert eines dieser vier Pakete.
 
 Antwort des Owners (D-05-13, 30.12.2026) auf die Frage "Darf `cryptography` als mitgezogenes Paket von `pdfminer.six` in den ausgelieferten Container der PII-App?", wörtlich: "Ja". Als direkter Eintrag bleibt es in der dev-Gruppe.
+
+## Gemessen
+
+Am 31.12.2026 mit dem Paket aus `uv.lock` gelesen (Windows, Python 3.13):
+
+- `pypdfium2.version.PDFIUM_INFO`: `159.0.8149.0@sourcebuild-toolchained`
+- `pypdfium2.version.PYPDFIUM_INFO`: `5.15.2`
+
+Das ist die Fassung aus D-05-04. `version.json` in den beiden Linux-Rädern nennt dieselbe Fassung und dieselbe Herkunft, dort ist sie noch nicht ausgeführt. Der Wert steht nirgends im Code fest, der Prüfer liest ihn zur Laufzeit.
+
+Unterschied in `uv.lock`: neu ist nur pypdfium2 5.15.2 mit 22 Rädern und dem Quellpaket. Alle 23 sha256 und Größen stimmen mit der Registry überein. Kein anderes Paket hat Fassung oder Dateien geändert, `exclude-newer` steht weiter auf 08.12.2026.

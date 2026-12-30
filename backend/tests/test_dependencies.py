@@ -320,7 +320,7 @@ def test_the_ignore_rule_fires() -> None:
 
 # Distribution name -> (every top level package it brings, cleared version).
 # The owner cleared pypdf, pdfminer.six and rapidfuzz on 18.12.2026 as "Grenze
-# bleibt, aeltere Pins" (plan 04-01) and pypdfium2 on 30.12.2026 (D-05-08). They
+# bleibt, ältere Pins" (plan 04-01) and pypdfium2 on 30.12.2026 (D-05-08). They
 # belong to leakcheck/ and to nothing else: a producer that used one of them
 # would be checked by its own library.
 CHECKER_PACKAGES = {

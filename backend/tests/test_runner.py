@@ -41,6 +41,7 @@ from pii_redaction_backend.store import repo
 from pii_redaction_backend.workers import child, soffice
 from tests.conftest import link_folder, undeletable
 from tests.index_markers import CANARY, MARKERS, fingerprint
+from tests.test_server_boundary import PARSER_ROOTS
 
 TOKEN = "0123456789abcdef0123456789abcdef"  # noqa: S105 - a test value in the shape of a claim token
 ETAG = "6a1f3c0e9b2d4"
@@ -1425,9 +1426,7 @@ async def test_negative_other_failures_log_no_template_reason(fake: Fake, caplog
 # -- no parser in the server process (T-02-49) -----------------------------------------
 
 # What parses a user file: these run only in a jailed child.
-_PARSERS = frozenset(
-    {"zipfile", "pymupdf", "fitz", "pikepdf", "lxml", "pypdf", "pdfminer", "docx", "odf", "pypdfium2", "pypdfium2_raw"}
-)
+_PARSERS = PARSER_ROOTS | {"zipfile"}
 _CHILD_MODULES = frozenset(
     {
         "pii_redaction_backend.intake.magic",

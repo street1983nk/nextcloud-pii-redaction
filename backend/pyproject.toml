@@ -60,6 +60,30 @@ dependencies = [
     "safetensors==0.8.0",
     # numpy: presidio-analyzer requires <2.5.0.
     "numpy==2.4.6",
+    # Plan 05-02, the independent leak checker. These four belong to leakcheck/
+    # and to nothing else: a producer that used one of them would be checked by
+    # its own library. tests/test_dependencies.py holds the import rule, the full
+    # separation matrix is tests/test_leakcheck_boundary.py (plan 05-06). The
+    # owner cleared pypdf, pdfminer.six and rapidfuzz on 18.12.2026 (plan 04-01)
+    # and pypdfium2 on 30.12.2026 (D-05-08); evidence in 05-PACKAGES.md.
+    # pypdf: checker channel A on a redacted PDF, page text, Info, XMP,
+    # bookmarks, annotations, attachments and form values.
+    "pypdf==7.2.0",
+    # pdfminer.six: checker channel B, a second engine for the page text and for
+    # the reconstruction of the first revision. Pulls cryptography (with cffi and
+    # pycparser) and charset-normalizer into the image (D-05-13).
+    "pdfminer.six==20260107",
+    # pypdfium2: checker channel C, the third text engine, and the renderer of the
+    # pages the checker reads with Tesseract; independent of MuPDF. 09.11.2026,
+    # BSD-3-Clause and Apache-2.0. The wheel holds a prebuilt PDFium binary, so
+    # D-05-04 asks for four guards: this pin, the sha256 per wheel in uv.lock,
+    # PDFIUM_INFO read at runtime into the check record, and a jailed child
+    # without network.
+    "pypdfium2==5.15.2",
+    # rapidfuzz: the fuzzy match of the leak checker (NFKD, wildcards for
+    # unreadable glyphs, one or two edits). The spike missed 7 of 88 leaks with
+    # an exact match alone (5.2).
+    "rapidfuzz==3.14.6",
 ]
 
 [dependency-groups]
@@ -70,31 +94,15 @@ dev = [
     "pytest==9.2.0",
     "pytest-asyncio==1.4.1.post1",
     "pytest-cov==7.1.0",
-    # Phase 4, the four measuring packages of the leak zoo and the eval harness.
-    # Owner cleared them on 18.12.2026 (plan 04-01, task 1, package gate) as
-    # "Grenze bleibt, aeltere Pins". His first table named pypdf 7.3.1,
-    # rapidfuzz 3.14.7 and cryptography 51.0.1; all three were published in
-    # December and are younger than exclude-newer below, so they were never
-    # resolvable (measured, 04-01-SUMMARY.md). Moving the cut-off instead would
-    # have carried 14 transitive packages along, uvicorn and httpx among them.
-    # None of the four belongs in [project.dependencies]: they measure the
-    # product, they are no part of it, and the pushed image must not carry them
-    # (tests/test_dependencies.py holds both ends). In phase 5 pypdf,
-    # pdfminer.six and rapidfuzz move into the runtime, where they become
-    # checker parts (CLAUDE.md stack); cryptography stays dev for good.
-    # pypdf: checker channel A on a redacted PDF, page text, Info, XMP,
-    # bookmarks, annotations, attachments and form values.
-    "pypdf==7.2.0",
-    # pdfminer.six: checker channel B, a second engine for the page text and for
-    # the reconstruction of the first revision.
-    "pdfminer.six==20260107",
-    # rapidfuzz: the fuzzy match of the leak checker (NFKD, wildcards for
-    # unreadable glyphs, one or two edits). The spike missed 7 of 88 leaks with
-    # an exact match alone (5.2).
-    "rapidfuzz==3.14.6",
+    # Phase 4, the one measuring package left here. The owner cleared it on
+    # 18.12.2026 together with pypdf, pdfminer.six and rapidfuzz (plan 04-01,
+    # package gate, "Grenze bleibt, ältere Pins"). Those three became parts of the
+    # leak checker and stand in [project.dependencies] since plan 05-02.
     # cryptography: the AESGCM seal of the holdout set, and nothing else (owner
     # decision 18.12.2026, "cryptography, AESGCM"; age and gpg were weighed and
-    # dropped). Never a runtime dependency, never on a redaction path.
+    # dropped). As a direct entry it stays in this group. It reaches the image all
+    # the same, because pdfminer.six requires it (owner approval 30.12.2026,
+    # D-05-13); no product module imports it (tests/test_dependencies.py).
     "cryptography==50.0.2",
 ]
 

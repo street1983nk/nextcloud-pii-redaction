@@ -38,7 +38,9 @@ SERVER_MODULES = (
 )
 # The same list as in tests/test_server_boundary.py, which compares the two.
 PARSER_ROOTS = frozenset(
-    {"pymupdf", "fitz", "lxml", "pikepdf", "pypdf", "pdfminer", "docx", "odf", "pypdfium2", "pypdfium2_raw"}
+    {"pymupdf", "fitz", "lxml", "pikepdf", "pypdf", "pdfminer", "docx", "odf"}
+    # Every top level package of the pypdfium2 wheel (plan 05-02).
+    | {"pypdfium2", "pypdfium2_cfg", "pypdfium2_cli", "pypdfium2_raw"}
 )
 INDEX_PACKAGE = "pii_redaction_backend.index"
 

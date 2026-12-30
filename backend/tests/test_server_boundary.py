@@ -60,7 +60,9 @@ INDEX_PACKAGE: Final = "pii_redaction_backend.index"
 INDEX_MODEL: Final = "pii_redaction_backend.index.model"
 # What reads a document: never in the server process (T-02-49 lists the same roots).
 PARSER_ROOTS: Final = frozenset(
-    {"pymupdf", "fitz", "lxml", "pikepdf", "pypdf", "pdfminer", "docx", "odf", "pypdfium2", "pypdfium2_raw"}
+    {"pymupdf", "fitz", "lxml", "pikepdf", "pypdf", "pdfminer", "docx", "odf"}
+    # Every top level package of the pypdfium2 wheel (plan 05-02).
+    | {"pypdfium2", "pypdfium2_cfg", "pypdfium2_cli", "pypdfium2_raw"}
 )
 # file name -> imported names allowed although the rules forbid them, each with its reason above.
 ALLOWED_DIRECT: Final[dict[str, frozenset[str]]] = {}

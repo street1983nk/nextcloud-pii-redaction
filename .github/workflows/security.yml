@@ -103,12 +103,13 @@ jobs:
         run: uvx pip-audit --strict --disable-pip --ignore-vuln CVE-2026-137940 -r "${RUNNER_TEMP}/requirements-audit.txt"
 
       # The runtime set above is what the image ships, and it was the only thing
-      # audited until 2026-12-18. Phase 4 put four packages that read PDFs and
+      # audited until 2026-12-18. Phase 4 had put four packages that read PDFs and
       # seal the holdout into the dev group (pypdf, pdfminer.six, rapidfuzz,
       # cryptography, plan 04-01), and the export above drops the dev group by
-      # name, so none of them passed an advisory gate here. They run over real
-      # documents on the runner, and in phase 5 three of them move into the
-      # runtime, which is the point at which a gap here would stop being cheap.
+      # name, so none of them passed an advisory gate here, although they run over
+      # real documents on the runner. Since plan 05-02 the first three are runtime
+      # packages, and cryptography reaches the runtime set through pdfminer.six;
+      # the tools that stay in the dev group still need this second audit.
       # Owner decision of 2026-12-18, choice "Zweiter Audit-Schritt mit dev":
       # the full set is audited as well. It is a second export because the
       # runtime set must stay a statement of its own: a finding in a test tool

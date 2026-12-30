@@ -120,9 +120,9 @@ _MEASURED: dict[str, dict[str, Any]] = {}
 
 # -- the PDF, read with pikepdf (qpdf) --------------------------------------------------------------
 #
-# The plan names pypdf for this reading; pypdf is not a dependency of the project (pyproject.toml,
-# uv.lock) and installing a package is not done in a plan without the owner. pikepdf is pinned and in
-# the image, and qpdf is the same kind of independent reader the plan asks for: neither LibreOffice,
+# The plan names pypdf for this reading; when this was written, pypdf was not a dependency of the
+# project, and since plan 05-02 it belongs to the leak checker alone. pikepdf is pinned and in the
+# image, and qpdf is the same kind of independent reader the plan asks for: neither LibreOffice,
 # which wrote the PDF, nor MuPDF. It counts objects and operators; it decides nothing in the product
 # about a LibreOffice PDF.
 

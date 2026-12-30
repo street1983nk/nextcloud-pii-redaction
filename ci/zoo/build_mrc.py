@@ -74,7 +74,7 @@ They were measured on 2026-12-19 with LibreOffice 26.8 and tesseract 5.4.0:
     read, and in the document properties, where the raw byte walk finds it.
 
 Standard library plus the channel module (which brings pypdf, pdfminer.six and
-rapidfuzz of the dev group). Lines of the job log:
+rapidfuzz). Lines of the job log:
 
     ZOO-MRC key=<key> file=<name> bytes=<n> ms=<n> found=<slots> where=<channel:place> result=<word>
     ZOO-MRC key=<key> channel=<channel> slot=<slot> place=<place> chars=<n> dpi=<n> edits=<n> read=<word>
