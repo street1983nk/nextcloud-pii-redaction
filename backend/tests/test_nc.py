@@ -296,9 +296,10 @@ async def test_numbers_as_strings_are_accepted_like_ocs_may_send_them() -> None:
 
 
 @pytest.mark.parametrize("status", [401, 412, 500])
-async def test_an_error_status_is_no_claim(status: int) -> None:
+async def test_an_error_status_is_no_answer_of_the_queue(status: int) -> None:
     async with Recorder(lambda _request: _ocs(CLAIM_ANSWER, status)).client() as client:
-        assert await nc.claim(client) is None
+        with pytest.raises(nc.QueueSilent):
+            await nc.claim(client)
 
 
 @pytest.mark.parametrize("status", [403, 404])
@@ -312,17 +313,22 @@ async def test_a_queue_route_that_is_gone_says_so(status: int) -> None:
     assert raised.value.http_status == status
 
 
-async def test_a_network_error_is_no_claim() -> None:
+async def test_a_network_error_is_no_answer_of_the_queue() -> None:
     def broken(_request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("refused")
 
     async with Recorder(broken).client() as client:
-        assert await nc.claim(client) is None
+        with pytest.raises(nc.QueueSilent):
+            await nc.claim(client)
 
 
-async def test_an_answer_that_is_not_json_is_no_claim() -> None:
-    async with Recorder(lambda _request: httpx.Response(200, text="<html>")).client() as client:
-        assert await nc.claim(client) is None
+@pytest.mark.parametrize("ask", ["claim", "claim_purge"])
+@pytest.mark.parametrize("body", ["<html>", "", "[]", "{}", '{"ocs": {}}', '{"ocs": {"meta": {}}}', '{"ocs": []}'])
+async def test_a_200_of_somebody_else_is_no_answer_of_the_queue(ask: str, body: str) -> None:
+    # A login page or a proxy that answers everything: an empty queue looks different.
+    async with Recorder(lambda _request: httpx.Response(200, text=body)).client() as client:
+        with pytest.raises(nc.QueueSilent):
+            await getattr(nc, ask)(client)
 
 
 # -- claim_purge: purge tasks alone, for a runner without memory (plan 04-42) ---------
@@ -368,7 +374,9 @@ async def test_a_refused_purge_claim_leaves_one_line(status: int, caplog: pytest
     # Wrong credentials would otherwise stop every deletion in silence (IN-07).
     with caplog.at_level(logging.INFO, logger="pii_redaction_backend"):
         async with Recorder(lambda _request: _ocs(PURGE_ANSWER, status)).client() as client:
-            assert await nc.claim_purge(client) is None
+            with pytest.raises(nc.QueueSilent) as raised:
+                await nc.claim_purge(client)
+    assert not isinstance(raised.value, nc.CompanionGone)
 
     (record,) = caplog.records
     line = json.loads(logs.JsonFormatter().format(record))
@@ -377,25 +385,28 @@ async def test_a_refused_purge_claim_leaves_one_line(status: int, caplog: pytest
 
 
 @pytest.mark.parametrize("status", [404, 405])
-async def test_a_php_app_without_the_purge_route_has_nothing_to_do(
+async def test_a_purge_route_that_is_not_there_is_silent_and_leaves_no_line(
     status: int, caplog: pytest.LogCaptureFixture
 ) -> None:
-    # An older PHP app does not know the route. That is no word about the app
-    # itself: no CompanionGone, and no line that counts as a refused claim
-    # (deploy-harp.yml counts those).
+    # No word about the PHP app itself: no CompanionGone, and no line that
+    # counts as a refused claim (deploy-harp.yml counts those). The runner
+    # counts it, so deletions that wait for ever show up (companion.note_queue).
     with caplog.at_level(logging.INFO, logger="pii_redaction_backend"):
         async with Recorder(lambda _request: _ocs(PURGE_ANSWER, status)).client() as client:
-            assert await nc.claim_purge(client) is None
+            with pytest.raises(nc.QueueSilent) as raised:
+                await nc.claim_purge(client)
+    assert not isinstance(raised.value, nc.CompanionGone)
 
     assert [record.getMessage() for record in caplog.records] == []
 
 
-async def test_claim_purge_without_an_answer_is_none() -> None:
+async def test_claim_purge_without_an_answer_says_so() -> None:
     def broken(_request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("refused")
 
     async with Recorder(broken).client() as client:
-        assert await nc.claim_purge(client) is None
+        with pytest.raises(nc.QueueSilent):
+            await nc.claim_purge(client)
 
 
 # -- progress and ack ------------------------------------------------------------
@@ -713,10 +724,9 @@ async def test_an_answer_of_the_queue_that_drips_is_no_answer(monkeypatch: pytes
     with dripping() as server:
         monkeypatch.setenv("NEXTCLOUD_URL", server.address)
         async with nc.new_client() as client, asyncio.timeout(10):
-            if call == "claim":
-                assert await nc.claim(client) is None
-            elif call == "claim_purge":
-                assert await nc.claim_purge(client) is None
+            if call in {"claim", "claim_purge"}:
+                with pytest.raises(nc.QueueSilent):
+                    await getattr(nc, call)(client)
             elif call == "progress":
                 outcome = await nc.progress_outcome(client, _claim(), Stage.FETCHING, None, None)
                 assert outcome is nc.Outcome.UNREACHABLE

@@ -204,6 +204,8 @@ class Fake:
         self.sandbox: probe.SandboxState | None = _state()
         # The queue route gives no usable answer (a 5xx, no connection, no JSON).
         self.claim_unanswered = False
+        # What the runner told the companion state about the queue, in order.
+        self.heard: list[bool] = []
         self.sleeps: list[float] = []
         self.beats = asyncio.Event()
 
@@ -221,7 +223,7 @@ class Fake:
         if self.claim_gone is not None:
             raise nc.CompanionGone(self.claim_gone)
         if self.claim_unanswered:
-            return None
+            raise nc.QueueSilent
         return self.claims.pop(0) if self.claims else None
 
     async def claim_purge(self, _client: object) -> nc.Claim | None:
@@ -373,6 +375,7 @@ class Fake:
             "fetch_source": self.fetch,
             "may_work": lambda: self.companion,
             "recheck_companion": self.recheck,
+            "note_queue": self.heard.append,
             "admit": lambda _kind: self.memory,
             "run_child": self.run_child,
             "convert": self.convert,
@@ -450,6 +453,64 @@ async def test_an_empty_queue_asks_no_handshake(fake: Fake) -> None:
     assert fake.rechecks == 0
 
 
+async def test_every_question_is_told_to_the_companion_state(fake: Fake) -> None:
+    worker = fake.runner()
+    fake.claims = [_claim()]
+    await worker.run_once()  # a task
+    await worker.run_once()  # an empty queue
+    fake.claim_unanswered = True
+    await worker.run_once()
+    fake.claim_gone = 403
+    await worker.run_once()
+    fake.companion = False
+    await worker.run_once()  # nothing asked, nothing told
+    assert fake.heard == [True, True, False, False]
+
+
+async def test_a_question_that_fails_in_any_other_way_counts_as_silence(fake: Fake) -> None:
+    async def broken(_client: object) -> nc.Claim | None:
+        raise RuntimeError
+
+    with pytest.raises(RuntimeError):
+        await fake.runner(claim=broken).run_once()
+
+    def no_client() -> object:
+        raise FileNotFoundError
+
+    with pytest.raises(FileNotFoundError):
+        await fake.runner(client_factory=no_client).run_once()
+    assert fake.heard == [False, False]
+
+
+async def test_silence_makes_a_new_client_and_an_answer_keeps_it(fake: Fake) -> None:
+    """A client reads the CA file of NPA_NC_CERT once; after a change only a new one gets through."""
+
+    class FakeClient:
+        closed = False
+
+        async def aclose(self) -> None:
+            self.closed = True
+
+    made: list[FakeClient] = []
+
+    def factory() -> FakeClient:
+        made.append(FakeClient())
+        return made[-1]
+
+    worker = fake.runner(client_factory=factory)
+    await worker.run_once()
+    await worker.run_once()
+    assert [client.closed for client in made] == [False]
+
+    fake.claim_unanswered = True
+    await worker.run_once()
+    assert [client.closed for client in made] == [True]
+    fake.claim_unanswered = False
+    await worker.run_once()
+    await worker.run_once()
+    assert [client.closed for client in made] == [True, False]
+
+
 async def test_without_memory_only_purge_tasks_are_asked(fake: Fake) -> None:
     fake.memory = False
     fake.claims = [_claim()]
@@ -504,7 +565,7 @@ def _php_client(status: int, task: str) -> Any:
 
 
 @pytest.mark.parametrize("status", [403, 404, 405, 500, 503])
-async def test_a_php_app_without_the_purge_route_changes_nothing(fake: Fake, status: int) -> None:
+async def test_a_silent_purge_route_is_counted_and_asks_no_handshake(fake: Fake, status: int) -> None:
     # The real question of nc.py: the round ends as before, the handshake is not asked.
     fake.memory = False
     worker = fake.runner(claim_purge=nc.claim_purge, client_factory=_php_client(status, "purge"))
@@ -512,6 +573,7 @@ async def test_a_php_app_without_the_purge_route_changes_nothing(fake: Fake, sta
     assert fake.rechecks == 0
     assert fake.companion is True
     assert fake.events == []
+    assert fake.heard == [False]
 
 
 @pytest.mark.parametrize("task", ["analyze", "apply"])

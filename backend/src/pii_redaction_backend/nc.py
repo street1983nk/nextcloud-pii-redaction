@@ -265,15 +265,19 @@ def _user_id(value: object) -> str | None:
     return value if value.isprintable() else None
 
 
-def _ocs_data(response: httpx.Response) -> object:
-    """The ``ocs.data`` part of a JSON answer, or None when it is not one."""
+def _ocs_envelope(response: httpx.Response) -> Mapping[str, Any]:
+    """The ``ocs`` part of a JSON answer, empty when it is not one."""
     try:
         payload = response.json()
     except ValueError:
-        return None
+        return {}
     ocs = _mapping(payload)
-    envelope = _mapping(ocs.get("ocs")) if ocs is not None else None
-    return envelope.get("data") if envelope is not None else None
+    return (_mapping(ocs.get("ocs")) if ocs is not None else None) or {}
+
+
+def _ocs_data(response: httpx.Response) -> object:
+    """The ``ocs.data`` part of a JSON answer, or None when it is not one."""
+    return _ocs_envelope(response).get("data")
 
 
 # -- the queue -------------------------------------------------------------------
@@ -386,7 +390,15 @@ async def _post(client: httpx.AsyncClient, path: str, body: dict[str, object]) -
         return None
 
 
-class CompanionGone(Exception):
+class QueueSilent(Exception):
+    """A question for a task got no answer of the queue: nothing, a refusal, or the page of somebody else.
+
+    An empty queue is an answer. The runner counts the silence
+    (companion.note_queue), because the handshake can be fine meanwhile.
+    """
+
+
+class CompanionGone(QueueSilent):
     """The queue route of the PHP app answered 403 or 404.
 
     404: the PHP app is disabled or removed; 403: it does not take this
@@ -406,40 +418,49 @@ _GONE_STATUS: Final = frozenset({403, 404})
 _NO_ROUTE: Final = frozenset({404, 405})
 
 
-async def claim(client: httpx.AsyncClient) -> Claim | None:
-    """Ask for one task. None for an empty queue, an error, or an answer outside its shape.
+def _queue_answer(response: httpx.Response) -> object:
+    """What the queue said in a 200; QueueSilent when the answer is not from it."""
+    envelope = _ocs_envelope(response)
+    if "data" not in envelope:
+        raise QueueSilent
+    return envelope["data"]
 
-    Raises CompanionGone when the queue route answers 403 or 404.
+
+async def claim(client: httpx.AsyncClient) -> Claim | None:
+    """Ask for one task. None for an empty queue or a task outside its shape.
+
+    Raises CompanionGone when the queue route answers 403 or 404, and
+    QueueSilent when the queue gave no answer for any other reason.
     """
     response = await _post(client, CLAIM_PATH, {})
     if response is None:
-        return None
+        raise QueueSilent
     if response.status_code != _OK:
         LOGGER.info("claim refused", extra={"http_status": response.status_code})
         if response.status_code in _GONE_STATUS:
             raise CompanionGone(response.status_code)
-        return None
-    return _parse_claim(_ocs_data(response))
+        raise QueueSilent
+    return _parse_claim(_queue_answer(response))
 
 
 async def claim_purge(client: httpx.AsyncClient) -> Claim | None:
     """Ask for one purge task, the only kind a runner without memory may take (plan 04-42).
 
-    None for an empty queue, every status but 200 and an answer outside its
-    shape. A PHP app without this route has nothing to do here and is not gone,
-    so there is no CompanionGone and no line for 404 and 405. Any other refusal
-    leaves one, because then every deletion waits; its words differ from those
-    of ``claim``, which deploy-harp.yml counts. A task of another kind is discarded: it could
-    start a child, and the memory guard has just said no to that.
+    None for an empty queue and a task outside its shape, QueueSilent for
+    everything else. A PHP app without this route is not gone, so there is no
+    CompanionGone and no line for 404 and 405. Any other refusal leaves one;
+    its words differ from those of ``claim``, which deploy-harp.yml counts. A
+    task of another kind is discarded: it could start a child, and the memory
+    guard has just said no to that.
     """
     response = await _post(client, PURGE_CLAIM_PATH, {})
     if response is None:
-        return None
+        raise QueueSilent
     if response.status_code != _OK:
         if response.status_code not in _NO_ROUTE:
             LOGGER.info("purge claim refused", extra={"http_status": response.status_code})
-        return None
-    claimed = _parse_claim(_ocs_data(response))
+        raise QueueSilent
+    claimed = _parse_claim(_queue_answer(response))
     if claimed is not None and claimed.task is not Task.PURGE:
         LOGGER.warning("claim answer discarded", extra={"reason": "task"})
         return None

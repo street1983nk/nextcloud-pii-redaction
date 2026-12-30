@@ -553,3 +553,102 @@ async def test_the_load_of_the_periodic_check_is_bounded(
     monkeypatch: pytest.MonkeyPatch, answer: Answer, most: int
 ) -> None:
     assert len(await Asked(monkeypatch, lambda _at: answer).run(3600)) == most
+
+
+# -- the queue: the handshake gets through, the questions for a task do not (T-04-164) ----
+
+
+async def _ok(monkeypatch: pytest.MonkeyPatch) -> Clock:
+    """The handshake is ok; returns the clock."""
+    clock = Clock(monkeypatch)
+    _script(monkeypatch, (200, "0.1.0"))
+    await companion.check_once()
+    return clock
+
+
+def _reported() -> str:
+    return companion.reported(companion.current())
+
+
+async def test_a_queue_without_an_answer_for_five_minutes_is_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = await _ok(monkeypatch)
+    companion.note_queue(answered=False)
+    clock.now += companion.DOUBT_UNTIL_MISSING_SECONDS - 1
+    companion.note_queue(answered=False)
+    assert _reported() == "ok"
+
+    clock.now += 1
+    companion.note_queue(answered=False)
+    assert _reported() == "missing"
+    # The runner must go on asking, or it would never find back.
+    assert companion.may_work() is True
+
+    companion.note_queue(answered=True)
+    assert _reported() == "ok"
+
+
+async def test_one_answer_of_the_queue_starts_the_time_anew(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = await _ok(monkeypatch)
+    for _ in range(5):
+        companion.note_queue(answered=False)
+        clock.now += companion.DOUBT_UNTIL_MISSING_SECONDS - 1
+        companion.note_queue(answered=True)
+        clock.now += 1
+    assert _reported() == "ok"
+
+
+async def test_time_without_a_question_is_no_silence(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = await _ok(monkeypatch)
+    companion.note_queue(answered=True)
+    clock.now += 10 * companion.DOUBT_UNTIL_MISSING_SECONDS  # one long task
+    assert _reported() == "ok"
+    companion.note_queue(answered=False)
+    assert _reported() == "ok"
+
+
+async def test_after_an_outage_the_queue_is_asked_before_it_counts_as_silent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Maintenance: the queue failed first, then the handshake; the end of it is no fault."""
+    clock = await _ok(monkeypatch)
+    companion.note_queue(answered=False)
+    clock.now += companion.DOUBT_UNTIL_MISSING_SECONDS
+    companion.note_queue(answered=False)
+    _script(monkeypatch, (404, None), (200, "0.1.0"))
+    await companion.check_once()
+    assert _reported() == "missing"
+    await companion.check_once()
+    assert _reported() == "ok"
+
+    # But a handshake that fails now and then does not hide a queue that stays silent.
+    companion.note_queue(answered=False)
+    assert _reported() == "missing"
+
+
+async def test_the_enable_call_forgets_the_silence_of_the_queue(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = await _ok(monkeypatch)
+    companion.note_queue(answered=False)
+    clock.now += companion.DOUBT_UNTIL_MISSING_SECONDS
+    companion.note_queue(answered=False)
+    companion.enable_changed()
+    assert _reported() == "ok"
+    companion.note_queue(answered=False)
+    assert _reported() == "ok"
+
+
+async def test_a_silent_queue_is_logged_once_and_its_end_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = await _ok(monkeypatch)
+    buffer = io.StringIO()
+    monkeypatch.setattr("sys.stdout", buffer)
+    logs.configure("info")
+    for _ in range(3):
+        companion.note_queue(answered=False)
+        clock.now += companion.DOUBT_UNTIL_MISSING_SECONDS
+    companion.note_queue(answered=True)
+    companion.note_queue(answered=True)
+
+    lines = [json.loads(text) for text in buffer.getvalue().strip().splitlines()]
+    assert [(line["level"], line["msg"]) for line in lines] == [
+        ("warning", "queue does not answer"),
+        ("info", "queue answers again"),
+    ]

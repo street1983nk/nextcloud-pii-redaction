@@ -11,6 +11,9 @@ for the five minute round of companion.run_periodic. A handshake that hangs is
 not waited for: the PHP app gives this route 1.5 s, and without an answer it
 would call the backend silent instead of cut off.
 
+The word for it is ``missing`` as well while the handshake is fine and only the
+queue gives the runner no answer (companion.reported).
+
 ``ready`` says that the runner is at work, not only that it was started.
 """
 
@@ -37,7 +40,7 @@ async def status(request: Request) -> dict[str, object]:
     return {
         "version": config.app_version(),
         "ready": ready,
-        "companion": state.state,
+        "companion": companion.reported(state),
         "busy": worker.busy if isinstance(worker, Runner) else False,
         "lastChild": None if last is None else {"kind": last.kind, "rssKb": last.rss_kb, "ms": last.ms},
         # Fixed words and the Landlock ABI only (D-02-11); null before the probe.

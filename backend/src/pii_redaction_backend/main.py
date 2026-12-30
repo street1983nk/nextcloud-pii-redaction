@@ -173,6 +173,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     worker = Runner()
     app.state.runner = worker
     app.state.runner_task = start_background(worker.run(stop), "runner")
+
+    def runner_ended(task: asyncio.Task[None]) -> None:
+        # /status says not ready from now on, and the admin section names this log.
+        if stop.is_set():
+            return
+        error = None if task.cancelled() else task.exception()
+        LOGGER.error("runner has ended", extra={"exc_type": None if error is None else type(error).__name__})
+
+    app.state.runner_task.add_done_callback(runner_ended)
     try:
         yield
     finally:

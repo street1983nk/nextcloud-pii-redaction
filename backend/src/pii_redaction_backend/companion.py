@@ -24,6 +24,13 @@ itself ends after HANDSHAKE_SECONDS, because nobody who waits can end it.
 The runner only claims work while the state is ``ok`` (``may_work``).
 A change of state is logged once, with the state and a reason code only; no
 URL, no path, no answer content.
+
+The handshake is a GET, the queue is asked with a POST, and something in
+between can stop only the second. So the runner tells how its questions ended
+(``note_queue``): no answer of the queue for DOUBT_UNTIL_MISSING_SECONDS while
+the handshake is ok, and /status says ``missing`` as well (``reported``).
+``may_work`` stays with the handshake, or the runner would stop asking and
+never learn that the queue is back.
 """
 
 import asyncio
@@ -100,6 +107,9 @@ _doubt_since: float | None = None
 # The reason code of the last answer.
 _reason: str = ""
 _asking: asyncio.Task[None] | None = None
+# The first question to the queue without an answer since the last one with; None while all is well.
+_queue_doubt_since: float | None = None
+_queue_silent: bool = False
 _clock: Callable[[], float] = time.monotonic
 _sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
 
@@ -117,20 +127,47 @@ def may_work() -> bool:
 def reset() -> None:
     """Forget everything, as at the start of the process."""
     global _current, _failures, _doubt_since, _reason, _asking  # one state per process, by design
+    global _queue_doubt_since, _queue_silent
     _current = _INITIAL
     _failures = 0
     _doubt_since = None
     _reason = ""
     _asking = None
+    _queue_doubt_since = None
+    _queue_silent = False
 
 
 def enable_changed() -> None:
     """AppAPI enabled or disabled this container: the bad answers before that count no longer."""
-    global _current, _failures, _doubt_since
+    global _current, _failures, _doubt_since, _queue_doubt_since, _queue_silent
     if _current.state == MISSING:
         _current = CompanionState(state=UNKNOWN, version=None, checked_at=_current.checked_at)
     _failures = 0
     _doubt_since = None
+    _queue_doubt_since = None
+    _queue_silent = False
+
+
+def note_queue(answered: bool) -> None:
+    """The runner asked the queue for a task; an empty queue is an answer too."""
+    global _queue_doubt_since, _queue_silent
+    if answered:
+        if _queue_silent:
+            LOGGER.info("queue answers again")
+        _queue_doubt_since = None
+        _queue_silent = False
+        return
+    now = _clock()
+    if _queue_doubt_since is None:
+        _queue_doubt_since = now
+    if not _queue_silent and now - _queue_doubt_since >= DOUBT_UNTIL_MISSING_SECONDS:
+        _queue_silent = True
+        LOGGER.warning("queue does not answer")
+
+
+def reported(state: CompanionState) -> str:
+    """The word for /status: missing too while only the queue gives no answer."""
+    return MISSING if state.state == OK and _queue_silent else state.state
 
 
 def _valid_version(value: str | None) -> str | None:
@@ -170,7 +207,7 @@ async def _ask() -> None:
     A question that takes too long or cannot be asked at all, for example
     because NPA_NC_CERT names a file that is not there, counts like silence.
     """
-    global _current, _reason
+    global _current, _reason, _queue_silent
     status, version, failed = None, None, False
     try:
         async with asyncio.timeout(HANDSHAKE_SECONDS):
@@ -186,6 +223,8 @@ async def _ask() -> None:
     previous = _current.state
     _current = CompanionState(state=state, version=valid, checked_at=_clock())
     if state != previous:
+        # Nobody asked the queue meanwhile: its next answer decides, and the time goes on.
+        _queue_silent = False
         level = logging.WARNING if state == MISSING else logging.INFO
         LOGGER.log(
             level, "companion state changed", extra={"companion": state, "reason": reason, "http_status": status}

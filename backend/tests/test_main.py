@@ -1,6 +1,7 @@
 """The AppAPI contract of the application: lifecycle routes, auth, shutdown."""
 
 import asyncio
+import json
 import logging
 from types import SimpleNamespace
 from typing import Any
@@ -76,6 +77,32 @@ def test_status_is_not_ready_once_the_runner_has_ended(monkeypatch: pytest.Monke
     monkeypatch.setattr(Runner, "run", ends)
     with TestClient(main.APP) as running:
         assert running.get("/status", headers=signed_headers()).json()["ready"] is False
+
+
+@pytest.mark.parametrize("error", [None, RuntimeError])
+def test_the_end_of_the_runner_is_in_the_log_and_a_shutdown_is_not(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], error: type[Exception] | None
+) -> None:
+    """The admin section sends the admin to this log (ExAppService::determineState)."""
+
+    async def ends(_self: Runner, _stop: asyncio.Event) -> None:
+        if error is not None:
+            raise error
+
+    def ended() -> list[tuple[str, object]]:
+        # The start routes every line to stdout (logs.configure), past caplog.
+        lines = [json.loads(text) for text in capsys.readouterr().out.splitlines()]
+        assert "stopped" in [line["msg"] for line in lines]
+        return [(line["level"], line.get("exc_type")) for line in lines if line["msg"] == "runner has ended"]
+
+    with TestClient(main.APP) as running:
+        running.get("/heartbeat")
+    assert ended() == []
+
+    monkeypatch.setattr(Runner, "run", ends)
+    with TestClient(main.APP) as running:
+        running.get("/heartbeat")
+    assert ended() == [("error", None if error is None else error.__name__)]
 
 
 def test_the_end_of_the_lifespan_ends_a_handshake_under_way(monkeypatch: pytest.MonkeyPatch) -> None:

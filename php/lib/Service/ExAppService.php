@@ -70,7 +70,7 @@ class ExAppService {
 	public const STATE_BACKEND_DISABLED = 'backend_disabled';
 	public const STATE_VERSION_DRIFT = 'version_drift';
 	public const STATE_BACKEND_UNREACHABLE = 'backend_unreachable';
-	/** The container answers, but its own calls into this app are refused or do not arrive. */
+	/** The container answers, but its own calls into this app are refused, do not arrive or are not made any more. */
 	public const STATE_COMPANION_MISSING = 'companion_missing';
 	public const STATE_VERSION_PATCH_DIFFERS = 'version_patch_differs';
 	public const STATE_OK = 'ok';
@@ -382,7 +382,9 @@ class ExAppService {
 
 		// Only the word missing: right after its start the container says unknown
 		// until AppAPI has enabled it, and that ends by itself.
-		if ($result['companion'] === 'missing') {
+		// Not ready means that the runner has ended: then nothing asks this app
+		// for a job either, and the reason is in the log of the backend.
+		if ($result['companion'] === 'missing' || !$status['ready']) {
 			$result['state'] = self::STATE_COMPANION_MISSING;
 			return $result;
 		}

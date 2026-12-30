@@ -375,6 +375,7 @@ class Runner:
         ack: Callable[..., Awaitable[nc.Outcome]] = nc.ack_outcome,
         fetch_source: Callable[..., Awaitable[nc.FetchResult]] = nc.fetch_source,
         may_work: Callable[[], bool] = companion.may_work,
+        note_queue: Callable[[bool], None] = companion.note_queue,
         recheck_companion: Callable[[], Awaitable[object]] = companion.check_once,
         admit: Callable[[str], bool] = memory_guard.admit,
         run_child: Callable[..., Awaitable[None]] = child.run_child,
@@ -396,6 +397,7 @@ class Runner:
         self._fetch = fetch_source
         self._may_work = may_work
         self._recheck_companion = recheck_companion
+        self._note_queue = note_queue
         self._admit = admit
         self._run_child = run_child
         self._convert = convert
@@ -448,10 +450,13 @@ class Runner:
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(stop.wait(), timeout=self.delay)
         finally:
-            client, self._client = self._client, None
-            closer = getattr(client, "aclose", None)
-            if closer is not None:
-                await closer()
+            await self._drop_client()
+
+    async def _drop_client(self) -> None:
+        client, self._client = self._client, None
+        closer = getattr(client, "aclose", None)
+        if closer is not None:
+            await closer()
 
     def _note_standstill(self) -> None:
         """Count a host that slept or a paused container like a start.
@@ -474,16 +479,27 @@ class Runner:
             if not self._admit("soffice"):
                 LOGGER.info("not enough memory to take a task", extra={"reason": "out_of_memory"})
                 ask = self._claim_purge
-            if self._client is None:
-                self._client = self._client_factory()
-            async with asyncio.timeout(ASK_SECONDS):
-                try:
-                    claimed = await ask(self._client)
-                except nc.CompanionGone:
-                    # The handshake decides; while it says missing, may_work is
-                    # false and the next round asks for nothing.
-                    await self._recheck_companion()
-                    return False
+            answered = False
+            try:
+                if self._client is None:
+                    self._client = self._client_factory()
+                async with asyncio.timeout(ASK_SECONDS):
+                    try:
+                        claimed = await ask(self._client)
+                        answered = True
+                    except nc.CompanionGone:
+                        # The handshake decides; while it says missing, may_work is
+                        # false and the next round asks for nothing.
+                        await self._recheck_companion()
+                        return False
+                    except nc.QueueSilent:
+                        return False
+            finally:
+                self._note_queue(answered)
+                if not answered:
+                    # A client reads the CA file of NPA_NC_CERT once, the handshake
+                    # reads it every time: after a change only a new client gets through.
+                    await self._drop_client()
             if claimed is None:
                 return False
             self.busy = True

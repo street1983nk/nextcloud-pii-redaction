@@ -1,0 +1,61 @@
+"""Over the wire: the handshake gets through and the questions for a task do not (T-04-164).
+
+The real runner, client and companion state against a server on the loopback;
+only the clock is moved.
+"""
+
+import json
+from collections.abc import Iterator
+
+import pytest
+
+from pii_redaction_backend import companion, nc
+from pii_redaction_backend.runner.runner import Runner
+from tests.drip_server import DripServer, dripping
+
+HANDSHAKE = (200, json.dumps({"ocs": {"meta": {}, "data": {"version": "0.1.0"}}}).encode())
+EMPTY_QUEUE = (200, json.dumps({"ocs": {"meta": {}, "data": []}}).encode())
+STEP_SECONDS = 60
+
+
+@pytest.fixture(autouse=True)
+def fresh_state() -> Iterator[None]:
+    companion.reset()
+    yield
+    companion.reset()
+
+
+@pytest.mark.parametrize("memory", [True, False], ids=["claim", "claim-purge"])
+@pytest.mark.parametrize(
+    "answer",
+    [(200, b"<html>"), (403, b""), (404, b""), (405, b""), (500, b""), None],
+    ids=["foreign page", "403", "404", "405", "500", "drips"],
+)
+async def test_a_silent_queue_is_reported_and_its_return_too(
+    monkeypatch: pytest.MonkeyPatch, answer: tuple[int, bytes] | None, memory: bool
+) -> None:
+    now = [1000.0]
+    monkeypatch.setattr(companion, "_clock", lambda: now[0])
+    monkeypatch.setattr(nc, "ANSWER_SECONDS", 0.1)
+    queue: list[tuple[int, bytes] | None] = [answer]
+    servers: list[DripServer] = []
+
+    def answers(_number: int) -> tuple[int, bytes] | None:
+        return HANDSHAKE if servers[0].method == "GET" else queue[0]
+
+    with dripping(answers) as server:
+        servers.append(server)
+        monkeypatch.setenv("NEXTCLOUD_URL", server.address)
+        worker = Runner(admit=lambda _kind: memory)
+        seen: list[str] = []
+        for _ in range(7):
+            state = await companion.check_once()
+            await worker.run_once()
+            seen.append(companion.reported(state))
+            now[0] += STEP_SECONDS
+        assert seen == ["ok"] * 5 + ["missing"] * 2
+
+        queue[0] = EMPTY_QUEUE
+        await worker.run_once()
+        assert companion.reported(companion.current()) == "ok"
+        await worker._drop_client()

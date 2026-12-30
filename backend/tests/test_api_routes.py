@@ -142,6 +142,29 @@ def test_no_route_answers_with_a_name_or_a_path(client: TestClient, storage: Pat
     assert "work" not in body
 
 
+def test_status_reports_a_silent_queue_as_missing(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    # The handshake is ok and only the questions for a task get no answer: the
+    # admin section must not say that both apps are connected (T-04-164).
+    from pii_redaction_backend import companion
+
+    now = [1000.0]
+
+    async def answered() -> companion.CompanionState:
+        return companion.CompanionState(state=companion.OK, version="0.1.0", checked_at=now[0])
+
+    companion.reset()
+    monkeypatch.setattr(companion, "_clock", lambda: now[0])
+    monkeypatch.setattr(companion, "refresh_if_stale", answered)
+    try:
+        companion.note_queue(answered=False)
+        assert client.get("/status", headers=signed_headers()).json()["companion"] == "ok"
+        now[0] += companion.DOUBT_UNTIL_MISSING_SECONDS
+        companion.note_queue(answered=False)
+        assert client.get("/status", headers=signed_headers()).json()["companion"] == "missing"
+    finally:
+        companion.reset()
+
+
 def test_status_asks_the_handshake_again_when_its_answer_is_stale(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

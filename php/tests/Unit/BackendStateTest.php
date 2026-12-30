@@ -88,6 +88,9 @@ final class BackendStateTest extends TestCase {
 		yield 'same version, missing' => [['companion' => 'missing'], 'companion_missing'];
 		yield 'patch differs, missing' => [['version' => '0.1.1', 'companion' => 'missing'], 'companion_missing'];
 		yield 'drift, missing' => [['version' => '0.2.0', 'companion' => 'missing'], 'version_drift'];
+		yield 'the runner has ended' => [['ready' => false, 'companion' => 'ok'], 'companion_missing'];
+		yield 'the runner has ended, patch differs' => [['version' => '0.1.1', 'ready' => false, 'companion' => 'ok'], 'companion_missing'];
+		yield 'the runner has ended, drift' => [['version' => '0.2.0', 'ready' => false, 'companion' => 'ok'], 'version_drift'];
 		yield 'the start of the container' => [['companion' => 'unknown'], 'ok'];
 		yield 'a word outside the contract' => [['companion' => 'perhaps'], 'ok'];
 		yield 'no word at all' => [['companion' => null], 'ok'];
@@ -135,6 +138,7 @@ final class BackendStateTest extends TestCase {
 		yield 'ok, companion ok' => [[], 'ok', true];
 		yield 'ok, companion unknown' => [[], 'unknown', true];
 		yield 'ok, companion missing' => [[], 'missing', false];
+		yield 'ok, the runner has ended' => [['ready' => false], 'ok', false];
 		yield 'patch differs' => [['version' => '0.1.1'], 'ok', true];
 		yield 'patch differs, companion missing' => [['version' => '0.1.1'], 'missing', false];
 		yield 'drift' => [['version' => '0.2.0'], 'ok', false];
