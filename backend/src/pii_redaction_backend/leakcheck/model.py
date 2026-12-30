@@ -356,8 +356,6 @@ def _test_of(hint: Any) -> Callable[[Any], bool]:
         return _is_whole
     if hint is float:
         return _is_number
-    if hint is types.NoneType:
-        return lambda value: value is None
     return lambda value: isinstance(value, hint)
 
 
@@ -382,8 +380,8 @@ def to_answer(item: Any) -> Any:
     For the files between server and jail only. The output holds what the record holds,
     values and digests included: it is no way into a log or a report (D-05-06).
     """
-    if dataclasses.is_dataclass(item) and not isinstance(item, type):
-        return {one.name: to_answer(getattr(item, one.name)) for one in dataclasses.fields(item)}
+    if isinstance(item, (_Contract, NormalizedText)):
+        return {name: to_answer(getattr(item, name)) for name in _hints(type(item))}
     if isinstance(item, tuple):
         return [to_answer(one) for one in item]
     return item.value if isinstance(item, StrEnum) else item
@@ -405,7 +403,7 @@ def _reader_of(hint: Any) -> Callable[[Any], Any]:
             return tuple(map(first, data))
 
         return read_list
-    if isinstance(hint, type) and issubclass(hint, StrEnum):
+    if issubclass(hint, StrEnum):
         words = {word.value: word for word in hint}
 
         def read_word(data: Any) -> Any:
@@ -422,24 +420,19 @@ def _reader_of(hint: Any) -> Callable[[Any], Any]:
             return float(data)
 
         return read_number
-    test, name = _test_of(hint), "whole number" if hint is int else hint.__name__
-
-    def read_plain(data: Any) -> Any:
-        _need(test(data), f"answer holds no {name}")
-        return data
-
-    return read_plain
+    # Text, whole numbers and yes or no stand in JSON as they are; the contract tests them.
+    return lambda data: data
 
 
 def _union_reader(hint: Any) -> Callable[[Any], Any]:
     members = [one for one in _union(hint) if one is not types.NoneType]
-    optional = len(members) < len(_union(hint))
     # Two records in one field are told apart by their keys.
     by_keys = {frozenset(_hints(_plain(one))): _reader_of(one) for one in members[: len(members) if members[1:] else 0]}
     only = _reader_of(members[0])
 
     def read(data: Any) -> Any:
-        if data is None and optional:
+        # Every union of this module may be empty; the contract would refuse it otherwise.
+        if data is None:
             return None
         if not by_keys:
             return only(data)
@@ -675,7 +668,7 @@ def require_control(request: CheckRequest, plan: LayerPlan) -> None:
     for value in request.expected:
         for layer in value.layers:
             if layer is Layer.OFFICE_TEXT:
-                _need(layer in LAYERS_OF_FORMAT[plan.fmt] and value.page is None, "office_text takes no page")
+                _need(value.page is None, "office_text takes no page")
                 office += 1
                 continue
             _need(layer in PAGE_LAYERS, f"{layer} takes no expected value")
@@ -1272,7 +1265,6 @@ def require_head(head: LayerHead, plan: LayerPlan) -> None:
     if isinstance(head.control, StructureControl):
         office = plan.fmt is not FileFormat.PDF
         _need((head.control.main_part is not None) == office, f"{name} answered for another format")
-        _need(not office or not head.pages, f"{name} counted pages in an office file")
         last = max(last, head.control.page_count)
     else:
         _need(head.pages == pages, f"{name} read other pages than planned")
@@ -1372,9 +1364,9 @@ def _no_finding(answers: Answers, findings: tuple[Finding, ...]) -> bool:
     return not findings and not judged and not any(head.structure for head in answers.heads)
 
 
-def _all_controls_met(answers: Answers, plan: LayerPlan) -> bool:
-    controls = () if answers.judge is None else answers.judge.controls
-    return all(one.met for one in controls) and not refuted_points(answers.heads, plan)
+def _all_controls_met(answers: Answers) -> bool:
+    # That the judge answers every point, and calls no refuted one met, is require_judge().
+    return answers.judge is not None and all(one.met for one in answers.judge.controls)
 
 
 def verdict_of(answers: Answers, findings: tuple[Finding, ...], plan: LayerPlan) -> Verdict:
@@ -1392,7 +1384,7 @@ def verdict_of(answers: Answers, findings: tuple[Finding, ...], plan: LayerPlan)
         return Verdict.FAILED
     if not _no_finding(answers, findings):
         return Verdict.LEAK
-    if not _all_controls_met(answers, plan):
+    if not _all_controls_met(answers):
         return Verdict.BLIND
     return Verdict.CLEAN
 

@@ -116,9 +116,6 @@ def normalize(raw: str) -> NormalizedText:
             plain_until = end
         if _is_unseen(ch):
             at += 1
-        elif ch.isspace():
-            put(" ", at)
-            at += 1
         else:
             end, group = _group_end(raw, at)
             put(unicodedata.normalize("NFKC", group), at)

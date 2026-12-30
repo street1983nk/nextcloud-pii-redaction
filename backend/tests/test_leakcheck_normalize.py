@@ -131,6 +131,17 @@ def test_empty_input_gives_empty_text_and_an_empty_map() -> None:
     assert norm == NormalizedText("", ())
 
 
+def test_the_line_break_of_pdfium_is_found_and_leads_back_to_both_lines() -> None:
+    """encodings_break of the small files (plan 05-03), read by PDFium 159.0.8149.0 on 2026-12-30."""
+    raw = "x PIIKANARIE7Q4XZ9LEUM\ufffeBRUCH y"
+    norm = normalize(raw)
+    start = norm.text.index("PIIKANARIE7Q4XZ9LEUMBRUCH")
+    assert raw_slice(norm, start, start + 25) == (2, 28)
+    # M stands before the mark and B behind it, so the box of each comes from its own line.
+    assert [raw[at] for at in norm.offsets[start + 19 : start + 21]] == ["M", "B"]
+    assert norm.offsets[start + 20] - norm.offsets[start + 19] == 2
+
+
 def test_only_invisible_input_gives_empty_text() -> None:
     assert normalize("\u00ad\u200b\n".strip()).text == ""
 
@@ -220,7 +231,9 @@ def test_the_text_is_not_part_of_the_repr() -> None:
     assert "Muster" not in repr(normalize("Muster"))
 
 
-@pytest.mark.parametrize("raw", ["\u00ad" * 200_000, "a" + "\u0301\u0323" * 100_000, "-" + " " * 200_000], ids=range(3))
+@pytest.mark.parametrize(
+    "raw", ["a" + "\u00ad" * 200_000, "a" + "\u0301\u0323" * 100_000, "-" + " " * 200_000], ids=range(3)
+)
 def test_a_hostile_run_ends_in_linear_time(raw: str) -> None:
     # Quadratic work on these inputs takes minutes, linear work well under a second.
     started = time.perf_counter()

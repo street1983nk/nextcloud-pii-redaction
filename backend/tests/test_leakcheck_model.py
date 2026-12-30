@@ -411,7 +411,7 @@ def test_rule_1_office_text_needs_exactly_one_value_without_a_page() -> None:
 def test_rule_1_raw_and_images_take_no_expected_value(layer: str, fmt: str) -> None:
     valid = request(fmt=fmt)
     extra = m.ExpectedValue(text="Anlage", layers=(m.Layer(layer),), page=None)
-    with pytest.raises(ValueError, match=layer):
+    with pytest.raises(ValueError, match=f"{layer} takes no expected value"):
         dataclasses.replace(valid, expected=(*valid.expected, extra))
 
 
@@ -482,7 +482,7 @@ def test_a_page_list_stays_inside_the_file(pages: tuple[int, ...]) -> None:
 
 @pytest.mark.parametrize(("fmt", "count"), [("pdf", 0), ("pdf", 301), ("pdf", -1), ("docx", 1), ("odt", 2)])
 def test_page_count_fits_the_format(fmt: str, count: int) -> None:
-    with pytest.raises(ValueError, match="page"):
+    with pytest.raises(ValueError, match="page_count"):
         request(fmt=fmt, page_count=count)
 
 
@@ -1813,3 +1813,161 @@ def test_a_raw_layer_that_saw_more_pages_is_blind_and_not_failed() -> None:
     m.require_head(raw, full)
     judged = judge(full, unmet=((RAW, None),))
     assert m.verdict_of(answers(full, judged, raw=raw), (), full) == "blind"
+
+
+# --- rules one at a time ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "bad", [(10.0, 20.0, 60.0), (10.0, 32.0, 60.0, 20.0), (float("nan"), 0.0, 1.0, 1.0), (True, 0, 1, 1)]
+)
+def test_a_box_is_four_finite_numbers_the_right_way_round(bad: tuple[float, ...]) -> None:
+    with pytest.raises(ValueError, match="rect"):
+        dataclasses.replace(m.Occurrence(page=1, rect=BOX), rect=bad)
+
+
+def test_every_page_number_starts_at_one() -> None:
+    images = page_images((1,))
+    records = (
+        m.Occurrence(page=1, rect=None),
+        m.ExpectedValue(text="Anlage", layers=(m.Layer.PIXEL,), page=1),
+        seen(True)[0],
+        images[0],
+        structure("encrypted", page=1),
+        m.RawHit(value_id=0, place=m.Place.XMP, page=1, count=1, form=m.SearchForm.HEX, part=None),
+        raw_page(1),
+        m.ImageDraw(page=1, matrix=MATRIX),
+        piece(),
+        finding(),
+        note("image_without_words", 1),
+        m.Control(layer=m.Layer.PIXEL, page=1, met=True),
+    )
+    for record in records:
+        with pytest.raises(ValueError, match="page"):
+            dataclasses.replace(record, page=0)
+
+
+@pytest.mark.parametrize("pages", [(0, 1), (2, 1), (1, 1)])
+def test_page_numbers_rise_from_one(pages: tuple[int, ...]) -> None:
+    with pytest.raises(ValueError, match="rising"):
+        m.PlannedLayer(layer=m.Layer.PIXEL, pages=pages)
+    with pytest.raises(ValueError, match="rising"):
+        head(PIXEL, ok=False, pages=pages, page_images=())
+    with pytest.raises(ValueError, match="rising"):
+        request(empty_pages=pages)
+
+
+def test_no_head_at_all_refutes_everything() -> None:
+    for fmt in ("pdf", "docx"):
+        full = plan(fmt=fmt)
+        assert not m.structure_met((), full)
+        assert m.refuted_points((), full) == set(full.control_points())
+
+
+def test_a_missing_page_image_is_no_picture_without_words() -> None:
+    raw = head(RAW, control=raw_control(raw_page(1), raw_page(2, "image", glyphs=False, image=True)))
+    _, heads = empty_heads(raw=raw, pixel=head(PIXEL, 1))
+    assert m.empty_state(2, heads) == "blind"
+
+
+def test_an_unread_control_image_refutes_the_picture_layer() -> None:
+    full = plan()
+    heads = answers(full, None, embedded_images=head(IMAGES, control_image=False)).heads
+    assert m.refuted_points(heads, full) == {(IMAGES, None)}
+
+
+def test_a_silent_office_export_is_refuted() -> None:
+    full = plan(fmt="odt")
+    silent = head(OFFICE, 0, saw_text=(m.TextSeen(page=None, seen=False),))
+    assert m.refuted_points(answers(full, None, office_text=silent).heads, full) == {(OFFICE, None)}
+
+
+def test_null_is_refused_where_a_record_belongs() -> None:
+    data = m.to_answer(head(A))
+    for name in ("layer", "revisions", "loaded_modules"):
+        with pytest.raises(ValueError, match=r"holds? "):
+            m.from_answer(m.LayerHead, data | {name: None})
+    with pytest.raises(ValueError, match="answer"):
+        m.from_answer(m.Answers, {"heads": [None], "judge": None})
+
+
+def test_a_confirmed_empty_page_does_not_stop_the_output() -> None:
+    full, heads = empty_heads()
+    assert m.refuted_points(heads, full) == frozenset()
+    assert m.verdict_of(m.Answers(heads=heads, judge=judge(full)), (), full) == "clean"
+
+
+def test_an_unconfirmed_empty_page_refutes_every_layer_on_it() -> None:
+    full, heads = empty_heads(pixel=head(PIXEL))
+    assert m.refuted_points(heads, full) == {(RAW, None), *((layer, 2) for layer in (A, B, C, PIXEL))}
+
+
+def test_an_occurrence_of_a_pdf_may_lie_outside_of_every_page() -> None:
+    loose = m.Occurrence(page=None, rect=None)
+    assert request(values=(value(accepted=(loose,)),))
+
+
+def test_an_expected_value_outside_the_file_is_refused() -> None:
+    extra = m.ExpectedValue(text="Anlage", layers=(m.Layer.PIXEL,), page=3)
+    with pytest.raises(ValueError, match="page 3 outside"):
+        request(expected=(*request().expected, extra))
+
+
+def test_a_plan_gives_pages_only_to_page_layers_and_only_real_ones() -> None:
+    with pytest.raises(ValueError, match="raw"):
+        m.PlannedLayer(layer=m.Layer.RAW, pages=(1,))
+    full = plan()
+    with pytest.raises(ValueError, match="outside"):
+        dataclasses.replace(full, layers=(m.PlannedLayer(layer=m.Layer.PIXEL, pages=(1, 2, 3)),))
+
+
+def test_a_layer_that_did_not_finish_may_know_nothing() -> None:
+    broken = head(A, ok=False, pages=(), saw_text=(), tool_version=None, loaded_modules=())
+    assert not broken.ok
+
+
+@pytest.mark.parametrize(
+    ("layer", "changes", "match"),
+    [
+        (A, {"saw_text": "page 1 twice"}, "saw_text"),
+        (A, {"saw_text": "page 3"}, "saw_text"),
+        (PIXEL, {"page_images": "page 1 twice"}, "page_images"),
+        (PIXEL, {"page_images": "page 3"}, "page_images"),
+        (PIXEL, {"languages": "deu twice"}, "languages"),
+    ],
+)
+def test_no_head_contradicts_itself_even_unfinished(layer: str, changes: dict[str, Any], match: str) -> None:
+    parts = {
+        ("saw_text", "page 1 twice"): (*seen(True), *seen(False)),
+        ("saw_text", "page 3"): seen(True, True, True),
+        ("page_images", "page 1 twice"): (*page_images((1,)), *page_images((1,), uniform=(1,))),
+        ("page_images", "page 3"): page_images((3,)),
+        ("languages", "deu twice"): (m.OcrLanguage.DEU,) * 2,
+    }
+    built = {name: parts[name, word] for name, word in changes.items()}
+    with pytest.raises(ValueError, match=match):
+        head(layer, ok=False, **built)
+
+
+def test_a_flat_page_and_a_control_of_two_formats_are_refused() -> None:
+    with pytest.raises(ValueError, match="crop"):
+        dataclasses.replace(page_images((1,))[0], crop=(0.0, 5.0, 595.0, 5.0))
+    with pytest.raises(ValueError, match="main_part"):
+        raw_control(raw_page(1), main_part=True)
+
+
+def test_boxes_of_a_text_that_reads_as_nothing_are_fine() -> None:
+    assert piece(text="\u00ad", boxes=(BOX,)).norm.text == ""
+
+
+def test_a_head_that_read_other_pages_than_planned_is_refused() -> None:
+    with pytest.raises(ValueError, match="other pages"):
+        m.require_head(head(A, 1), plan())
+
+
+def test_a_control_outside_the_file_is_refused() -> None:
+    full = plan()
+    whole = judge(full, unmet=((RAW, None),))
+    outside = m.Control(layer=m.Layer.RAW, page=3, met=False)
+    with pytest.raises(ValueError, match="outside the file"):
+        checked(dataclasses.replace(whole, controls=(*whole.controls, outside)), full)
