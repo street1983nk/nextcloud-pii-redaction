@@ -299,38 +299,43 @@ Plans:
   3. Der Mutationstest über den Leck-Zoo erreicht Prüfer-Recall 100 % je Leckklasse und ist als Gate in CI verankert.
   4. Findet der Prüfer etwas, entsteht keine Ausgabe, es gibt keinen Abschaltschalter, und das Ergebnis steht im Prüfergebnis für das Protokoll.
 
-**Plans**: 28 plans in 12 Wellen (überarbeitet am 30.12.2026 nach dem Planabgleich und der Planprüfung, Owner-Entscheide D-05-08 bis D-05-14; je Welle höchstens ein Docker-Strang)
+**Plans**: 33 plans in 13 Wellen (überarbeitet am 30.12.2026 nach dem Planabgleich und zwei Planprüfungen, Owner-Entscheide D-05-08 bis D-05-15; je Welle höchstens ein Docker-Strang)
 
 Plans:
 
 - [ ] 05-01-PLAN.md: Sandbox von Dokumentmodell und PyMuPDF entkoppeln, Kindtabelle für Prüfer-Kinder, neue Profile mit Startwerten (Welle 1)
 - [ ] 05-02-PLAN.md: pypdfium2 mit Hash sperren, Prüfer-Bibliotheken in die Laufzeit (Welle 1)
-- [ ] 05-03-PLAN.md: Kleindateien für alles, was der Zoo nicht hat: gelöschte Seite, Anhänge, je Schicht ein eigener Fund, Altrevision ohne Größenschwelle (Welle 1)
-- [ ] 05-04-PLAN.md: Textrunde für Fehlerkarten und Prüfwege DE/EN/FR (Welle 1, Owner-Freigabe)
-- [ ] 05-05-PLAN.md: Modell des Prüfers, Deckungsregel mit erfüllbarer Kontrolle je Schicht, eigene Normalisierung (Welle 1)
+- [ ] 05-03-PLAN.md: PDF-Kleindateien für Text, Schriften und Struktur: gelöschte Seite, Anhänge, Altrevision ohne Größenschwelle, je Schicht ein eigener Fund (Welle 1)
+- [ ] 05-04-PLAN.md: Textrunde für Fehlerkarten, Prüfwege und Hinweis bei fertiger Kopie DE/EN/FR (Welle 1, Owner-Freigabe)
+- [ ] 05-05-PLAN.md: Modell des Prüfers, Lagewörter, Strukturwörter und Gründe, Deckungsregel mit erfüllbarer Kontrolle je Schicht, eigene Normalisierung (Welle 1)
 - [ ] 05-19-PLAN.md: Mutationsbauer für den Leck-Zoo mit qpdf und ZIP-Ersetzung (Welle 1)
 - [ ] 05-27-PLAN.md: Neue Wörter für Stufe und Gründe im Gleichstand auf beiden Seiten (Welle 1, Docker)
+- [ ] 05-29-PLAN.md: Office-Kleindateien für DOCX und ODT (Welle 1)
 - [ ] 05-06-PLAN.md: Importgrenze statisch und zur Laufzeit, Trennmatrix (Welle 2)
 - [ ] 05-20-PLAN.md: Zoo-Zugang für jede Schicht, Marker zoo, Mutationen im Container (Welle 2, Docker)
-- [ ] 05-28-PLAN.md: Alle Ströme der Datei entpacken und Glyphen über die Zeichentabelle lesen, Lücken sind ein Fund (Welle 2)
-- [ ] 05-07-PLAN.md: Rohschicht mit Strukturkontrolle, Glyphentext, Kodierungen, jeder Anhang ein Fund (Welle 3)
+- [ ] 05-28-PLAN.md: Alle Ströme der Datei entpacken, Art aus dem verweisenden Schlüssel, gezeichnet oder nicht; Malendes außerhalb der Seiten ist ein Fund (Welle 2)
+- [ ] 05-32-PLAN.md: PDF-Kleindateien für Seiten: Lagen, Seitenarten, Bilder ohne sichtbaren Ort, gezeichnete Namen, die niemand sieht (Welle 2)
 - [ ] 05-08-PLAN.md: Schicht pypdf, Anmerkungsfelder als eigene Quelle, jede Anmerkung und jeder Anhang ein Fund (Welle 3)
-- [ ] 05-09-PLAN.md: Pixelschicht mit PDFium-Rendern und Tesseract (Welle 3)
+- [ ] 05-09-PLAN.md: Pixelschicht mit PDFium-Rendern und Tesseract in zwei Leserichtungen (Welle 3)
 - [ ] 05-21-PLAN.md: Schichten pdfminer.six und PDFium-Text mit Positionen (Welle 3)
-- [ ] 05-11-PLAN.md: Abgleich, Positionsregel und Kontrolle im Kind (Welle 4)
-- [ ] 05-22-PLAN.md: Altrevisionen über die Kette der Querverweise statt über Zählen (Welle 4)
-- [ ] 05-23-PLAN.md: Eingebettete Bilder einzeln lesen, PDF, DOCX, ODT (Welle 4)
-- [ ] 05-10-PLAN.md: Office-Schicht mit LibreOffice-Textexport (Welle 5, Docker)
-- [ ] 05-12-PLAN.md: Bericht ohne Klartext, Zuordnung Schicht auf Prüfweg (Welle 5)
-- [ ] 05-13-PLAN.md: Ablaufsteuerung run_check, Schichtplan je Format, Urteil (Welle 6)
-- [ ] 05-25-PLAN.md: Weg zur PHP-App, Tabelle, Statusabfrage (Welle 6, Docker)
-- [ ] 05-14-PLAN.md: Prüfauftrag für die heutige Platzhalterdatei (Welle 7)
-- [ ] 05-15-PLAN.md: Fehlerkarten und Fortschrittsstufe dreisprachig (Welle 7, Docker)
-- [ ] 05-24-PLAN.md: Scharfer Anschluss im Runner, Fail-closed-Tor, Grenze der Ausgabegröße N-16 (Welle 8, Docker)
-- [ ] 05-16-PLAN.md: Messungen im echten Jail, Grenzen, Laufzeit, Netzsperre (Welle 9, Docker)
-- [ ] 05-18-PLAN.md: Schlusslauf am Zoo, Recall 100 % je Leckklasse und Kanal als Tor, gemessene Schwellen (Welle 10, Docker)
-- [ ] 05-17-PLAN.md: Code-Review, secure-phase vor dem ersten Push, Messlauf auf beiden Architekturen nach Freigabe, Owner-Entscheide, UI-Abnahme (Welle 11, Docker)
-- [ ] 05-26-PLAN.md: Code-Review, secure-phase für den Endstand, Verifikation, danach Push-Frage für genau einen SHA (Welle 12, Docker nur bei einer Behebung)
+- [ ] 05-25-PLAN.md: Tabelle pii_job_checks und Schreiben des Prüfergebnisses in der PHP-App (Welle 3, Docker)
+- [ ] 05-33-PLAN.md: Glyphen über die Zeichentabelle lesen, 0 bis 3 Zeichen je Kode, Lücken sind ein Fund (Welle 3)
+- [ ] 05-07-PLAN.md: Rohschicht mit Strukturkontrolle, Glyphentext, Kodierungen, verborgenem Office-Text, jeder Anhang und jeder unbekannte Teil ein Fund (Welle 4)
+- [ ] 05-11-PLAN.md: Abgleich, Positionsregel und Kontrolle im Kind, Bildtreffer ohne sichtbaren Ort zählen immer (Welle 4)
+- [ ] 05-31-PLAN.md: Sichtbarkeitsprüfung: Gezeichnetes, das auf der Seite nicht zu sehen ist, stoppt die Ausgabe (Welle 4)
+- [ ] 05-12-PLAN.md: Bericht ohne Klartext mit Grund und Hinweisen, Zuordnung Schicht auf Prüfweg (Welle 5)
+- [ ] 05-22-PLAN.md: Altrevisionen über die Kette der Querverweise statt über Zählen (Welle 5)
+- [ ] 05-23-PLAN.md: Eingebettete Bilder einzeln und in jeder Ansicht lesen, PDF, DOCX, ODT (Welle 5)
+- [ ] 05-10-PLAN.md: Office-Schicht mit LibreOffice-Textexport (Welle 6, Docker)
+- [ ] 05-13-PLAN.md: Ablaufsteuerung run_check, Schichtplan je Format, Urteil (Welle 7)
+- [ ] 05-30-PLAN.md: Prüfergebnis vom Container zur PHP-App und in die Statusantwort (Welle 7, Docker)
+- [ ] 05-14-PLAN.md: Prüfauftrag für die heutige Platzhalterdatei (Welle 8)
+- [ ] 05-15-PLAN.md: Fehlerkarten, Hinweis bei fertiger Kopie und Fortschrittsstufe dreisprachig (Welle 8, Docker)
+- [ ] 05-24-PLAN.md: Scharfer Anschluss im Runner, Fail-closed-Tor, Grenze der Ausgabegröße N-16 (Welle 9, Docker)
+- [ ] 05-16-PLAN.md: Messungen im echten Jail, Grenzen, Laufzeit, Netzsperre (Welle 10, Docker)
+- [ ] 05-18-PLAN.md: Schlusslauf am Zoo, Recall 100 % je Leckklasse und Kanal als Tor, gemessene Schwellen, Zählung je Grund (Welle 11, Docker)
+- [ ] 05-17-PLAN.md: Code-Review, secure-phase vor dem ersten Push, Messlauf auf beiden Architekturen nach Freigabe, Owner-Entscheide, UI-Abnahme (Welle 12, Docker)
+- [ ] 05-26-PLAN.md: Code-Review, secure-phase für den Endstand, Verifikation, danach Push-Frage für genau einen SHA (Welle 13, Docker nur bei einer Behebung)
 
 **Research flag**: pypdfium2 als unabhängiger Renderer (Positivkontrollen wiederholen), Regel für erlaubte Vorkommen abgelehnter gleicher Werte.
 
@@ -349,6 +354,7 @@ Plans:
   6. Die Ausgabe enthält keine einzige Anmerkung mehr, auch keine Links; jede übrige stoppt die Ausgabe (Owner 30.12.2026, D-05-11).
   7. Die Grenze der Ausgabegröße zwischen Container und PHP-App (heute 32 MiB, N-16) ist an echten Ausgaben gemessen, vom Owner in der Höhe entschieden und auf beiden Seiten gleich; eine zu große Ausgabe endet mit der Meldung aus Phase 5.
   8. Anhänge werden immer selbst aus der Kopie entfernt, das Original bleibt unverändert; Namen und Zahl der entfernten Anhänge stehen für Prüfseite und Protokoll bereit. Bleibt einer übrig, stoppt der Leck-Prüfer die Ausgabe (Owner 30.12.2026, D-05-14).
+  9. Die Schwärzung entfernt selbst, was gezeichnet, aber auf keiner Seite zu sehen ist: unsichtbaren und verdeckten Text, verdeckte Umrisse, nie gezeichnete Formulare und Bilder, Inhalte ausgeblendeter Ebenen und Ströme, auf die keine Seite zeigt. Der Prüfer stoppt jeden Rest davon, auch ohne erkannten Wert (05-28, 05-31); wie oft das an echten Unterlagen anschlägt, steht mit Zahlen in den Messwerten aus 05-18. Als leer gilt eine Seite im Prüfauftrag nur, wenn sie auch kein Bild trägt; Seiten mit Bild, aber ohne Wort stehen als wortlos darin.
 
 **Plans**: TBD
 **Research flag**: MuPDF-Verhalten bei geteilten Form XObjects, `BDC`-ActualText, `subset_fonts` nach Schwärzung, Strukturbaum nach `apply_redactions` (mit Zoo-Dateien klären).
@@ -365,6 +371,7 @@ Plans:
   3. Aus DOCX/ODT entsteht über LibreOffice headless ein getaggtes, barrierefreies PDF; eine Flächenschwärzung auf DOCX/ODT ergibt nur eine PDF-Ausgabe (Ausnahme: Fläche auf eingebettetem Bild), gesetzt auf dem Nachher-Rendering.
   4. Der Ende-zu-Ende-Lecktest über Text-PDF, DOCX und ODT läuft in CI und blockiert jedes Store-Release bei einem Leck.
   5. Office-Datei und Ausgabe-PDF laufen beide durch den Leck-Prüfer aus Phase 5 mit dem Auftrag aus den echten Schwärzungen; das von LibreOffice erzeugte PDF trägt keine Anmerkungen, auch keine Links (D-05-10, D-05-11). Bilder, die der Prüfer nicht lesen kann (EMF, WMF und ähnliche), werden vor der Ausgabe umgewandelt oder entfernt und dem Nutzer gemeldet, sonst hält der Prüfer die Ausgabe an.
+  6. Was ein Bild oder ein Office-Paket neben dem Sichtbaren mitführt, ist vor der Ausgabe entfernt: Vorschaubild der Datei, Farbwerte unter Durchsicht, eingebettete Vorschau in JPEG, weitere Einzelbilder, verborgener Text und unbekannte Teile im Paket. Der Prüfer stoppt jeden Rest (05-07, 05-23). Ob er für ein sichtbar abgelehntes Wort in einem Office-Bild eine Ortsangabe bekommt, entscheidet der Owner in 05-17 (Frage E9).
 
 **Plans**: TBD
 **Research flag**: Feldaktualisierung in LibreOffice, Textfeld-Fallback, PDF/UA-Export im Container, Flächen-Verfahren über Nachher-Rendering.

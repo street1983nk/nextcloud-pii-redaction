@@ -1,7 +1,7 @@
 # Phase 5: Unabhängiger Leck-Prüfer - Context
 
 **Gathered:** 2026-12-17
-**Updated:** 2026-12-30 (sieben Owner-Entscheide nach dem Planabgleich, D-05-08 bis D-05-14)
+**Updated:** 2026-12-30 (acht Owner-Entscheide nach dem Planabgleich, D-05-08 bis D-05-15)
 **Status:** Ready for planning
 **Source:** /gsd:discuss-phase 5 (Owner-Entscheide zu den sieben offenen Fragen der RESEARCH.md)
 
@@ -47,6 +47,7 @@ Frage der Hauptsitzung, wörtlich: "Nimmst du alle fünf Empfehlungen so an, ode
 - **D-05-12 (Owner 30.12.2026), Namen der Prüfwege:** In der Meldung heißen die Prüfwege "Text", "Dateidaten" und "Bild". Einzelheiten (welche Schicht genau) stehen nur im Protokoll.
 - **D-05-13 (Owner 30.12.2026), mitgezogenes Paket:** `cryptography` darf als Abhängigkeit von pdfminer.six in die Laufzeit. Kein Produktmodul importiert es, ein Test hält das fest; als direkter Eintrag bleibt es in der dev-Gruppe. Ersetzt für die Laufzeit den Vermerk vom 18.12.2026 ("cryptography stays dev for good" in `backend/pyproject.toml`, der Kommentar wird in 05-02 angepasst). Frage der Hauptsitzung: "Darf `cryptography` als mitgezogenes Paket von `pdfminer.six` in den ausgelieferten Container der PII-App?", Antwort wörtlich "Ja".
 - **D-05-14 (Owner 30.12.2026), Anhänge:** Jeder Anhang, der in einer Ausgabe übrig bleibt, stoppt sie, auch ohne gesuchten Wert (Phase 5). Damit der Nutzer davon nicht überrascht wird: Die Schwärzung entfernt Anhänge immer selbst (Phase 6), die Prüfseite nennt sie vorher mit Namen und bietet an, sie als eigene Datei zu speichern und prüfen zu lassen (Phase 9). Der Owner wollte das Beste für den Nutzer unabhängig vom Aufwand; Antwort auf den Vorschlag "Soll ich das so in die Pläne aufnehmen?" wörtlich "Ja".
+- **D-05-15 (Owner 30.12.2026), Hinweis auf nicht lesbare Seiten:** Der Hinweis, dass eine Seite etwas enthält, das die Texterkennung nicht lesen konnte (Foto, Zeichnung, Handschrift), erscheint auch bei fertiger Kopie, nicht nur im Protokoll. Er ist kein Fund und hält die Ausgabe nicht an. Frage der Hauptsitzung: "Soll der PII-Hinweis auch bei fertiger Kopie erscheinen?" Antwort des Owners, wörtlich: "Go für die Entscheidungen". Damit ist die Frage F4 aus Plan 05-04 beantwortet. Die genauen Texte sind damit nicht freigegeben, sie werden dem Owner in 05-04 vorgelegt.
 
 </decisions>
 
