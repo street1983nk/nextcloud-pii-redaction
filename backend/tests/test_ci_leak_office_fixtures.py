@@ -469,7 +469,9 @@ def reading(made: Files, name: str) -> tuple[str, str]:
 @pytest.mark.parametrize("name", sorted(EXPECTED))
 def test_a_reader_sees_the_text_the_builder_calls_visible_and_nothing_else(made: Files, name: str) -> None:
     seen, _ = reading(made, name)
+    # A computed value stands in no text; what it shows has a test of its own below.
     visible = {row.slot for row in made.rows if row.name == name and row.place == "page_text"}
+    visible -= {row.slot for row in ONLY_LAYER_OFFICE}
     wrong = [slot for slot, value in MARKERS.items() if (value in seen) != (slot in visible)]
     [exported] = EXPECTED[name]["office_text"].values()
     unsaid = [slot for slot in visible if MARKERS[slot] not in exported]
@@ -557,8 +559,8 @@ TOLERANCE: Final = 0.1
 
 
 def uniform(image: Image.Image) -> bool:
-    extrema = image.convert("RGB").getextrema()
-    return all(low == high for low, high in extrema)
+    # None stands for more colours than asked for.
+    return image.convert("RGB").getcolors(1) is not None
 
 
 def ink(image: Image.Image) -> Image.Image | None:
@@ -976,7 +978,10 @@ def test_the_metadata_of_a_picture_carry_one_marker_in_letters_and_one_in_utf16(
     forms = [spelled(leak, MARKERS[slot]) for slot in ("docx_exif_ascii", "docx_exif_utf16")]
 
     assert right == (True, True)
-    assert forms == [["plain"], ["utf16le"]]
+    assert forms[0] == ["plain"]
+    # Shifted by one byte the same letters read as the other order too; what counts is that none is plain.
+    assert "utf16le" in forms[1]
+    assert "plain" not in forms[1]
     # The counterpart has the same two entries with harmless words, and the same pixels.
     assert set(tags["clean"]) == set(tags["leak"])
     assert Image.open(io.BytesIO(leak)).tobytes() == Image.open(io.BytesIO(clean)).tobytes()
@@ -1172,7 +1177,7 @@ def odt_date(data: bytes) -> str:
     [chosen] = [item for item in root.iter() if item.tag.endswith("}date-style")]
     found = re.fullmatch(r"(\d+)-(\d+)-(\d+)T(\d+):\d+:\d+", str(field.get(f"{TEXT}date-value")))
     assert found is not None
-    values = dict(zip(("year", "month", "day", "hours"), found.groups(), strict=True))
+    values: dict[str, str] = dict(zip(("year", "month", "day", "hours"), found.groups(), strict=True))
     pieces = [(item.tag.rpartition("}")[2], item.text) for item in chosen]
     return "".join(str(text) if kind == "text" else str(int(values[kind])) for kind, text in pieces)
 
