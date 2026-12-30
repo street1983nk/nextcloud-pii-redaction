@@ -128,6 +128,20 @@ def keys_of(*kinds: str) -> list[str]:
     return [key for key, entry in classes().items() if entry["mutation"] and entry["mutation"]["kind"] in kinds]
 
 
+def cases_of(*kinds: str) -> list[str]:
+    """keys_of() for a parametrisation, which is read when this module is imported.
+
+    The test stage of the image has no ci/, and pytest imports every module before -m deselects
+    (tests/test_collection_reads_no_files.py). A missing table is no case there and never an import
+    error; that no case is missing in the repository is held by
+    test_the_cases_of_this_file_are_all_the_keys_of_the_table.
+    """
+    try:
+        return keys_of(*kinds)
+    except OSError:
+        return []
+
+
 def members(blob: bytes) -> dict[str, bytes]:
     with zipfile.ZipFile(io.BytesIO(blob)) as package:
         return {info.filename: package.read(info) for info in package.infolist()}
@@ -277,7 +291,7 @@ def test_the_package_check_sees_a_part_nobody_can_reach() -> None:
 # -- the ZIP kinds ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("key", keys_of(ZIP_KIND, ODF_KIND))
+@pytest.mark.parametrize("key", cases_of(ZIP_KIND, ODF_KIND))
 def test_zip_and_odf_red_proves_the_class_through_its_own_channel(key: str, tmp_path: Path) -> None:
     one = mutated(key, tmp_path)
     entry = asked(key)
@@ -290,7 +304,7 @@ def test_zip_and_odf_red_proves_the_class_through_its_own_channel(key: str, tmp_
     assert problems == []
 
 
-@pytest.mark.parametrize("key", keys_of(ZIP_KIND, ODF_KIND))
+@pytest.mark.parametrize("key", cases_of(ZIP_KIND, ODF_KIND))
 def test_zip_and_odf_green_shows_the_same_channel_nothing(key: str, tmp_path: Path) -> None:
     source = counterpart(key, tmp_path)
     before = hashlib.sha256(source.read_bytes()).hexdigest()
@@ -307,7 +321,7 @@ def test_zip_and_odf_green_shows_the_same_channel_nothing(key: str, tmp_path: Pa
     assert hashlib.sha256(one.green.read_bytes()).hexdigest() == before
 
 
-@pytest.mark.parametrize("key", keys_of(ZIP_KIND, ODF_KIND))
+@pytest.mark.parametrize("key", cases_of(ZIP_KIND, ODF_KIND))
 def test_zip_and_odf_red_changes_the_parts_of_its_class_and_no_other(key: str, tmp_path: Path) -> None:
     one = mutated(key, tmp_path)
     red, green = members(one.red.read_bytes()), members(one.green.read_bytes())
@@ -320,7 +334,7 @@ def test_zip_and_odf_red_changes_the_parts_of_its_class_and_no_other(key: str, t
     assert list(red)[: len(green)] == list(green)
 
 
-@pytest.mark.parametrize("key", keys_of(ZIP_KIND, ODF_KIND))
+@pytest.mark.parametrize("key", cases_of(ZIP_KIND, ODF_KIND))
 def test_zip_and_odf_red_carries_the_slot_of_the_mutation_and_no_other_marker(key: str, tmp_path: Path) -> None:
     one = mutated(key, tmp_path)
     entry = classes()[key]
@@ -334,7 +348,7 @@ def test_zip_and_odf_red_carries_the_slot_of_the_mutation_and_no_other_marker(ke
     assert one.fingerprint == fingerprint(entry["markers"][one.slot])
 
 
-@pytest.mark.parametrize("key", keys_of(ZIP_KIND, ODF_KIND))
+@pytest.mark.parametrize("key", cases_of(ZIP_KIND, ODF_KIND))
 def test_zip_and_odf_two_builds_give_the_same_bytes(key: str, tmp_path: Path) -> None:
     (tmp_path / "a").mkdir()
     (tmp_path / "b").mkdir()
@@ -346,7 +360,7 @@ def test_zip_and_odf_two_builds_give_the_same_bytes(key: str, tmp_path: Path) ->
     assert first.red.read_bytes() == second.red.read_bytes()
 
 
-@pytest.mark.parametrize("key", keys_of(ZIP_KIND))
+@pytest.mark.parametrize("key", cases_of(ZIP_KIND))
 def test_zip_red_is_a_package_whose_every_part_a_program_reaches(key: str, tmp_path: Path) -> None:
     parts = members(mutated(key, tmp_path).red.read_bytes())
 
@@ -634,7 +648,7 @@ def written(key: str, folder: Path, document: Mapping[str, Any] = DOCUMENT_JSON)
     return built[0], fake
 
 
-PDF_KEYS: Final = tuple(keys_of(STRUCTURE_KIND, STREAM_KIND))
+PDF_KEYS: Final = tuple(cases_of(STRUCTURE_KIND, STREAM_KIND))
 
 
 @pytest.mark.parametrize("key", PDF_KEYS)
@@ -834,12 +848,10 @@ def masked(update: str, value: str) -> str:
     return json.dumps(objects).replace(value, "<value>")
 
 
-VARIANT_KEYS: Final = tuple(key for key, entry in classes().items() if entry["class"] == "Z18")
-
-
 def test_pdf_the_four_structure_variants_differ_in_the_switches_of_qpdf_alone(tmp_path: Path) -> None:
     orders: dict[str, tuple[str, list[str]]] = {}
-    for key in VARIANT_KEYS:
+    variants = [key for key, entry in classes().items() if entry["class"] == "Z18"]
+    for key in variants:
         (tmp_path / key).mkdir()
         one, fake = written(key, tmp_path / key)
         value = classes()[key]["markers"][one.slot]
@@ -848,7 +860,7 @@ def test_pdf_the_four_structure_variants_differ_in_the_switches_of_qpdf_alone(tm
     changes = len({text for text, _ in orders.values()})
     switches = [tuple(options) for _, options in orders.values()]
 
-    assert len(VARIANT_KEYS) == 4
+    assert len(variants) == 4
     assert changes == 1
     assert len(set(switches)) == 4
     assert "--user-password=" in orders["pdf_struct_encrypted"][1]
@@ -989,7 +1001,7 @@ def test_pdf_a_work_folder_that_stays_is_a_refusal_and_never_silent(
     assert (len(tries), gone) == (3, False)
 
 
-@pytest.mark.parametrize("key", keys_of(REVISION_KIND))
+@pytest.mark.parametrize("key", cases_of(REVISION_KIND))
 def test_pdf_an_acrobat_class_is_named_frozen_and_not_left_out(key: str, tmp_path: Path) -> None:
     module = builder()
     slots = tuple(classes()[key]["mutation"]["slots"])
@@ -1005,6 +1017,23 @@ def test_pdf_an_acrobat_class_is_named_frozen_and_not_left_out(key: str, tmp_pat
 
 
 # -- every key of the table has a builder or a name for having none ---------------------------
+
+
+def test_the_cases_of_this_file_are_all_the_keys_of_the_table() -> None:
+    """cases_of() is empty without the table; here it has to hold every key, each kind on its own."""
+    cases = {kind: cases_of(kind) for kind in (ZIP_KIND, ODF_KIND, STRUCTURE_KIND, STREAM_KIND, REVISION_KIND)}
+    image = keys_of(IMAGE_KIND)
+    wanted = {key for key, entry in classes().items() if entry["mutation"]}
+
+    assert {kind: len(found) for kind, found in cases.items()} == {
+        ZIP_KIND: 8,
+        ODF_KIND: 2,
+        STRUCTURE_KIND: 4,
+        STREAM_KIND: 9,
+        REVISION_KIND: 3,
+    }
+    assert {key for found in cases.values() for key in found} | set(image) == wanted
+    assert set(PDF_KEYS) == set(cases[STRUCTURE_KIND] + cases[STREAM_KIND])
 
 
 def test_every_key_with_a_mutation_has_a_builder_or_is_frozen() -> None:
