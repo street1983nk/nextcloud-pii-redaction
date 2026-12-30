@@ -27,6 +27,25 @@ DEFAULT_LOG_LEVEL: Final = "info"
 # (tests, a bare local run), so a cleanup never reaches beyond what this app made.
 FALLBACK_STORAGE_DIRNAME: Final = "pii_redaction_backend"
 
+# The cap over all units of one position index (index/store.py).
+# AR-03-11, owner 2026-12-17, plan 03-17: twice the largest measured index size
+# per page, 383696 B (same value on both architectures, sandbox run 49851687229 of
+# 5879d13), over the 300 pages of MAX_PAGES = 219.6 MiB, rounded up to a multiple
+# of 64 MiB = 256 MiB. That is the value this cap already had, now measured instead
+# of guessed. A run over the cap ends fail-closed: the writer raises, the index
+# child leaves nothing behind and the job ends index_failed (measured on the EMF
+# bomb in office:binary-data, 8289672 characters in one XML unit).
+# It lives here and not in index/store.py, because sandbox/profiles.py takes it as the
+# file size of the profile index, and the sandbox may import nothing from index/: the
+# leak checker needs the sandbox and must not get the document model with it (LEAK-01).
+MAX_INDEX_BYTES: Final = 256 * 1024 * 1024
+
+# Debian tesseract-ocr-deu/-eng/-fra in the image (Dockerfile since 02-35). TESSDATA_PREFIX is
+# allowed in the environment, but the OCR child (workers/index_ocr.py) never relies on it.
+# It lives here and not in that module for the same reason: sandbox/profiles.py names it as
+# a read path of the profile index_ocr and may import nothing from workers/ (LEAK-01).
+TESSDATA: Final = "/usr/share/tesseract-ocr/5/tessdata"
+
 # How long uvicorn waits for running requests after SIGTERM before it closes
 # them. Docker sends SIGKILL after 10 seconds by default, so this stays below.
 GRACEFUL_SHUTDOWN_SECONDS: Final = 8

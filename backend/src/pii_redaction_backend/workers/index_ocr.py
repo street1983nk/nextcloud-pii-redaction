@@ -52,11 +52,12 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Final
 
+# The path lives in config.py, because sandbox/profiles.py needs it too and may import
+# nothing from workers/ (LEAK-01, plan 05-01). It is read as the plain name bound here,
+# which the tests replace in this module.
+from pii_redaction_backend.config import TESSDATA
 from pii_redaction_backend.index.model import INDEX_DIR, MAX_HINTS, OCR_HINT, Hint, HintType
 
-# Debian tesseract-ocr-deu/-eng/-fra in the image (Dockerfile since 02-35). TESSDATA_PREFIX is
-# allowed in the environment, but this child never relies on it.
-TESSDATA: Final = "/usr/share/tesseract-ocr/5/tessdata"
 LANGUAGE: Final = "deu+eng+fra"
 OCR_DPI: Final = 300
 # The blank page on which every language is asked alone before a page is read: its side in

@@ -74,6 +74,7 @@ from pathlib import Path
 from typing import Any, Final, Literal, overload
 
 from pii_redaction_backend import companion, config, nc
+from pii_redaction_backend.config import TESSDATA
 from pii_redaction_backend.index.model import HINTS_FILE, INDEX_DIR, MAX_HINT_COUNT, MAX_HINTS, Hint, HintType
 from pii_redaction_backend.intake import limits
 from pii_redaction_backend.intake.verdict import OK, VERDICTS
@@ -84,9 +85,8 @@ from pii_redaction_backend.sandbox.profiles import profile_for
 from pii_redaction_backend.store import repo
 from pii_redaction_backend.workers import child, soffice
 
-# Two constants of the OCR child; at the top that module imports only the standard
-# library and index.model, PyMuPDF only inside its functions (tests/test_server_boundary.py).
-from pii_redaction_backend.workers.index_ocr import TESSDATA
+# One function of the OCR child; at the top that module imports only the standard library,
+# config and index.model, PyMuPDF only inside its functions (tests/test_server_boundary.py).
 from pii_redaction_backend.workers.index_ocr import answer_name as ocr_answer_name
 from pii_redaction_backend.workers.pagefiles import page_name
 

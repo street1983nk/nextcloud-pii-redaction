@@ -52,17 +52,15 @@ from pathlib import Path
 from types import TracebackType
 from typing import Any, Final, Self
 
+# The cap over all units of one index (AR-03-11). The value and its reason live in
+# config.py, because sandbox/profiles.py needs it too and may import nothing from
+# index/ (LEAK-01, plan 05-01). Every check below reads the plain name bound here,
+# never config.MAX_INDEX_BYTES: tests/test_index_store.py replaces the name in this
+# module, and an attribute read would leave their size checks without effect.
+from pii_redaction_backend.config import MAX_INDEX_BYTES
 from pii_redaction_backend.index.model import Anchor, Origin, PageInfo, Visibility
 from pii_redaction_backend.index.normalize import Stream, join_units
 
-# AR-03-11, owner 2026-12-17, plan 03-17: twice the largest measured index size
-# per page, 383696 B (same value on both architectures, sandbox run 49851687229 of
-# 5879d13), over the 300 pages of MAX_PAGES = 219.6 MiB, rounded up to a multiple
-# of 64 MiB = 256 MiB. That is the value this cap already had, now measured instead
-# of guessed. A run over the cap ends fail-closed: the writer raises, the index
-# child leaves nothing behind and the job ends index_failed (measured on the EMF
-# bomb in office:binary-data, 8289672 characters in one XML unit).
-MAX_INDEX_BYTES: Final = 256 * 1024 * 1024
 # The number of the index format. Version 1 was the format whose anchors named the element
 # through a path string and whose header carried the list `paths`; version 2 names it through its
 # number in the element table (quick 261219-4j6). There is no migration and none is needed: no

@@ -22,9 +22,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Final
 
-from pii_redaction_backend.config import MAX_SOURCE_BYTES
-from pii_redaction_backend.index.store import MAX_INDEX_BYTES
-from pii_redaction_backend.workers.index_ocr import TESSDATA
+# config only, never index/ or workers/: every child of the leak checker needs this
+# module, and through it the checker would hold the document model and PyMuPDF
+# (LEAK-01, held by the import tests in tests/test_config.py).
+from pii_redaction_backend.config import MAX_INDEX_BYTES, MAX_SOURCE_BYTES, TESSDATA
 
 MIB: Final = 1024 * 1024
 GIB: Final = 1024 * MIB
