@@ -52,6 +52,18 @@ Files whose value one layer alone finds, the first three encrypted
   only_pdfium         in /ActualText only, another word is painted
   only_pixel          drawn as filled areas
 
+Painted content that no page shows; the stream itself is the finding
+  orphan_paths        a deleted page with the name as filled areas, no letter and no picture
+  orphan_wrong_map    a deleted page whose /ToUnicode names other valid letters
+  orphan_symbolic     a deleted page with a symbolic font without a map and an encoding; the
+                      counterpart of all three is orphan_page_removed
+  undrawn_form        a form in the resources that no operator draws, beside one that is
+                      drawn; undrawn_form_pattern does the same with a pattern
+  hidden_layer        text and areas in a layer that is switched off; hidden_layer_removed
+                      has the same two layers and nothing in the one that is off
+
+cases.json beside the files says what stands where, with fingerprints instead of markers.
+
 05-32 loads this file from beside its own and uses write_pdf, stream_object and Pdf.
 """
 
@@ -60,6 +72,7 @@ import functools
 import hashlib
 import io
 import itertools
+import json
 import struct
 import sys
 import zipfile
@@ -122,6 +135,13 @@ MARKERS: Final[dict[str, str]] = {
     "only_pdfminer": "PIIKANARIE7Q4XZ9LNSCHMAL",
     "only_pdfium": "PIIKANARIE7Q4XZ9LNANDERS",
     "only_pixel": "PIIKANARIE7Q4XZ9LNKACHELN",
+    "orphan_paths": "PIIKANARIE7Q4XZ9LWUMRISSE",
+    "orphan_wrong_map": "PIIKANARIE7Q4XZ9LWFALSCHES",
+    "orphan_symbolic": "PIIKANARIE7Q4XZ9LWSTUMM",
+    "undrawn_form": "PIIKANARIE7Q4XZ9LWFORMULAR",
+    "undrawn_form_pattern": "PIIKANARIE7Q4XZ9LWMUSTER",
+    "hidden_layer_text": "PIIKANARIE7Q4XZ9LWEBENE",
+    "hidden_layer_path": "PIIKANARIE7Q4XZ9LWSCHICHT",
 }
 
 
@@ -489,10 +509,22 @@ def _sfnt(tables: Mapping[bytes, bytes]) -> bytes:
     return bytes(whole)
 
 
-def subset_program(chars: Iterable[str]) -> bytes:
-    """The font program with the outlines of some characters, and of the glyph for a missing one."""
+def _codes_table(glyphs: Sequence[int]) -> bytes:
+    """A cmap with the one table (1, 0) that numbers some glyphs from code 1 on (format 6)."""
+    body = struct.pack(f">5H{len(glyphs)}H", 6, 10 + 2 * len(glyphs), 0, 1, len(glyphs), *glyphs)
+    return struct.pack(">HHHHI", 0, 1, 1, 0, 12) + body
+
+
+def subset_program(chars: Iterable[str], *, numbered: bool = False) -> bytes:
+    """The font program with the outlines of some characters, and of the glyph for a missing one.
+
+    numbered gives the characters the codes 1, 2, 3 and so on in a cmap of its own.
+    """
+    chars = list(chars)
     tables = {tag: _program_tables()[tag] for tag in KEPT_TABLES}
     tables[b"glyf"], tables[b"loca"] = _outlines({0} | {_glyph_numbers()[char] for char in chars})
+    if numbered:
+        tables[b"cmap"] = _codes_table([_glyph_numbers()[char] for char in chars])
     # The sum of the whole file is written last and counted from zero.
     tables[b"head"] = tables[b"head"][:8] + b"\0\0\0\0" + tables[b"head"][12:]
     return _sfnt(tables)
@@ -592,6 +624,19 @@ def glyph_font(pdf: Pdf, chars: str, *, wrong: Mapping[str, str] | None = None) 
     codes = {char: _glyph_numbers()[char] for char in sorted(set(chars))}
     said = {code: (wrong or {}).get(char, char) for char, code in codes.items()}
     return GlyphFont(composite_font(pdf, codes, to_unicode=character_map(bfchar(said))), codes)
+
+
+def symbolic_font(pdf: Pdf, chars: str) -> GlyphFont:
+    """A simple TrueType subset with the codes 1, 2, 3; neither /Encoding nor /ToUnicode, flag 4 (symbolic)."""
+    codes = {char: index for index, char in enumerate(sorted(set(chars), reverse=True), start=1)}
+    widths = " ".join(str(advance(char)) for char in codes)
+    descriptor = _descriptor(pdf, subset_program(codes, numbered=True), 4)
+    number = pdf.add(
+        b"<< /Type /Font /Subtype /TrueType /BaseFont "
+        + SUBSET_NAME
+        + f" /FirstChar 1 /LastChar {len(codes)} /Widths [{widths}] /FontDescriptor {descriptor} 0 R >>".encode()
+    )
+    return GlyphFont(number, codes)
 
 
 ADOBE_DIGITS: Final = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
@@ -1105,8 +1150,110 @@ def make_pdf_orphan_page_plain() -> bytes:
 
 
 def make_pdf_orphan_page_removed() -> bytes:
-    """The file without the page, its content and its structure element."""
+    """The file without the page, its content and its structure element: the counterpart of every deleted page."""
     return _deleted_page(None)
+
+
+def make_pdf_orphan_paths() -> bytes:
+    """A deleted page that shows its marker as areas: nothing to read, and still painted."""
+    return _deleted_page(lambda _: Lost(painted_areas(MARKERS["orphan_paths"], 72, 600)))
+
+
+def _other_letters(text: str) -> dict[str, str]:
+    """Every character of a text for the next one of them, the last one for the first."""
+    chars = sorted(set(text))
+    return dict(zip(chars, chars[1:] + chars[:1], strict=True))
+
+
+def make_pdf_orphan_wrong_map() -> bytes:
+    """A deleted page whose map names a valid letter for every code, and always a wrong one."""
+    text = MARKERS["orphan_wrong_map"]
+
+    def draw(pdf: Pdf) -> Lost:
+        font = glyph_font(pdf, text, wrong=_other_letters(text))
+        return Lost(b"BT /G1 12 Tf 72 600 Td " + font.show(text) + b" Tj ET\n", b"/G1 " + _ref(font.number) + b" ")
+
+    return _deleted_page(draw)
+
+
+def make_pdf_orphan_symbolic() -> bytes:
+    """A deleted page in a font that says nothing about its codes: only the outlines know the letters."""
+    text = MARKERS["orphan_symbolic"]
+
+    def draw(pdf: Pdf) -> Lost:
+        font = symbolic_font(pdf, text)
+        return Lost(b"BT /S1 12 Tf 72 600 Td " + font.show(text, 1) + b" Tj ET\n", b"/S1 " + _ref(font.number) + b" ")
+
+    return _deleted_page(draw)
+
+
+# -- what stands in the resources and is never drawn, and a layer that is off --------------------
+
+FORM_BOX: Final = b"/BBox [0 0 595 842]"
+TILE: Final = (
+    b"/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 300 40] /XStep 300 /YStep 40"
+    b" /Resources << /Font << /F1 3 0 R >> >>"
+)
+
+
+def _undrawn(*, form: str | None = None, pattern: str | None = None) -> bytes:
+    """A page that draws one form and one pattern, and names a second one it never draws."""
+    pdf = Pdf()
+
+    def add_form(text: str) -> bytes:
+        entries = b"/Type /XObject /Subtype /Form " + FORM_BOX + b" /Resources << /Font << /F1 3 0 R >> >>"
+        return _ref(pdf.stream(text_line(72, 600, text), entries))
+
+    forms = b"/Fm1 " + add_form("Zimmerpflanze") + b" "
+    patterns = b"/P1 " + _ref(pdf.stream(b"0 0 20 20 re f\n", TILE)) + b" "
+    if form is not None:
+        forms += b"/Fm2 " + add_form(form) + b" "
+    if pattern is not None:
+        patterns += b"/P2 " + _ref(pdf.stream(text_line(4, 12, pattern), TILE)) + b" "
+    shown = b"/Fm1 Do\nq /Pattern cs /P1 scn 72 400 200 40 re f Q\n"
+    pdf.page(head() + shown, resources=b"/XObject << " + forms + b">> /Pattern << " + patterns + b">> ")
+    return pdf.write()
+
+
+def make_pdf_undrawn_form() -> bytes:
+    """A form with the marker that the page names and never draws."""
+    return _undrawn(form=MARKERS["undrawn_form"])
+
+
+def make_pdf_undrawn_form_pattern() -> bytes:
+    """A tiling pattern with the marker that no fill ever chooses."""
+    return _undrawn(pattern=MARKERS["undrawn_form_pattern"])
+
+
+def make_pdf_undrawn_form_removed() -> bytes:
+    """The same page with the form and the pattern it draws, and no others."""
+    return _undrawn()
+
+
+def _layered(off: bytes) -> bytes:
+    """A page with a layer that is on and one that /D switches off, and what stands in that one."""
+    pdf = Pdf()
+    on_layer = pdf.add(b"<< /Type /OCG /Name (Lineal) >>")
+    off_layer = pdf.add(b"<< /Type /OCG /Name (Entwurf) >>")
+    pdf.catalog.append(
+        f"/OCProperties << /OCGs [{on_layer} 0 R {off_layer} 0 R]"
+        f" /D << /Order [{on_layer} 0 R {off_layer} 0 R] /OFF [{off_layer} 0 R] >> >> ".encode()
+    )
+    names = f"/Properties << /MC0 {on_layer} 0 R /MC1 {off_layer} 0 R >> ".encode()
+    line = b"/OC /MC0 BDC\n72 640 200 2 re f\nEMC\n"
+    pdf.page(head() + line + b"/OC /MC1 BDC\n" + off + b"EMC\n", resources=names)
+    return pdf.write()
+
+
+def make_pdf_hidden_layer() -> bytes:
+    """One marker as text and one as areas, both in the layer that is off."""
+    word, drawing = MARKERS["hidden_layer_text"], MARKERS["hidden_layer_path"]
+    return _layered(text_line(72, 600, word) + painted_areas(drawing, 72, 500))
+
+
+def make_pdf_hidden_layer_removed() -> bytes:
+    """The same two layers, and the one that is off holds nothing."""
+    return _layered(b"")
 
 
 # -- fonts and what they say about their characters ---------------------------------------------
@@ -1454,6 +1601,44 @@ PDF_CASES: Final[tuple[Case, ...]] = (
     Case("orphan_page_plain", "orphan_page", make_pdf_orphan_page_plain),
     Case("orphan_page_removed", "orphan_page", make_pdf_orphan_page_removed),
     Case(
+        "orphan_paths", "orphan_paths", make_pdf_orphan_paths, (Place("orphan_paths", "orphan_stream", None, "areas"),)
+    ),
+    Case(
+        "orphan_wrong_map",
+        "orphan_wrong_map",
+        make_pdf_orphan_wrong_map,
+        (Place("orphan_wrong_map", "orphan_stream", None, "wrong_map"),),
+    ),
+    Case(
+        "orphan_symbolic",
+        "orphan_symbolic",
+        make_pdf_orphan_symbolic,
+        (Place("orphan_symbolic", "orphan_stream", None, "no_map"),),
+    ),
+    Case(
+        "undrawn_form",
+        "undrawn_form",
+        make_pdf_undrawn_form,
+        (Place("undrawn_form", "orphan_stream", None, "literal"),),
+    ),
+    Case(
+        "undrawn_form_pattern",
+        "undrawn_form",
+        make_pdf_undrawn_form_pattern,
+        (Place("undrawn_form_pattern", "orphan_stream", None, "literal"),),
+    ),
+    Case("undrawn_form_removed", "undrawn_form", make_pdf_undrawn_form_removed),
+    Case(
+        "hidden_layer",
+        "hidden_layer",
+        make_pdf_hidden_layer,
+        (
+            Place("hidden_layer_text", "page_text", 1, "literal"),
+            Place("hidden_layer_path", "image_hidden", 1, "areas"),
+        ),
+    ),
+    Case("hidden_layer_removed", "hidden_layer", make_pdf_hidden_layer_removed),
+    Case(
         "font_maps",
         "font_maps",
         make_pdf_font_maps,
@@ -1508,6 +1693,37 @@ def write_pdf_cases(outdir: Path) -> list[Made]:
     return rows
 
 
+def fingerprint(value: str) -> str:
+    """A short name for a marker, the one the tests use; the marker does not follow from it."""
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()[:16]
+
+
+def published(rows: Sequence[Made]) -> str:
+    """What stands where, for a public job: files, cases, places and fingerprints, never a marker."""
+    files: dict[str, dict[str, object]] = {}
+    for row in rows:
+        entry = files.setdefault(row.name, {"name": row.name, "case": row.case, "places": []})
+        places = entry["places"]
+        if row.marker is not None and isinstance(places, list):
+            places.append(
+                {
+                    "slot": row.slot,
+                    "place": row.place,
+                    "page": row.page,
+                    "form": row.form,
+                    "fingerprint": fingerprint(row.marker),
+                }
+            )
+    return json.dumps({"files": list(files.values())}, indent=2) + "\n"
+
+
+def write_all(outdir: Path) -> list[Made]:
+    """Every file of this builder and cases.json beside them."""
+    rows = write_pdf_cases(outdir)
+    (outdir / "cases.json").write_text(published(rows), encoding="utf-8", newline="\n")
+    return rows
+
+
 USAGE: Final = "usage: make_leak_fixtures.py <outdir>"
 
 
@@ -1516,7 +1732,7 @@ def main(argv: list[str]) -> int:
         print(USAGE, file=sys.stderr)
         return 2
     outdir = Path(argv[0])
-    write_pdf_cases(outdir)
+    write_all(outdir)
     for one in PDF_CASES:
         print(one.name, (outdir / f"{one.name}.pdf").stat().st_size)
     return 0
