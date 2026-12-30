@@ -50,3 +50,18 @@ Aus der vierten Planprüfung (30.12.2026, Stand 74b542b: 0 Blocker, 0 Warnungen)
 - **05-11:** Das weiße Wort in `docx_image_alpha` hat im PDF von LibreOffice einen schwachen Rand; eine Pixelschicht könnte es erkennen.
 - **05-20:** `cases.json` heißt in 05-03 und 05-29 gleich, getrennte Ordner verwenden.
 - **Eigener kleiner Auftrag, noch offen:** `ci/make_index_fixtures.py` nutzt die Bedingung `ooow:1 == 1`, ohne den Namensraum `ooow` zu erklären. Der verborgene Text ist dort vermutlich sichtbar (ungemessen). Messen, dann berichtigen, weil diese Dateien den Lese-Teil der App belegen.
+
+## Befunde aus dem Bau von 05-02 (31.12.2026, Beleg: 05-02-SUMMARY.md und 05-PACKAGES.md)
+
+- **05-06, 05-20, 05-21, Erlaubnisliste zur Laufzeit:** Gemessen unter Windows, unter Linux nachmessen. Erlaubt je Kind nur, was sein Werkzeug wirklich lädt:
+  - `pypdf`: dazu `cryptography`, `_cffi_backend`, `_openssl`.
+  - `pdfminer.high_level`: dazu `cryptography`, `charset_normalizer`, `_cffi_backend`, `_openssl`, `_cython_3_3_0`, `cython_runtime`.
+  - `pypdfium2`: dazu `pypdfium2_cfg`, `pypdfium2_raw`.
+  - `rapidfuzz.fuzz`: dazu `_cython_3_3_0`, `cython_runtime`.
+  - Der Name `_cython_3_3_0` trägt die Fassung von Cython. Ein Test muss anschlagen, wenn er sich mit einem neuen Rad ändert.
+- **05-06, 05-21, Entscheid zu `PIL`:** `pypdf` lädt `PIL`, wenn es da ist, braucht es für Text aber nicht (gemessen: mit `sys.modules["PIL"] = None` vor dem Import lädt `pypdf` ohne Fehler und ohne `PIL`). Das pypdf-Kind sperrt `PIL` so vor dem ersten Import, `PIL` bleibt außerhalb der Erlaubnisliste. Ein Eintrag mit dem Wert `None` in `sys.modules` ist nicht geladen und zählt nicht in `loaded_modules`. Je ein Fall: mit Sperre angenommen, ohne Sperre failed. An den Kleindateien belegen, dass der Text mit und ohne `PIL` gleich ist.
+- **05-06, 05-09:** `import pypdfium2` lädt weder numpy noch `PIL`.
+- **05-12, 05-21:** `PDFIUM_INFO` ist ein Objekt, in den Prüfsatz gehört `str(PDFIUM_INFO)`.
+- **05-16:** Beim ersten Bau des Abbilds `import pypdfium2` und die Fassung auf amd64 und arm64 zeigen.
+- **05-17:** Dem Owner nennen: Die PDFium-Datei im Rad ist ein eigener Bau des pypdfium2-Projekts, nicht `bblanchon/pdfium-binaries`, wie die Recherche annahm.
+- **Offen, kein Plan:** `pymupdf4llm` kommt mit PyMuPDF und fehlt in den Sperrlisten des Servers; ein Import in einer Funktion fiele nicht auf.
