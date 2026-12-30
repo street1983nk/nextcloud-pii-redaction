@@ -1,10 +1,14 @@
 """The fixed limits of the pre-check (D-02-07, D-02-08, D-02-13) and the closed verdict list."""
 
+import re
+
 import pytest
 
 from pii_redaction_backend import config
 from pii_redaction_backend.intake import limits
 from pii_redaction_backend.intake.verdict import OK, VERDICTS, Rejected
+from pii_redaction_backend.runner import runner
+from tests.conftest import REPO_ROOT
 
 MIB = 1024 * 1024
 
@@ -16,6 +20,14 @@ def test_there_is_one_page_cap_of_300() -> None:
 def test_the_source_limit_lives_in_one_place() -> None:
     assert config.MAX_SOURCE_BYTES is limits.MAX_SOURCE_BYTES
     assert limits.MAX_SOURCE_BYTES == 256 * MIB
+
+
+def test_the_side_of_a_page_image_is_the_one_the_php_app_takes() -> None:
+    """Beyond it the PHP app answers every review of the file with 400, and it can never be checked (WR-03)."""
+    queue = (REPO_ROOT / "php" / "lib" / "Controller" / "QueueController.php").read_text(encoding="utf-8")
+    found = re.findall(r"public const MAX_IMAGE_SIDE = (\d+);", queue)
+    assert [int(side) for side in found] == [limits.MAX_RENDER_SIDE]
+    assert limits.MAX_RENDER_SIDE == runner.MAX_SIDE
 
 
 def test_the_limits_match_the_research_table() -> None:

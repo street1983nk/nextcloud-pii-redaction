@@ -139,7 +139,8 @@ CLEAN_STEM: Final = "src-clean"
 # beyond them is broken. The page cap for the user is limits.MAX_PAGES (300,
 # D-02-08), checked after rendering with its own word too_many_pages.
 MAX_PAGES: Final = 100_000
-MAX_SIDE: Final = 100_000
+# The PHP app takes no longer side, and the render child makes none.
+MAX_SIDE: Final = limits.MAX_RENDER_SIDE
 _HTTP_OK: Final = 200
 # The child gave up because a layer of the jail was offered but could not be
 # loaded (sandbox/jail.py EXIT_LAYER_FAILED); the admin has to see it (D-02-11).
@@ -649,11 +650,19 @@ class Runner:
             except TimeoutError:
                 outcome = nc.Outcome.UNREACHABLE
             pause = HEARTBEAT_RETRY_SECONDS if outcome is nc.Outcome.UNREACHABLE else HEARTBEAT_SECONDS
-            self._note_report(outcome.arrived, companion.PROGRESS)
+            self._note_outcome(job, outcome, companion.PROGRESS)
             if outcome.stops and not stage.closing:
                 stage.aborted = True
                 work.cancel()
                 return
+
+    def _note_outcome(self, job: nc.Claim, outcome: nc.Outcome, kind: str) -> None:
+        """Tell the companion state how a report ended.
+
+        A rejected one came through, and what it says about this one job may be
+        the cause; a lost one says nothing about the job.
+        """
+        self._note_report(outcome.arrived, kind, job.job_id if outcome is nc.Outcome.REJECTED else None)
 
     async def _report(
         self, job: nc.Claim, stage: "_StageBox", value: Stage, done: int | None, total: int | None
@@ -667,7 +676,7 @@ class Runner:
             )
         )
         outcome = await self._progress(self._client, job, value, done, total)
-        self._note_report(outcome.arrived, companion.PROGRESS)
+        self._note_outcome(job, outcome, companion.PROGRESS)
         if outcome.stops:
             raise _Abort
 
@@ -676,7 +685,7 @@ class Runner:
         stage.closing = True
         for attempt in range(1, ACK_ATTEMPTS + 1):
             outcome = await self._ack(self._client, job, result, **fields)
-            self._note_report(outcome.arrived, companion.PURGE if job.task is Task.PURGE else companion.CHECK)
+            self._note_outcome(job, outcome, companion.PURGE if job.task is Task.PURGE else companion.CHECK)
             if outcome is nc.Outcome.OK:
                 return outcome
             if outcome.stops:

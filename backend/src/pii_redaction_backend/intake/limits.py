@@ -35,6 +35,10 @@ MAX_PAGE_SIDE_PT: Final = 14_400
 MAX_IMAGE_PIXELS: Final = 100_000_000
 # One rendered page image for the review page and OCR.
 MAX_RENDER_PIXELS: Final = 50_000_000
+# The longest side of an image for the review page (QueueController::MAX_IMAGE_SIDE; a
+# test holds both equal). At 120 dpi a page over 12 000 pt is longer, and the PHP app
+# would refuse every review of that file.
+MAX_RENDER_SIDE: Final = 20_000
 
 # ZIP containers (DOCX, ODT). A Word document has a few dozen parts; 10 000 is
 # far beyond any real one and bounds the work of counting.

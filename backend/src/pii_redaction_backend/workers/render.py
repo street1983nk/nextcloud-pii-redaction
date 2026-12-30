@@ -9,7 +9,8 @@ of this run is left behind.
 
 meta.json carries numbers only: pages, width and height of the image of page 1,
 and reduced, the page numbers rendered below the requested dpi because their
-image would have been larger than limits.MAX_RENDER_PIXELS. A document with
+image would have been larger than limits.MAX_RENDER_PIXELS or longer than
+limits.MAX_RENDER_SIDE. A document with
 more than limits.MAX_PAGES pages gets meta.json only and no image; the parent
 turns the count into too_many_pages.
 
@@ -23,7 +24,7 @@ import sys
 from pathlib import Path
 from typing import Any, Final
 
-from pii_redaction_backend.intake.limits import MAX_PAGES, MAX_RENDER_PIXELS
+from pii_redaction_backend.intake.limits import MAX_PAGES, MAX_RENDER_PIXELS, MAX_RENDER_SIDE
 from pii_redaction_backend.workers.pagefiles import page_name
 
 MIN_DPI: Final = 36
@@ -40,17 +41,22 @@ def _pixels(page: Any, dpi: int) -> tuple[int, int]:
     return box.width, box.height
 
 
-def page_dpi(page: Any, dpi: int) -> int:
-    """dpi itself, or the largest dpi from MIN_DPI on whose image stays within MAX_RENDER_PIXELS."""
+def page_dpi(page: Any, dpi: int, longest: int | None = None) -> int:
+    """dpi itself, or the largest dpi from MIN_DPI on whose image stays within MAX_RENDER_PIXELS.
+
+    With ``longest`` also no side of the image is longer. Only the images for the
+    review page have that limit; the OCR child reads its page at the higher dpi.
+    """
     area = page.rect.width * page.rect.height
     if not area > 0:
         msg = "page without area"
         raise ValueError(msg)
     chosen = min(dpi, math.floor(72 * math.sqrt(MAX_RENDER_PIXELS / area)))
-    # The rounding of the pixel box can add a pixel per side: step down until it fits.
+    # The rounding of the pixel box can add a pixel per side, and a side may be too long:
+    # step down until it fits.
     while chosen >= MIN_DPI:
         width, height = _pixels(page, chosen)
-        if width * height <= MAX_RENDER_PIXELS:
+        if width * height <= MAX_RENDER_PIXELS and (longest is None or max(width, height) <= longest):
             return chosen
         chosen -= 1
     msg = "page too large even at the lowest dpi"
@@ -73,17 +79,20 @@ def main(argv: list[str]) -> int:
             reduced: list[int] = []
             if pages > MAX_PAGES:
                 # Nothing is rendered; the numbers of page 1 keep meta.json complete.
-                width, height = _pixels(document[0], page_dpi(document[0], dpi))
+                width, height = _pixels(document[0], page_dpi(document[0], dpi, MAX_RENDER_SIDE))
             else:
                 width = height = 0
                 for number in range(1, pages + 1):
                     page = document[number - 1]
-                    chosen = page_dpi(page, dpi)
+                    chosen = page_dpi(page, dpi, MAX_RENDER_SIDE)
                     if chosen < dpi:
                         reduced.append(number)
                     pixmap = page.get_pixmap(dpi=chosen)
-                    if pixmap.width * pixmap.height > MAX_RENDER_PIXELS:
-                        msg = "rendered page over the pixel cap"
+                    if (
+                        pixmap.width * pixmap.height > MAX_RENDER_PIXELS
+                        or max(pixmap.width, pixmap.height) > MAX_RENDER_SIDE
+                    ):
+                        msg = "rendered page over the pixel or the side cap"
                         raise ValueError(msg)
                     target = outdir / page_name(number)
                     written.append(target)

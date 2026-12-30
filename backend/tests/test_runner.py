@@ -2781,6 +2781,18 @@ def test_read_meta_refuses_a_broken_reduced_list(tmp_path: Path, reduced: object
         runner._read_meta(path)
 
 
+@pytest.mark.parametrize("side", ["width", "height"])
+def test_read_meta_refuses_an_image_the_php_app_would_not_take(tmp_path: Path, side: str) -> None:
+    path = tmp_path / "meta.json"
+    meta = {"pages": 1, "width": 992, "height": 1403, "reduced": []} | {side: runner.MAX_SIDE}
+    _write_json(path, meta)
+    assert runner.MAX_SIDE in runner._read_meta(path)
+
+    _write_json(path, meta | {side: runner.MAX_SIDE + 1})
+    with pytest.raises(ValueError, match="range"):
+        runner._read_meta(path)
+
+
 def test_read_meta_refuses_a_meta_without_reduced(tmp_path: Path) -> None:
     path = tmp_path / "meta.json"
     _write_json(path, {"pages": 3, "width": 992, "height": 1403})

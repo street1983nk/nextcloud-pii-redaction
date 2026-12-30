@@ -86,6 +86,47 @@ def test_a_page_over_the_pixel_cap_is_rendered_with_a_lower_dpi(tmp_path: Path) 
     assert width >= 7000
 
 
+# The longest page the pre-check lets through, as narrow as a till receipt: 16 megapixels
+# at 120 dpi, but 24 000 px high.
+STRIPS: dict[str, tuple[float, float]] = {"high": (200, 14_400), "wide": (14_400, 200)}
+
+
+@pytest.mark.parametrize("strip", STRIPS.values(), ids=STRIPS)
+def test_a_page_over_the_side_cap_is_rendered_with_a_lower_dpi(tmp_path: Path, strip: tuple[float, float]) -> None:
+    source = _pdf(tmp_path / "in.pdf", [strip, A4, strip])
+    out = tmp_path / "out"
+    out.mkdir()
+
+    assert render.main([str(source), str(out), "120"]) == 0
+
+    meta = _meta(out)
+    assert meta["reduced"] == [1, 3]
+    for number in (1, 3):
+        size = _png_size(out / f"page-{number}.png")
+        # The lowered dpi is the largest under the cap: 100 dpi for 14 400 pt.
+        assert limits.MAX_RENDER_SIDE - 200 < max(size) <= limits.MAX_RENDER_SIDE
+    assert (meta["width"], meta["height"]) == _png_size(out / "page-1.png")
+
+
+def test_the_side_cap_holds_for_the_meta_of_a_document_over_the_page_cap(tmp_path: Path) -> None:
+    source = _pdf(tmp_path / "in.pdf", [STRIPS["high"]] + [A4] * limits.MAX_PAGES)
+    out = tmp_path / "out"
+    out.mkdir()
+
+    assert render.main([str(source), str(out), "120"]) == 0
+
+    height = _meta(out)["height"]
+    assert isinstance(height, int)
+    assert height <= limits.MAX_RENDER_SIDE
+
+
+def test_the_side_cap_is_for_the_review_image_and_takes_no_dpi_from_the_ocr(tmp_path: Path) -> None:
+    """workers/index_ocr.py asks without it: a lower dpi there reads less of the page."""
+    with pymupdf.open(_pdf(tmp_path / "in.pdf", [(200, 7000)])) as document:
+        assert render.page_dpi(document[0], 300) == 300
+        assert render.page_dpi(document[0], 300, limits.MAX_RENDER_SIDE) < 300
+
+
 def test_a_document_over_the_page_cap_writes_only_meta(tmp_path: Path) -> None:
     source = _pdf(tmp_path / "in.pdf", [A4] * (limits.MAX_PAGES + 1))
     out = tmp_path / "out"

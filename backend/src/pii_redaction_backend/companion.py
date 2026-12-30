@@ -41,7 +41,9 @@ The source of a check is one more kind (FETCH): with something in between that
 answers for the file route alone, every check would end without a result and
 all else would look well. But one file can be the cause itself, for example on
 a storage that hangs. So such a loss names what it is about and counts only
-once two different ones are lost and none arrived in between.
+once two different ones are lost and none arrived in between. The same holds
+for a report the PHP app rejects (nc.Outcome.REJECTED): what it says about its
+one job may be the cause, and that must not close the checks of everybody.
 """
 
 import asyncio
@@ -131,7 +133,7 @@ class CompanionState:
 class _Lost:
     """The lost reports of one kind since the last that arrived: the first, the last, and what they are about.
 
-    ``only`` is the one file they all belong to, which may be the cause itself;
+    ``only`` is the one job or file they all belong to, which may be the cause itself;
     None when there is no such excuse.
     """
 
@@ -233,7 +235,7 @@ def note_report(answered: bool, kind: str = CHECK, about: int | None = None) -> 
 
     An end that arrived makes up for lost stages, but no kind for the end of another.
     With FETCH it asked for the source instead, which makes up for nothing else.
-    ``about`` is the file that may itself be the cause of the loss.
+    ``about`` is the job, with FETCH the file, that may itself be the cause of the loss.
     """
     before = _reports_missing()
     if answered:
