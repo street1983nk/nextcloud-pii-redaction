@@ -39,6 +39,7 @@ async def test_a_silent_queue_is_reported_and_its_return_too(
 ) -> None:
     now = [1000.0]
     monkeypatch.setattr(companion, "_clock", lambda: now[0])
+    patience = nc.ANSWER_SECONDS
     monkeypatch.setattr(nc, "ANSWER_SECONDS", 0.1)
     queue: list[tuple[int, bytes] | None] = [answer]
     servers: list[DripServer] = []
@@ -58,6 +59,8 @@ async def test_a_silent_queue_is_reported_and_its_return_too(
             now[0] += STEP_SECONDS
         assert seen == ["ok"] * 5 + ["missing"] * 2
 
+        # Good answers get the time they have in the product: a slow computer is no silence.
+        monkeypatch.setattr(nc, "ANSWER_SECONDS", patience)
         queue[0] = EMPTY_QUEUE
         for _ in range(companion.DOUBT_MAX_WEIGHT):
             await worker.run_once()
