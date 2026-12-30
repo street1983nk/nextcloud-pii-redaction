@@ -2,7 +2,7 @@
 phase: 04-testsatz-leck-zoo-und-eval-harness
 plan: 45
 subsystem: schlusslauf
-status: in_progress
+status: complete
 tags: [schlusslauf, nextcloud-33, nextcloud-35, team-ordner, claim-purge, sicherheit, JOB-04, readme, T-04-156, T-04-157, T-04-158, T-01-12-01]
 requires: [04-42, 04-43, 04-44]
 provides:
@@ -82,12 +82,12 @@ plan_head_after: e621c5196974235a5d8b27cec8296cc75a7e2a10
 
 # Phase 4 Plan 45: Schlusslauf Summary
 
-Der erste Schlusslauf brachte drei Funde, die unabhängige Prüfung der Behebung sieben weitere, die Gegenprüfung fünf Hinweise, das Code-Review über alle vier Pläne fünf Befunde. Alles davon ist behoben, bis auf zwei Punkte für secure-phase. **Der volle Schlusslauf in Docker steht nach den Befunden des Code-Reviews noch aus,** Liste unter "Offen in Docker". Der letzte volle Lauf stammt von ed028c0, grün auf Nextcloud 33, 34 und 35.
+Der erste Schlusslauf brachte drei Funde, die unabhängige Prüfung der Behebung sieben weitere, die Gegenprüfung fünf Hinweise, das Code-Review über alle vier Pläne fünf Befunde. Alles davon ist behoben, bis auf zwei Punkte für secure-phase. **Der volle Schlusslauf nach dem Code-Review ist am 30.12.2026 auf c370927 gelaufen,** grün auf Nextcloud 33, 34 und 35, Zahlen unter "Schlusslauf nach dem Code-Review".
 
 | Task | Stand |
 |---|---|
 | 1, README in drei Sprachen | erfüllt, 69b4a7d und dea7195 |
-| 2, Schlusslauf | erfüllt auf ed028c0, auf e621c51 zu wiederholen. Die Karten der Prüfseite stammen aus dem ersten Lauf, ihr Quelltext ist seither unverändert. |
+| 2, Schlusslauf | erfüllt auf ed028c0, nach dem Code-Review auf c370927 wiederholt. Die Karten der Prüfseite stammen aus dem ersten Lauf, ihr Quelltext ist seither unverändert. |
 
 | Commit | Inhalt |
 |---|---|
@@ -390,15 +390,29 @@ Derselbe Aufbau wie bei N2 und N3 oben, Stand e621c51, 29 Prüfungen grün, Exit
 
 Start, Freigabe, 403, 330 Sekunden aus und das Einschalten verhalten sich wie zuvor, ohne falsches Rot. Nach jeder Lage kam die Verbindung ohne Zutun zurück. Bei Rot kamen in 60 Sekunden 4 Anfragen an, beim Tröpfeln keine, weil die laufende noch offen war. Ausgabe: `out2\live34.txt`
 
-### Offen in Docker
+### Schlusslauf nach dem Code-Review, 30.12.2026 auf c370927
 
-Findling hat Vorrang, deshalb sind diese Läufe auf e621c51 **noch nicht** gelaufen:
+| Server | PHP | Datenbank | Ergebnis | Übersprungen | Exit |
+|---|---|---|---|---|---|
+| 34.0.7.2 | 8.2.36 | SQLite | 879 Tests, 13294 Zusicherungen | keiner | 0 |
+| 34.0.7.2 | 8.2.36 | MariaDB | 879 Tests, 13292 Zusicherungen | `testHoldingAJobWritesItsRow` | 0 |
+| 34.0.7.2 | 8.2.36 | PostgreSQL | 879 Tests, 13292 Zusicherungen | `testHoldingAJobWritesItsRow` | 0 |
+| 33.0.12.2 | 8.2.36 | SQLite | 879 Tests, 13274 Zusicherungen | keiner | 0 |
+| 35 | 8.3.37 | SQLite | 879 Tests, 13295 Zusicherungen | keiner | 0 |
 
-1. PHP-Suite ganz auf 34 mit SQLite, MariaDB und PostgreSQL. **Belegt sind bisher nur Teile:** 13 Fälle zu IN-03 grün auf SQLite. Ein Lauf über drei Klassen mit 318 Tests hatte auf f4bac17 zwei rote Fälle, ihre Namen sind nicht festgehalten. Passend dazu macht der Mutant, der e621c51 zurücknimmt, genau zwei Fälle rot, beide zur Sperre der Datenbank. Der Lauf über alle drei Klassen ist danach nicht wiederholt.
-2. PHP-Suite auf 33 und 35, je SQLite
-3. Angriff samt Kontrolle und `cron.php` auf 34, dazu wie bisher 33 und 35
-4. Team-Ordner auf 34 und der zweite Nutzer auf 33
-5. `php -l`, composer validate, install im Probelauf und audit
+Kein roter Fall, auch nicht in JobServiceTest (178), aus dessen Umfeld die zwei roten Fälle auf f4bac17 stammten. Der übersprungene Fall ist nur für SQLite geschrieben, auf MariaDB und PostgreSQL deckt `testAHeldJobMakesAnotherProcessWait` ihn ab.
+
+| Lauf | Ergebnis | Exit |
+|---|---|---|
+| Angriff samt Kontrolle, je auf 33, 34 und 35 | 122 Prüfungen grün, keine rot | je 0 |
+| `cron.php` auf 33, 34 und 35 | grün | je 0 |
+| Team-Ordner auf 34 | 12 Tests, 121 Zusicherungen | 0 |
+| zweiter Nutzer auf 33 | 3 Tests, 24 Zusicherungen | 0 |
+| `php -l`, 79 Dateien, composer validate, install im Probelauf, audit | ohne Befund | je 0 |
+| Python ohne Containermarker, drei Teile | 5277 bestanden, 82 übersprungen, zusammen 5359 | je 0 |
+| ruff, ruff format, pyright, vulture | sauber | je 0 |
+
+stable33 stand dabei auf `8530d4b1ad4ee10591ba8c2ba7dd106477bd2cfa`. Der Arbeitsbaum war vor und nach dem Lauf sauber. Die Speicherwache hat nichts gestoppt.
 
 ## CI
 
@@ -499,7 +513,6 @@ Summe: 5246 bestanden und 82 übersprungen, zusammen 5328, gleich der Zahl gesam
 ## Nicht geprüft
 
 - die Admin-Seite im Browser am echten Server mit abgewiesenem Backend: gemessen ist die Antwort, die "Erneut prüfen" bekommt, die Karte selbst mit gefälschter Antwort. `admin.spec.ts` hat einen neuen Fall, der erst am Runner läuft.
-- **die Läufe unter "Offen in Docker"**
 - WR-01, WR-02, N2 und N3 auf 33 und 35 und mit HaRP; verworfene Pakete einer Firewall. Gemessen ist ein Rückweg, der verbindet und nicht antwortet.
 - der Ablauf der 14 und 45 Tage in echter Zeit, belegt ist er mit gestellter Uhr
 - H2 am laufenden Server, und ob das Geheimnis über `options` abgreifbar ist
@@ -516,7 +529,6 @@ Summe: 5246 bestanden und 82 übersprungen, zusammen 5328, gleich der Zahl gesam
 - **Kein Push:** Das Repo ist öffentlich, die Behebung von Fund 3 darf vorerst nicht sichtbar werden (Hauptsitzung).
 - **secure-phase:** T-01-12-01, T-01-18-05, H2 und H3, siehe oben.
 - **Erledigt:** ein Satz mehr in `docs/install*.md`, vom Owner freigegeben, siehe Task 1.
-- **Dieser Plan:** die Läufe unter "Offen in Docker", danach Status auf complete.
 - **Owner:** ob und wie der Befund zu AppAPI gemeldet wird.
 - **Hauptsitzung:** ob PostgreSQL in php.yml dazukommt.
 - **Tor zum Zusammenführen** aus 04-42: Code-Review über alle vier Pläne samt d94e4a9, 173a8e6, 8467880, 6faf30a und 69e7c1e, secure-phase über T-04-130 bis T-04-158, dann main, dann die Freigabe des Owners für genau einen SHA.
@@ -533,6 +545,6 @@ Summe: 5246 bestanden und 82 übersprungen, zusammen 5328, gleich der Zahl gesam
 | T-04-158 | belegt auf 33, 34 und 35 |
 | T-01-12-01 | Angriff behoben und gemessen, Eintrag in 01-SECURITY.md durch secure-phase zu erneuern |
 
-## Self-Check: offen
+## Self-Check: bestanden
 
-Commits und Dateien geprüft, die Zahlen stammen aus den Ausgabedateien in `out2`, kein eigener Container läuft, kein Push. Offen sind die Läufe unter "Offen in Docker". Keine Platzhalter und keine Stubs in den geänderten Dateien.
+Commits und Dateien geprüft, die Zahlen stammen aus den Ausgabedateien in `out2`, kein eigener Container läuft, kein Push. Keine Platzhalter und keine Stubs in den geänderten Dateien.
