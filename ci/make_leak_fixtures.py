@@ -33,12 +33,31 @@ Text and structure
   inline_image        a picture between BI and EI
   split_contents      /Contents in three streams: the font in the first, the text in the
                       second, an operator whose operand stands in the second in the third
+  attachment_glyphs   an attached PDF whose marker stands there as glyph numbers only
+  attachment_kinds    the neutral attachment over the name tree, over /AF, as a file
+                      annotation, as a /Filespec nobody names and as a portfolio
+
+Fonts and a deleted page
+  orphan_page         a page only the structure tree still holds, its marker as glyph
+                      numbers; orphan_page_plain has a harmless word there and is a leak
+                      all the same, orphan_page_removed is the file without the page
+  font_maps           nine fonts, each naming its characters in another way (05-33)
+  font_gap            five pages with codes nobody can translate: invented glyph names, one
+                      code for two and for three letters, a /ToUnicode that names no
+                      character, a code without a letter inside of the marker
+
+Files whose value one layer alone finds, the first three encrypted
+  only_pypdf          in the prefix of a page label
+  only_pdfminer       drawn with no width in a form without resources of its own
+  only_pdfium         in /ActualText only, another word is painted
+  only_pixel          drawn as filled areas
 
 05-32 loads this file from beside its own and uses write_pdf, stream_object and Pdf.
 """
 
 import base64
 import functools
+import hashlib
 import io
 import itertools
 import struct
@@ -80,6 +99,29 @@ MARKERS: Final[dict[str, str]] = {
     "inline_image": "PIIKANARIE7Q4XZ9LBDAZWISCHEN",
     "split_font": "PIIKANARIE7Q4XZ9LSWAHL",
     "split_operand": "PIIKANARIE7Q4XZ9LSGETRENNT",
+    "attachment_glyphs": "PIIKANARIE7Q4XZ9LZGLYPHE",
+    "orphan_page": "PIIKANARIE7Q4XZ9LWVERWAIST",
+    "font_maps_bfchar": "PIIKANARIE7Q4XZ9LMZEICHEN",
+    "font_maps_bfrange": "PIIKANARIE7Q4XZ9LMSPANNE",
+    "font_maps_array": "PIIKANARIE7Q4XZ9LMFELDER",
+    "font_maps_no_codespace": "PIIKANARIE7Q4XZ9LMKNAPP",
+    "font_maps_adobe": "PIIKANARIE7Q4XZ9LMADEL",
+    "font_maps_uni": "PIIKANARIE7Q4XZ9LMVIERER",
+    "font_maps_u": "PIIKANARIE7Q4XZ9LMKURZUM",
+    "font_maps_winansi": "PIIKANARIE7Q4XZ9LMANSAGE",
+    "font_maps_utf16": "PIIKANARIE7Q4XZ9LMPEKING",
+    "font_gap_names": "PIIKANARIE7Q4XZ9LGERFUNDEN",
+    "font_gap_two": "PIIKANARIE7Q4XZ9LGPAARWERK",
+    "font_gap_three": "PIIKANARIE7Q4XZ9LGDREIERLEI",
+    "font_gap_nul": "PIIKANARIE7Q4XZ9LGNULLEN",
+    "font_gap_replacement": "PIIKANARIE7Q4XZ9LGERSATZ",
+    "font_gap_private": "PIIKANARIE7Q4XZ9LGPRIVATHEIT",
+    "font_gap_control": "PIIKANARIE7Q4XZ9LGSTEUERN",
+    "font_gap_zero": "PIIKANARIE7Q4XZ9LGTRENNUNG",
+    "only_pypdf": "PIIKANARIE7Q4XZ9LNVORSATZ",
+    "only_pdfminer": "PIIKANARIE7Q4XZ9LNSCHMAL",
+    "only_pdfium": "PIIKANARIE7Q4XZ9LNANDERS",
+    "only_pixel": "PIIKANARIE7Q4XZ9LNKACHELN",
 }
 
 
@@ -203,6 +245,76 @@ class Pdf:
         return write_pdf(self.objects, trailer=trailer)
 
 
+# The standard padding of a password (ISO 32000-1, 7.6.3.3); an empty password is all padding.
+PADDING: Final = bytes.fromhex("28BF4E5E4E758A4164004E56FFFA01082E2E00B6D0683E802F0CA9FE6453697A")
+FILE_ID: Final = bytes(range(16))
+ALL_ALLOWED: Final = -4
+
+
+def _md5(data: bytes) -> bytes:
+    return hashlib.md5(data, usedforsecurity=False).digest()
+
+
+def rc4(key: bytes, data: bytes) -> bytes:
+    state = list(range(256))
+    j = 0
+    for i in range(256):
+        j = (j + state[i] + key[i % len(key)]) & 0xFF
+        state[i], state[j] = state[j], state[i]
+    i = j = 0
+    out = bytearray()
+    for value in data:
+        i = (i + 1) & 0xFF
+        j = (j + state[i]) & 0xFF
+        state[i], state[j] = state[j], state[i]
+        out.append(value ^ state[(state[i] + state[j]) & 0xFF])
+    return bytes(out)
+
+
+def _rc4_twenty_times(key: bytes, data: bytes) -> bytes:
+    for step in range(20):
+        data = rc4(bytes(value ^ step for value in key), data)
+    return data
+
+
+def _fifty_times(digest: bytes) -> bytes:
+    for _ in range(50):
+        digest = _md5(digest)
+    return digest
+
+
+class Sealed(Pdf):
+    """A file encrypted with RC4 and 128 bits (V 2, R 3) under an empty user password.
+
+    This builds a test file and protects nothing: RC4 and MD5 are broken, and whoever opens
+    the file needs no password. What it is for: the bytes spell no word any more, so a layer
+    that does not decrypt finds nothing. Strings go through secret(), streams on their own.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.owner = _rc4_twenty_times(_fifty_times(_md5(PADDING)), PADDING)
+        seed = PADDING + self.owner + struct.pack("<i", ALL_ALLOWED) + FILE_ID
+        self.key = _fifty_times(_md5(seed))
+        self.user = _rc4_twenty_times(self.key, _md5(PADDING + FILE_ID)) + bytes(16)
+
+    def _sealed(self, number: int, data: bytes) -> bytes:
+        return rc4(_md5(self.key + struct.pack("<I", number)[:3] + b"\0\0"), data)
+
+    def secret(self, number: int, raw: bytes) -> bytes:
+        """A string inside of the object with this number."""
+        return hexed(self._sealed(number, raw))
+
+    def stream(self, data: bytes, entries: bytes = b"") -> int:
+        return super().stream(self._sealed(len(self.objects) + 1, data), entries)
+
+    def write(self, *, trailer: bytes = b"") -> bytes:
+        body = f"<< /Filter /Standard /V 2 /R 3 /Length 128 /P {ALL_ALLOWED} /O ".encode()
+        number = self.add(body + hexed(self.owner) + b" /U " + hexed(self.user) + b" >>")
+        name = hexed(FILE_ID)
+        return super().write(trailer=trailer + b"/Encrypt " + _ref(number) + b" /ID [" + name + b" " + name + b"] ")
+
+
 def text_line(x: float, y: float, text: str, *, size: float = 12, ops: bytes = b"") -> bytes:
     """One line of Helvetica (F1) at x, y; ops go between the font and the position."""
     return b"BT /F1 " + _num(size) + b" Tf " + ops + _num(x) + b" " + _num(y) + b" Td " + ansi(text) + b" Tj ET\n"
@@ -251,6 +363,32 @@ def placed(image: Image.Image, x: float, y: float, what: bytes) -> bytes:
     """What draws a picture at x, y with 300 dpi: its name and Do, or an inline image."""
     size = _num(image.width * PT_PER_PX) + b" 0 0 " + _num(image.height * PT_PER_PX)
     return b"q " + size + b" " + _num(x) + b" " + _num(y) + b" cm\n" + what + b"\nQ\n"
+
+
+def areas(text: str) -> bytes:
+    """A word as filled rectangles, one per run of dark pixels in a row; a unit is a pixel.
+
+    The base line is y 0 and the pen starts at x 0, as in a glyph.
+    """
+    left, top, right, bottom = (int(value) for value in _font().getbbox(text, anchor="ls"))
+    image = Image.new("1", (right - left, bottom - top), 0)
+    ImageDraw.Draw(image).text((-left, -top), text, fill=1, font=_font(), anchor="ls")
+    out = []
+    for row in range(image.height):
+        dark = [bool(image.getpixel((column, row))) for column in range(image.width)]
+        start = 0
+        for value, run in itertools.groupby(dark):
+            length = len(list(run))
+            if value:
+                out.append(f"{left + start} {-(top + row) - 1} {length} 1 re\n")
+            start += length
+    return "".join(out).encode() + b"f\n"
+
+
+def painted_areas(text: str, x: float, y: float) -> bytes:
+    """The areas of a word on a page, at 300 dpi one pixel per unit."""
+    scale = _num(PT_PER_PX)
+    return b"q " + scale + b" 0 0 " + scale + b" " + _num(x) + b" " + _num(y) + b" cm\n" + areas(text) + b"Q\n"
 
 
 # -- the subset of a real font -----------------------------------------------------------------
@@ -396,40 +534,103 @@ def _descriptor(pdf: Pdf, program: bytes, flags: int) -> int:
 
 
 class GlyphFont(NamedTuple):
-    """A composite font and the code of every character it draws."""
+    """A font and the code of every character it draws."""
 
     number: int
     codes: dict[str, int]
 
-    def show(self, text: str) -> bytes:
-        """The text as numbers, two bytes each: a string no search reads."""
-        return hexed(b"".join(struct.pack(">H", self.codes[char]) for char in text))
+    def show(self, text: str, size: int = 2) -> bytes:
+        """The text as codes of one or two bytes: a string no search reads."""
+        return hexed(b"".join(self.codes[char].to_bytes(size, "big") for char in text))
 
 
-def glyph_font(pdf: Pdf, chars: str) -> GlyphFont:
-    """A subset whose codes are the glyph numbers of the font, as Word and LibreOffice write it."""
-    codes = {char: _glyph_numbers()[char] for char in sorted(set(chars))}
-    widths = b" ".join(_num(code) + b" [" + _num(advance(char)) + b"]" for char, code in codes.items())
+IDENTITY: Final = b"/Identity-H"
+UTF16_CMAP: Final = b"/UniGB-UTF16-H"
+
+
+def composite_font(
+    pdf: Pdf,
+    cids: Mapping[str, int],
+    *,
+    encoding: bytes = IDENTITY,
+    ordering: bytes = b"(Identity) /Supplement 0",
+    to_unicode: bytes | None = None,
+) -> int:
+    """A Type 0 font over the embedded subset; every character has the number the caller gives it."""
+    glyphs = {cid: _glyph_numbers()[char] for char, cid in cids.items()}
+    if all(cid == glyph for cid, glyph in glyphs.items()):
+        to_glyph = b"/Identity"
+    else:
+        table = b"".join(struct.pack(">H", glyphs.get(cid, 0)) for cid in range(max(glyphs) + 1))
+        to_glyph = _ref(pdf.stream(zlib.compress(table, 9), b"/Filter /FlateDecode"))
+    widths = b" ".join(
+        _num(cid) + b" [" + _num(advance(char)) + b"]" for char, cid in sorted(cids.items(), key=lambda one: one[1])
+    )
     descendant = pdf.add(
         b"<< /Type /Font /Subtype /CIDFontType2 /BaseFont "
         + SUBSET_NAME
-        + b" /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor "
-        + _ref(_descriptor(pdf, subset_program(codes), 4))
-        + b" /CIDToGIDMap /Identity /W ["
+        + b" /CIDSystemInfo << /Registry (Adobe) /Ordering "
+        + ordering
+        + b" >> /FontDescriptor "
+        + _ref(_descriptor(pdf, subset_program(cids), 4))
+        + b" /CIDToGIDMap "
+        + to_glyph
+        + b" /W ["
         + widths
         + b"] >>"
     )
-    names = pdf.stream(character_map(bfchar({code: char for char, code in codes.items()})))
-    number = pdf.add(
-        b"<< /Type /Font /Subtype /Type0 /BaseFont "
-        + SUBSET_NAME
-        + b" /Encoding /Identity-H /DescendantFonts ["
-        + _ref(descendant)
-        + b"] /ToUnicode "
-        + _ref(names)
-        + b" >>"
-    )
+    names = b"" if to_unicode is None else b" /ToUnicode " + _ref(pdf.stream(to_unicode))
+    head_of = b"<< /Type /Font /Subtype /Type0 /BaseFont " + SUBSET_NAME + b" /Encoding " + encoding
+    return pdf.add(head_of + b" /DescendantFonts [" + _ref(descendant) + b"]" + names + b" >>")
+
+
+def glyph_font(pdf: Pdf, chars: str, *, wrong: Mapping[str, str] | None = None) -> GlyphFont:
+    """A subset whose codes are the glyph numbers of the font, as Word and LibreOffice write it.
+
+    wrong names characters that /ToUnicode gives for others than the ones the font paints.
+    """
+    codes = {char: _glyph_numbers()[char] for char in sorted(set(chars))}
+    said = {code: (wrong or {}).get(char, char) for char, code in codes.items()}
+    return GlyphFont(composite_font(pdf, codes, to_unicode=character_map(bfchar(said))), codes)
+
+
+ADOBE_DIGITS: Final = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
+
+
+def adobe_name(char: str) -> str:
+    return ADOBE_DIGITS[int(char)] if char.isdigit() else char
+
+
+#: The first code of a font whose codes say nothing: no letter in any encoding, so no lucky guess.
+FIRST_CODE: Final = 0xA1
+
+
+def named_font(pdf: Pdf, chars: str, name: Callable[[str], str]) -> GlyphFont:
+    """Helvetica under codes of its own, and /Differences is the only thing that says what they are."""
+    codes = {char: FIRST_CODE + index for index, char in enumerate(sorted(set(chars), reverse=True))}
+    names = " ".join(f"/{name(char)}" for char in codes)
+    encoding = pdf.add(f"<< /Type /Encoding /Differences [{FIRST_CODE} {names}] >>".encode())
+    number = pdf.add(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding " + _ref(encoding) + b" >>")
     return GlyphFont(number, codes)
+
+
+def drawn_font(pdf: Pdf, glyphs: Sequence[tuple[str, str]]) -> int:
+    """A Type 3 font whose glyphs are painted areas: (name, the letters the glyph paints), from FIRST_CODE on."""
+    procedures, widths = [], []
+    for name, letters in glyphs:
+        width = round(_font().getlength(letters)) if letters else 2
+        number = pdf.stream(f"{width} 0 d0\n".encode() + (areas(letters) if letters else b""))
+        procedures.append(f"/{name} {number} 0 R")
+        widths.append(str(width))
+    names = " ".join(f"/{name}" for name, _ in glyphs)
+    last = FIRST_CODE + len(glyphs) - 1
+    return pdf.add(
+        f"<< /Type /Font /Subtype /Type3 /FontBBox [0 -{FONT_PX} {4 * FONT_PX} {FONT_PX}]"
+        f" /FontMatrix [{1 / FONT_PX:.8f} 0 0 {1 / FONT_PX:.8f} 0 0] /Resources << >>"
+        f" /FirstChar {FIRST_CODE} /LastChar {last} /Widths [{' '.join(widths)}]"
+        f" /Encoding << /Type /Encoding /Differences [{FIRST_CODE} {names}] >>"
+        f" /CharProcs << {' '.join(procedures)} >> >>".encode()
+    )
 
 
 # -- filters, packed here so that no reader is asked to pack ------------------------------------
@@ -735,6 +936,60 @@ def make_pdf_attachment_removed() -> bytes:
     return _head_page()
 
 
+def make_pdf_attachment_glyphs() -> bytes:
+    """An attached PDF that shows its marker and spells it nowhere: a page of glyph numbers."""
+    inner = Pdf()
+    font = glyph_font(inner, MARKERS["attachment_glyphs"])
+    line = b"BT /G1 12 Tf 72 600 Td " + font.show(MARKERS["attachment_glyphs"]) + b" Tj ET\n"
+    inner.page(head() + line, fonts=b"/G1 " + _ref(font.number) + b" ")
+    return _attached("bescheid.pdf", inner.write())
+
+
+NOTE_NAME: Final = "hausordnung.txt"
+
+
+def make_pdf_attachment_kinds_names() -> bytes:
+    """The usual way: an entry in the name tree /EmbeddedFiles."""
+    return _attached(NOTE_NAME, NEUTRAL_NOTE)
+
+
+def make_pdf_attachment_kinds_af() -> bytes:
+    """An associated file of the catalog (/AF, PDF 2.0 and PDF/A-3), in no name tree."""
+    pdf = Pdf()
+    pdf.catalog.append(b"/AF [" + _ref(embedded_file(pdf, NOTE_NAME, NEUTRAL_NOTE)) + b"] ")
+    pdf.page(head())
+    return pdf.write()
+
+
+def make_pdf_attachment_kinds_annotation() -> bytes:
+    """A file annotation: the paper clip on the page."""
+    pdf = Pdf()
+    clip = pdf.add(
+        b"<< /Type /Annot /Subtype /FileAttachment /Rect [72 700 86 720] /F 4 /Name /Paperclip /FS "
+        + _ref(embedded_file(pdf, NOTE_NAME, NEUTRAL_NOTE))
+        + b" >>"
+    )
+    pdf.page(head(), extra=b"/Annots [" + _ref(clip) + b"] ")
+    return pdf.write()
+
+
+def make_pdf_attachment_kinds_filespec() -> bytes:
+    """What is left when only the entry of the name tree is taken out: file and /Filespec, named by nobody."""
+    pdf = Pdf()
+    embedded_file(pdf, NOTE_NAME, NEUTRAL_NOTE)
+    pdf.page(head())
+    return pdf.write()
+
+
+def make_pdf_attachment_kinds_portfolio() -> bytes:
+    """A portfolio: /Collection shows the files of the name tree instead of the page."""
+    pdf = Pdf()
+    _name_tree(pdf, NOTE_NAME, embedded_file(pdf, NOTE_NAME, NEUTRAL_NOTE))
+    pdf.catalog.append(b"/Collection << /Type /Collection /View /D /D " + ansi(NOTE_NAME) + b" >> ")
+    pdf.page(head())
+    return pdf.write()
+
+
 # -- pictures ----------------------------------------------------------------------------------
 
 
@@ -793,6 +1048,280 @@ def make_pdf_split_contents() -> bytes:
 def make_pdf_split_contents_plain() -> bytes:
     """The same three streams with harmless words."""
     return _split(plain_word)
+
+
+# -- a page that only the structure tree still holds --------------------------------------------
+
+
+class Lost(NamedTuple):
+    """What a deleted page draws, and the fonts it needs."""
+
+    content: bytes
+    fonts: bytes = b""
+
+
+def _deleted_page(lost: Callable[[Pdf], Lost] | None) -> bytes:
+    """Page 1 in the page tree, page 2 only under /Pg of its structure element; without lost no page 2."""
+    pdf = Pdf()
+    pdf.page(b"/P << /MCID 0 >> BDC\n" + head() + b"EMC\n", extra=b"/StructParents 0 ")
+    root = pdf.reserve()
+    pages = list(pdf.pages)
+    if lost is not None:
+        drawn = lost(pdf)
+        content = pdf.stream(b"/P << /MCID 0 >> BDC\n" + drawn.content + b"EMC\n")
+        pages.append(pdf.page_object(_ref(content), fonts=drawn.fonts, extra=b"/StructParents 1 "))
+    elements = [
+        pdf.add(b"<< /Type /StructElem /S /P /P " + _ref(root) + b" /Pg " + _ref(page) + b" /K 0 >>") for page in pages
+    ]
+    parents = b" ".join(_num(index) + b" [" + _ref(number) + b"]" for index, number in enumerate(elements))
+    pdf.put(
+        root,
+        b"<< /Type /StructTreeRoot /K ["
+        + b" ".join(_ref(number) for number in elements)
+        + b"] /ParentTree << /Nums ["
+        + parents
+        + b"] >> >>",
+    )
+    pdf.catalog.append(b"/MarkInfo << /Marked true >> /StructTreeRoot " + _ref(root) + b" ")
+    return pdf.write()
+
+
+def _lost_glyphs(text: str) -> Callable[[Pdf], Lost]:
+    def draw(pdf: Pdf) -> Lost:
+        font = glyph_font(pdf, text)
+        return Lost(b"BT /G1 12 Tf 72 600 Td " + font.show(text) + b" Tj ET\n", b"/G1 " + _ref(font.number) + b" ")
+
+    return draw
+
+
+def make_pdf_orphan_page() -> bytes:
+    """A deleted page whose marker is left as glyph numbers with a right /ToUnicode."""
+    return _deleted_page(_lost_glyphs(MARKERS["orphan_page"]))
+
+
+def make_pdf_orphan_page_plain() -> bytes:
+    """The same rest with a harmless word: a leak all the same, because nobody but one reader looks there."""
+    return _deleted_page(_lost_glyphs(plain_word("orphan_page")))
+
+
+def make_pdf_orphan_page_removed() -> bytes:
+    """The file without the page, its content and its structure element."""
+    return _deleted_page(None)
+
+
+# -- fonts and what they say about their characters ---------------------------------------------
+
+
+def _in_order(chars: str, first: int, order: str) -> dict[str, int]:
+    """The characters numbered from first on in the given order; one that the order lacks has no number."""
+    return {char: first + order.index(char) for char in sorted(set(chars), key=order.index)}
+
+
+DIGITS_AND_CAPITALS: Final = "".join(chr(code) for code in range(ord("0"), ord("Z") + 1))
+#: No alphabet: a number then says nothing about the letter without its map.
+SHUFFLED: Final = "QWERTZUIOPASDFGHJKLYXCVBNM4719"
+
+
+def _own_range(pdf: Pdf, text: str) -> GlyphFont:
+    """bfrange with a start value: the numbers run like the characters."""
+    codes = _in_order(text, 0x0201, DIGITS_AND_CAPITALS)
+    last = 0x0201 + len(DIGITS_AND_CAPITALS) - 1
+    said = f"1 beginbfrange\n<0201> <{last:04X}> <0030>\nendbfrange\n".encode()
+    return GlyphFont(composite_font(pdf, codes, to_unicode=character_map(said)), codes)
+
+
+def _own_array(pdf: Pdf, text: str) -> GlyphFont:
+    """bfrange with an array: one entry per number."""
+    codes = _in_order(text, 0x0301, SHUFFLED)
+    targets = " ".join(f"<{ord(char):04X}>" for char in SHUFFLED)
+    said = f"1 beginbfrange\n<0301> <{0x0300 + len(SHUFFLED):04X}> [{targets}]\nendbfrange\n".encode()
+    return GlyphFont(composite_font(pdf, codes, to_unicode=character_map(said)), codes)
+
+
+def _own_map_without_codespace(pdf: Pdf, text: str) -> GlyphFont:
+    codes = _in_order(text, 0x0401, SHUFFLED)
+    said = character_map(bfchar({code: char for char, code in codes.items()}), codespace=b"")
+    return GlyphFont(composite_font(pdf, codes, to_unicode=said), codes)
+
+
+def _utf16_font(pdf: Pdf, text: str) -> GlyphFont:
+    """A predefined CMap: the codes are UTF-16BE, and Adobe-GB1 numbers printable ASCII from 1 on."""
+    cids = {char: ord(char) - 0x1F for char in sorted(set(text))}
+    number = composite_font(pdf, cids, encoding=UTF16_CMAP, ordering=b"(GB1) /Supplement 4")
+    return GlyphFont(number, {char: ord(char) for char in cids})
+
+
+#: Slot -> font and the bytes per code; WinAnsi is Helvetica itself.
+FONT_WAYS: Final[dict[str, tuple[Callable[[Pdf, str], GlyphFont], int]]] = {
+    "font_maps_bfchar": (glyph_font, 2),
+    "font_maps_bfrange": (_own_range, 2),
+    "font_maps_array": (_own_array, 2),
+    "font_maps_no_codespace": (_own_map_without_codespace, 2),
+    "font_maps_adobe": (lambda pdf, text: named_font(pdf, text, adobe_name), 1),
+    "font_maps_uni": (lambda pdf, text: named_font(pdf, text, lambda char: f"uni{ord(char):04X}"), 1),
+    "font_maps_u": (lambda pdf, text: named_font(pdf, text, lambda char: f"u{ord(char):04X}"), 1),
+    "font_maps_winansi": (lambda _, text: GlyphFont(HELVETICA_OBJECT, {char: ord(char) for char in text}), 1),
+    "font_maps_utf16": (_utf16_font, 2),
+}
+
+
+def _font_maps(word: Words) -> bytes:
+    pdf = Pdf()
+    content, fonts = head(), b""
+    for index, (slot, (build, size)) in enumerate(FONT_WAYS.items()):
+        y = 700 - 40 * index
+        font = build(pdf, word(slot))
+        name = f"/M{index + 1} ".encode()
+        fonts += name + _ref(font.number) + b" "
+        content += text_line(72, y, LABEL)
+        content += b"BT " + name + b"12 Tf 150 " + _num(y) + b" Td " + font.show(word(slot), size) + b" Tj ET\n"
+    pdf.page(content, fonts=fonts)
+    return pdf.write()
+
+
+def make_pdf_font_maps() -> bytes:
+    """Nine lines in nine fonts, each saying in another way which character a code is."""
+    return _font_maps(marker)
+
+
+def make_pdf_font_maps_plain() -> bytes:
+    """The same fonts with harmless words."""
+    return _font_maps(plain_word)
+
+
+def _gap_page(pdf: Pdf, pieces: Sequence[str], invented: Sequence[int]) -> None:
+    """A page whose word is drawn in pieces, one code each; the pieces in invented have a name nobody knows."""
+    glyphs = {
+        piece: f"kringel{'abc'[invented.index(index)]}" if index in invented else adobe_name(piece)
+        for index, piece in enumerate(pieces)
+    }
+    font = drawn_font(pdf, [(name, piece) for piece, name in glyphs.items()])
+    codes = bytes(FIRST_CODE + list(glyphs).index(piece) for piece in pieces)
+    # At 300 dpi one unit of the glyphs is one pixel.
+    size = _num(FONT_PX * PT_PER_PX)
+    line = b"BT /T1 " + size + b" Tf 72 600 Td " + hexed(codes) + b" Tj ET\n"
+    pdf.page(head() + line, fonts=b"/T1 " + _ref(font) + b" ")
+
+
+def _with_ligature(text: str, letters: int) -> tuple[list[str], int]:
+    """The word in pieces of one letter, but for one piece of several in its middle."""
+    at = len(text) // 2
+    return [*text[:at], text[at : at + letters], *text[at + letters :]], at
+
+
+#: Slot -> what its map says instead of the letter: no character, by four different reasons.
+NO_CHARACTER: Final = {
+    "font_gap_nul": "\0",
+    "font_gap_replacement": "\ufffd",
+    "font_gap_private": "\ue001",
+    "font_gap_control": "\a",
+}
+
+
+def _font_gap(word: Words) -> bytes:
+    pdf = Pdf()
+    names = word("font_gap_names")
+    # A letter of the word that stands in it once: its name is then missing at one place only.
+    rare = [index for index, char in enumerate(names) if names.count(char) == 1][-3:]
+    _gap_page(pdf, list(names), rare)
+    for slot, letters in (("font_gap_two", 2), ("font_gap_three", 3)):
+        pieces, at = _with_ligature(word(slot), letters)
+        _gap_page(pdf, pieces, [at])
+    content, fonts = head(), b""
+    for index, (slot, target) in enumerate(NO_CHARACTER.items()):
+        text = word(slot)
+        font = glyph_font(pdf, text, wrong={text[len(text) // 2]: target})
+        name = f"/G{index + 1} ".encode()
+        fonts += name + _ref(font.number) + b" "
+        content += b"BT " + name + b"12 Tf 72 " + _num(700 - 40 * index) + b" Td " + font.show(text) + b" Tj ET\n"
+    pdf.page(content, fonts=fonts)
+    text = word("font_gap_zero")
+    at = len(text) // 2
+    _gap_page(pdf, [*text[:at], "", *text[at:]], [at])
+    return pdf.write()
+
+
+def make_pdf_font_gap() -> bytes:
+    """Five pages that show a marker each, and no font says all of its letters."""
+    return _font_gap(marker)
+
+
+def make_pdf_font_gap_plain() -> bytes:
+    """The same gaps in harmless words: no marker fits into them."""
+    return _font_gap(plain_word)
+
+
+# -- one layer alone ---------------------------------------------------------------------------
+
+
+def _only_pypdf(prefix: str) -> bytes:
+    pdf = Sealed()
+    labels = pdf.reserve()
+    pdf.put(labels, b"<< /Nums [0 << /S /D /P " + pdf.secret(labels, prefix.encode()) + b" >>] >>")
+    pdf.catalog.append(b"/PageLabels " + _ref(labels) + b" ")
+    pdf.page(head())
+    return pdf.write()
+
+
+def make_pdf_only_pypdf() -> bytes:
+    """Encrypted, the marker in the prefix of a page label: on no page, and in no readable byte."""
+    return _only_pypdf(f"{MARKERS['only_pypdf']} ")
+
+
+def make_pdf_only_pypdf_plain() -> bytes:
+    """The same with a harmless prefix."""
+    return _only_pypdf(f"{plain_word('only_pypdf')} ")
+
+
+def _only_pdfminer(text: str) -> bytes:
+    pdf = Sealed()
+    # The form names a font it does not bring along, and draws letters of no width.
+    form = pdf.stream(text_line(72, 600, text, ops=b"0 Tz "), b"/Type /XObject /Subtype /Form /BBox [0 0 595 842]")
+    pdf.page(head() + b"/Fm1 Do\n", resources=b"/XObject << /Fm1 " + _ref(form) + b" >> ")
+    return pdf.write()
+
+
+def make_pdf_only_pdfminer() -> bytes:
+    """Encrypted, the marker drawn with no width in a form without resources: nothing to see on the page."""
+    return _only_pdfminer(MARKERS["only_pdfminer"])
+
+
+def make_pdf_only_pdfminer_plain() -> bytes:
+    """The same with a harmless word."""
+    return _only_pdfminer(plain_word("only_pdfminer"))
+
+
+def _only_pdfium(text: str) -> bytes:
+    pdf = Sealed()
+    span = b"/Span << /ActualText " + ansi(text) + b" >> BDC\n"
+    pdf.page(head() + span + text_line(72, 600, "Zimmerpflanze") + b"EMC\n")
+    return pdf.write()
+
+
+def make_pdf_only_pdfium() -> bytes:
+    """Encrypted, the marker only in /ActualText; the page paints another word."""
+    return _only_pdfium(MARKERS["only_pdfium"])
+
+
+def make_pdf_only_pdfium_plain() -> bytes:
+    """The same with a harmless /ActualText."""
+    return _only_pdfium(plain_word("only_pdfium"))
+
+
+def _only_pixel(text: str) -> bytes:
+    pdf = Pdf()
+    pdf.page(painted_areas(text, 72, 600))
+    return pdf.write()
+
+
+def make_pdf_only_pixel() -> bytes:
+    """The marker as filled areas: neither a letter nor a picture in the whole file."""
+    return _only_pixel(MARKERS["only_pixel"])
+
+
+def make_pdf_only_pixel_plain() -> bytes:
+    """The areas of a harmless word."""
+    return _only_pixel(plain_word("only_pixel"))
 
 
 # -- the table of the cases --------------------------------------------------------------------
@@ -910,6 +1439,58 @@ PDF_CASES: Final[tuple[Case, ...]] = (
         (Place("split_font", "page_text", 1, "glyphs"), Place("split_operand", "page_text", 1, "glyphs")),
     ),
     Case("split_contents_plain", "split_contents", make_pdf_split_contents_plain),
+    Case(
+        "attachment_glyphs",
+        "attachment_glyphs",
+        make_pdf_attachment_glyphs,
+        (Place("attachment_glyphs", "attachment", None, "glyphs"),),
+    ),
+    Case("attachment_kinds_names", "attachment_kinds", make_pdf_attachment_kinds_names),
+    Case("attachment_kinds_af", "attachment_kinds", make_pdf_attachment_kinds_af),
+    Case("attachment_kinds_annotation", "attachment_kinds", make_pdf_attachment_kinds_annotation),
+    Case("attachment_kinds_filespec", "attachment_kinds", make_pdf_attachment_kinds_filespec),
+    Case("attachment_kinds_portfolio", "attachment_kinds", make_pdf_attachment_kinds_portfolio),
+    Case("orphan_page", "orphan_page", make_pdf_orphan_page, (Place("orphan_page", "orphan_stream", None, "glyphs"),)),
+    Case("orphan_page_plain", "orphan_page", make_pdf_orphan_page_plain),
+    Case("orphan_page_removed", "orphan_page", make_pdf_orphan_page_removed),
+    Case(
+        "font_maps",
+        "font_maps",
+        make_pdf_font_maps,
+        tuple(
+            Place(
+                slot, "page_text", 1, {"font_maps_winansi": "literal", "font_maps_utf16": "utf16"}.get(slot, "glyphs")
+            )
+            for slot in FONT_WAYS
+        ),
+    ),
+    Case("font_maps_plain", "font_maps", make_pdf_font_maps_plain),
+    Case(
+        "font_gap",
+        "font_gap",
+        make_pdf_font_gap,
+        (
+            Place("font_gap_names", "page_text", 1, "gap"),
+            Place("font_gap_two", "page_text", 2, "gap"),
+            Place("font_gap_three", "page_text", 3, "gap"),
+            *(Place(slot, "page_text", 4, "gap") for slot in NO_CHARACTER),
+            Place("font_gap_zero", "page_text", 5, "gap"),
+        ),
+    ),
+    Case("font_gap_plain", "font_gap", make_pdf_font_gap_plain),
+    Case("only_pypdf", "only_pypdf", make_pdf_only_pypdf, (Place("only_pypdf", "page_label", 1, "encrypted"),)),
+    Case("only_pypdf_plain", "only_pypdf", make_pdf_only_pypdf_plain),
+    Case(
+        "only_pdfminer",
+        "only_pdfminer",
+        make_pdf_only_pdfminer,
+        (Place("only_pdfminer", "page_text", 1, "encrypted"),),
+    ),
+    Case("only_pdfminer_plain", "only_pdfminer", make_pdf_only_pdfminer_plain),
+    Case("only_pdfium", "only_pdfium", make_pdf_only_pdfium, (Place("only_pdfium", "page_text", 1, "encrypted"),)),
+    Case("only_pdfium_plain", "only_pdfium", make_pdf_only_pdfium_plain),
+    Case("only_pixel", "only_pixel", make_pdf_only_pixel, (Place("only_pixel", "image_pixels", 1, "areas"),)),
+    Case("only_pixel_plain", "only_pixel", make_pdf_only_pixel_plain),
 )
 
 
