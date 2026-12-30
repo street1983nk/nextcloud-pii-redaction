@@ -165,6 +165,14 @@ def small_odt(folder: Path, creator: str = "") -> Path:
     return path
 
 
+def repacked(source: Path, target: Path, change: Mapping[str, bytes]) -> Path:
+    parts = {**members(source.read_bytes()), **change}
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as package:
+        for name, data in parts.items():
+            package.writestr(name, data)
+    return target
+
+
 def counterpart(key: str, folder: Path) -> Path:
     return NEUTRAL_DOCX if classes()[key]["format"] == "docx" else small_odt(folder, "Sachbearbeitung")
 
@@ -406,6 +414,19 @@ def test_zip_the_even_header_is_switched_on(tmp_path: Path) -> None:
     assert reference.get(f"{{{NS['w']}}}type") == "even"
 
 
+def test_zip_the_even_header_is_switched_on_in_settings_libreoffice_wrote_as_well(tmp_path: Path) -> None:
+    """The DOCX counterpart of stage A carries no characterSpacingControl, only the compat block."""
+    settings = members(NEUTRAL_DOCX.read_bytes())["word/settings.xml"]
+    bare = re.sub(rb"<w:characterSpacingControl[^>]*/>", b"", settings)
+    source = repacked(NEUTRAL_DOCX, tmp_path / "stage_a.docx", {"word/settings.xml": bare})
+
+    built = builder().mutate("docx_header_variants", source, tmp_path / "red")[0]
+    names = [etree.QName(one).localname for one in tree(members(built.red.read_bytes())["word/settings.xml"])]
+
+    assert bare != settings
+    assert names.index("evenAndOddHeaders") < names.index("compat")
+
+
 # -- the ODF kind ----------------------------------------------------------------------------
 
 
@@ -442,14 +463,6 @@ def test_odf_the_mimetype_stays_first_and_stored(tmp_path: Path) -> None:
 
 
 # -- what the builder refuses ----------------------------------------------------------------
-
-
-def repacked(source: Path, target: Path, change: Mapping[str, bytes]) -> Path:
-    parts = {**members(source.read_bytes()), **change}
-    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as package:
-        for name, data in parts.items():
-            package.writestr(name, data)
-    return target
 
 
 def test_zip_a_counterpart_the_builder_cannot_wire_is_refused_by_key(tmp_path: Path) -> None:
