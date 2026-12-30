@@ -188,11 +188,13 @@ def reset() -> None:
 
 def enable_changed() -> None:
     """AppAPI enabled or disabled this container: the bad answers before that count no longer."""
-    global _current, _failures, _doubt_since, _queue_doubt_since, _queue_doubt_weight, _queue_silent
+    global _current, _failures, _doubt_since, _reason  # one state per process, by design
+    global _queue_doubt_since, _queue_doubt_weight, _queue_silent
     if _current.state == MISSING:
         _current = CompanionState(state=UNKNOWN, version=None, checked_at=_current.checked_at)
     _failures = 0
     _doubt_since = None
+    _reason = ""  # a no from before puts the next question off no longer (_due)
     _queue_doubt_since = None
     _queue_doubt_weight = 0
     _queue_silent = False

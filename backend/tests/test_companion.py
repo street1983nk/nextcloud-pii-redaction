@@ -317,6 +317,22 @@ async def test_after_the_enable_call_the_answers_are_judged_anew(
     assert (await companion.check_once()).state == ("missing" if answer == (404, None) else "unknown")
 
 
+@pytest.mark.parametrize("status", [403, 404])
+async def test_after_the_enable_call_the_next_question_is_no_longer_put_off(
+    monkeypatch: pytest.MonkeyPatch, status: int
+) -> None:
+    """A clear no waits REFUSED_RETRY_SECONDS, but the no from before the enable call says nothing any more (IN-01)."""
+    clock = Clock(monkeypatch)
+    _script(monkeypatch, (status, None))
+    await companion.check_once()
+    clock.now += companion.RETRY_SECONDS
+    assert companion._due(companion.CHECK_INTERVAL_SECONDS) is False
+
+    companion.enable_changed()
+
+    assert companion._due(companion.CHECK_INTERVAL_SECONDS) is True
+
+
 async def test_the_enable_call_leaves_a_good_answer(monkeypatch: pytest.MonkeyPatch) -> None:
     _script(monkeypatch, (200, "0.1.0"))
     await companion.check_once()
