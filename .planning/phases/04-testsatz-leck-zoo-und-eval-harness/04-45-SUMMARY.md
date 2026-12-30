@@ -414,6 +414,31 @@ Kein roter Fall, auch nicht in JobServiceTest (178), aus dessen Umfeld die zwei 
 
 stable33 stand dabei auf `8530d4b1ad4ee10591ba8c2ba7dd106477bd2cfa`. Der Arbeitsbaum war vor und nach dem Lauf sauber. Die Speicherwache hat nichts gestoppt.
 
+## Rückweg, Nachprüfungen und Schlusslauf auf 76f7ed3, 30.12.2026
+
+secure-phase ließ T-04-162 und T-04-164 offen, der Owner wollte beide behoben. Drei Commits, jeweils mit roten Tests davor und unabhängiger Nachprüfung danach:
+
+| Commit | Behebt | Wirkung |
+|---|---|---|
+| 8c0798c | N-01 bis N-03 | Schweigt die Warteschlange fünf Minuten, meldet die Admin-Seite den fehlenden Rückweg. Ein beendeter Runner zählt ebenso, ein getauschtes Zertifikat wird ohne Neustart gelesen |
+| dc81bb5 | N-05, N-07, N-06 zum Teil | Rückmeldungen haben eine eigene Uhr, ein wechselnder Handshake verdeckt nichts mehr. Löschaufträge kommen reihum an die Reihe |
+| 76f7ed3 | N-10, N-11 im Hauptfall | Getrennte Uhren je Art der Meldung. Aufgeräumt wird erst nach einer leeren Runde oder nach einer Stunde ohne eine |
+
+T-04-162 und T-04-164 sind geschlossen. Der niedrige Rest (N-06, N-08 bis N-11) steht in `04-SECURITY.md`. Kein neuer sichtbarer Text.
+
+| Lauf auf 76f7ed3 | Ergebnis | Exit |
+|---|---|---|
+| PHP-Suite auf 34 mit SQLite, MariaDB und PostgreSQL | je 884 Tests, auf MariaDB und PostgreSQL je 1 übersprungen (`testHoldingAJobWritesItsRow`) | je 0 |
+| PHP-Suite auf 33 und 35, SQLite | je 884 Tests, keiner übersprungen | je 0 |
+| Angriff und Zusammenspiel mit dem echten Backend auf 33, 34 und 35 | je 122 grün, 0 rot | je 0 |
+| Python ohne Containermarker, drei Teile | 5502 bestanden, 82 übersprungen | je 0 |
+| ruff, ruff format, pyright, vulture | sauber | je 0 |
+| `php -l`, composer validate, Probelauf, audit | sauber | je 0 |
+
+**Gegenproben:** Neun Mutanten zu dc81bb5 und 76f7ed3 fallen auf, einer erst nach einem ergänzten Test. Ohne die neue Reihenfolge der Löschaufträge wird genau `testAPurgeThatComesBackLetsTheOthersGoFirst` rot.
+
+**Grenzen:** Die langen Störfälle sind mit gestellter Uhr und nachgebauter Warteschlange gemessen, nicht an einem echten Server.
+
 ## CI
 
 php.yml fährt zusätzlich stable33 mit PHP 8.2 und stable35 mit PHP 8.3, je SQLite. stable34 behält SQLite und MariaDB. `test_workflows.py` verlangt je Version aus `info.xml` einen Lauf, sechs neue Mutanten fallen auf.
@@ -526,7 +551,7 @@ Summe: 5246 bestanden und 82 übersprungen, zusammen 5328, gleich der Zahl gesam
 
 ## Übergaben
 
-- **Kein Push:** Das Repo ist öffentlich, die Behebung von Fund 3 darf vorerst nicht sichtbar werden (Hauptsitzung).
+- **Push:** war zurückgehalten, weil das Repo öffentlich ist. Seit dem 30.12.2026 frei zur Vorlage, freigeben muss der Owner genau einen SHA.
 - **secure-phase:** T-01-12-01, T-01-18-05, H2 und H3, siehe oben.
 - **Erledigt:** ein Satz mehr in `docs/install*.md`, vom Owner freigegeben, siehe Task 1.
 - **Owner:** ob und wie der Befund zu AppAPI gemeldet wird.
@@ -543,7 +568,8 @@ Summe: 5246 bestanden und 82 übersprungen, zusammen 5328, gleich der Zahl gesam
 | T-04-156 | belegt, Tabelle in Task 1 |
 | T-04-157 | belegt auf 33, 34 und 35, auf 34 mit drei Datenbanken |
 | T-04-158 | belegt auf 33, 34 und 35 |
-| T-01-12-01 | Angriff behoben und gemessen, Eintrag in 01-SECURITY.md durch secure-phase zu erneuern |
+| T-04-162, T-04-164 | behoben und nachgeprüft, Rest niedrig |
+| T-01-12-01 | Angriff behoben und gemessen, Eintrag in 01-SECURITY.md erneuert |
 
 ## Self-Check: bestanden
 

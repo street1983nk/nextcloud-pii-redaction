@@ -2,15 +2,15 @@
 phase: 04
 slug: testsatz-leck-zoo-und-eval-harness
 status: verified
-threats_total: 130
-threats_closed: 129
+threats_total: 165
+threats_closed: 163
 threats_open: 0
-pending_push_gate: [T-04-113]
+pending_push_gate: [T-04-113, T-04-136]
 asvs_level: 1
 block_on: high
 register_authored_at_plan_time: true
 created: 2026-12-25
-audited_commit: 9eaa98e
+audited_commit: 76f7ed3
 branch: main (dritter Durchgang f6dc4d1 mit 36 Commits vor 9a7f871; gepusht als a322839 am 26.12.2026; davor Prüfstand 27c9796 mit 45 Commits vor 0a7c8e4; gepusht als 9e7924f am 25.12.2026, Nachtrag lokal)
 audited_by: gsd-security-auditor
 ---
@@ -355,6 +355,10 @@ auf die Nachschärfung von AR-04-06 zum harten Release-Tor.
 | AR-04-07 | T-04-47 | Kosten 18,54 $ von 30 $; jeder weitere bezahlte Lauf braucht Probe, Bremse und eigenen Entscheid | Owner ("Ok") | 25.12.2026 |
 | AR-04-09 | T-04-118, **T-04-124**, **T-04-125** | Klarname des Owners bleibt in der Historie, als Prüfsumme in der Digestdatei und mit dem Nachnamen in der Commit-Adresse; zwei gemeinsame rsid-Werte | Owner ("ja" zu B1, "Ja" zu den drei Restrisiken) | 25.12. und 26.12.2026 |
 | AR-04-08 | T-04-05, T-04-56 | **kein Restrisiko, sondern Folgeplan FP-2 vor Phase 5:** Z07 bekommt seinen Manifest-Eintrag; bis dahin hält `OPEN_WITH_OWNER_DECISION` Z07 als einzige offene Klasse | Owner ("Ok", nicht angenommen) | 25.12.2026 |
+| AR-04-10 | **T-04-145** | entzogene oder verlassene Freigabe, gelöschter Nutzer: Zwischendaten bleiben höchstens bis zur Frist | Owner ("Ja" auf "Setzen wir alle sieben Punkte wie empfohlen um?"); strengere Umsetzung am 26.12.2026 genannt | 26.12.2026 |
+| AR-04-11 | **T-04-137**, **T-04-153**, **T-04-154**, **T-04-155** | Reste nach Absturz oder Fehlschlag: einzelne Wörter im Protokoll des Backends, eine halbe Kopie im Ordner des Nutzers, eine Lücke bei abgeschalteter Dateisperre, eine Kopie im Temp-Ordner | Owner ("Ok") | 27.12.2026 |
+| AR-04-12 | **T-04-160** | andere vom Admin installierte ExApps können im Namen der Nutzer handeln (Bauart von AppAPI) | Owner ("Ok") | 27.12.2026 |
+| AR-04-13 | **T-04-161** | bis zu etwa 8600 kleine Sitzungsdateien am Tag, zusammen höchstens rund 5 MB | Owner ("Ok") | 27.12.2026 |
 
 *Die Bedingungen für Neubewertung stehen je Eintrag in `04-ACCEPTED-RISKS.md`. An Phase 5 gebunden
 sind AR-04-02, AR-04-04 und AR-04-08, an Phase 12 AR-04-01 und AR-04-06, an Phase 15 AR-04-06, an
@@ -538,6 +542,8 @@ Die Hinweise 1 bis 7 des Prüfberichts zum zweiten Durchgang, hier als 12 bis 18
 | 2026-12-26 | 119 | 118 | 0 (+1 bis zur Re-Verifikation) | Nachtrag nach Weg A (04-39 Task 3): Push a322839 mit wörtlicher Freigabe, sieben Workflows grün, Suchschritte hits=0 |
 | 2026-12-26 | 130 | 128 | 0 (+2: T-04-113 bis zur Re-Verifikation, T-04-127 bis zum Runner-Beleg) | Nachtrag nach Weg A (04-41 Task 6, erster Teil): Push dad37b5 mit wörtlicher Freigabe, fünf von sieben Workflows grün, T-04-124 vom Owner angenommen |
 | 2026-12-26 | 130 | 129 | 0 (+1: T-04-113 bis zur Re-Verifikation) | Nachtrag nach Weg A (04-41 Task 6, zweiter Teil): Sandbox und Deploy des SHA dad37b5 grün im ersten Versuch, T-04-127 geschlossen |
+| 2026-12-27 | 165 | 155 | 0 (+2: T-04-113 bis zur Re-Verifikation, T-04-136 bis zum Tor; +8 nicht sperrend) | gsd-security-auditor, fünfter Durchgang (04-42 bis 04-45, 891ac12) |
+| 2026-12-30 | 165 | 163 | 0 (+2: T-04-113 bis zur Re-Verifikation, T-04-136 bis zum Push) | gsd-security-auditor, Nachprüfungen auf 418084b, 8c0798c, dc81bb5 und 76f7ed3: T-04-162 und T-04-164 behoben; sechs Restrisiken vom Owner angenommen |
 
 ---
 
@@ -743,3 +749,64 @@ Auf beiden Architekturen `ZOO-MANIFEST entries=30 findings=0` und Suche in den S
 Namensdatei und REQUIRED=1 findet in den Protokollen aller sieben Läufe nichts.
 
 **Zählung:** 130 Threat-IDs, 129 CLOSED, 0 sperrend offen. Offen bleibt **T-04-113** bis zur Re-Verifikation der Phase.
+
+---
+
+## Fünfter Durchgang vom 27.12.2026 (04-42 bis 04-45, 891ac12), Nachprüfung bis 30.12.2026 auf 76f7ed3
+
+**Ergebnis:** 165 Threat-IDs, 163 CLOSED, 0 sperrend offen. Offen bleiben **T-04-136** bis zum Push und **T-04-113** bis zur
+Re-Verifikation der Phase. Dazugekommen sind T-04-130 bis T-04-158 aus den Plänen und T-04-159 bis T-04-164 aus der Prüfung.
+
+Zusätzliche Kürzel: `be/` = `backend/src/pii_redaction_backend/`, `pl/` = `php/lib/`, `pt/` = `php/tests/Unit/`.
+Codezeilen gelten auf 891ac12; wo sich etwas verschoben hat, stehen die Zeilen auf 76f7ed3 dabei.
+
+| Threat ID | Kategorie | Schwere | Disposition | Bedrohung | Beleg | Status |
+|---|---|---|---|---|---|---|
+| T-04-130 | Denial of Service | high | mitigate | Lebenszeichen löscht den Prüfzustand während der Rückmeldung | `be/runner/runner.py:616-629` setzt `closing`, `:596` liest es beim Eintreffen der Antwort; `tests/test_runner.py:1412,1433,1506`. Zeilen auf 76f7ed3: `be/runner/runner.py:659-673` (geändert: Art der Meldung), `:638` (geändert: `stops`); `tests/test_runner.py:1552,1573,1664` | CLOSED |
+| T-04-131 | Denial of Service | high | mitigate | Serverfehler gilt als Ablehnung, Arbeitsdateien gehen verloren | `be/nc.py:460-478` (nur 4xx ohne 408 und 429 ist Ablehnung); `be/runner/runner.py:640-643` löscht erst nach angenommener Rückmeldung; `tests/test_nc.py:468`, `tests/test_runner.py:1641,1667`. Zeilen auf 76f7ed3: `be/nc.py:509-531` (geändert: 409 ist `REFUSED`, andere 4xx `REJECTED`); `be/runner/runner.py:684-687`; `tests/test_nc.py:491`, `tests/test_runner.py:1799,1825` | CLOSED |
+| T-04-132 | Repudiation | medium | mitigate | Löschung gemeldet, obwohl etwas liegen blieb | `be/runner/runner.py:1008-1027`: Ordner und Profil müssen fehlen; `tests/test_runner.py:2395,2414`. Zeilen auf 76f7ed3: `be/runner/runner.py:1052-1071`; `tests/test_runner.py:2617,2636` | CLOSED |
+| T-04-133 | Information Disclosure | high | mitigate | LibreOffice-Profil bleibt nach hartem Prozessende liegen | Start `be/runner/runner.py:426-428`, Löschauftrag `:1008-1027`, `be/workers/soffice.py:172-200`; `tests/test_runner.py:531,2395`, `tests/test_render.py:252,268`. Zeilen auf 76f7ed3: Start `be/runner/runner.py:438-440` mit `_sweep_profiles` `:550-554`, Löschauftrag `:1052-1071`; `tests/test_runner.py:671,2617` | CLOSED |
+| T-04-134 | Information Disclosure | medium | mitigate | Löschaufträge ruhen bei knappem Speicher | `be/runner/runner.py:468-470`, `be/nc.py:410-431`, `pl/Controller/QueueController.php:105-115`; `tests/test_runner.py:453,462`. Zeilen auf 76f7ed3: `be/runner/runner.py:491-493`; `be/nc.py:446-467`; `tests/test_runner.py:592,601` | CLOSED |
+| T-04-135 | Tampering | medium | mitigate | Aufräumen trifft fremde Dateien oder den laufenden Auftrag | Namensregel `be/runner/runner.py:117`, keine Verweise `:1089-1098`, 45 Tage `:103`. Abweichung vom Plan: Den laufenden Auftrag schützt die eine Schleife mit gemeinsamem Slot (`:464,492-513`), nicht mehr ein Parameter; `tests/test_runner.py:2100,2173`. Zeilen auf 76f7ed3: `be/runner/runner.py:118`, `:1133-1142`, `:487,527-548`, Aufruf `:448-460` (geändert, siehe N-11); `tests/test_runner.py:2322,2395` | CLOSED |
+| T-04-136 | Tampering | high | mitigate | Commits gehen ohne Durchsicht nach main und hinaus | Kein Commit der vier Pläne liegt auf origin/main. Die zwei Warnungen aus `04-45-REVIEW.md` sind behoben, siehe T-04-162 und T-04-164. Offen: Freigabe des Owners für genau einen SHA | OFFEN BIS ZUM PUSH |
+| T-04-137 | Information Disclosure | low | accept | Rest der Fehlerausgabe gescheiterter Kinder im Protokoll | `be/workers/child.py:88-94,125-142` (Pfade, Adressen, Zitate ersetzt, höchstens 12 Zeilen zu 160 Zeichen); `tests/test_child.py:199,437`. Unzitierte Wörter sind nicht ausgeschlossen. | CLOSED (angenommen, AR-04-11) |
+| T-04-138 | Information Disclosure | high | mitigate | Ordner gelöscht oder Ereignis ausgeblieben, Klartext bleibt | `pl/Listener/FileLifecycleListener.php:61-127`, `pl/BackgroundJob/CleanupJob.php:79-101,155-175`, `pl/Db/JobMapper.php:61,228-244`; `pt/OriginalGoneTest.php:135,294`, `pt/CleanupJobTest.php:80,102,589`. Ausnahme: Solange eine Übertragung ohne Ende läuft, greift die Frist nicht (04-45-REVIEW IN-02). Zeilen auf 76f7ed3: `pl/Db/JobMapper.php:61,236-252`; `be/nc.py:819` | CLOSED |
+| T-04-139 | Denial of Service | medium | mitigate | Löschen vieler Ordner wird langsam | `pl/Listener/FileLifecycleListener.php:94-97`; `pt/FileLifecycleListenerTest.php:217,288` | CLOSED |
+| T-04-140 | Tampering | high | mitigate | Ordnerzweig beendet Aufträge auf Dateien, die weiterleben | `pl/Service/FileAccess.php:98-110`; `pt/OriginalGoneTest.php:424,444,342` | CLOSED |
+| T-04-141 | Tampering | high | mitigate | Frist überholt eine neue Ausgabe oder einen Klick | Zustand und Fälligkeit in einem UPDATE `pl/Db/JobMapper.php:125-143`; `pt/CleanupJobTest.php:134,155,189`. Zeilen auf 76f7ed3: `pl/Db/JobMapper.php:129-151` | CLOSED |
+| T-04-142 | Denial of Service | medium | mitigate | Arbeitsplatz bleibt nach dem Ende belegt | `pl/Service/JobService.php:613-650`, `pl/Db/JobMapper.php:455-468`; `pt/JobServiceTest.php:987,1016,1044`. Zeilen auf 76f7ed3: `pl/Service/JobService.php:617-657`, `pl/Db/JobMapper.php:463-476` | CLOSED |
+| T-04-143 | Denial of Service | medium | mitigate | fertige Kopie läuft nach Stillstand von cron ab | Schonfrist einmal `pl/BackgroundJob/CleanupJob.php:181-188`; `pt/CleanupJobTest.php:243,259,291` | CLOSED |
+| T-04-144 | Elevation of Privilege | medium | mitigate | Route claim-purge für fremde Aufrufer oder mit anderer Aufgabe | `pl/Controller/QueueController.php:109`, `pl/Db/JobMapper.php:414-416,539-571`, `be/nc.py:428-430`; `pt/QueueControllerTest.php:248,279,305`, `tests/test_nc.py:347`. Zeilen auf 76f7ed3: `pl/Db/JobMapper.php:422-424,550-583`; `be/nc.py:464-466`; `tests/test_nc.py:357` | CLOSED |
+| T-04-145 | Information Disclosure | low | accept | Entzogene oder verlassene Freigabe: Die Zwischendaten bleiben bis zur Frist von 14 Tagen nach der letzten Änderung. Dasselbe gilt für Aufträge eines gelöschten Nutzers auf Dateien anderer. Aufträge auf Dateien, die mit dem Konto oder einem Team-Ordner verschwinden, auch die Aufträge anderer Nutzer auf diese Dateien, enden mit dem nächsten stündlichen Lauf des CleanupJob, sofern cron läuft. Die Prüfseite prüft das Leserecht bei jedem Aufruf. Ohne Leserecht erfährt nur der Auftraggeber, wie sein Auftrag endete (T-04-159). | `pl/BackgroundJob/CleanupJob.php:79-101`, `pl/Service/FileAccess.php:123-130`; `pt/OriginalGoneTest.php:239,252,266,277`; AR-04-10 | CLOSED |
+| T-04-146 | Information Disclosure | high | mitigate | Auftrag hängt nach Prozessende auf verified | Einreihen in der Transaktion `pl/Controller/QueueController.php:311-329`, `pl/Service/JobService.php:636-638`; Wiedereinreihen `pl/BackgroundJob/CleanupJob.php:103-153`; `pt/QueueControllerTest.php:780`, `pt/CleanupJobTest.php:332,366,555`. Das Ende kommt nach etwa acht statt der genannten vier Stunden. Zeilen auf 76f7ed3: `pl/Controller/QueueController.php:315-333`; `pl/Service/JobService.php:643-645` | CLOSED |
+| T-04-147 | Denial of Service | medium | mitigate | kurzer Ausfall des Backends verwirft eine fertige Prüfung | `pl/Service/ExAppService.php:228-256`, `pl/Service/PublishService.php:79-83`; `pt/PublishServiceTest.php:241,253` | CLOSED |
+| T-04-148 | Tampering | medium | mitigate | Wiedereinreihen überholt Veröffentlichung oder Ende | `pl/BackgroundJob/CleanupJob.php:147-153`, `pl/Db/JobMapper.php:204-212,254-261`; `pt/CleanupJobTest.php:355,430,494`. Zeilen auf 76f7ed3: `pl/Db/JobMapper.php:212-220,262-269` | CLOSED |
+| T-04-149 | Tampering | high | mitigate | Veröffentlichen überschreibt eine Nutzerdatei | `pl/Service/OverwriteGuard.php:53-64,84-144`, ohne Beleg kein Schreiben `pl/Service/PublishService.php:196,220`; `pt/OverwriteGuardTest.php:53,87,105,214`; grün auf 33, 34, 35 | CLOSED |
+| T-04-150 | Tampering | high | mitigate | Zurückziehen löscht eine fremde Datei | `pl/Service/PublishService.php:368-396,405-424`; `pt/PublishWithdrawalTest.php:115,169,196,342` | CLOSED |
+| T-04-151 | Repudiation | medium | mitigate | Protokoll sagt gelöscht, die Kopie ist noch da | Nachsehen `pl/Service/PublishService.php:385-392,423`; `pt/PublishWithdrawalTest.php:226,371` | CLOSED |
+| T-04-152 | Tampering | medium | mitigate | Übernahme einer fremden Datei als eigene Kopie | `pl/Service/PublishService.php:342-353`; `pt/PublishWithdrawalTest.php:290,304,314,325` | CLOSED |
+| T-04-153 | Information Disclosure | low | accept | unvollständige Datei nach Absturz mitten im Schreiben | Die App löscht nichts ohne Herkunftsbeweis, `pl/Service/PublishService.php:376-379`. | CLOSED (angenommen, AR-04-11) |
+| T-04-154 | Tampering | low | accept | Restlücke bei abgeschalteter Dateisperre des Servers | `pl/Service/OverwriteGuard.php:131-144` prüft weiter direkt vor dem Schreiben | CLOSED (angenommen, AR-04-11) |
+| T-04-155 | Information Disclosure | low | accept | Rest der fertigen Kopie im Temp-Ordner des Webservers nach hartem Prozessende | nur Kopien über 8 MB, Inhalt ist die geschwärzte Kopie | CLOSED (angenommen, AR-04-11) |
+| T-04-156 | Repudiation | medium | mitigate | README sagt eine Löschung zu, die so nicht stattfindet | `README.md:58-59`, `README.en.md:58-59`, `README.fr.md:58-59` gegen `pl/Db/JobMapper.php:61`, `be/runner/runner.py:103,108`, `php/appinfo/info.xml:65`. Zeilen auf 76f7ed3: `php/appinfo/info.xml:64` | CLOSED |
+| T-04-157 | Tampering | high | mitigate | Schutz trägt nur auf stable34 mit SQLite | Ausgabedateien gelesen: 874 Tests, 0 rot auf 33, 34 (SQLite, MariaDB, PostgreSQL) und 35, Produktcode gleich 891ac12; Matrix `wf/php.yml:145-163`; `tests/test_workflows.py`. Runner erst nach dem Push, PostgreSQL ohne CI-Lauf | CLOSED |
+| T-04-158 | Information Disclosure | medium | mitigate | PHP-App und Backend verstehen claim-purge verschieden | Ausgabedateien gelesen: je 122 Prüfungen, 0 rot auf 33, 34 und 35, mit Gegenprobe; `be/nc.py:425` protokolliert Ablehnungen. Zeilen auf 76f7ed3: `be/nc.py:461` | CLOSED |
+| T-04-159 | Information Disclosure | medium | mitigate | Neu (04-44): Seite und Statusroute antworten auch ohne Leserecht. Ein Fremder könnte einen Auftrag erkennen, oder der Auftraggeber erfährt etwas über eine Datei, die er nicht mehr lesen darf | Nur Auftraggeber `pl/Service/JobService.php:282-303`, nur bei failed (not_readable). Statusroute nur Nummer, Stand, Grund, recheck (`pl/Controller/JobController.php:120-128`), Seite zusätzlich die Startzeit (`pl/Controller/ReviewController.php:340-352`). Alle anderen 404, Bild und Aktionen bleiben zu; `php/src/ReviewPlaceholder.vue:372,518`; `pt/ReviewControllerTest.php:232,253,268,285`, `pt/JobControllerTest.php:254,274` | CLOSED |
+| T-04-160 | Elevation of Privilege | medium | accept | Neu (04-45, H2): Eine vom Admin installierte ExApp darf laut Bauart von AppAPI im Namen von Nutzern oder als Admin handeln und erreicht so auch Prüfbilder und fertige Kopien im Backend | Liegt außerhalb der App. Gemessen: Eine zweite registrierte Kennung liest per WebDAV Dateien eines Nutzers. Der Weg zum Backend ist nur gelesen | CLOSED (angenommen, AR-04-12) |
+| T-04-161 | Denial of Service | low | accept | Neu (04-45, H3): Jede Anfrage des Backends legt eine Sitzungsdatei an, gerechnet höchstens 8640 am Tag im Leerlauf, je höchstens 580 Byte. Aufräumen muss die Bereinigung von PHP | Folge von `be/nc.py:204-217`; gemessen 20 Abrufe, 20 Dateien. Zeilen auf 76f7ed3: `be/nc.py:218-231` | CLOSED (angenommen, AR-04-13) |
+| T-04-162 | Denial of Service | medium | mitigate | Neu (04-45): Hintergrund-Handshake überlastet eine Seite oder bleibt stehen | Gesamtgrenze 90 s in der gemeinsamen Aufgabe selbst `be/companion.py:82,275-278`, danach zählt sie wie keine Antwort `:259-263`. Nie zwei zugleich `:297-302`, `/status` wartet 1 s `:78,329`. Takt 300 s, ohne ok 15 s, nach 403 oder 404 60 s `:62-71,333-358`. Zustand 60 s gemerkt `pl/Service/ExAppService.php:65`. Claim, Löschauftrag und Rückmeldung je 90 s `be/nc.py:140,375-390`. Tests: `tests/test_companion.py:359,376,394,406,424,530,552`, `tests/test_runner.py:2221,2241`, `tests/test_nc.py:732` | CLOSED |
+| T-04-163 | Information Disclosure | low | mitigate | Neu (04-45): Zustand companion_missing verrät Interna auf der Admin-Seite oder im Protokoll | Geschlossene Wortlisten `pl/Service/ExAppService.php:157`, `php/templates/admin.php:45-46,115`, `php/src/admin.ts:35`; `be/api/status.py:31-55` nur Zahlen und feste Wörter; Route nur für Admins mit Token `pl/Controller/SettingsController.php:51-77`; Protokoll nur Zustand, Grundwort, HTTP-Status `be/companion.py:279-294`. Vier feste Sätze ohne Zusatz `be/companion.py:187,197,218,224`, zur Rückmeldung nur Auftragsnummer und HTTP-Status `be/nc.py:523,528,530`, beim Ende des Runners nur der Klassenname `be/main.py:177-182` | CLOSED |
+| T-04-164 | Repudiation | medium | mitigate | Neu (04-45): Ein dauerhafter Fehler des Rückwegs gilt als vorübergehend, die Admin-Seite zeigt Grün, Aufträge und Löschaufträge ruhen unbemerkt | Handshake: nach 5 Minuten ohne ok `missing` `be/companion.py:91,241-263,279-284`. Warteschlange: jede Frage zählt `be/runner/runner.py:494-515`, `be/nc.py:393-398,421-467`, eine leere Antwort nimmt nur einen Fehler zurück `be/companion.py:96,179-197`. Rückmeldungen: eigene Uhr je Art (Prüfung, Löschauftrag, Fortschritt) `be/companion.py:102,200-224`, gezählt bei jedem Abschluss `be/runner/runner.py:659-673`, jedem Lebenszeichen `:636-638` und jeder Stufe `:654-657`; angekommen sind nur 200 und 409 mit OCS-Hülle `be/nc.py:497-505,517-531`. Beides steht auch bei unknown in `/status` `be/companion.py:227-232`, `be/api/status.py:43`. Runner beendet: `ready` falsch `be/api/status.py:36`, `be/main.py:177-184`, ausgewertet `pl/Service/ExAppService.php:387-390`. Neuer Client nach jeder stillen Runde `be/runner/runner.py:467-471,512-515`. Der Runner überlebt jede Ausnahme `:428-462,550-554`. Zweite Linie nach einer leeren Runde, ohne eine solche nach einer Stunde `:448-460`. Löschaufträge reihum `pl/Db/JobMapper.php:544-558`. Anzeige `php/templates/admin.php:115`. Tests: `tests/test_companion.py:197,229,245,272,573,590,602,610,624,634,643,662,673,691,705,723,738,747,765,782`, `tests/test_queue_silence.py:35,67`, `tests/test_runner.py:459,473,481,493,503,530,548,563,646,1626,2268,2292`, `tests/test_nc.py:299,306,316,327,483,504`, `tests/test_main.py:73,83`, `tests/test_api_routes.py:145`, `pt/BackendStateTest.php:91-93,103,112,141`, `pt/QueueMapperTest.php:162`. **Rest, niedrig:** N-06 (Antwort mit Auftrag geht verloren, höchstens drei Löschaufträge), N-08, N-09, N-10b (nur Abschlüsse kurzer, seltener Prüfungen verloren), N-10c (nur Abschlüsse langer Prüfungen verloren), N-11 (Ordner über 45 Tagen hinter einer gestörten Rückmeldung) | CLOSED, Rest niedrig |
+
+**Rest zu T-04-164, alles niedrig, nicht sperrend:** N-06 bleibt mit Absicht offen. Die vorgeschlagene Behebung brächte bei
+unsicherem Netz Fehlalarme, und solange die Seite "missing" meldet, beginnt keine neue Prüfung. N-08 (der Runner lebt, hängt aber in einem Auftrag) und
+N-09 (dauerhaft wenig Speicher, beschädigte `state.db`, gestörter Dateiabruf) sind keine Fehler des Rückwegs.
+
+**Restrisiken:** Dem Owner am 27.12.2026 einzeln vorgelegt, Antwort wörtlich "Ok", siehe AR-04-11 bis AR-04-13 und AR-03 in `01-SECURITY.md`.
+
+**T-04-SC** ist in allen vier Plänen erneut erklärt und wird nicht neu gezählt: keine Lockdatei und kein Dockerfile geändert.
+
+**Unregistered Flags:** 04-42 und 04-45 haben keinen Abschnitt "Threat Flags". Aus 04-44: PublishJob setzt den Auftraggeber als
+Nutzer der cron-Sitzung und nimmt ihn im `finally` wieder heraus (`pl/BackgroundJob/PublishJob.php:64,72`), ohne neue Rechte.
+
+**Nicht geprüft:** HaRP und Reverse Proxy mit gestörtem Rückweg, Linux und ARM für die Zeitmessungen, PostgreSQL in der CI.

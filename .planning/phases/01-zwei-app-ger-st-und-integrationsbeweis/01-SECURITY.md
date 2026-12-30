@@ -98,7 +98,7 @@ Beleg-Konvention: Pfade relativ zum Repo-Wurzelverzeichnis, `Datei:Zeile`. Lokal
 | T-01-11-01 | Elevation of Privilege | `/admin/state` | mitigate | `php/lib/Controller/SettingsController.php:50` ohne `NoAdminRequired`; Reflection-Test `php/tests/Unit/SettingsControllerTest.php:112-117` | closed |
 | T-01-11-02 | Information Disclosure | Banner | mitigate | `php/templates/admin.php`: nur Zustand, Versionen, Prüfzeit | closed |
 | T-01-11-03 | Tampering | XSS im Template | mitigate | `admin.php` gibt nur über `p()` aus, kein Inline-Skript; Gate `test_ui_assets.py:142,150` | closed |
-| T-01-12-01 | Spoofing (high) | fremde ExApp | mitigate | `rejectForeignCaller()` als erste Anweisung jeder ExApp-Route: `QueueController.php:76,108,159,318-329`, `GatewayController.php:66,163-175`, `HandshakeController.php:45`; Regel 1 `test_php_gates.py:491` | closed |
+| T-01-12-01 | Spoofing (high) | fremde ExApp | mitigate | **Die Bewertung vom 15.11.2026 war falsch:** Die Prüfung verglich nur die Kennung, die der Aufrufer selbst angibt, und belegte nicht, dass genau diese Anfrage vom Backend unterschrieben ist. Eine andere installierte ExApp konnte sich als unser Backend ausgeben. Neuer Schutz: `php/lib/Controller/BackendOnly.php:41-59` lässt nur Anfragen mit der eigenen Kennung und ohne Sitzung durch, als erste Anweisung aller sechs Routen (`QueueController.php:89,109,157,222`, `GatewayController.php:68`, `HandshakeController.php:46`). Das Backend behält keine Cookies (`backend/src/pii_redaction_backend/nc.py:204-217`). Wächter: Regel 1 `backend/tests/test_php_gates.py:609,618,888`, Regel 22 `:737`, `php/tests/Unit/BackendRoutesTest.php:161,168,181`, `QueueControllerTest.php:305`, `backend/tests/test_nc.py:135`. Gemessen auf Nextcloud 33, 34 und 35: abgewiesen mit 403 und 412, das echte Backend kommt durch. Nicht gemessen: HaRP, Reverse Proxy, eine zweite ExApp im Container, Runner. Zeilen auf 76f7ed3: `backend/src/pii_redaction_backend/nc.py:218-231`; `backend/tests/test_nc.py:139` | closed (neu bewertet 27.12.2026) |
 | T-01-12-02 | Elevation of Privilege (high) | übernommener Container liest fremde Dateien | mitigate | `GatewayController.php:124-141` Token per `hash_equals`, Zustand `analyzing`, lebende Lease; `:79` Recheck als Auftraggeber mit gespeichertem Etag; nur `fopen('rb')` `:103` | closed |
 | T-01-12-03 | Tampering | gefälschte Status/Gründe/Zähler | mitigate | `QueueController.php:113-115` `Stage::tryFrom`, `:239-241` `Reason::tryFrom`, Bereiche `:283-293`, 400 `:295-297` | closed |
 | T-01-12-04 | Tampering (high) | gefälschte Ausgabe-Prüfsumme | mitigate | `QueueController.php:224-226` sha256-Form und Größendeckel; `PublishService.php:73-77` Vergleich des Stroms gegen `ack` | closed |
@@ -134,7 +134,7 @@ Beleg-Konvention: Pfade relativ zum Repo-Wurzelverzeichnis, `Datei:Zeile`. Lokal
 | T-01-18-02 | Tampering | Archiv-Inhalt | mitigate | `scripts/release/store-archive.sh:84` `cmp` Backend-info.xml; `release.yml:214-218` `integrity:sign-app`; Tag-Prüfung `release.yml:129-140` | closed |
 | T-01-18-03 | Elevation of Privilege | alte Routen nach Update | mitigate | `<routes/>` (s. T-01-01-03); `deploy-harp.yml:1094` `ci/routes.sh` nach dem Upgrade | closed |
 | T-01-18-04 | Denial of Service | Upgrade löscht Zustand | mitigate | `deploy-harp.yml:1012-1013,1065-1086` Volume-CreatedAt, Inode, `cmp` von Auftragszeile und Volume | closed |
-| T-01-18-05 | Spoofing | Lockstep als Schutz | accept | siehe AR-03; Schutz über `AppAPIAuthMiddleware` (`main.py:110`) und `ExAppRequired` plus `EX-APP-ID` (T-01-12-01) | closed |
+| T-01-18-05 | Spoofing (low) | Lockstep als Schutz | accept | siehe AR-03; Schutz zum Container über `AppAPIAuthMiddleware` (`main.py:200`), zur PHP-App über `BackendOnly.php:41-59` (T-01-12-01 in der Fassung vom 27.12.2026) | closed (angenommen, erneut bestätigt 27.12.2026) |
 | T-01-19-01 | Information Disclosure | Doku | mitigate | `test_public_artifacts.py` grün auf 7f71f9e | closed |
 | T-01-19-02 | Repudiation | falsche Produktversprechen | mitigate | `README.md:12,19` Stand 0.1.0 ohne Erkennung und ohne Schwärzung | closed |
 | T-01-20-01 | Information Disclosure (high) | Push | mitigate | wie T-01-07-01; Stand 7f71f9e auf origin/phase-01 ohne Schlüsselmaterial (Gate grün). Plan 01-20 läuft noch | closed |
@@ -158,7 +158,7 @@ Alle drei Einträge sind **abgeleitet aus Planfreigabe, Owner-Bestätigung ausst
 |---------|------------|-----------|-------------|------|
 | AR-01 | T-01-05-05 | LibreOffice läuft in Phase 1 ohne vorbelegtes Profil (Makros, externe Verknüpfungen) und ohne eigene Netzsperre; volle Härtung ist Phase 2 (SAFE-01 bis SAFE-04). Phase 1 nur auf Testinstanzen, kein Store-Release, Nicht-Root, leere Umgebung. | Planfreigabe 01-05; Owner bestätigt 15.11.2026 | 2026-11-15 |
 | AR-02 | T-01-09-05 | `enabled()` der Dateiaktion ist nur Komfort; jede Grenze prüft PHP erneut (Plan 08). | Planfreigabe 01-09; Owner bestätigt 15.11.2026 | 2026-11-15 |
-| AR-03 | T-01-18-05 | Gleiche Versionsnummern beider Apps sind keine Authentisierung; der Schutz liegt in den signierten AppAPI-Aufrufen. | Planfreigabe 01-18; Owner bestätigt 15.11.2026 | 2026-11-15 |
+| AR-03 | T-01-18-05 | Gleiche Versionsnummern beider Apps sind keine Authentisierung; der Schutz liegt in den signierten AppAPI-Aufrufen und seit 27.12.2026 in der Prüfung, dass jede Anfrage an die PHP-App selbst signiert ist | Owner bestätigt 15.11.2026 auf Grundlage einer falschen Bewertung; mit dem neuen Schutz erneut bestätigt 27.12.2026 ("Ok") | 2026-12-27 |
 
 ---
 
@@ -187,6 +187,7 @@ Geprüft gegen die zwei Muster aus Audio & Video Search: (a) Python-Logs nie mit
 | Audit Date | Threats Total | Closed | Open | Run By |
 |------------|---------------|--------|------|--------|
 | 2026-11-15 | 103 | 102 | 1 | gsd-security-auditor (rückwirkend, HEAD 7f71f9e) |
+| 2026-12-27 | 103 | 103 | 0 | gsd-security-auditor (Neubewertung T-01-12-01, 891ac12; T-01-18-05 vom Owner erneut bestätigt). Bis zum Push steht auf origin/main (dad37b5) noch der alte Stand. |
 
 T-01-SC GESCHLOSSEN 15.11.2026 (Owner-Entscheid Lock einchecken): `php/composer.lock` ist eingecheckt (aus dem gruenen Lauf 43724117413 geholt; 0 Laufzeitpakete, 27 Dev-Pakete, phpunit exakt 11.5.57); php.yml prueft jetzt Vorhandensein, Synchronitaet (validate --strict), Aufloesbarkeit (install --dry-run) und Advisories (audit --locked) gegen den Repo-Lock, und der phpunit-Job installiert gegen den Lock. Pin-Wechsel laufen ueber workflow_dispatch (frischer Lock als Artefakt).
 
