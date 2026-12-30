@@ -15,9 +15,10 @@ the PDF cases and their table stand in leak_markers.py; the shapes are the same.
     UNREADABLE    file -> the reasons that belong to its word unverifiable
     COUNTERPARTS  leak -> the file that lacks exactly this leak
 
-What of EXPECTED is held by tests/test_ci_leak_office_fixtures.py: raw and office_text with a
-reader of its own on the XML of the standard library, in both directions. No layer of the product
-has read these files yet; the plan that measures one is named at its rows.
+What of EXPECTED is held by tests/test_ci_leak_office_fixtures.py: raw, in both directions, with a
+reader of its own on the XML of the standard library. The lines for office_text were measured once
+by hand on 2026-12-30 with LibreOffice 26.2.4.2 (txt:Text (encoded):UTF8); the suite repeats them
+from plan 05-10 on. No layer of the product has read these files yet.
 
 A marker never stands in the clear in an assert line or message (T-05-129): tests name it through
 fingerprint() only.
@@ -88,13 +89,13 @@ def _slots(*names: str) -> tuple[str, ...]:
     return tuple(MARKERS[name] for name in names)
 
 
-def _shown(*names: str) -> Pages:
-    """The text of the document as a reader sees it: the letter head and these markers."""
+def _exported(*names: str) -> Pages:
+    """What the text export of LibreOffice holds: the letter head and these markers."""
     return {None: (HEAD_WORD, *_slots(*names))}
 
 
 #: A file whose letter head is all that a layer has to find.
-_PLAIN: Final[dict[str, Pages]] = {"office_text": _shown()}
+_PLAIN: Final[dict[str, Pages]] = {"office_text": _exported()}
 _DOCX_HIDDEN: Final = ("docx_hidden_run", "docx_hidden_character", "docx_hidden_paragraph")
 _ODT_HIDDEN: Final = ("odt_hidden_span", "odt_hidden_field", "odt_hidden_section")
 _ENTITIES: Final = ("docx_xmlentity_hex", "docx_xmlentity_decimal")
@@ -102,7 +103,7 @@ _ENTITIES: Final = ("docx_xmlentity_hex", "docx_xmlentity_decimal")
 EXPECTED: Final[dict[str, dict[str, Pages]]] = {
     "docx_clean": _PLAIN,
     "odt_clean": _PLAIN,
-    "docx_xmlentity": {"office_text": _shown(*_ENTITIES), "raw": {None: _slots(*_ENTITIES)}},
+    "docx_xmlentity": {"office_text": _exported(*_ENTITIES), "raw": {None: _slots(*_ENTITIES)}},
     "docx_xmlentity_plain": _PLAIN,
     "docx_orphan_part": {**_PLAIN, "raw": {None: _slots("docx_orphan_part")}},
     "docx_orphan_part_linked": _PLAIN,
@@ -111,11 +112,13 @@ EXPECTED: Final[dict[str, dict[str, Pages]]] = {
     "docx_unknown_part_known": _PLAIN,
     "docx_nested_deep": _PLAIN,
     "docx_nested_shallow": _PLAIN,
-    # The raw search finds both; the place of the hit is what tells them apart (05-07).
-    "docx_hidden_text": {**_PLAIN, "raw": {None: _slots(*_DOCX_HIDDEN)}},
-    "docx_hidden_text_shown": {"office_text": _shown(*_DOCX_HIDDEN), "raw": {None: _slots(*_DOCX_HIDDEN)}},
-    "odt_hidden_text": {**_PLAIN, "raw": {None: _slots(*_ODT_HIDDEN)}},
-    "odt_hidden_text_shown": {"office_text": _shown(*_ODT_HIDDEN), "raw": {None: _slots(*_ODT_HIDDEN)}},
+    # The raw search finds the text in the leak and in its counterpart, and so does the export: it
+    # writes hidden text out like any other, in both formats (measured 2026-12-30). Only the PDF
+    # leaves it out. What tells the two files apart is the place of the hit in raw (05-07).
+    "docx_hidden_text": {"office_text": _exported(*_DOCX_HIDDEN), "raw": {None: _slots(*_DOCX_HIDDEN)}},
+    "docx_hidden_text_shown": {"office_text": _exported(*_DOCX_HIDDEN), "raw": {None: _slots(*_DOCX_HIDDEN)}},
+    "odt_hidden_text": {"office_text": _exported(*_ODT_HIDDEN), "raw": {None: _slots(*_ODT_HIDDEN)}},
+    "odt_hidden_text_shown": {"office_text": _exported(*_ODT_HIDDEN), "raw": {None: _slots(*_ODT_HIDDEN)}},
     "docx_embedded_object": _PLAIN,
     "docx_altchunk": _PLAIN,
     "odt_embedded_object": _PLAIN,

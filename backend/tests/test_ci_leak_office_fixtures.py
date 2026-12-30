@@ -20,6 +20,7 @@ through fingerprint() only, and leaky_asserts() holds that as a gate over this f
 import hashlib
 import io
 import json
+import posixpath
 import re
 import zipfile
 from collections.abc import Iterator
@@ -186,11 +187,13 @@ def test_no_case_is_a_class_of_the_zoo() -> None:
 
 
 def test_the_tables_name_exactly_the_files_of_the_builder(made: Files) -> None:
+    slots = set(MARKERS)
+
     assert set(EXPECTED) == set(made.data)
     assert {row.name for row in made.rows} == set(made.data)
     assert set(STRUCTURE) <= set(made.data)
     assert {name for name, words in STRUCTURE.items() if "unverifiable" in words} == set(UNREADABLE)
-    assert {row.slot for row in made.rows if row.slot} == set(MARKERS)
+    assert {row.slot for row in made.rows if row.slot} == slots
     assert all(set(layers) <= set(LAYERS) for layers in EXPECTED.values())
     assert all(set(pages) == {None} for layers in EXPECTED.values() for pages in layers.values())
 
@@ -300,7 +303,7 @@ def relations(parts: dict[str, bytes]) -> list[tuple[str, str]]:
             folder = name.partition("_rels/")[0]
             for item in tree(data).iter(RELATION):
                 target = str(item.get("Target"))
-                found.append((str(item.get("Type")).rsplit("/", 1)[-1], folder + target))
+                found.append((str(item.get("Type")).rsplit("/", 1)[-1], posixpath.normpath(folder + target)))
     return found
 
 
@@ -448,14 +451,17 @@ def reading(made: Files, name: str) -> tuple[str, str]:
 
 
 @pytest.mark.parametrize("name", sorted(EXPECTED))
-def test_a_reader_sees_what_the_table_promises_for_office_text_and_nothing_else(made: Files, name: str) -> None:
+def test_a_reader_sees_the_text_the_builder_calls_visible_and_nothing_else(made: Files, name: str) -> None:
     seen, _ = reading(made, name)
-    [promised] = EXPECTED[name]["office_text"].values()
-    wrong = [slot for slot, value in MARKERS.items() if (value in seen) != (value in promised)]
-    headed = HEAD_WORD in seen
+    visible = {row.slot for row in made.rows if row.name == name and row.place == "page_text"}
+    wrong = [slot for slot, value in MARKERS.items() if (value in seen) != (slot in visible)]
+    [exported] = EXPECTED[name]["office_text"].values()
+    unsaid = [slot for slot in visible if MARKERS[slot] not in exported]
+    headed = HEAD_WORD in seen and HEAD_WORD in exported
 
     assert headed
     assert wrong == [], name
+    assert unsaid == [], name
 
 
 HIDDEN: Final = {
@@ -518,6 +524,10 @@ def test_each_of_the_three_markers_of_odt_hidden_text_is_hidden_on_a_way_of_its_
     }
 
     assert inside == {way: [way] for way in ways}
+    # Without the namespace of its prefix the condition is not evaluated, and the text is on the page.
+    condition = str(ways["odt_hidden_field"][0].get(f"{TEXT}condition"))
+    assert condition.startswith("ooow:")
+    assert b' xmlns:ooow="http://openoffice.org/2004/writer"' in members(made["odt_hidden_text"])["content.xml"]
 
 
 # -- the structure words -----------------------------------------------------------------------
