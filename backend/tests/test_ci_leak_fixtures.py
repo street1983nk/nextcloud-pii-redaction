@@ -42,7 +42,7 @@ from typing import Any, Final
 
 import pikepdf
 import pytest
-from PIL import Image
+from PIL import Image, ImageFont
 
 from pii_redaction_backend.intake.pdfcheck import check_pdf
 from tests import leak_markers, zoo_engine
@@ -524,11 +524,8 @@ def painting_operators(item: Any) -> list[str]:
     kind = str(item.get("/Type", ""))
     if item.get("/Subtype") == pikepdf.Name.Image or kind in ("/EmbeddedFile", "/Metadata") or "/Length1" in item:
         return []
-    try:
-        found = operations(item)
-    except pikepdf.PdfError:
-        return []
-    return [operator for _, operator in found if operator in PAINTING]
+    # Every other stream of these files parses as content; one that did not would stop the test.
+    return [operator for _, operator in operations(item) if operator in PAINTING]
 
 
 def undrawn(data: bytes) -> list[str]:
@@ -1331,6 +1328,267 @@ def test_the_row_of_a_layer_names_a_value_no_other_layer_promises(made: Files, l
     assert (row.state, row.plan is None) in {("measured", True), ("unmeasured", False)}
 
 
+# -- content no page shows ---------------------------------------------------------------------
+
+LOST_PAGES: Final = ("orphan_page", "orphan_page_plain", "orphan_paths", "orphan_wrong_map", "orphan_symbolic")
+#: Letter tables a font can bring along; orphan_symbolic has none of them.
+LETTER_TABLES: Final = ("/ToUnicode", "/Encoding", "/DescendantFonts")
+
+
+def lost_page(pdf: Any) -> Any:
+    """The one page object no /Kids names."""
+    kept = {page.obj.objgen for page in pdf.pages}
+    pages = [item for item in pdf.objects if isinstance(item, pikepdf.Dictionary) and item.get("/Type") == "/Page"]
+    [lost] = [page for page in pages if page.objgen not in kept]
+    return lost
+
+
+@pytest.mark.parametrize("name", LOST_PAGES)
+def test_every_lost_page_shares_a_counterpart_that_paints_nothing_outside_of_its_page(made: Files, name: str) -> None:
+    clean = made[COUNTERPARTS[name]]
+    with pikepdf.open(io.BytesIO(clean)) as pdf:
+        streams = [item.objgen for item in pdf.objects if isinstance(item, pikepdf.Stream)]
+        shown = [page.obj.Contents.objgen for page in pdf.pages]
+        same = streams == shown
+
+    assert COUNTERPARTS[name] == "orphan_page_removed"
+    # Not only no painted one: beside the content of the page there is no stream at all.
+    assert same
+    assert len(pages_outside_the_tree(made[name])) == 1
+    assert structure_pages(made[name]) == (1, 1)
+
+
+def test_orphan_paths_has_neither_a_letter_nor_a_picture_outside_of_the_tree(made: Files) -> None:
+    [content] = pages_outside_the_tree(made["orphan_paths"])
+    used = {operator for _, operator in content}
+    seen = read_picture(raster(rectangles(content)))
+
+    assert undrawn(made["orphan_paths"]) == ["f"]
+    assert used & PAINTING == {"f"}
+    assert not used & {"BT", "Tf"}
+    if seen is not None:
+        there = shows(seen, MARKERS["orphan_paths"])
+        assert there, f"orphan_paths: {fingerprint(MARKERS['orphan_paths'])} not painted"
+
+
+def outline(program: bytes, number: int) -> bytes:
+    """The outline of a glyph in an embedded TrueType program; empty when it has none."""
+    count = int.from_bytes(program[4:6], "big")
+    rows = [program[12 + 16 * index : 28 + 16 * index] for index in range(count)]
+    starts = {row[:4]: int.from_bytes(row[8:12], "big") for row in rows}
+    assert program[starts[b"head"] + 50 : starts[b"head"] + 52] == b"\0\0", "loca in its short form"
+    at = starts[b"loca"] + 2 * number
+    begin, end = (2 * int.from_bytes(program[place : place + 2], "big") for place in (at, at + 2))
+    return program[starts[b"glyf"] + begin : starts[b"glyf"] + end]
+
+
+def composite_line(font: Any, content: list[tuple[list[Any], str]]) -> tuple[list[int], dict[int, str], bytes]:
+    """The numbers a stream draws with a composite font, what its map says, and its program."""
+    [codes] = [bytes(operands[0]) for operands, operator in content if operator == "Tj"]
+    _, said = ci_module("zoo/glyphs").cmap(font.ToUnicode.read_bytes())
+    program = font.DescendantFonts[0].FontDescriptor.FontFile2.read_bytes()
+    return [int.from_bytes(codes[at : at + 2], "big") for at in range(0, len(codes), 2)], said, program
+
+
+def test_orphan_wrong_map_paints_its_marker_and_names_only_other_valid_letters(made: Files) -> None:
+    value = MARKERS["orphan_wrong_map"]
+    letters = alphabet(made)
+    with pikepdf.open(io.BytesIO(made["orphan_wrong_map"])) as pdf:
+        page = lost_page(pdf)
+        numbers, said, program = composite_line(page.Resources.Font.G1, operations(page.Contents))
+    with pikepdf.open(io.BytesIO(made["orphan_page"])) as pdf:
+        page = lost_page(pdf)
+        *_, right = composite_line(page.Resources.Font.G1, operations(page.Contents))
+    known = {number for number, char in letters.items() if char in MARKERS["orphan_page"]}
+    painted = "".join(letters.get(number, "?") for number in numbers) == value
+    named = [said.get(number, "") for number in numbers]
+    kept_right = [index for index, char in enumerate(named) if char == value[index]]
+    # The drawing is the one of the letter, not only its number: same outline as in a right file.
+    foreign = [number for number in set(numbers) & known if outline(program, number) != outline(right, number)]
+
+    assert painted
+    assert all(outline(program, number) for number in numbers)
+    assert foreign == []
+    assert len(set(numbers) & known) >= 10
+    # Every code has a letter, and not one of them is the right one: a reader sees no gap.
+    assert all(re.fullmatch(r"[A-Z0-9]", char) for char in named)
+    assert kept_right == []
+    assert len(set(named)) == len(set(numbers))
+
+
+def test_the_reader_of_the_zoo_has_no_doubt_at_orphan_wrong_map(made: Files) -> None:
+    proof = ci_module("zoo/proof")
+    lost = [drawn for drawn in proof.drawn_text(made["orphan_wrong_map"]) if HEAD_WORD not in "".join(drawn.runs)]
+    found = proof.glyphs().look(lost, MARKERS["orphan_wrong_map"])
+
+    assert len(lost) == 1
+    assert found == proof.glyphs().Look()
+
+
+def test_orphan_symbolic_draws_with_a_font_that_says_nothing_about_its_letters(made: Files) -> None:
+    value = MARKERS["orphan_symbolic"]
+    with pikepdf.open(io.BytesIO(made["orphan_symbolic"])) as pdf:
+        page = lost_page(pdf)
+        font = page.Resources.Font.S1
+        [codes] = [bytes(operands[0]) for operands, operator in operations(page.Contents) if operator == "Tj"]
+        tables = [key for key in LETTER_TABLES if key in font]
+        kind, flags = str(font.Subtype), int(font.FontDescriptor.Flags)
+        program = font.FontDescriptor.FontFile2.read_bytes()
+    fitting = len(codes) == len(value) and len(set(codes)) == len(set(value))
+    # FreeType opens the embedded program by its own table (1, 0) and paints the codes.
+    face = ImageFont.truetype(io.BytesIO(program), 50, encoding="armn", layout_engine=ImageFont.Layout.BASIC)
+    # getmask, because the drawing of a text would take the code 10 for the end of a line.
+    mask: Any = face.getmask(codes.decode("latin-1"), mode="L")
+    width, height = mask.size
+    pixels = bytes(mask.getpixel((x, y)) for y in range(height) for x in range(width))
+    drawn = Image.frombytes("L", (width, height), pixels)
+    image = Image.new("L", (drawn.width + 80, drawn.height + 80), 255)
+    image.paste(0, (40, 40), drawn)
+    seen = read_picture(image)
+
+    assert (kind, tables, flags) == ("/TrueType", [], 4)
+    assert fitting
+    assert max(codes) < 0x20
+    if seen is not None:
+        there = shows(seen, value)
+        assert there, f"orphan_symbolic: {fingerprint(value)} not painted"
+
+
+def resource_names(data: bytes, kind: str) -> tuple[set[str], set[str]]:
+    """The names a page has for its forms or patterns, and the ones its content calls."""
+    calling = {"/XObject": ("Do",), "/Pattern": ("scn", "SCN")}[kind]
+    with pikepdf.open(io.BytesIO(data)) as pdf:
+        page = pdf.pages[0]
+        named = {str(name) for name in page.obj.Resources[kind]}
+        return named, {str(operands[-1]) for operands, operator in operations(page) if operator in calling}
+
+
+UNDRAWN: Final = (("undrawn_form", "/XObject"), ("undrawn_form_pattern", "/Pattern"))
+
+
+@pytest.mark.parametrize(("name", "kind"), UNDRAWN)
+def test_the_undrawn_content_stands_in_the_resources_beside_one_that_is_drawn(
+    made: Files, name: str, kind: str
+) -> None:
+    named, called = resource_names(made[name], kind)
+    clean, clean_called = resource_names(made["undrawn_form_removed"], kind)
+    with pikepdf.open(io.BytesIO(made[name])) as pdf:
+        [lost] = named - called
+        stream = pdf.pages[0].obj.Resources[kind][lost]
+        there = spelled(unpacked(stream), MARKERS[name])
+
+    assert len(named) == 2
+    assert len(called) == 1
+    assert there == ["plain"]
+    assert undrawn(made[name]) == ["Tj"]
+    # The counterpart still has a form and a pattern, and both are drawn.
+    assert clean == clean_called == called
+
+
+def layer_steps(data: bytes) -> tuple[list[tuple[list[Any], str]], bool]:
+    """What stands between the marks of the layer that /D switches off, and whether it is the only one off."""
+    with pikepdf.open(io.BytesIO(data)) as pdf:
+        settings = pdf.Root.OCProperties
+        [off] = list(settings.D.OFF)
+        everyone = {item.objgen for item in settings.OCGs}
+        page = pdf.pages[0]
+        names = {str(name): item.objgen for name, item in page.obj.Resources.Properties.items()}
+        inside: list[tuple[list[Any], str]] = []
+        marks: list[bool] = []
+        for operands, operator in operations(page):
+            if operator == "BDC":
+                marks.append(str(operands[0]) == "/OC" and names[str(operands[1])] == off.objgen)
+            elif operator == "EMC":
+                marks.pop()
+            elif any(marks):
+                inside.append((operands, operator))
+        return inside, off.objgen in everyone and len(everyone) == 2 and set(names.values()) == everyone
+
+
+def test_hidden_layer_holds_its_text_and_its_areas_in_the_layer_that_is_off(made: Files) -> None:
+    inside, declared = layer_steps(made["hidden_layer"])
+    drawn = [bytes(operands[0]) for operands, operator in inside if operator == "Tj"]
+    same = drawn == [MARKERS["hidden_layer_text"].encode()]
+    seen = read_picture(raster(rectangles(inside)))
+
+    assert declared
+    assert same
+    assert undrawn(made["hidden_layer"]) == ["layer"]
+    if seen is not None:
+        there = shows(seen, MARKERS["hidden_layer_path"])
+        assert there, f"hidden_layer: {fingerprint(MARKERS['hidden_layer_path'])} not painted"
+
+
+def test_hidden_layer_removed_keeps_both_layers_and_nothing_in_the_one_that_is_off(made: Files) -> None:
+    inside, declared = layer_steps(made["hidden_layer_removed"])
+    with pikepdf.open(io.BytesIO(made["hidden_layer_removed"])) as pdf:
+        painted = [operator for _, operator in operations(pdf.pages[0]) if operator in PAINTING]
+
+    assert declared
+    assert inside == []
+    # The head and what the layer that is on shows: a rule that only sees a layer is too strict.
+    assert painted == ["Tj", "f"]
+
+
+# -- cases.json and the script -----------------------------------------------------------------
+
+
+def told_markers(text: str) -> list[str]:
+    """The slots whose marker a published text carries, and 'canary' for the start all of them share."""
+    blob = text.encode("utf-8")
+    found = [slot for slot, value in MARKERS.items() if spelled(blob, value)]
+    return found + (["canary"] if spelled(blob, CANARY) else [])
+
+
+def test_the_published_table_says_where_every_marker_stands_and_never_which_it_is(tmp_path: Path) -> None:
+    rows = builder().write_all(tmp_path)
+    text = (tmp_path / "cases.json").read_text(encoding="utf-8")
+    table = json.loads(text)
+    told = {
+        (file["name"], file["case"], place["slot"], place["place"], place["page"], place["form"], place["fingerprint"])
+        for file in table["files"]
+        for place in file["places"]
+    }
+    wanted = {
+        (row.name, row.case, row.slot, row.place, row.page, row.form, fingerprint(MARKERS[row.slot]))
+        for row in rows
+        if row.slot
+    }
+    first = MARKERS["visible_first"]
+    forged = [text.replace(fingerprint(first), value, 1) for value in (first, first.encode().hex(), CANARY)]
+    caught = [told_markers(one) for one in forged]
+    clean = told_markers(text)
+    complete = {place[2] for place in told} == set(MARKERS)
+
+    assert [file["name"] for file in table["files"]] == [case.name for case in builder().PDF_CASES]
+    assert told == wanted
+    assert complete
+    assert clean == []
+    # Self test: the marker itself, its hex form and the canary alone are each seen.
+    assert caught == [["visible_first", "canary"], ["visible_first", "canary"], ["canary"]]
+
+
+def test_the_place_words_are_the_ones_of_the_contract(made: Files) -> None:
+    words = {
+        "page_text",
+        "metadata",
+        "xmp",
+        "attachment",
+        "old_revision",
+        "annotation",
+        "form_value",
+        "outline",
+        "page_label",
+        "named_destination",
+        "image_pixels",
+        "image_hidden",
+        "orphan_stream",
+    }
+    used = {row.place for row in made.rows if row.place}
+
+    assert used - words == set()
+
+
 def test_a_run_without_an_output_folder_stops_with_the_usage(capsys: pytest.CaptureFixture[str]) -> None:
     assert builder().main([]) == 2
     assert "usage" in capsys.readouterr().err
@@ -1345,3 +1603,4 @@ def test_the_builder_runs_as_a_script_and_prints_no_marker(tmp_path: Path) -> No
     assert result.returncode == 0
     assert clean
     assert {path.stem for path in tmp_path.glob("*.pdf")} == set(EXPECTED)
+    assert {path.name for path in tmp_path.iterdir() if path.suffix != ".pdf"} == {"cases.json"}

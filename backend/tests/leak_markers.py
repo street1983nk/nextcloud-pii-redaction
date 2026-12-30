@@ -88,6 +88,13 @@ MARKERS: Final[dict[str, str]] = {
     "only_pdfminer": "PIIKANARIE7Q4XZ9LNSCHMAL",
     "only_pdfium": "PIIKANARIE7Q4XZ9LNANDERS",
     "only_pixel": "PIIKANARIE7Q4XZ9LNKACHELN",
+    "orphan_paths": "PIIKANARIE7Q4XZ9LWUMRISSE",
+    "orphan_wrong_map": "PIIKANARIE7Q4XZ9LWFALSCHES",
+    "orphan_symbolic": "PIIKANARIE7Q4XZ9LWSTUMM",
+    "undrawn_form": "PIIKANARIE7Q4XZ9LWFORMULAR",
+    "undrawn_form_pattern": "PIIKANARIE7Q4XZ9LWMUSTER",
+    "hidden_layer_text": "PIIKANARIE7Q4XZ9LWEBENE",
+    "hidden_layer_path": "PIIKANARIE7Q4XZ9LWSCHICHT",
 }
 
 # Case -> why the zoo (ci/zoo/classes.json) does not have it. 27 keys were read for this.
@@ -96,7 +103,8 @@ REASONS: Final[dict[str, str]] = {
     "its neutral files carry one control word, and none in a picture.",
     "encodings": "Every zoo writer spells its strings in one way. Hex, octal, UTF-16, the pieces of a TJ array "
     "and a hyphen at a line break never stand side by side there, each with a marker of its own.",
-    "filters": "Every stream of the zoo is packed with Flate. ASCII85, ASCIIHex, RunLength and LZW do not occur.",
+    "filters": "Every packed stream of the eight frozen files is behind Flate (counted 2026-12-30: 182 of 182). "
+    "ASCII85, ASCIIHex, RunLength and LZW do not occur, and no class of the zoo asks for them.",
     "unknown_filter": "No zoo file names a filter nobody knows, so nothing there shows that a layer says so.",
     "annotation_fields": "The Acrobat files of the zoo carry their marker in one field of an annotation. "
     "AR-04-02 (1) names /T, /Contents, /RC, /Subj and the popup one by one.",
@@ -115,14 +123,24 @@ REASONS: Final[dict[str, str]] = {
     "knows one of them is not shown to know the others.",
     "orphan_page": "A deleted page that the structure tree still holds exists in no zoo class. No text engine and no "
     "rendered page sees it (measured 2026-12-30 on a Word PDF).",
-    "font_maps": "The zoo knows /ToUnicode with bfchar and WinAnsi. The other ways a font names its characters occur "
-    "nowhere: a range, an array, a map without a code space, /Differences by three kinds of names, a UTF-16 CMap.",
-    "font_gap": "No zoo file has a code that nobody can translate, one that stands for two or three letters, or a "
-    "/ToUnicode that names no character. A gap that swallows a name has to stop the output.",
+    "font_maps": "The frozen files have bfchar, bfrange with an array, WinAnsi and Adobe names, never with a "
+    "marker for each. uniXXXX, uXXXX, a map without a code space and a UTF-16 CMap do not occur (2026-12-30).",
+    "font_gap": "No class of the zoo asks for a code that nobody can translate, for one that stands for two or three "
+    "letters, or for a /ToUnicode that names no character. A gap that swallows a name has to stop the output.",
     "only_pypdf": "In the zoo a value in a page label is readable in the raw bytes too, so it proves no layer alone.",
     "only_pdfminer": "No zoo class is found by pdfminer alone; without such a file the layer could be blind unnoticed.",
     "only_pdfium": "The mutation of Z02 is found by raw too. Encrypted, the value in /ActualText is left to PDFium.",
     "only_pixel": "No zoo class draws a name as areas. For the layer pixel there was not one file (blocker 5).",
+    "orphan_paths": "A deleted page with a name as outlines has no letter any reader could give back. In the frozen "
+    "files only the rest of annotations and old revisions is painted by no page, never a page of its own.",
+    "orphan_wrong_map": "A map that names other valid letters leaves no gap, so a reader is sure and wrong. No class "
+    "of the zoo asks for such a font.",
+    "orphan_symbolic": "A symbolic subset without a map and without an encoding says nothing about its codes, only its "
+    "outlines do. None of the eight frozen files embeds a font like that (measured 2026-12-30).",
+    "undrawn_form": "None of the eight frozen files names a form or a pattern that no operator draws (05-28). A rule "
+    "that takes resources for page content would call it visible.",
+    "hidden_layer": "None of the eight frozen files has a layer at all (measured 2026-12-30). Text engines read "
+    "what is switched off, the picture of the page does not show it, and a path in it is seen by nobody.",
 }
 
 # The word every page with a letter head shows; it is no marker and stands in clean files too.
@@ -231,6 +249,18 @@ EXPECTED: Final[dict[str, dict[str, Pages]]] = {
     # Not even a letter head: the file has no text at all.
     "only_pixel": {"pixel": {1: _slots("only_pixel")}},
     "only_pixel_plain": {"pixel": {1: ()}},
+    # Nobody finds a value in these three: the stream that no page draws is the finding.
+    "orphan_paths": _PLAIN,
+    "orphan_wrong_map": _PLAIN,
+    "orphan_symbolic": _PLAIN,
+    "undrawn_form": {**_PLAIN, "raw": {None: _slots("undrawn_form")}},
+    "undrawn_form_pattern": {**_PLAIN, "raw": {None: _slots("undrawn_form_pattern")}},
+    "undrawn_form_removed": _PLAIN,
+    # The text engines ask no layer whether it is on; the path is read by none of them.
+    "hidden_layer": _text(
+        {1: (HEAD_WORD, *_slots("hidden_layer_text"))}, raw={1: _slots("hidden_layer_text")}, pixel=_HEAD
+    ),
+    "hidden_layer_removed": _PLAIN,
 }
 
 # File -> structure words of 05-05 (StructureWord). A gap of a font is no part of this table: it
@@ -252,6 +282,12 @@ STRUCTURE: Final[dict[str, tuple[str, ...]]] = {
     "attachment_kinds_portfolio": ("attachment_present",),
     "orphan_page": ("orphan_content",),
     "orphan_page_plain": ("orphan_content",),
+    "orphan_paths": ("orphan_content",),
+    "orphan_wrong_map": ("orphan_content",),
+    "orphan_symbolic": ("orphan_content",),
+    "undrawn_form": ("orphan_content",),
+    "undrawn_form_pattern": ("orphan_content",),
+    "hidden_layer": ("orphan_content",),
     "only_pypdf": ("encrypted",),
     "only_pypdf_plain": ("encrypted",),
     "only_pdfminer": ("encrypted",),
@@ -286,6 +322,12 @@ COUNTERPARTS: Final[dict[str, str]] = {
     "attachment_kinds_portfolio": "attachment_removed",
     "orphan_page": "orphan_page_removed",
     "orphan_page_plain": "orphan_page_removed",
+    "orphan_paths": "orphan_page_removed",
+    "orphan_wrong_map": "orphan_page_removed",
+    "orphan_symbolic": "orphan_page_removed",
+    "undrawn_form": "undrawn_form_removed",
+    "undrawn_form_pattern": "undrawn_form_removed",
+    "hidden_layer": "hidden_layer_removed",
     "font_maps": "font_maps_plain",
     "font_gap": "font_gap_plain",
     "only_pypdf": "only_pypdf_plain",
