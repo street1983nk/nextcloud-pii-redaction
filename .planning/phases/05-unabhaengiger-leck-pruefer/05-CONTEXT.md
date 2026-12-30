@@ -1,6 +1,7 @@
 # Phase 5: Unabhängiger Leck-Prüfer - Context
 
 **Gathered:** 2026-12-17
+**Updated:** 2026-12-30 (fünf Owner-Entscheide nach dem Planabgleich, D-05-08 bis D-05-12)
 **Status:** Ready for planning
 **Source:** /gsd:discuss-phase 5 (Owner-Entscheide zu den sieben offenen Fragen der RESEARCH.md)
 
@@ -33,7 +34,17 @@ Phase 5 liefert den eigenständigen Leck-Prüfer: ein Paket `leakcheck/`, das ke
 - **D-05-06 (Owner 17.12.2026):** Der Digest steht nur zur Laufzeit im container-internen Prüfergebnis, nie im Protokoll-PDF, nie im JSON, nie in einem Log. Ins Protokoll gehen nur Schicht, Seite, Kategorie und Anzahl. Damit bleibt die Projektregel "keine Hashes einzelner Werte im Protokoll" gewahrt und die Fehlersuche bei einem echten Fund bleibt möglich.
 
 ### Nutzertext bei einem Fund (Q7)
-- **D-05-07 (Owner 17.12.2026):** Der Nutzer sieht die Ursache als eigenes Wort (Rest gefunden, Prüfung blind, Prüfung fehlgeschlagen), dazu welche Prüfschicht und welche Seite, und den Weg zurück in die Prüfseite. Der gefundene Wert wird nie genannt. Der genaue Wortlaut DE/EN/FR kommt als eigene Textrunde (05-TEXTS) mit Owner-Freigabe vor dem Bau, wie in Phase 2 und 3.
+- **D-05-07 (Owner 17.12.2026):** Der Nutzer sieht die Ursache als eigenes Wort (Rest gefunden, Prüfung blind, Prüfung fehlgeschlagen), dazu welche Prüfschicht und welche Seite, und den Weg zurück in die Prüfseite. Der gefundene Wert wird nie genannt. Der genaue Wortlaut DE/EN/FR kommt als eigene Textrunde (05-TEXTS) mit Owner-Freigabe vor dem Bau, wie in Phase 2 und 3. Präzisiert am 30.12.2026 durch D-05-12 (drei Wörter für die Prüfwege).
+
+### Entscheide vom 30.12.2026 (nach dem Planabgleich)
+
+Frage der Hauptsitzung, wörtlich: "Nimmst du alle fünf Empfehlungen so an, oder möchtest du bei einer Nummer etwas anderes?" Antwort des Owners, wörtlich: "Ok". Damit sind alle fünf Empfehlungen angenommen.
+
+- **D-05-08 (Owner 30.12.2026), neues Paket:** pypdfium2 ist als neues Paket zugelassen, vorgesehen in Fassung 5.15.2. Fassung und Lizenz werden beim Einbau geprüft, das Rad wird mit Hash gesperrt. Ergänzt D-05-04. Weicht beim Einbau Fassung oder Lizenz ab, hält der Plan an und fragt den Owner.
+- **D-05-09 (Owner 30.12.2026), Acrobat:** Es wird keine Acrobat-Lizenz gekauft. Die vorhandenen, in `ci/zoo/files/` eingefrorenen Acrobat-Dateien werden weiter benutzt, neue Acrobat-Mutationen entstehen nicht.
+- **D-05-10 (Owner 30.12.2026), Anschluss:** Der Prüfer hängt in Phase 5 scharf an der heutigen Platzhalterdatei. Der Anschluss an die echte Schwärzung ist in Phase 6 und Phase 9 fest vorgeschrieben (Erfolgskriterien in der ROADMAP).
+- **D-05-11 (Owner 30.12.2026), Anmerkungen:** Jede übrig gebliebene Anmerkung im PDF stoppt die Ausgabe, auch wenn kein gesuchter Wert darin steht.
+- **D-05-12 (Owner 30.12.2026), Namen der Prüfwege:** In der Meldung heißen die Prüfwege "Text", "Dateidaten" und "Bild". Einzelheiten (welche Schicht genau) stehen nur im Protokoll.
 
 </decisions>
 
@@ -43,9 +54,13 @@ Phase 5 liefert den eigenständigen Leck-Prüfer: ein Paket `leakcheck/`, das ke
 - Jede Schicht braucht je Seite eine eigene Positivkontrolle (erwartete Werte, die gefunden werden müssen). Findet eine Schicht ihre Kontrolle nicht, ist das Urteil "blind" und es entsteht keine Ausgabe. Ohne diese Kontrolle ist jedes "nicht gefunden" mehrdeutig.
 - Welle 0 ist Pflicht vor allem anderen: `sandbox/profiles.py` importiert heute `index.store` (MAX_INDEX_BYTES) und `workers.index_ocr` (TESSDATA, enthält `import pymupdf`). Jedes Prüfer-Kind braucht die Sandbox und zöge damit Dokumentmodell und PyMuPDF nach. Konstanten entkoppeln, dann AST-Test über die transitive Importhülle plus Laufzeittor (jedes Kind meldet `sys.modules`, verbotener Name = Urteil failed).
 - Werkzeug-Trennung: Schwärzung behält PyMuPDF, pikepdf und lxml. Der Prüfer nutzt pypdf, pdfminer.six, pypdfium2, rapidfuzz, Tesseract-CLI, LibreOffice-Textexport nur für DOCX/ODT und eine Rohschicht aus Bordmitteln.
-- Fail-closed ohne Abschaltschalter (LEAK-03), Ergebnis im Protokoll.
-- Jedes neue Kindprozess-Profil braucht eine Leitermessung (1,25 / 1,5 / 2 mal VmPeak) auf amd64 und arm64; Tesseract, LibreOffice und Docker fehlen auf diesem Rechner, diese Messungen laufen in CI.
+- Fail-closed ohne Abschaltschalter (LEAK-03), Ergebnis im Protokoll. Phase 5 legt dafür den gespeicherten Prüfsatz an, das Protokoll-Dokument selbst baut Phase 11 (LEGAL-04).
+- Jedes neue Kindprozess-Profil braucht eine Leitermessung (1,25 / 1,5 / 2 mal VmPeak) auf amd64 und arm64. Stand 30.12.2026: Docker, Tesseract und LibreOffice sind auf diesem Rechner vorhanden, die amd64-Messung geht also lokal; arm64 läuft in CI. Immer nur ein Docker-Strang zugleich, vorher mindestens 4 GB RAM frei.
 - Index lebt nur so lange wie der Auftrag (D-03-03), breiter Metadaten-Umfang (D-03-04), OCR ohne Schwelle (D-03-02, D-03-05).
+- Der Server liest nie Dokumenttext (`backend/tests/test_server_boundary.py`). Deshalb entstehen Prüfauftrag und Abgleich in Jail-Kindern (`check_request`, `leak_judge`), der Server sieht nur geschlossene Funde.
+- Pflichten aus Phase 4: AR-04-02 (Anmerkungsfelder `/T`, `/Contents`, `/RC`, `/Subj` und Popups als eigene Quelle; Altrevisionen ohne Größenschwelle; Rohstrom bei gezeichnetem Text nie alleiniger Beleg), AR-04-04 (Mutation Z02 mit dem Wert im Eintrag `/ActualText`), 04-GATE.md Abschnitt 5 (Mutationsbauer und Gegenstücke).
+- Gemessen am 30.12.2026 an `ci/zoo/files/`: Eine Altrevision erkennt man nicht an der Zahl von `%%EOF` oder `startxref`. Word-Hybriddateien und linearisierte Dateien haben zwei davon ohne jede Altrevision. Maßgeblich ist die `/Prev`-Kette (Plan 05-22).
+- Die PHP-App nimmt höchstens 33554432 Byte je Ausgabe (N-16). Phase 5 prüft diese Grenze im Container und meldet sie als eigenen Grund (Plan 05-24), die Höhe der Grenze entscheidet der Owner in Phase 6.
 
 </specifics>
 
@@ -53,7 +68,9 @@ Phase 5 liefert den eigenständigen Leck-Prüfer: ein Paket `leakcheck/`, das ke
 ## Deferred / außerhalb dieser Phase
 
 - Zweite OCR-Maschine (rapidocr) bauen: nur falls der Zoo-Recall es verlangt, dann eigener Entscheid.
-- Kalibrierung und CI-Tor über den Leck-Zoo: hängt hart an Phase 4; Bau und Einheitstests dieser Phase kommen mit eigenen, von Hand geschriebenen Kanarien-Dateien aus, die Kalibrierung gehört in eine spätere Welle mit ausdrücklicher Abhängigkeit.
+- Erledigt, nicht mehr aufgeschoben: Phase 4 ist abgeschlossen (517d57e), der Zoo liegt vor. Jede Schicht läuft sofort gegen die Zoo-Dateien ihrer Kanäle, eigene Kleindateien gibt es nur für Fälle, die der Zoo nicht hat. Kalibrierung und Schlusslauf stehen in Plan 05-18.
+- Prüfauftrag aus den Entscheiden eines Menschen (A(v), R(v)), aus Pseudonymen und aus dem Modus Höchste Sicherheit: Die Regeln baut und testet Phase 5, die Daten liefern erst Phase 6, 8 und 9 (D-05-10).
+- Neue Acrobat-Mutationen: keine (D-05-09).
 - Zuordnung "Fund im Office-XML" zu "Rechteck im Vorschau-PDF": Phase 7.
 - Kürzung der OCR-Abdeckung: erst nach der Messung, eigener Owner-Entscheid.
 
@@ -62,4 +79,4 @@ Phase 5 liefert den eigenständigen Leck-Prüfer: ein Paket `leakcheck/`, das ke
 ---
 
 *Phase: 05-unabhaengiger-leck-pruefer*
-*Context gathered: 2026-12-17 via /gsd:discuss-phase*
+*Context gathered: 2026-12-17 via /gsd:discuss-phase, ergänzt am 2026-12-30*

@@ -21,7 +21,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 2: Sicherer Dateieingang und Kindprozess-Sandbox** - Parser nur in Kindprozessen ohne Geheimnis, Vorprüfung, Bomben-/XXE-Korpus, Ablehnung mit Grund, versteckte Netzaufrufe abgestellt (komplett 16.12.2026: 41/41 Pläne, SECURITY 103/103, VERIFICATION passed)
 - [x] **Phase 3: Positionsindex und Dokumentmodell** - Ein Index für Anzeige, Suche, Erkennung und Schwärzung, Normalisierung mit Rückabbildung, unsichtbare Inhalte, OCR für Bilder in Text-PDFs (komplett 18.12.2026: 18/18 Pläne, SECURITY 46/48 bestätigt und die zwei offenen geschlossen, VERIFICATION 4/4 Erfolgskriterien, UI-Abnahme durch den Owner; die Stelle einer DOCX/ODT-Spanne im Vorschau-PDF bleibt laut AR-03-06 Phase 7)
 - [x] **Phase 4: Testsatz, Leck-Zoo und Eval-Harness** - Leckklassen-Korpus mit Kanarienwerten aus fremden Werkzeugen, Leckrate als Hauptkennzahl, Holdout von anderer Hand
-- [ ] **Phase 5: Unabhängiger Leck-Prüfer** - Eigenes Paket ohne PyMuPDF und ohne gemeinsamen Code, fünf Prüfwege, fail-closed
+- [ ] **Phase 5: Unabhängiger Leck-Prüfer** - Eigenes Paket ohne PyMuPDF und ohne gemeinsamen Code, sieben Prüfschichten (in der Meldung "Text", "Dateidaten", "Bild"), fail-closed
 - [ ] **Phase 6: Echte Schwärzung Text-PDF** - Entfernen unter jeder Fläche, Allowlist-Bereinigung, Neuschreiben, gerundete Balken, Modus "Höchste Sicherheit"
 - [ ] **Phase 7: Echte Schwärzung DOCX/ODT und Ausgabe-PDF** - ZIP-Allowlist über alle Teile, Diagramme/SmartArt/OLE entfernt, getaggtes PDF über LibreOffice, E2E-Lecktest in CI
 - [ ] **Phase 8: Erkennung** - Gründlicher Stapel als Standard, deutsche Prüfziffer-Erkenner, drei Stufen, Entitäten, Amtsträger, Modelle mit sha256, RAM-Wächter
@@ -291,7 +291,7 @@ Plans:
 
 **Goal**: Jede Ausgabe wird von einem eigenständigen Prüfer kontrolliert, der andere Werkzeuge als die Schwärzung nutzt und bei jedem Fund die Ausgabe verhindert; er ist fertig und gegen den Leck-Zoo kalibriert, bevor die Schwärzung entsteht.
 **Depends on**: Phase 3, Phase 4
-**Requirements**: LEAK-01, LEAK-02, LEAK-03
+**Requirements**: LEAK-01, LEAK-02, LEAK-03, LEAK-04 (Prüfer-Recall; der Zoo selbst ist in Phase 4 fertig)
 **Success Criteria** (what must be TRUE):
 
   1. Ein AST-Test belegt, dass das Paket `leakcheck/` weder PyMuPDF noch Code aus Schwärzung, Erkennung oder Dokumentmodell importiert.
@@ -299,7 +299,37 @@ Plans:
   3. Der Mutationstest über den Leck-Zoo erreicht Prüfer-Recall 100 % je Leckklasse und ist als Gate in CI verankert.
   4. Findet der Prüfer etwas, entsteht keine Ausgabe, es gibt keinen Abschaltschalter, und das Ergebnis steht im Prüfergebnis für das Protokoll.
 
-**Plans**: TBD
+**Plans**: 26 plans in 12 Wellen (überarbeitet am 30.12.2026 nach dem Planabgleich, Owner-Entscheide D-05-08 bis D-05-12; je Welle höchstens ein Docker-Strang)
+
+Plans:
+
+- [ ] 05-01-PLAN.md: Sandbox von Dokumentmodell und PyMuPDF entkoppeln, Kindtabelle für Prüfer-Kinder, neue Profile mit Startwerten (Welle 1)
+- [ ] 05-02-PLAN.md: pypdfium2 mit Hash sperren, Prüfer-Bibliotheken in die Laufzeit (Welle 1, Owner-Frage zu cryptography)
+- [ ] 05-03-PLAN.md: Kleindateien für alles, was der Zoo nicht hat, samt echter Altrevision ohne Größenschwelle (Welle 1)
+- [ ] 05-04-PLAN.md: Textrunde für Fehlerkarten und Prüfwege DE/EN/FR (Welle 1, Owner-Freigabe)
+- [ ] 05-05-PLAN.md: Modell des Prüfers, Deckungsregel mit erfüllbarer Kontrolle je Schicht, eigene Normalisierung (Welle 1)
+- [ ] 05-19-PLAN.md: Mutationsbauer für den Leck-Zoo mit qpdf und ZIP-Ersetzung (Welle 1)
+- [ ] 05-06-PLAN.md: Importgrenze statisch und zur Laufzeit, Trennmatrix (Welle 2)
+- [ ] 05-20-PLAN.md: Zoo-Zugang für jede Schicht, Marker zoo, Mutationen im Container (Welle 2, Docker)
+- [ ] 05-07-PLAN.md: Rohschicht mit Strukturkontrolle, Filtern, Kodierungen, Containern (Welle 3)
+- [ ] 05-08-PLAN.md: Schicht pypdf, Anmerkungsfelder als eigene Quelle, jede Anmerkung ein Fund (Welle 3)
+- [ ] 05-09-PLAN.md: Pixelschicht mit PDFium-Rendern und Tesseract (Welle 3)
+- [ ] 05-21-PLAN.md: Schichten pdfminer.six und PDFium-Text mit Positionen (Welle 3)
+- [ ] 05-11-PLAN.md: Abgleich, Positionsregel und Kontrolle im Kind (Welle 4)
+- [ ] 05-22-PLAN.md: Altrevisionen über die Kette der Querverweise statt über Zählen (Welle 4)
+- [ ] 05-23-PLAN.md: Eingebettete Bilder einzeln lesen, PDF, DOCX, ODT (Welle 4)
+- [ ] 05-10-PLAN.md: Office-Schicht mit LibreOffice-Textexport (Welle 5, Docker)
+- [ ] 05-12-PLAN.md: Bericht ohne Klartext, Zuordnung Schicht auf Prüfweg (Welle 5)
+- [ ] 05-13-PLAN.md: Ablaufsteuerung run_check, Schichtplan je Format, Urteil (Welle 6)
+- [ ] 05-25-PLAN.md: Weg zur PHP-App, neue Wörter, Tabelle, Statusabfrage (Welle 6, Docker)
+- [ ] 05-14-PLAN.md: Prüfauftrag für die heutige Platzhalterdatei (Welle 7)
+- [ ] 05-15-PLAN.md: Fehlerkarten und Fortschrittsstufe dreisprachig (Welle 7, Docker)
+- [ ] 05-24-PLAN.md: Scharfer Anschluss im Runner, Fail-closed-Tor, Grenze der Ausgabegröße N-16 (Welle 8, Docker)
+- [ ] 05-16-PLAN.md: Messungen im echten Jail, Grenzen, Laufzeit, Netzsperre (Welle 9, Docker)
+- [ ] 05-18-PLAN.md: Schlusslauf am Zoo, Recall 100 % je Leckklasse und Kanal als Tor, gemessene Schwellen (Welle 10, Docker)
+- [ ] 05-17-PLAN.md: Code-Review, Messlauf auf beiden Architekturen nach Push-Freigabe, Owner-Entscheide, UI-Abnahme (Welle 11)
+- [ ] 05-26-PLAN.md: Code-Review, secure-phase, Verifikation, danach Push-Frage für genau einen SHA (Welle 12)
+
 **Research flag**: pypdfium2 als unabhängiger Renderer (Positivkontrollen wiederholen), Regel für erlaubte Vorkommen abgelehnter gleicher Werte.
 
 ### Phase 6: Echte Schwärzung Text-PDF
@@ -313,6 +343,9 @@ Plans:
   2. Metadaten, XMP, Kommentare, Formulare, Anhänge, JavaScript, Lesezeichen, Seitenlabels, benannte Ziele, Strukturbaum und ActualText sind entfernt, die Dokument-ID ist neu; die Ausgabe ist als "nicht barrierefrei" ausgewiesen.
   3. Balken haben standardmäßig eine gerundete Breite; die Rechtsgrundlage kann optional im Balken stehen.
   4. Der Modus "Höchste Sicherheit" rastert die Seiten und legt frische OCR an, ist nur bewusst wählbar, erklärt seine Folgen und ist im Dateinamen kenntlich.
+  5. Der Leck-Prüfer aus Phase 5 prüft die echte Ausgabe-PDF statt der Platzhalterdatei: verbotene Werte und erlaubte Vorkommen kommen aus den Schwärzungsflächen, erwartete Wörter und die Angaben zu leeren, textfreien und wortlosen Seiten aus dem Index; die Ableitung für die Platzhalterdatei ist entfernt, und ein Test scheitert, wenn eine Ausgabe ohne diesen Auftrag freigegeben wird (Owner 30.12.2026, D-05-10).
+  6. Die Ausgabe enthält keine einzige Anmerkung mehr, auch keine Links; jede übrige stoppt die Ausgabe (Owner 30.12.2026, D-05-11).
+  7. Die Grenze der Ausgabegröße zwischen Container und PHP-App (heute 32 MiB, N-16) ist an echten Ausgaben gemessen, vom Owner in der Höhe entschieden und auf beiden Seiten gleich; eine zu große Ausgabe endet mit der Meldung aus Phase 5.
 
 **Plans**: TBD
 **Research flag**: MuPDF-Verhalten bei geteilten Form XObjects, `BDC`-ActualText, `subset_fonts` nach Schwärzung, Strukturbaum nach `apply_redactions` (mit Zoo-Dateien klären).
@@ -328,6 +361,7 @@ Plans:
   2. Diagramme, SmartArt und OLE-Objekte fehlen in der Ausgabe und werden dem Nutzer gemeldet.
   3. Aus DOCX/ODT entsteht über LibreOffice headless ein getaggtes, barrierefreies PDF; eine Flächenschwärzung auf DOCX/ODT ergibt nur eine PDF-Ausgabe (Ausnahme: Fläche auf eingebettetem Bild), gesetzt auf dem Nachher-Rendering.
   4. Der Ende-zu-Ende-Lecktest über Text-PDF, DOCX und ODT läuft in CI und blockiert jedes Store-Release bei einem Leck.
+  5. Office-Datei und Ausgabe-PDF laufen beide durch den Leck-Prüfer aus Phase 5 mit dem Auftrag aus den echten Schwärzungen; das von LibreOffice erzeugte PDF trägt keine Anmerkungen, auch keine Links (D-05-10, D-05-11). Bilder, die der Prüfer nicht lesen kann (EMF, WMF und ähnliche), werden vor der Ausgabe umgewandelt oder entfernt und dem Nutzer gemeldet, sonst hält der Prüfer die Ausgabe an.
 
 **Plans**: TBD
 **Research flag**: Feldaktualisierung in LibreOffice, Textfeld-Fallback, PDF/UA-Export im Container, Flächen-Verfahren über Nachher-Rendering.
@@ -361,6 +395,7 @@ Plans:
   3. Ein Nutzer sucht Text oder Muster und schwärzt alle Treffer inklusive Umlaut-Varianten, Zeilenumbruch und Silbentrennung; er markiert Text von Hand und zieht Flächen bis zur ganzen Seite, auch per Tastatur; er schaltet zwischen Original und Ergebnis-Vorschau um.
   4. Die Seite ist vollständig per Tastatur mit Legende bedienbar (Einbuchstaben-Kürzel nur bei Fokus in der Liste oder abschaltbar), bietet eine zugängliche Textansicht, unterscheidet Kategorien nie nur über Farbe und besteht WCAG 2.1 AA / BITV 2.0 (axe plus manueller Durchgang, Playwright 3 Breiten hell/dunkel).
   5. Arbeiten zwei Personen gleichzeitig, wird der Konflikt erkannt (Revision, 409); Fundtext erscheint nie ungeschützt im HTML (kein `v-html`, Test mit Skript im Dokument).
+  6. Der Prüfauftrag des Leck-Prüfers entsteht aus den Entscheiden der Prüfseite: jedes angenommene Vorkommen ist verboten, jedes abgelehnte erlaubt (D-05-02); ohne vollständigen Auftrag entsteht keine Ausgabe, und ein Test hält das fest (Owner 30.12.2026, D-05-10). Die Karten aus Phase 5 führen von der Meldung auf die betroffene Seite zurück.
 
 **Plans**: TBD
 **UI hint**: yes
@@ -394,6 +429,8 @@ Plans:
   2. Der Admin wählt beim Einrichten den Rechtsrahmen und passt Sätze je Behörde an; Länder-Sätze sind als "juristisch ungeprüft" gekennzeichnet, ein Hinweis "keine Rechtsberatung" ist sichtbar.
   3. Über die Prüfseite (nicht neben der Kopie) ruft ein Berechtigter das Schwärzungsprotokoll als PDF und JSON ab: Dateihashes, Prüfer, Freigeber, Modus, je Schwärzung lfd. Nr., Seite, Kategorie, Rechtsgrundlage, Herkunft, Konfidenz, Ergebnis der Nachprüfung, Modellversionen; ein Kanarien-Test belegt, dass weder Klartext noch Hashes einzelner Werte darin stehen.
   4. Eine Begründungsliste für den Bescheid (Seite, Umfang, Rechtsgrundlage, Kurzbegründung) entsteht als eigene Datei.
+
+**Übergabe aus Phase 5**: Das Ergebnis der Nachprüfung liegt je Auftrag in der Tabelle `pii_job_checks` (Urteil, Schicht mit Fassung, Prüfweg, Seite, Kategorie, Anzahl); das Protokoll nennt dort die Einzelheiten, die Meldung nur die drei Prüfwege (D-05-07, D-05-12).
 
 **Plans**: TBD
 **UI hint**: yes
@@ -475,7 +512,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 →
 | 2. Sicherer Dateieingang und Kindprozess-Sandbox | 41/41 | In Progress|  |
 | 3. Positionsindex und Dokumentmodell | 17/18 | In Progress|  |
 | 4. Testsatz, Leck-Zoo und Eval-Harness | 45/45 | Complete | 2026-12-30 |
-| 5. Unabhängiger Leck-Prüfer | 0/TBD | Not started | - |
+| 5. Unabhängiger Leck-Prüfer | 0/26 | Planned | - |
 | 6. Echte Schwärzung Text-PDF | 0/TBD | Not started | - |
 | 7. Echte Schwärzung DOCX/ODT und Ausgabe-PDF | 0/TBD | Not started | - |
 | 8. Erkennung | 0/TBD | Not started | - |
