@@ -999,7 +999,7 @@ def test_the_small_pictures_have_the_heights_of_the_table_and_one_is_a_single_po
     assert heights == TINY_HEIGHTS
     assert len(points) == 1
     assert uniform(points[0])
-    # The counterpart lacks the height nobody can read, and shows harmless words at the others.
+    # The counterpart lacks the height below the limit, and shows harmless words at the others.
     assert plain == [1, *sorted(set(TINY_HEIGHTS.values()) - {14})]
     assert len(harmless) == 4
 

@@ -36,7 +36,7 @@ Files inside of the file, neutral, a finding all the same (D-05-14)
 Pictures whose word the usual look does not show; the _plain files have harmless words there
   docx_image_exif         a marker in the metadata, one as letters and one as UTF-16
   docx_tiny_images        words in pictures 14, 18, 20, 22 and 23 pixels high, and one point of
-                          one colour; docx_tiny_images_plain lacks the 14 pixels nobody reads
+                          one colour; docx_tiny_images_plain lacks the 14 pixels below the limit
   docx_svg                an SVG with a picture as base64 and one with the word as a path;
                           docx_svg_png has pixels instead
   docx_image_alpha        a word in the colours under full transparency, and one that stands in
@@ -46,7 +46,7 @@ Pictures whose word the usual look does not show; the _plain files have harmless
   docx_image_frames       a GIF and a TIFF with the word in the second frame
   docx_inline_image       a picture as base64 in customXml, no file of the archive;
                           docx_inline_image_plain keeps a text there
-  docx_photo              noise without a word, the healthy case of a picture nobody reads
+  docx_photo              soft patches without a word, the healthy case of a picture
 
 Values that are put together when the document is shown and stand whole in no part
   docx_list_label         the label of a list from its pattern and three start numbers
@@ -645,7 +645,8 @@ def make_docx_image_exif_plain() -> bytes:
 
 
 #: Slot -> height of the picture and size of its letters, chosen so that Tesseract reads each of the
-#: words from 18 pixels on in the picture enlarged three and four times (measured 2026-12-30).
+#: words in the picture enlarged three and four times (measured 2026-12-30 with Tesseract 5.4.0). It
+#: reads the 14 pixels as well: the limit of plan 05-23 says what is relied on, not what can happen.
 TINY: Final[dict[str, tuple[int, int]]] = {
     "docx_tiny_14": (14, 12),
     "docx_tiny_18": (18, 18),
@@ -667,7 +668,7 @@ def make_docx_tiny_images() -> bytes:
 
 
 def make_docx_tiny_images_plain() -> bytes:
-    """Counterpart: harmless words at the heights a reader can manage."""
+    """Counterpart: harmless words, and no picture with a word below the height that counts as readable."""
     return _tiny(
         list(zip(PLAIN_WORDS, [sizes for slot, sizes in TINY.items() if slot != "docx_tiny_14"], strict=False))
     )
@@ -793,6 +794,9 @@ def make_docx_inline_image_plain() -> bytes:
 
 
 PHOTO_SIZE: Final = (480, 320)
+#: Share of the grain. With 0.2 and with 0.08 Tesseract made words of three and more letters out of it
+#: in the enlarged picture (--psm 6 and 11), with 0.03 in no mode and no size (measured 2026-12-30).
+GRAIN: Final = 0.03
 
 
 def photo() -> Image.Image:
@@ -803,7 +807,7 @@ def photo() -> Image.Image:
     for band in ("rot", "grün", "blau"):
         noise = hashlib.shake_256(f"Kleindatei {band}".encode()).digest(count + width * height)
         patches = Image.frombytes("L", (6, 4), noise[:count]).resize(PHOTO_SIZE, Image.Resampling.BICUBIC)
-        bands.append(Image.blend(patches, Image.frombytes("L", PHOTO_SIZE, noise[count:]), 0.2))
+        bands.append(Image.blend(patches, Image.frombytes("L", PHOTO_SIZE, noise[count:]), GRAIN))
     return Image.merge("RGB", bands)
 
 

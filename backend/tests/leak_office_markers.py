@@ -113,8 +113,8 @@ REASONS: Final[dict[str, str]] = {
     "a rule for word/embeddings does not see it.",
     "docx_image_exif": "No class of the zoo has a marker in the metadata of a picture. It is no pixel and no text of "
     "the document, and Windows writes the author there in UTF-16.",
-    "docx_tiny_images": "No class of the zoo asks for a small picture. A word is readable from about 17 pixels on, "
-    "so a rule that leaves small pictures out would hide a name (blocker 3).",
+    "docx_tiny_images": "No class of the zoo asks for a small picture. A word can be read from about 17 pixels on "
+    "and by luck below, so a rule that leaves small pictures out would hide a name (blocker 3).",
     "docx_svg": "No class of the zoo asks for a vector picture. An SVG can carry a word as a picture inside of it "
     "and as an outline, and no reader of pixels opens either.",
     "docx_image_alpha": "No class of the zoo hides a word with an alpha channel. Under full transparency Tesseract "
@@ -155,8 +155,9 @@ _PREVIEWS: Final = ("docx_preview_exif", "docx_preview_appended")
 _FRAMES: Final = ("docx_frame_gif", "docx_frame_tiff")
 _ENTITIES: Final = ("docx_xmlentity_hex", "docx_xmlentity_decimal")
 
-#: Slot -> height in pixels of the small picture that shows it. From about 17 on a word is readable
-#: (05-23, measured 2026-12-30); the one below is not promised, the picture itself has to be reported.
+#: Slot -> height in pixels of the small picture that shows it. From about 17 on a word is readable,
+#: below it is luck (05-23, measured 2026-12-30). The word at 14 is not promised, though Tesseract
+#: 5.4.0 read this one: there the picture itself has to be reported.
 TINY_HEIGHTS: Final[dict[str, int]] = {
     "docx_tiny_14": 14,
     "docx_tiny_18": 18,
