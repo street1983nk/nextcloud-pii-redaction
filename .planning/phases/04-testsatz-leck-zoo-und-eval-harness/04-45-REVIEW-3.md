@@ -168,3 +168,50 @@ Der Eintrag in `reduced` muss danach stehen. Dazu ein Test, der `MAX_PAGE_BYTES`
 _Geprüft: 2026-12-30T15:05:00Z_
 _Prüfer: Claude (gsd-code-reviewer)_
 _Tiefe: standard_
+
+## Nachprüfung der Behebung
+
+**Stand:** c0ea66e (ec13dcc, 8ae0a75, c0ea66e) gegen 1553a08, nur `backend`. Die Zahlen im Kopf der Datei gelten weiter für das Review davor.
+
+**Ergebnis:** WR-01, WR-02, IN-01 und IN-02 sind behoben, N-12 bleibt behoben. Dazu kommen zwei neue Hinweise, keine Warnung.
+
+| Befund | Ergebnis | Beleg |
+|---|---|---|
+| WR-01 | behoben | Gemessen mit echtem `Runner`: Nach dem Paar bob und alice bleibt alice allein dreimal `ok`, vorher jedes Mal `missing`. |
+| WR-02 | behoben | Gemessen mit echter Grenze: Verrauschte A1-Seiten kommen mit 105 dpi auf 13,5 MiB, vorher 18,7 MiB. A4 bleibt bei 120 dpi. |
+| IN-01 | behoben | Gemessen: 504 und 429 im Wechsel, zwölfmal zur selben Datei, bleibt `ok`. |
+| IN-02 | behoben | Kommentar und Test nennen den Löschauftrag. Die Zahlen passen zur Messung oben: 55 Sekunden reichen, 80 nicht. |
+| N-12 | bleibt behoben | Gemessen: 30 Verluste nur von alice bleiben `ok`. |
+
+**Gewollte Meldungen, gemessen, alt gegen neu:**
+- Unverändert `missing`: zweite Datei Stunden später, zwei Dateien am Stück, abgewiesene Rückmeldungen (`REJECTED`) ab dem zweiten Auftrag, verlorene Rückmeldungen nach fünf Minuten.
+- Unverändert `ok`: eine Rückmeldung, die zu nur einem Auftrag immer wieder abgewiesen wird.
+
+**Endlosschleife:** ausgeschlossen. Jeder Schritt senkt die dpi um mindestens 5 Prozent, bei 36 endet er. In den Messungen reichte immer ein zweiter Versuch.
+
+### IN-03: Ein Dokument mit vielen großen Seiten erreicht die Zeitgrenze des Renderns früher
+
+**File:** `backend/src/pii_redaction_backend/workers/render.py:98-106`, `backend/src/pii_redaction_backend/sandbox/profiles.py:136`, `php/src/ReviewPlaceholder.vue:426-427`
+**Klasse:** Hinweis, neu in 8ae0a75. Zeit je Seite gemessen, Seitenzahl hochgerechnet, der Abbruch selbst nur gelesen.
+**Issue:** Jede zu große Seite wird zweimal gerendert und gespeichert. Die 60 Sekunden gelten für das ganze Dokument.
+
+| Messung | vorher | nachher |
+|---|---|---|
+| 2 Seiten A1, echte Grenze | 4,7 s | 8,9 s |
+| 12 Seiten A4, Grenze auf 2 MiB verkleinert | 2,4 s | 4,0 s |
+
+**Ablauf:** Auf diesem Rechner passen damit rund 13 statt 25 solcher A1-Seiten in die Zeit, nebenher lief die Testsuite. Ein Scan dazwischen kam bisher in die Prüfung, wenn auch ohne sichtbare Bilder. Jetzt endet er als `render_failed`.
+**Grundwort:** Der Nutzer liest "The file could not be displayed" und "It may be damaged. Save it as PDF and analyse that." (Quelltext der Meldung). Für ein heiles PDF hilft das nicht. Dasselbe Wort kommt, wenn eine Seite auch bei 36 dpi zu groß ist. Das ist nur mit verkleinerter Grenze gemessen (Exit 2) und braucht mindestens 5,6 Millionen Bildpunkte bei 36 dpi, also Seiten ab etwa 1,6 mal 1,6 Meter.
+**Fix:** Für die nächste Seite gleicher Größe mit der zuletzt gefundenen dpi beginnen. Dann kostet nur die erste Seite doppelt.
+
+### IN-04: Eine dauerhafte Störung ist bei seltenen Prüfungen nicht mehr jeden Tag rot
+
+**File:** `backend/src/pii_redaction_backend/companion.py:252-257`
+**Klasse:** Hinweis, gemessen, Folge des Vorschlags zu WR-01
+**Issue:** Wird jeden Tag genau eine andere Datei geprüft und keine kommt an, war die Seite bisher ab dem zweiten Tag täglich rot. Jetzt ist sie es am zweiten, vierten und jedem weiteren zweiten Tag. Zwei Dateien am selben Tag mit je drei Versuchen melden weiter täglich. Der Neubeginn gilt auch für ein Paar, das nie `missing` ausgelöst hat, weil es keine fünf Minuten auseinander lag. Der Kommentar nennt nur den anderen Fall.
+**Einschätzung:** vertretbar. Die Störung bleibt sichtbar, und ohne den Neubeginn kommt WR-01 zurück.
+**Fix:** Nur den Kommentar ergänzen.
+
+**Nicht geprüft:** pytest lief hier nicht, weil die ganze Suite nebenher lief. Die neuen Tests sind gelesen und decken WR-01, WR-02, IN-01 und IN-02. Verrauschte A1-Seiten knapp über der Grenze und eine echte Riesenseite sind mit dem neuen Stand nicht gemessen, ebenso wenig Linux und der Kindprozess mit seinen Grenzen. Der freie Speicher lag schon vor meinen Messungen zeitweise unter 4 GB (bis 2,2 GB). Meine Skripte starteten nur darüber.
+
+_Nachgeprüft: 2026-12-30, Claude (gsd-code-reviewer)_

@@ -864,3 +864,17 @@ und fremde Antworten ab 500 ab dem zweiten Nutzer, von der PHP-App abgelehnte Me
 
 **Nicht am echten Server belegt:** 409 der Dateiroute, 412 bei abgeschaltetem Container, 503 in der Wartung, ein abgebrochenes
 Lebenszeichen, ein wirklich hängender Speicher und das 504 eines echten Vermittlers.
+
+### Drittes Code-Review (30.12.2026, 6e3b4ab bis 1553a08) und Behebung bis c0ea66e
+
+Der Bericht steht in `04-45-REVIEW-3.md`: 0 kritisch, zwei Warnungen, zwei Hinweise, alle vier behoben und vom Reviewer gegengelesen.
+Eine eigene Sicherheitsprüfung nach 7e1c383 gab es nicht, `audited_commit` bleibt deshalb auf 7e1c383.
+
+- **T-04-165, weiter CLOSED:** Nach einem alten Verlust zweier Nutzer genügte ein einziger neuer, um alle zu sperren (WR-01). Seit ec13dcc
+  beginnt die Zählung neu, wenn der letzte Verlust 15 Minuten her ist und zwei Ursachen hatte; Nutzer und Dateien zählen getrennt
+  (`be/companion.py`, `note_report`; `tests/test_companion.py`,
+  `test_an_old_loss_of_two_causes_does_not_judge_a_new_one_alone`, `test_one_user_and_one_file_are_not_two_causes`).
+- **Prüfung ohne sichtbare Seite (WR-02, vorbestehend, auch in 6e3b4ab):** Ein Seitenbild über 16 MiB zeigte die PHP-App nie an, die Kopie ließ
+  sich trotzdem anfordern. Seit 8ae0a75 rendert der Container die Seite mit weniger dpi, bis das Bild passt, sonst endet der Auftrag mit einem Fehler
+  (`be/workers/render.py`, `be/intake/limits.py` `MAX_RENDER_BYTES`; ein Test hält den Wert gleich mit `ExAppService::MAX_PAGE_BYTES`).
+- **Läufe auf c0ea66e:** Python 5625 bestanden, 82 übersprungen, 0 rot; ruff, format, pyright und vulture ohne Befund.
