@@ -299,7 +299,7 @@ Plans:
   3. Der Mutationstest über den Leck-Zoo erreicht Prüfer-Recall 100 % je Leckklasse und ist als Gate in CI verankert.
   4. Findet der Prüfer etwas, entsteht keine Ausgabe, es gibt keinen Abschaltschalter, und das Ergebnis steht im Prüfergebnis für das Protokoll.
 
-**Plans**: 33 plans in 13 Wellen (überarbeitet am 30.12.2026 nach dem Planabgleich und zwei Planprüfungen, Owner-Entscheide D-05-08 bis D-05-15; je Welle höchstens ein Docker-Strang)
+**Plans**: 34 plans in 13 Wellen (überarbeitet am 30.12.2026 nach dem Planabgleich und drei Planprüfungen, Owner-Entscheide D-05-08 bis D-05-15; je Welle höchstens ein Docker-Strang)
 
 Plans:
 
@@ -314,7 +314,7 @@ Plans:
 - [ ] 05-06-PLAN.md: Importgrenze statisch und zur Laufzeit, Trennmatrix (Welle 2)
 - [ ] 05-20-PLAN.md: Zoo-Zugang für jede Schicht, Marker zoo, Mutationen im Container (Welle 2, Docker)
 - [ ] 05-28-PLAN.md: Alle Ströme der Datei entpacken, Art aus dem verweisenden Schlüssel, gezeichnet oder nicht; Malendes außerhalb der Seiten ist ein Fund (Welle 2)
-- [ ] 05-32-PLAN.md: PDF-Kleindateien für Seiten: Lagen, Seitenarten, Bilder ohne sichtbaren Ort, gezeichnete Namen, die niemand sieht (Welle 2)
+- [ ] 05-32-PLAN.md: Kleindateien für Seiten: Lagen, Seitenarten, Bilder ohne sichtbaren Ort, gezeichnete Namen und Striche ohne Wort, die niemand sieht, je mit sauberem Gegenstück (Welle 2)
 - [ ] 05-08-PLAN.md: Schicht pypdf, Anmerkungsfelder als eigene Quelle, jede Anmerkung und jeder Anhang ein Fund (Welle 3)
 - [ ] 05-09-PLAN.md: Pixelschicht mit PDFium-Rendern und Tesseract in zwei Leserichtungen (Welle 3)
 - [ ] 05-21-PLAN.md: Schichten pdfminer.six und PDFium-Text mit Positionen (Welle 3)
@@ -322,11 +322,12 @@ Plans:
 - [ ] 05-33-PLAN.md: Glyphen über die Zeichentabelle lesen, 0 bis 3 Zeichen je Kode, Lücken sind ein Fund (Welle 3)
 - [ ] 05-07-PLAN.md: Rohschicht mit Strukturkontrolle, Glyphentext, Kodierungen, verborgenem Office-Text, jeder Anhang und jeder unbekannte Teil ein Fund (Welle 4)
 - [ ] 05-11-PLAN.md: Abgleich, Positionsregel und Kontrolle im Kind, Bildtreffer ohne sichtbaren Ort zählen immer (Welle 4)
-- [ ] 05-31-PLAN.md: Sichtbarkeitsprüfung: Gezeichnetes, das auf der Seite nicht zu sehen ist, stoppt die Ausgabe (Welle 4)
+- [ ] 05-31-PLAN.md: Sichtbarkeitsprüfung: Gezeichnetes und Bildinhalt, die auf der Seite nicht zu sehen sind, stoppen die Ausgabe, auch ohne lesbares Wort (Welle 4)
 - [ ] 05-12-PLAN.md: Bericht ohne Klartext mit Grund und Hinweisen, Zuordnung Schicht auf Prüfweg (Welle 5)
 - [ ] 05-22-PLAN.md: Altrevisionen über die Kette der Querverweise statt über Zählen (Welle 5)
 - [ ] 05-23-PLAN.md: Eingebettete Bilder einzeln und in jeder Ansicht lesen, PDF, DOCX, ODT (Welle 5)
 - [ ] 05-10-PLAN.md: Office-Schicht mit LibreOffice-Textexport (Welle 6, Docker)
+- [ ] 05-34-PLAN.md: Bildteil des Abgleichs: Zustand und Ort je Bild, Hinweis ohne lesbares Wort, Beschnitt in Office-Bildern (Welle 6)
 - [ ] 05-13-PLAN.md: Ablaufsteuerung run_check, Schichtplan je Format, Urteil (Welle 7)
 - [ ] 05-30-PLAN.md: Prüfergebnis vom Container zur PHP-App und in die Statusantwort (Welle 7, Docker)
 - [ ] 05-14-PLAN.md: Prüfauftrag für die heutige Platzhalterdatei (Welle 8)
@@ -335,7 +336,7 @@ Plans:
 - [ ] 05-16-PLAN.md: Messungen im echten Jail, Grenzen, Laufzeit, Netzsperre (Welle 10, Docker)
 - [ ] 05-18-PLAN.md: Schlusslauf am Zoo, Recall 100 % je Leckklasse und Kanal als Tor, gemessene Schwellen, Zählung je Grund (Welle 11, Docker)
 - [ ] 05-17-PLAN.md: Code-Review, secure-phase vor dem ersten Push, Messlauf auf beiden Architekturen nach Freigabe, Owner-Entscheide, UI-Abnahme (Welle 12, Docker)
-- [ ] 05-26-PLAN.md: Code-Review, secure-phase für den Endstand, Verifikation, danach Push-Frage für genau einen SHA (Welle 13, Docker nur bei einer Behebung)
+- [ ] 05-26-PLAN.md: Code-Review, secure-phase für die Änderungen seit 05-17, Verifikation, danach Push-Frage für genau einen SHA (Welle 13, Docker nur bei einer Behebung)
 
 **Research flag**: pypdfium2 als unabhängiger Renderer (Positivkontrollen wiederholen), Regel für erlaubte Vorkommen abgelehnter gleicher Werte.
 
@@ -354,7 +355,8 @@ Plans:
   6. Die Ausgabe enthält keine einzige Anmerkung mehr, auch keine Links; jede übrige stoppt die Ausgabe (Owner 30.12.2026, D-05-11).
   7. Die Grenze der Ausgabegröße zwischen Container und PHP-App (heute 32 MiB, N-16) ist an echten Ausgaben gemessen, vom Owner in der Höhe entschieden und auf beiden Seiten gleich; eine zu große Ausgabe endet mit der Meldung aus Phase 5.
   8. Anhänge werden immer selbst aus der Kopie entfernt, das Original bleibt unverändert; Namen und Zahl der entfernten Anhänge stehen für Prüfseite und Protokoll bereit. Bleibt einer übrig, stoppt der Leck-Prüfer die Ausgabe (Owner 30.12.2026, D-05-14).
-  9. Die Schwärzung entfernt selbst, was gezeichnet, aber auf keiner Seite zu sehen ist: unsichtbaren und verdeckten Text, verdeckte Umrisse, nie gezeichnete Formulare und Bilder, Inhalte ausgeblendeter Ebenen und Ströme, auf die keine Seite zeigt. Der Prüfer stoppt jeden Rest davon, auch ohne erkannten Wert (05-28, 05-31); wie oft das an echten Unterlagen anschlägt, steht mit Zahlen in den Messwerten aus 05-18. Als leer gilt eine Seite im Prüfauftrag nur, wenn sie auch kein Bild trägt; Seiten mit Bild, aber ohne Wort stehen als wortlos darin.
+  9. Die Schwärzung entfernt selbst, was gezeichnet, aber auf keiner Seite zu sehen ist: unsichtbaren und verdeckten Text, verdeckte Umrisse, den Teil eines Bildes, den die Seite nicht zeigt (unter einer Fläche, neben der Seite, weggeschnitten, durchsichtig), nie gezeichnete Formulare und Bilder, Bilder in Kachelmustern, Inhalte ausgeblendeter Ebenen und Ströme, auf die keine Seite zeigt. Der Prüfer stoppt jeden Rest davon, auch ohne erkannten Wert (05-28, 05-31); wie oft das an echten Unterlagen anschlägt, steht mit Zahlen in den Messwerten aus 05-18. Als leer gilt eine Seite im Prüfauftrag nur, wenn sie auch kein Bild trägt; Seiten mit Bild, aber ohne Wort stehen als wortlos darin.
+  10. Der Prüfauftrag nennt jede freigegebene Schwärzungsfläche mit Seite und Rechteck, auch die ohne erkannten Text (Unterschrift, Foto, Handschrift). An jeder Fläche ist das Seitenbild der Ausgabe einfarbig bis auf den erlaubten Balkentext; eine vergessene Fläche stoppt die Ausgabe. Belegt an einer sichtbaren Unterschrift in einem sonst lesbaren Scan, einmal geschwärzt und einmal vergessen. Vorher kann der Prüfer das nicht: ein verbotener Wert in Phase 5 ist immer Text (dritte Planprüfung, 30.12.2026).
 
 **Plans**: TBD
 **Research flag**: MuPDF-Verhalten bei geteilten Form XObjects, `BDC`-ActualText, `subset_fonts` nach Schwärzung, Strukturbaum nach `apply_redactions` (mit Zoo-Dateien klären).
@@ -370,8 +372,8 @@ Plans:
   2. Diagramme, SmartArt und OLE-Objekte fehlen in der Ausgabe und werden dem Nutzer gemeldet.
   3. Aus DOCX/ODT entsteht über LibreOffice headless ein getaggtes, barrierefreies PDF; eine Flächenschwärzung auf DOCX/ODT ergibt nur eine PDF-Ausgabe (Ausnahme: Fläche auf eingebettetem Bild), gesetzt auf dem Nachher-Rendering.
   4. Der Ende-zu-Ende-Lecktest über Text-PDF, DOCX und ODT läuft in CI und blockiert jedes Store-Release bei einem Leck.
-  5. Office-Datei und Ausgabe-PDF laufen beide durch den Leck-Prüfer aus Phase 5 mit dem Auftrag aus den echten Schwärzungen; das von LibreOffice erzeugte PDF trägt keine Anmerkungen, auch keine Links (D-05-10, D-05-11). Bilder, die der Prüfer nicht lesen kann (EMF, WMF und ähnliche), werden vor der Ausgabe umgewandelt oder entfernt und dem Nutzer gemeldet, sonst hält der Prüfer die Ausgabe an.
-  6. Was ein Bild oder ein Office-Paket neben dem Sichtbaren mitführt, ist vor der Ausgabe entfernt: Vorschaubild der Datei, Farbwerte unter Durchsicht, eingebettete Vorschau in JPEG, weitere Einzelbilder, verborgener Text und unbekannte Teile im Paket. Der Prüfer stoppt jeden Rest (05-07, 05-23). Ob er für ein sichtbar abgelehntes Wort in einem Office-Bild eine Ortsangabe bekommt, entscheidet der Owner in 05-17 (Frage E9).
+  5. Office-Datei und Ausgabe-PDF laufen beide durch den Leck-Prüfer aus Phase 5 mit dem Auftrag aus den echten Schwärzungen; das von LibreOffice erzeugte PDF trägt keine Anmerkungen, auch keine Links (D-05-10, D-05-11). Die Office-Datei gilt nur zusammen mit ihrem PDF als sauber: was in ihr über einem Bild liegt oder ein Bild über seine Form beschneidet, sieht der Prüfer nur dort; stoppt eine der beiden, geht keine hinaus. Bilder, die der Prüfer nicht lesen kann (EMF, WMF und ähnliche), werden vor der Ausgabe umgewandelt oder entfernt und dem Nutzer gemeldet, sonst hält der Prüfer die Ausgabe an.
+  6. Was ein Bild oder ein Office-Paket neben dem Sichtbaren mitführt, ist vor der Ausgabe entfernt: Vorschaubild der Datei, Farbwerte unter Durchsicht, eingebettete Vorschau in JPEG, weitere Einzelbilder, der abgeschnittene Rand eines Bildes (an den Pixeln, nicht über das Beschnittmaß), Formen und Flächen über einem Bild samt dem Bildinhalt darunter, verborgener Text und unbekannte Teile im Paket. Der Prüfer stoppt jeden Rest (05-07, 05-23, 05-34). Ob er für ein sichtbar abgelehntes Wort in einem Office-Bild eine Ortsangabe bekommt, entscheidet der Owner in 05-17 (Frage E9).
 
 **Plans**: TBD
 **Research flag**: Feldaktualisierung in LibreOffice, Textfeld-Fallback, PDF/UA-Export im Container, Flächen-Verfahren über Nachher-Rendering.
