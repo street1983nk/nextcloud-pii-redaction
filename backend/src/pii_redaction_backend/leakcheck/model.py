@@ -1,7 +1,5 @@
 """The contracts of the leak checker: closed words, frozen records, one verdict.
 
-RED (plan 05-05): the fields and words are here, the rules between them are not.
-
 Rule behind every type here: what cannot be read is never clean. A layer that
 failed, a layer without its positive control, a part nobody could decode and a
 finding each have their own word, and none of them can be turned into CLEAN.
@@ -19,20 +17,30 @@ The server never opens a LayerText (T-02-15); only the judge child reads it.
 
 import dataclasses
 import functools
+import hashlib
+import re
 import sys
 import types
 import typing
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from enum import StrEnum
+from itertools import pairwise
 from typing import Any, Final
 
-from pii_redaction_backend.leakcheck.normalize import NormalizedText
+from pii_redaction_backend.intake.limits import MAX_PAGES
+from pii_redaction_backend.leakcheck.normalize import NormalizedText, normalize
 
 DIGEST_CHARS: Final = 16
 # The two directions a picture is read in: as it stands, and turned by a quarter.
 READ_TURNS: Final = (0, 90)
+_ROTATIONS: Final = (0, 90, 180, 270)
 _MAX_NUMBER: Final = sys.float_info.max
+_SHA256: Final = re.compile(r"[0-9a-f]{64}")
+_DIGEST: Final = re.compile(rf"[0-9a-f]{{{DIGEST_CHARS}}}")
+_VERSION: Final = re.compile(r"[A-Za-z0-9.+@_ -]{1,64}")
+_MODULE: Final = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
 type Box = tuple[float, float, float, float]
 """x0, y0, x1, y1 in PDF points of the displayed page; may be flat, never inverted."""
@@ -253,11 +261,16 @@ class OfficePart(StrEnum):
 _TEXT_LAYERS: Final = (Layer.TEXT_PYPDF, Layer.TEXT_PDFMINER, Layer.TEXT_PDFIUM)
 PAGE_LAYERS: Final = (*_TEXT_LAYERS, Layer.PIXEL)
 """The layers that work page by page and need their control on every page."""
+_OCR_LAYERS: Final = (Layer.PIXEL, Layer.EMBEDDED_IMAGES)
 LAYERS_OF_FORMAT: Final = {
     FileFormat.PDF: (*_TEXT_LAYERS, Layer.RAW, Layer.PIXEL, Layer.EMBEDDED_IMAGES),
     FileFormat.DOCX: (Layer.RAW, Layer.EMBEDDED_IMAGES, Layer.OFFICE_TEXT),
     FileFormat.ODT: (Layer.RAW, Layer.EMBEDDED_IMAGES, Layer.OFFICE_TEXT),
 }
+_CAUSES_OF_A_LAYER: Final = frozenset(
+    {FailureCause.TIMEOUT, FailureCause.CRASH, FailureCause.ANSWER, FailureCause.MODULES, FailureCause.LANGUAGE}
+)
+_VISIBLE_PLACES: Final = (Place.PAGE_TEXT, Place.IMAGE_PIXELS)
 
 
 def is_visible(place: object) -> bool:
@@ -266,7 +279,7 @@ def is_visible(place: object) -> bool:
     Everything else is not visible, no place and an unknown word included: there every
     hit counts, so the doubt leads to the stricter rule.
     """
-    return True
+    return place in _VISIBLE_PLACES
 
 
 # D-05-06: the digest exists at run time only, in the result inside the container. It never
@@ -275,7 +288,7 @@ def is_visible(place: object) -> bool:
 def digest(value: str) -> str:
     """The first 16 hex characters of the sha256 of a found piece of text."""
     # A document can hold half of a surrogate pair; the checker must not end over it.
-    return ""
+    return hashlib.sha256(value.encode("utf-8", "surrogatepass")).hexdigest()[:DIGEST_CHARS]
 
 
 # --- strict types, in memory and in files -----------------------------------------------------
@@ -354,7 +367,10 @@ class _Contract:
     __slots__ = ()
 
     def __post_init__(self) -> None:
-        """Not there yet."""
+        for name, hint in _hints(type(self)).items():
+            if not _test_of(hint)(getattr(self, name)):
+                _refuse(f"{type(self).__name__}.{name} does not hold what belongs there")
+        self._check()
 
     def _check(self) -> None:
         """The rules between the fields; a record without rules keeps this one."""
@@ -366,7 +382,11 @@ def to_answer(item: Any) -> Any:
     For the files between server and jail only. The output holds what the record holds,
     values and digests included: it is no way into a log or a report (D-05-06).
     """
-    return dataclasses.asdict(item)
+    if dataclasses.is_dataclass(item) and not isinstance(item, type):
+        return {one.name: to_answer(getattr(item, one.name)) for one in dataclasses.fields(item)}
+    if isinstance(item, tuple):
+        return [to_answer(one) for one in item]
+    return item.value if isinstance(item, StrEnum) else item
 
 
 @functools.cache
@@ -431,7 +451,24 @@ def _union_reader(hint: Any) -> Callable[[Any], Any]:
 
 def from_answer[T](kind: type[T], data: Any) -> T:
     """A record out of plain JSON types; anything that does not fit exactly is a ValueError."""
-    return kind(**data)
+    hints = _hints(kind)
+    _need(type(data) is dict and data.keys() == hints.keys(), f"answer has other fields than {kind.__name__}")
+    return kind(**{name: _reader_of(hint)(data[name]) for name, hint in hints.items()})
+
+
+def _at_least(item: object, low: int, *names: str) -> None:
+    for name in names:
+        value = getattr(item, name)
+        _need(value is None or value >= low, f"{type(item).__name__}.{name} is below {low}")
+
+
+def _no_repeat(items: Iterable[Any], what: str) -> None:
+    listed = tuple(items)
+    _need(len(set(listed)) == len(listed), f"{what} twice")
+
+
+def _rising(pages: tuple[int, ...], what: str) -> None:
+    _need(all(page >= 1 for page in pages) and all(a < b for a, b in pairwise(pages)), f"{what} are not rising from 1")
 
 
 # --- the request --------------------------------------------------------------------------------
@@ -445,7 +482,12 @@ class Occurrence(_Contract):
     rect: Box | None
 
     def _check(self) -> None:
-        """Not there yet."""
+        _at_least(self, 1, "page")
+        _need(self.page is not None or self.rect is None, "occurrence has a box without a page")
+
+
+def _searchable(text: str) -> bool:
+    return bool(normalize(text).text.strip())
 
 
 @dataclass(frozen=True, slots=True)
@@ -459,7 +501,11 @@ class ForbiddenValue(_Contract):
     rejected: tuple[Occurrence, ...]
 
     def _check(self) -> None:
-        """Not there yet."""
+        _need(_searchable(self.text), "forbidden value has no searchable character")
+        boxed = [place for place in self.rejected if place.rect is not None]
+        # A box counted twice would allow one hit more than people left standing.
+        _no_repeat(boxed, "rejected occurrence stands")
+        _need(not set(boxed) & set(self.accepted), "the same box is accepted and rejected")
 
 
 @dataclass(frozen=True, slots=True)
@@ -471,7 +517,10 @@ class ExpectedValue(_Contract):
     page: int | None
 
     def _check(self) -> None:
-        """Not there yet."""
+        _need(_searchable(self.text), "expected value has no searchable character")
+        _need(bool(self.layers), "expected value without layers")
+        _no_repeat(self.layers, "expected value names layers")
+        _at_least(self, 1, "page")
 
 
 @dataclass(frozen=True, slots=True)
@@ -482,7 +531,8 @@ class PlannedLayer(_Contract):
     pages: tuple[int, ...]
 
     def _check(self) -> None:
-        """Not there yet."""
+        _rising(self.pages, "pages of a planned layer")
+        _need(self.layer in PAGE_LAYERS or not self.pages, f"plan gives pages to {self.layer}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -501,7 +551,23 @@ class LayerPlan(_Contract):
     wordless_pages: tuple[int, ...]
 
     def _check(self) -> None:
-        """Not there yet."""
+        if self.fmt is FileFormat.PDF:
+            _need(1 <= self.page_count <= MAX_PAGES, "page_count of a PDF outside its bounds")
+        else:
+            _need(self.page_count == 0, "page_count of an office file is not 0: it has no pages")
+        names = tuple(planned.layer for planned in self.layers)
+        _no_repeat(names, "plan names a layer")
+        for planned in self.layers:
+            _need(planned.layer in LAYERS_OF_FORMAT[self.fmt], f"plan has {planned.layer} for {self.fmt}")
+            self._inside(planned.pages, "planned page")
+        lists = (self.text_free_pages, self.empty_pages, self.wordless_pages)
+        for pages in lists:
+            _rising(pages, "page numbers of a list")
+            self._inside(pages, "listed page")
+        _need(len(set().union(*lists)) == sum(map(len, lists)), "a page stands in two lists")
+
+    def _inside(self, pages: tuple[int, ...], what: str) -> None:
+        _need(all(1 <= page <= self.page_count for page in pages), f"{what} outside the file")
 
     @property
     def pages(self) -> tuple[int, ...]:
@@ -510,11 +576,16 @@ class LayerPlan(_Contract):
     @property
     def complete(self) -> bool:
         """Whether every layer of the format reads every page it has to read."""
-        return True
+        given = {planned.layer: planned.pages for planned in self.layers}
+        return given == _pages_of_layers(self.fmt, self.page_count)
 
     def control_points(self) -> tuple[Point, ...]:
         """Every place the judge has to answer with met or not met."""
-        return ()
+        return tuple(
+            (planned.layer, page)
+            for planned in self.layers
+            for page in (planned.pages if planned.layer in PAGE_LAYERS else (None,))
+        )
 
 
 def _pages_of_layers(fmt: FileFormat, page_count: int) -> dict[Layer, tuple[int, ...]]:
@@ -543,7 +614,17 @@ class CheckRequest(_Contract):
     page_count: int
 
     def _check(self) -> None:
-        """Not there yet."""
+        _need(_SHA256.fullmatch(self.output_sha256) is not None, "output_sha256 is no sha256")
+        plan = full_coverage(self)
+        _need(
+            all(value.value_id == index for index, value in enumerate(self.values)),
+            "value_id is not the index of its value",
+        )
+        _need(self.source_words >= len(self.values), "source_words is below the number of values")
+        for value in self.values:
+            for place in (*value.accepted, *value.rejected):
+                _need(place.page is None or place.page <= self.page_count, "occurrence on a page outside the file")
+        require_control(self, plan)
 
     @property
     def searched_words(self) -> int:
@@ -565,6 +646,13 @@ def full_coverage(request: CheckRequest) -> LayerPlan:
     )
 
 
+def _layers_with_text(plan: LayerPlan, page: int) -> tuple[Layer, ...]:
+    """The layers that have to find an expected value on this page (rules 2 to 5)."""
+    if page in plan.empty_pages or page in plan.wordless_pages:
+        return ()
+    return (Layer.PIXEL,) if page in plan.text_free_pages else PAGE_LAYERS
+
+
 def require_control(request: CheckRequest, plan: LayerPlan) -> None:
     """The coverage rule of the positive control, for the request and for 05-14 alike.
 
@@ -579,6 +667,29 @@ def require_control(request: CheckRequest, plan: LayerPlan) -> None:
     A value for a layer that, by the lists, sees no text there is refused as well: it could
     never be met without contradicting the list. No message shows a text.
     """
+    claims = (request.fmt, request.page_count, request.text_free_pages, request.empty_pages, request.wordless_pages)
+    planned = (plan.fmt, plan.page_count, plan.text_free_pages, plan.empty_pages, plan.wordless_pages)
+    _need(claims == planned and plan.complete, "plan does not cover the request")
+    office = 0
+    given: set[tuple[Layer, int]] = set()
+    for value in request.expected:
+        for layer in value.layers:
+            if layer is Layer.OFFICE_TEXT:
+                _need(layer in LAYERS_OF_FORMAT[plan.fmt] and value.page is None, "office_text takes no page")
+                office += 1
+                continue
+            _need(layer in PAGE_LAYERS, f"{layer} takes no expected value")
+            page = _refuse(f"expected value for {layer} without a page") if value.page is None else value.page
+            _need(page in plan.pages, f"expected value for {layer} page {page} outside the file")
+            _need(
+                layer in _layers_with_text(plan, page),
+                f"expected value for {layer} page {page} contradicts the list of the page",
+            )
+            given.add((layer, page))
+    _need(office == (Layer.OFFICE_TEXT in LAYERS_OF_FORMAT[plan.fmt]), "office_text needs exactly one expected value")
+    for page in plan.pages:
+        for layer in _layers_with_text(plan, page):
+            _need((layer, page) in given, f"no expected value for {layer} page {page}")
 
 
 # --- the head of a layer ------------------------------------------------------------------------
@@ -592,7 +703,7 @@ class TextSeen(_Contract):
     seen: bool
 
     def _check(self) -> None:
-        """Not there yet."""
+        _at_least(self, 1, "page")
 
 
 @dataclass(frozen=True, slots=True)
@@ -610,7 +721,17 @@ class PageImage(_Contract):
     uniform: bool
 
     def _check(self) -> None:
-        """Not there yet."""
+        _at_least(self, 1, "page", "width", "height")
+        _need(self.turn in READ_TURNS, "turn of a page image is unknown")
+        _need(self.rotation in _ROTATIONS, "rotation of a page is unknown")
+        _need(self.crop[0] < self.crop[2] and self.crop[1] < self.crop[3], "crop of a page is flat")
+
+
+def _check_reason(word: StructureWord | None, reason: UnreadableReason | None) -> None:
+    _need(
+        (word is StructureWord.UNVERIFIABLE) == (reason is not None),
+        "a reason stands at unverifiable, there always, and nowhere else",
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -623,10 +744,24 @@ class StructureCount(_Contract):
     count: int
 
     def _check(self) -> None:
-        """Not there yet."""
+        _check_reason(self.word, self.reason)
+        _at_least(self, 1, "page", "count")
 
     def to_finding(self, layer: Layer) -> "Finding":
-        raise ValueError("not there yet")
+        return Finding(
+            kind=FindingKind.STRUCTURE,
+            layer=layer,
+            page=self.page,
+            rect=None,
+            value_id=None,
+            structure=self.word,
+            reason=self.reason,
+            match=None,
+            score=None,
+            place=None,
+            digest=None,
+            count=self.count,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -641,7 +776,8 @@ class RawHit(_Contract):
     part: OfficePart | None
 
     def _check(self) -> None:
-        """Not there yet."""
+        _at_least(self, 1, "page", "count")
+        _need(self.place is not Place.IMAGE_PIXELS, "a raw hit has no box and cannot lie in image_pixels")
 
 
 @dataclass(frozen=True, slots=True)
@@ -655,7 +791,13 @@ class RawPage(_Contract):
     has_drawing: bool
 
     def _check(self) -> None:
-        """Not there yet."""
+        _at_least(self, 1, "page")
+        painted = {
+            PageKind.IMAGE: self.has_image,
+            PageKind.DRAWING: self.has_drawing,
+            PageKind.BLANK: not (self.has_glyphs or self.has_image or self.has_drawing),
+        }
+        _need(painted.get(self.kind, True), "the kind of a page contradicts what lies on it")
 
 
 @dataclass(frozen=True, slots=True)
@@ -668,7 +810,9 @@ class StructureControl(_Contract):
     main_part: bool | None
 
     def _check(self) -> None:
-        """Not there yet."""
+        counted = tuple(page.page for page in self.pages)
+        _need(counted == tuple(range(1, self.page_count + 1)), "pages of the control are not counted through")
+        _need(self.main_part is None or not self.pages, "main_part and pages exclude each other")
 
 
 @dataclass(frozen=True, slots=True)
@@ -693,7 +837,8 @@ class ImageReading(_Contract):
     border: int
 
     def _check(self) -> None:
-        """Not there yet."""
+        _need(self.turn in READ_TURNS, "turn of a reading is unknown")
+        _at_least(self, 1, "scale")
 
 
 @dataclass(frozen=True, slots=True)
@@ -704,7 +849,7 @@ class ImageDraw(_Contract):
     matrix: Matrix
 
     def _check(self) -> None:
-        """Not there yet."""
+        _at_least(self, 1, "page")
 
 
 @dataclass(frozen=True, slots=True)
@@ -727,7 +872,18 @@ class ImageRecord(_Contract):
     draws: tuple[ImageDraw, ...]
 
     def _check(self) -> None:
-        """Not there yet."""
+        _at_least(self, 1, "width", "height")
+        if self.fmt is FileFormat.PDF:
+            _need(self.placed == bool(self.draws), "draws and placed contradict each other")
+        else:
+            _need(not self.draws, "draws in an office file, which has no pages")
+        _need(self.view is not ImageView.PREVIEW or not self.placed, "a preview is never placed")
+        _need(bool(self.readings) == (self.state is ImageState.TO_READ), "readings stand at to_read and only there")
+        _no_repeat((reading.number for reading in self.readings), "number of readings stands")
+        _need(
+            (self.reason is not None) == (self.state is ImageState.UNVERIFIABLE),
+            "a reason stands at an unverifiable picture and only there",
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -755,7 +911,87 @@ class LayerHead(_Contract):
     loaded_modules: tuple[str, ...]
 
     def _check(self) -> None:
-        """Not there yet."""
+        _rising(self.pages, "pages of a head")
+        self._check_names()
+        self._check_owner()
+        if self.ok:
+            self._check_whole()
+        _no_repeat((seen.page for seen in self.saw_text), "saw_text names a page")
+        _need({seen.page for seen in self.saw_text} <= {*self.pages, None}, "saw_text names a page nobody read")
+        _no_repeat(((image.page, image.turn) for image in self.page_images), "page_images holds an image")
+        _need({image.page for image in self.page_images} <= set(self.pages), "page_images of a page nobody read")
+        self._check_images()
+
+    def _check_names(self) -> None:
+        version = self.tool_version
+        _need(version is None or _VERSION.fullmatch(version) is not None, "tool_version has other characters")
+        _need(
+            all(_MODULE.fullmatch(name) for name in self.loaded_modules)
+            and all(a < b for a, b in pairwise(self.loaded_modules)),
+            "loaded_modules is no sorted list of plain names",
+        )
+        _no_repeat(self.languages, "languages names one")
+
+    def _check_owner(self) -> None:
+        """Each field belongs to certain layers; from any other layer it would be made up."""
+        owners = {
+            "pages": (*PAGE_LAYERS, Layer.RAW),
+            "saw_text": (*_TEXT_LAYERS, Layer.OFFICE_TEXT),
+            "page_images": (Layer.PIXEL,),
+            "images": (Layer.EMBEDDED_IMAGES,),
+            "control_image": _OCR_LAYERS,
+            "languages": _OCR_LAYERS,
+            "hits": (Layer.RAW,),
+            "revisions": (Layer.RAW,),
+        }
+        for name, layers in owners.items():
+            value = getattr(self, name)
+            # False is an answer: the control image was not read.
+            unused = value is None or (value is not False and not value)
+            _need(self.layer in layers or unused, f"{name} does not belong to {self.layer}")
+        wanted = {Layer.RAW: StructureControl, Layer.EMBEDDED_IMAGES: ImageControl}.get(self.layer)
+        _need(
+            self.control is None or (wanted is not None and isinstance(self.control, wanted)),
+            f"control does not belong to {self.layer}",
+        )
+
+    def _check_whole(self) -> None:
+        """A layer that says ok has answered everything it can know."""
+        if self.layer in _TEXT_LAYERS:
+            _need({seen.page for seen in self.saw_text} == set(self.pages), "saw_text does not cover the pages")
+        if self.layer is Layer.OFFICE_TEXT:
+            _need([seen.page for seen in self.saw_text] == [None], "saw_text of the office text is missing")
+        if self.layer is Layer.PIXEL:
+            wanted = {(page, turn) for page in self.pages for turn in READ_TURNS}
+            _need(
+                {(image.page, image.turn) for image in self.page_images} == wanted,
+                "page_images do not cover the pages in both turns",
+            )
+        if self.layer in (Layer.RAW, Layer.EMBEDDED_IMAGES):
+            _need(self.control is not None, f"control of {self.layer} is missing")
+        if isinstance(self.control, StructureControl):
+            counted = tuple(page.page for page in self.control.pages)
+            _need(self.pages == counted, "pages and the control of the raw layer differ")
+        old = any(count.word is StructureWord.OLD_REVISION for count in self.structure)
+        _need(old or not self.revisions, "revisions without the finding old_revision")
+        _need(
+            self.layer not in PAGE_LAYERS or self.tool_version is not None,
+            f"tool_version of {self.layer} is missing",
+        )
+
+    def _check_images(self) -> None:
+        _no_repeat(((image.number, image.view) for image in self.images), "images holds a view")
+        _no_repeat((reading.number for image in self.images for reading in image.readings), "number of readings stands")
+        if isinstance(self.control, ImageControl):
+            _need(
+                self.control.image_count == len({image.number for image in self.images}),
+                "image_count is not the number of pictures",
+            )
+        named = {count.reason for count in self.structure}
+        _need(
+            all(image.reason in named for image in self.images if image.reason is not None),
+            "an unverifiable picture is no structure finding of its head",
+        )
 
 
 # --- the text of a layer, only for the judge ------------------------------------------------------
@@ -771,7 +1007,14 @@ class TextPiece(_Contract):
     boxes: tuple[Box | None, ...] = field(repr=False)
 
     def _check(self) -> None:
-        """Not there yet."""
+        _at_least(self, 1, "page")
+        offsets = self.norm.offsets
+        _need(not self.boxes or not offsets or len(self.boxes) > offsets[-1], "boxes do not cover the raw text")
+        if self.place is Place.IMAGE_PIXELS:
+            boxed = bool(self.boxes) and all(
+                self.boxes[at] is not None for char, at in zip(self.norm.text, offsets, strict=True) if char != " "
+            )
+            _need(self.page is not None and boxed, "image_pixels needs a page and a box for every character")
 
 
 @dataclass(frozen=True, slots=True)
@@ -783,7 +1026,11 @@ class LayerText(_Contract):
     pieces: tuple[TextPiece, ...]
 
     def _check(self) -> None:
-        """Not there yet."""
+        _need(
+            all(piece.page is not None and is_visible(piece.place) for piece in self.pages),
+            "pages holds a text that is not the visible text of a page",
+        )
+        _no_repeat((piece.page for piece in self.pages), "pages holds a page")
 
 
 # --- findings and the answer of the judge -----------------------------------------------------------
@@ -812,11 +1059,28 @@ class Finding(_Contract):
     count: int
 
     def _check(self) -> None:
-        """Not there yet."""
+        _at_least(self, 1, "page", "count")
+        _need(self.rect is None or self.page is not None, "rect of a finding without a page")
+        _check_reason(self.structure, self.reason)
+        value_side = {name: getattr(self, name) for name in ("value_id", "match", "score", "digest")}
+        if self.kind is FindingKind.VALUE:
+            for name, item in value_side.items():
+                _need(item is not None, f"value finding without {name}")
+            _need(self.structure is None, "value finding with a structure word")
+            _need(self.score is None or 0 <= self.score <= 100, "score outside 0 to 100")
+            _need(_DIGEST.fullmatch(self.digest or "") is not None, "digest is no digest")
+        else:
+            for name, item in (*value_side.items(), ("place", self.place)):
+                _need(item is None, f"structure finding with {name}")
+            _need(self.structure is not None, "structure finding without a structure word")
+        _need(
+            self.place is not Place.IMAGE_PIXELS or self.rect is not None,
+            "image_pixels needs a page and a box",
+        )
 
     def to_log(self) -> dict[str, str | int | None]:
         """Everything a log line may show."""
-        return dataclasses.asdict(self)
+        return {"layer": self.layer, "page": self.page, "place": self.place, "value_id": self.value_id}
 
 
 @dataclass(frozen=True, slots=True)
@@ -827,7 +1091,8 @@ class PageNote(_Contract):
     page: int | None
 
     def _check(self) -> None:
-        """Not there yet."""
+        _at_least(self, 1, "page")
+        _need(self.word is not NoteWord.PAGE_WITHOUT_WORDS or self.page is not None, "page note without its page")
 
 
 @dataclass(frozen=True, slots=True)
@@ -839,7 +1104,7 @@ class Control(_Contract):
     met: bool
 
     def _check(self) -> None:
-        """Not there yet."""
+        _at_least(self, 1, "page")
 
 
 @dataclass(frozen=True, slots=True)
@@ -862,7 +1127,9 @@ class JudgeAnswer(_Contract):
     loaded_modules: tuple[str, ...]
 
     def _check(self) -> None:
-        """Not there yet."""
+        _no_repeat(((one.layer, one.page) for one in self.controls), "controls answers a point")
+        _no_repeat(((one.number, one.view) for one in self.images), "images holds a picture")
+        _no_repeat((one for one in self.notes if one.word is NoteWord.PAGE_WITHOUT_WORDS), "notes holds a page")
 
 
 @dataclass(frozen=True, slots=True)
@@ -874,6 +1141,35 @@ class Answers(_Contract):
 
 
 # --- what the heads prove ---------------------------------------------------------------------------
+
+
+def _head_of(heads: Iterable[LayerHead], layer: Layer) -> LayerHead | None:
+    """The head of a layer that finished; one that did not proves nothing."""
+    return next((head for head in heads if head.layer is layer and head.ok), None)
+
+
+def _saw_text(head: LayerHead | None, page: int | None) -> bool | None:
+    seen = () if head is None else (one.seen for one in head.saw_text if one.page == page)
+    return next(iter(seen), None)
+
+
+def _raw_page(heads: Iterable[LayerHead], page: int) -> RawPage | None:
+    head = _head_of(heads, Layer.RAW)
+    if head is None or not isinstance(head.control, StructureControl):
+        return None
+    return next((one for one in head.control.pages if one.page == page and one.kind is not PageKind.UNREAD), None)
+
+
+def _is_uniform(heads: Iterable[LayerHead], page: int) -> bool | None:
+    """Whether the page image is one colour in every turn; None if a turn is missing."""
+    head = _head_of(heads, Layer.PIXEL)
+    images = () if head is None else tuple(one for one in head.page_images if one.page == page)
+    return all(one.uniform for one in images) if len(images) == len(READ_TURNS) else None
+
+
+def _control_image_read(heads: Iterable[LayerHead], layer: Layer) -> bool:
+    head = _head_of(heads, layer)
+    return head is not None and head.control_image is True
 
 
 def empty_state(page: int, heads: tuple[LayerHead, ...]) -> EmptyState:
@@ -889,7 +1185,15 @@ def empty_state(page: int, heads: tuple[LayerHead, ...]) -> EmptyState:
     A page that draws a picture while its page image is one colour is BLIND as well: rule 5
     asks for a page image that shows something, and this one shows nothing of the picture.
     """
-    return EmptyState.CONFIRMED
+    raw = _raw_page(heads, page)
+    uniform = _is_uniform(heads, page)
+    seen = [_saw_text(_head_of(heads, layer), page) for layer in _TEXT_LAYERS]
+    if raw is None or uniform is None or raw.has_glyphs or any(one is not False for one in seen):
+        return EmptyState.BLIND
+    if raw.has_image or raw.has_drawing:
+        shown = not uniform and _control_image_read(heads, Layer.PIXEL)
+        return EmptyState.WITHOUT_WORDS if shown else EmptyState.BLIND
+    return EmptyState.CONFIRMED if uniform else EmptyState.BLIND
 
 
 def structure_met(heads: tuple[LayerHead, ...], plan: LayerPlan) -> bool:
@@ -899,6 +1203,19 @@ def structure_met(heads: tuple[LayerHead, ...], plan: LayerPlan) -> bool:
     never. Another number of pages, a stream nobody could unpack or an office file without
     its main part make the layer blind.
     """
+    head = _head_of(heads, Layer.RAW)
+    if head is None or not isinstance(head.control, StructureControl) or head.control.damaged_streams:
+        return False
+    if plan.fmt is not FileFormat.PDF:
+        return head.control.main_part is True
+    if head.control.page_count != plan.page_count:
+        return False
+    for page in head.control.pages:
+        if page.kind is PageKind.UNREAD:
+            return False
+        confirmed = page.page in plan.empty_pages and empty_state(page.page, heads) is EmptyState.CONFIRMED
+        if page.kind is PageKind.BLANK and not confirmed:
+            return False
     return True
 
 
@@ -907,7 +1224,38 @@ def refuted_points(heads: tuple[LayerHead, ...], plan: LayerPlan) -> frozenset[P
 
     The judge uses this for its answer (05-11), and require_judge() holds it against it.
     """
-    return frozenset()
+    refuted: set[Point] = set()
+    if not structure_met(heads, plan):
+        refuted.add((Layer.RAW, None))
+    images = _head_of(heads, Layer.EMBEDDED_IMAGES)
+    control = None if images is None else images.control
+    matched = isinstance(control, ImageControl) and not control.unmatched
+    if not matched or not _control_image_read(heads, Layer.EMBEDDED_IMAGES):
+        refuted.add((Layer.EMBEDDED_IMAGES, None))
+    if _saw_text(_head_of(heads, Layer.OFFICE_TEXT), None) is not True:
+        refuted.add((Layer.OFFICE_TEXT, None))
+    for page in plan.pages:
+        refuted |= _refuted_on_page(page, heads, plan)
+    return frozenset(refuted & set(plan.control_points()))
+
+
+def _refuted_on_page(page: int, heads: tuple[LayerHead, ...], plan: LayerPlan) -> set[Point]:
+    listed = page in (*plan.text_free_pages, *plan.empty_pages, *plan.wordless_pages)
+    # A list claims that no layer reads a character here; everywhere else each of them has to.
+    refuted: set[Point] = {
+        (layer, page) for layer in _TEXT_LAYERS if _saw_text(_head_of(heads, layer), page) is not (not listed)
+    }
+    raw = _raw_page(heads, page)
+    if listed and (raw is None or raw.has_glyphs):
+        refuted.add((Layer.RAW, None))
+    if page in plan.empty_pages:
+        if empty_state(page, heads) is EmptyState.BLIND:
+            refuted |= {(layer, page) for layer in PAGE_LAYERS}
+    elif _is_uniform(heads, page) is not False:
+        refuted.add((Layer.PIXEL, page))
+    if not _control_image_read(heads, Layer.PIXEL):
+        refuted.add((Layer.PIXEL, page))
+    return refuted
 
 
 def require_head(head: LayerHead, plan: LayerPlan) -> None:
@@ -915,13 +1263,118 @@ def require_head(head: LayerHead, plan: LayerPlan) -> None:
 
     A raw layer that saw another number of pages passes here: it is blind, not broken.
     """
+    name = head.layer
+    planned = next((one for one in plan.layers if one.layer is name), None)
+    pages = _refuse(f"{name} is not planned") if planned is None else planned.pages
+    _need(head.ok, f"{name} did not finish")
+    _need(bool(head.loaded_modules), f"{name} does not name its modules")
+    last = plan.page_count
+    if isinstance(head.control, StructureControl):
+        office = plan.fmt is not FileFormat.PDF
+        _need((head.control.main_part is not None) == office, f"{name} answered for another format")
+        _need(not office or not head.pages, f"{name} counted pages in an office file")
+        last = max(last, head.control.page_count)
+    else:
+        _need(head.pages == pages, f"{name} read other pages than planned")
+    used = [one.page for one in (*head.structure, *head.hits)]
+    used += [draw.page for image in head.images for draw in image.draws]
+    _need(all(page is None or page <= last for page in used), f"{name} names a page outside the file")
+    _need(all(image.fmt is plan.fmt for image in head.images), f"{name} answered for another format")
+    if name in _OCR_LAYERS:
+        _need(set(head.languages) == set(OcrLanguage), f"{name} without a proof for every language")
+        _need(head.control_image is not None, f"{name} without its control image")
+
+
+def _missing_notes(judge: JudgeAnswer, heads: tuple[LayerHead, ...], plan: LayerPlan) -> bool:
+    """Whether a page or a visible picture without words lacks its note."""
+    wanted: Counter[tuple[NoteWord, int | None]] = Counter(
+        (NoteWord.PAGE_WITHOUT_WORDS, page)
+        for page in (*plan.empty_pages, *plan.wordless_pages)
+        if page in plan.wordless_pages or empty_state(page, heads) is EmptyState.WITHOUT_WORDS
+    )
+    # Whole and mask of one picture make one note together, on every page that draws it.
+    silent = {
+        (image.number, page)
+        for image in _records_without_words(judge, heads)
+        if image.placed and image.view in (ImageView.WHOLE, ImageView.MASK)
+        for page in ({draw.page for draw in image.draws} or {None})
+    }
+    wanted.update((NoteWord.IMAGE_WITHOUT_WORDS, page) for _, page in silent)
+    return not wanted <= Counter((note.word, note.page) for note in judge.notes)
+
+
+def _records_without_words(judge: JudgeAnswer, heads: tuple[LayerHead, ...]) -> list[ImageRecord]:
+    silent = {(one.number, one.view) for one in judge.images if one.word is ImageWord.NO_WORDS}
+    return [image for head in heads for image in head.images if (image.number, image.view) in silent]
+
+
+def _missing_findings(judge: JudgeAnswer, heads: tuple[LayerHead, ...]) -> bool:
+    """Whether something nobody can see on a page was passed over in silence."""
+    hidden = [
+        image
+        for image in _records_without_words(judge, heads)
+        if image.view in (ImageView.PREVIEW, ImageView.FRAME)
+        or (not image.placed and image.view is not ImageView.COLOUR)
+    ]
+    unread = any(one.reason is UnreadableReason.IMAGE_UNREAD for one in judge.findings)
+    found = {one.value_id for one in judge.findings if one.layer is Layer.RAW}
+    met = {hit.value_id for head in heads for hit in head.hits if not is_visible(hit.place)}
+    return bool(hidden and not unread) or not met <= found
 
 
 def require_judge(judge: JudgeAnswer, heads: tuple[LayerHead, ...], plan: LayerPlan) -> None:
     """Whether the judge said everything the heads force it to say; if not, it failed."""
+    _need(bool(judge.loaded_modules), "judge does not name its modules")
+    points = set(plan.control_points())
+    met = {(one.layer, one.page): one.met for one in judge.controls}
+    _need(points <= met.keys(), "judge left out controls")
+    # Beyond the plan it may only name the page on which the raw layer saw nothing.
+    extra = {(layer, page) for layer, page in met.keys() - points if layer is not Layer.RAW or met[layer, page]}
+    _need(not extra, "judge answers controls nobody planned")
+    pages = {None, *plan.pages}
+    layers = {planned.layer for planned in plan.layers}
+    _need({one.page for one in judge.controls} <= pages, "judge answers controls outside the file")
+    _need(all(one.page in pages and one.layer in layers for one in judge.findings), "judge has findings off the plan")
+    _need({one.page for one in judge.notes} <= pages, "judge has notes outside the file")
+    _need(not any(met[point] for point in refuted_points(heads, plan)), "judge calls refuted controls met")
+
+    states = {(image.number, image.view): image.state for head in heads for image in head.images}
+    words = {(one.number, one.view): one.word for one in judge.images}
+    _need(states.keys() == words.keys(), "judge answers other images than there are")
+    after = {
+        ImageState.TO_READ: (ImageWord.READ, ImageWord.NO_WORDS),
+        ImageState.UNIFORM: (ImageWord.UNIFORM,),
+        ImageState.UNVERIFIABLE: (ImageWord.UNVERIFIABLE,),
+    }
+    _need(all(words[key] in after[state] for key, state in states.items()), "judge contradicts the state of images")
+    _need(not _missing_notes(judge, heads, plan), "judge left out notes")
+    _need(not _missing_findings(judge, heads), "judge left out findings")
 
 
 # --- the verdict --------------------------------------------------------------------------------------
+
+
+def _all_layers_ran(answers: Answers, plan: LayerPlan) -> bool:
+    planned = sorted(one.layer for one in plan.layers)
+    if not plan.complete or sorted(head.layer for head in answers.heads) != planned or answers.judge is None:
+        return False
+    try:
+        for head in answers.heads:
+            require_head(head, plan)
+        require_judge(answers.judge, answers.heads, plan)
+    except ValueError:
+        return False
+    return True
+
+
+def _no_finding(answers: Answers, findings: tuple[Finding, ...]) -> bool:
+    judged = () if answers.judge is None else answers.judge.findings
+    return not findings and not judged and not any(head.structure for head in answers.heads)
+
+
+def _all_controls_met(answers: Answers, plan: LayerPlan) -> bool:
+    controls = () if answers.judge is None else answers.judge.controls
+    return all(one.met for one in controls) and not refuted_points(answers.heads, plan)
 
 
 def verdict_of(answers: Answers, findings: tuple[Finding, ...], plan: LayerPlan) -> Verdict:
@@ -935,6 +1388,12 @@ def verdict_of(answers: Answers, findings: tuple[Finding, ...], plan: LayerPlan)
     A finding outranks a missing control, because it is the worse news. A layer that did not
     run outranks both: then nobody knows what else there is.
     """
+    if not _all_layers_ran(answers, plan):
+        return Verdict.FAILED
+    if not _no_finding(answers, findings):
+        return Verdict.LEAK
+    if not _all_controls_met(answers, plan):
+        return Verdict.BLIND
     return Verdict.CLEAN
 
 
@@ -949,7 +1408,10 @@ class Failure(_Contract):
     layer: Layer | None
 
     def _check(self) -> None:
-        """Not there yet."""
+        _need(
+            (self.cause in _CAUSES_OF_A_LAYER) == (self.layer is not None),
+            f"{self.cause} and its layer do not fit",
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -977,4 +1439,24 @@ class CheckResult(_Contract):
     failures: tuple[Failure, ...]
 
     def _check(self) -> None:
-        """Not there yet."""
+        verdict = self.verdict
+        _need(bool(self.failures) == (verdict is Verdict.FAILED), "failures stand at failed and only there")
+        if verdict is Verdict.FAILED:
+            return
+        ran = sorted(one.layer for one in self.layers)
+        answered = {(one.layer, one.page) for one in self.controls}
+        _need(
+            self.plan.complete
+            and ran == sorted(one.layer for one in self.plan.layers)
+            and answered >= set(self.plan.control_points()),
+            f"{verdict} after an incomplete run",
+        )
+        unmet = any(not one.met for one in self.controls)
+        fits = {
+            Verdict.CLEAN: not self.findings and not unmet,
+            Verdict.LEAK: bool(self.findings),
+            Verdict.BLIND: unmet and not self.findings,
+        }
+        _need(fits[verdict], f"{verdict} contradicts the findings or the controls")
+        noted = {note.page for note in self.notes if note.word is NoteWord.PAGE_WITHOUT_WORDS}
+        _need(set(self.plan.wordless_pages) <= noted, "a wordless page lost its note")
