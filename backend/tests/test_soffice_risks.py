@@ -516,6 +516,11 @@ def test_the_work_list_names_every_profile_but_soffice(tmp_path: Path) -> None:
     assert any("profile=detect" in line and "result=no-models" in line for line in absent)
     assert any("profile=ocr" in line and "result=absent" in line for line in absent)
     assert any("profile=index_ocr" in line and "result=ladder-03-14" in line for line in absent)
+    # The children of the leak checker do not exist yet (plan 05-01): named, not run.
+    assert {line.split("profile=")[1].split()[0] for line in absent if "result=ladder-05-16" in line} == {
+        *("leak_pypdf", "leak_pdfminer", "leak_pdfium", "leak_raw", "leak_render"),
+        *("leak_images", "leak_export", "leak_judge", "check_request"),
+    }
     covered = {line.split("profile=")[1].split()[0] for line in absent} | {profile for profile, _ in named}
     assert covered == set(profiles.PROFILES) - {"soffice"}
 

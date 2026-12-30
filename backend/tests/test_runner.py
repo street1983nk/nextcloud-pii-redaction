@@ -1425,7 +1425,9 @@ async def test_negative_other_failures_log_no_template_reason(fake: Fake, caplog
 # -- no parser in the server process (T-02-49) -----------------------------------------
 
 # What parses a user file: these run only in a jailed child.
-_PARSERS = frozenset({"zipfile", "pymupdf", "fitz", "pikepdf", "lxml", "pypdf", "pdfminer", "docx", "odf"})
+_PARSERS = frozenset(
+    {"zipfile", "pymupdf", "fitz", "pikepdf", "lxml", "pypdf", "pdfminer", "docx", "odf", "pypdfium2", "pypdfium2_raw"}
+)
 _CHILD_MODULES = frozenset(
     {
         "pii_redaction_backend.intake.magic",

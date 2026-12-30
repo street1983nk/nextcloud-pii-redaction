@@ -4,11 +4,11 @@ from pathlib import Path
 
 import pytest
 
-from pii_redaction_backend.config import MAX_SOURCE_BYTES
-from pii_redaction_backend.index.store import MAX_INDEX_BYTES
+from pii_redaction_backend.config import MAX_INDEX_BYTES, MAX_SOURCE_BYTES
 from pii_redaction_backend.resources import memory_guard
 from pii_redaction_backend.sandbox import profiles
 from pii_redaction_backend.sandbox.profiles import GIB, MIB, PROFILES, SYSTEM_READ, Profile, profile_for
+from pii_redaction_backend.workers.child import PYTHON_CHILDREN
 
 SOCKET_ROOT = "/tmp"  # noqa: S108 - the path under test, nothing is written there
 FORBIDDEN_PREFIXES = ("/nc_app_pii_redaction_backend_data", "/certs", "/frpc.toml", "/proc")
@@ -25,8 +25,143 @@ def forbidden_paths(paths: tuple[str, ...]) -> list[str]:
     return found
 
 
-def test_there_are_exactly_eight_profiles() -> None:
-    assert set(PROFILES) == {"render", "precheck", "sanitize", "soffice", "ocr", "detect", "index", "index_ocr"}
+# What a child may read of the system, written out here and not taken from profiles.py.
+SYSTEM_PATHS = ("/usr", "/lib", "/lib64", "/etc", "/app/.venv", "/app", "/dev/null", "/dev/urandom")
+
+
+def _written_out(
+    name: str,
+    wall_s: int,
+    address_mib: int,
+    file_mib: int,
+    *,
+    open_files: int = 256,
+    more_read: tuple[str, ...] = (),
+    python_child: bool = True,
+    socket_paths: tuple[str, ...] = (),
+) -> Profile:
+    """One profile with every field from the numbers of this file; connect() is always refused."""
+    return Profile(
+        name=name,
+        wall_s=float(wall_s),
+        cpu_s=wall_s + 5,
+        address_space=address_mib * 1024 * 1024,
+        file_size=file_mib * 1024 * 1024,
+        open_files=open_files,
+        read_paths=(*SYSTEM_PATHS, *more_read),
+        write_paths=(),
+        python_child=python_child,
+        core=0,
+        socket_paths=socket_paths,
+        deny_connect=True,
+    )
+
+
+# The profiles of phases 2 and 3 as they stood on 517d57e, before plan 05-01 touched the file.
+MEASURED = {
+    "render": _written_out("render", 60, 1024, 512),
+    "precheck": _written_out("precheck", 60, 1024, 1),
+    "sanitize": _written_out("sanitize", 60, 1024, 288),
+    "soffice": _written_out(
+        "soffice",
+        120,
+        2304,
+        512,
+        open_files=1024,
+        more_read=("/usr/share/fonts", "/usr/lib/libreoffice"),
+        python_child=False,
+        socket_paths=(SOCKET_ROOT,),
+    ),
+    "ocr": _written_out("ocr", 120, 1024, 512, python_child=False),
+    "detect": _written_out("detect", 3600, 9728, 64),
+    "index": _written_out("index", 510, 1024, 256),
+    "index_ocr": _written_out("index_ocr", 120, 1536, 64, more_read=("/usr/share/tesseract-ocr/5/tessdata",)),
+}
+# The start values of the leak checker (plan 05-01): wall clock, address space and file size in
+# MiB, everything else as narrow as the narrowest profile above. The ladder of plan 05-16
+# measures them, plan 05-17 brings the owner's values and moves the names up to the table above.
+START_VALUES = {
+    "leak_pypdf": _written_out("leak_pypdf", 510, 1024, 64),
+    "leak_pdfminer": _written_out("leak_pdfminer", 510, 1024, 64),
+    "leak_pdfium": _written_out("leak_pdfium", 510, 1024, 64),
+    "leak_raw": _written_out("leak_raw", 300, 1024, 64),
+    "leak_render": _written_out("leak_render", 60, 1024, 512),
+    "leak_images": _written_out("leak_images", 120, 1024, 512),
+    "leak_export": _written_out("leak_export", 60, 512, 64),
+    "leak_judge": _written_out("leak_judge", 510, 1024, 64),
+    "check_request": _written_out("check_request", 60, 512, 16),
+}
+# The two foreign programs; every other profile runs a Python child of this package.
+FOREIGN_PROGRAMS = {"soffice", "ocr"}
+
+
+def test_there_are_exactly_seventeen_profiles() -> None:
+    assert set(PROFILES) == set(MEASURED) | set(START_VALUES)
+    assert len(PROFILES) == 17
+
+
+@pytest.mark.parametrize("name", sorted(MEASURED))
+def test_a_measured_profile_is_unchanged_field_by_field(name: str) -> None:
+    assert PROFILES[name] == MEASURED[name]
+
+
+@pytest.mark.parametrize("name", sorted(START_VALUES))
+def test_a_leak_checker_profile_grants_exactly_what_the_plan_names(name: str) -> None:
+    # Whole profiles, so one more read path, a socket or an open connect() is a finding too.
+    assert PROFILES[name] == START_VALUES[name]
+
+
+# child -> its profile (plan 05-01). The runner of plans 05-13 and 05-14 starts each child with it.
+CHILD_PROFILE = {
+    "leak_extract_pypdf": "leak_pypdf",
+    "leak_extract_pdfminer": "leak_pdfminer",
+    "leak_extract_pdfium": "leak_pdfium",
+    "leak_scan_raw": "leak_raw",
+    "leak_render": "leak_render",
+    "leak_extract_images": "leak_images",
+    "leak_read_export": "leak_export",
+    "leak_judge": "leak_judge",
+    "check_request": "check_request",
+}
+
+
+def pairing_problems(children: set[str], profile_names: set[str], table: dict[str, str]) -> list[str]:
+    """Every child without a profile, every profile two children share, and every profile without a child."""
+    used = list(table.values())
+    found = [f"{name}: no profile" for name in sorted(children) if table.get(name) not in profile_names]
+    found += [f"{name}: shared" for name in sorted(set(used)) if used.count(name) > 1]
+    found += [f"{name}: no child" for name in sorted(profile_names - set(used))]
+    return found
+
+
+def test_every_child_of_the_leak_checker_has_exactly_one_profile_of_its_own() -> None:
+    children = {name for name in PYTHON_CHILDREN if name.startswith("leak_") or name == "check_request"}
+    own = {name for name in PROFILES if name.startswith("leak_") or name == "check_request"}
+    assert len(children) == 9
+    assert children == set(CHILD_PROFILE)
+    assert pairing_problems(children, own, CHILD_PROFILE) == []
+
+    # Self test: a child nobody gave a profile, and two children in one profile, are named.
+    assert pairing_problems({*children, "leak_new"}, own, CHILD_PROFILE) == ["leak_new: no profile"]
+    shared = {**CHILD_PROFILE, "leak_judge": "leak_raw"}
+    assert pairing_problems(children, own, shared) == ["leak_raw: shared", "leak_judge: no child"]
+
+
+def start_value_problems(comment: str) -> list[str]:
+    """The words missing in the comment of a profile that nobody measured yet."""
+    return [word for word in ("Startwert", "05-16", "05-17") if word not in comment]
+
+
+@pytest.mark.parametrize("name", sorted(START_VALUES))
+def test_a_start_value_says_in_its_comment_that_it_is_one(name: str) -> None:
+    comment = _comment_above(Path(profiles.__file__), f'"{name}": _profile(')
+    assert start_value_problems(comment) == []
+    # The prebuilt PDFium binary runs in these three (D-05-04).
+    assert ("D-05-04" in comment) is (name in {"leak_pdfium", "leak_render", "leak_images"})
+
+
+def test_the_start_value_rule_fires_on_a_comment_without_the_words() -> None:
+    assert start_value_problems("# 1.5 x VmPeak, measured") == ["Startwert", "05-16", "05-17"]
 
 
 def test_the_profiles_cannot_be_changed_at_run_time() -> None:
@@ -54,6 +189,7 @@ def test_the_wall_clocks_match_the_research_table() -> None:
         "detect": 3600,
         "index": 510,
         "index_ocr": 120,
+        **{name: profile.wall_s for name, profile in START_VALUES.items()},
     }
 
 
@@ -169,14 +305,7 @@ def test_libreoffice_reads_its_installation_and_the_fonts() -> None:
 
 
 def test_the_python_children_are_marked() -> None:
-    assert {name for name, profile in PROFILES.items() if profile.python_child} == {
-        "render",
-        "precheck",
-        "sanitize",
-        "detect",
-        "index",
-        "index_ocr",
-    }
+    assert {name for name, profile in PROFILES.items() if not profile.python_child} == FOREIGN_PROGRAMS
 
 
 def test_an_unknown_profile_is_a_programming_error() -> None:

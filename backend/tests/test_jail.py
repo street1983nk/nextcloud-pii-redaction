@@ -289,8 +289,15 @@ def test_only_libreoffice_gets_a_socket_path(name: str) -> None:
 # its work ran with connect() refused, models loaded) and ocr, closed before
 # Tesseract is in the image. index (plan 03-11) is born closed; its sandbox
 # run under the refusal comes with the ladder of plan 03-14; index_ocr (plan
-# 03-12) likewise. No profile keeps connect().
-CONNECT_REFUSED = frozenset({"soffice", "render", "precheck", "sanitize", "detect", "ocr", "index", "index_ocr"})
+# 03-12) likewise. The nine of the leak checker (plan 05-01) are born closed too;
+# their run under the refusal comes with the ladder of plan 05-16. No profile keeps connect().
+CONNECT_REFUSED = frozenset(
+    {
+        *("soffice", "render", "precheck", "sanitize", "detect", "ocr", "index", "index_ocr"),
+        *("leak_pypdf", "leak_pdfminer", "leak_pdfium", "leak_raw", "leak_render"),
+        *("leak_images", "leak_export", "leak_judge", "check_request"),
+    }
+)
 CONNECT_KEPT: frozenset[str] = frozenset()
 
 

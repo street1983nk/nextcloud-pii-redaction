@@ -20,16 +20,21 @@ Allowed places, each with its reason (checked by grep on 16.12.2026, when the
 gate was made: no server file imported anything of the index but model):
 
 - ALLOWED_DIRECT is empty.
-- ALLOWED_LOADED: the runtime gate sees index.store and index.normalize in the
-  server process. sandbox/profiles.py takes MAX_INDEX_BYTES from index.store
-  as the file size limit of the profile index (plan 03-11), and store imports
-  normalize. Neither imports a parser at the top; the server calls no
-  function of them, which gate 1 holds for the server files. Moving the
-  constant to index.model would empty this list (offered in 03-13-SUMMARY.md).
+- ALLOWED_LOADED holds the package index and index.model, the closed word
+  lists of the answers. Until plan 05-01 it named index.store and
+  index.normalize too, because sandbox/profiles.py took MAX_INDEX_BYTES from
+  index.store; the constant lives in config.py now, so the reason is gone and
+  the server process loads no reader of the document model any more.
+
+pypdfium2 is on the list since plan 05-01, before the package itself comes with
+plan 05-02 (D-05-04, D-05-08): it renders and reads foreign files with a
+prebuilt binary, so it belongs in a jailed child of the leak checker only.
+pypdfium2_raw is the binding below it, a top level package of the same wheel.
 """
 
 import ast
 import json
+import runpy
 import subprocess
 import sys
 from collections.abc import Iterable
@@ -51,10 +56,12 @@ SERVER_FILES: Final = (
 INDEX_PACKAGE: Final = "pii_redaction_backend.index"
 INDEX_MODEL: Final = "pii_redaction_backend.index.model"
 # What reads a document: never in the server process (T-02-49 lists the same roots).
-PARSER_ROOTS: Final = frozenset({"pymupdf", "fitz", "lxml", "pikepdf", "pypdf", "pdfminer", "docx", "odf"})
+PARSER_ROOTS: Final = frozenset(
+    {"pymupdf", "fitz", "lxml", "pikepdf", "pypdf", "pdfminer", "docx", "odf", "pypdfium2", "pypdfium2_raw"}
+)
 # file name -> imported names allowed although the rules forbid them, each with its reason above.
 ALLOWED_DIRECT: Final[dict[str, frozenset[str]]] = {}
-ALLOWED_LOADED: Final = frozenset({INDEX_PACKAGE, INDEX_MODEL, f"{INDEX_PACKAGE}.store", f"{INDEX_PACKAGE}.normalize"})
+ALLOWED_LOADED: Final = frozenset({INDEX_PACKAGE, INDEX_MODEL})
 PROBE: Final = Path(__file__).with_name("probes") / "server_imports.py"
 PROBE_TIMEOUT_S: Final = 120
 
@@ -150,6 +157,11 @@ def test_the_scanner_sees_the_imports_the_server_files_have() -> None:
         ("from lxml import etree\n", "lxml.etree"),
         ("import lxml.etree\n", "lxml.etree"),
         ("import pikepdf\n", "pikepdf"),
+        ("import pypdfium2\n", "pypdfium2"),
+        ("import pypdfium2 as pdfium\n", "pypdfium2"),
+        ("from pypdfium2 import raw\n", "pypdfium2.raw"),
+        ("import pypdfium2_raw\n", "pypdfium2_raw"),
+        ("def later():\n    from pypdfium2 import PdfDocument\n", "pypdfium2.PdfDocument"),
         ("from pii_redaction_backend.index import store\n", "pii_redaction_backend.index.store"),
         ("from pii_redaction_backend import index\n", "pii_redaction_backend.index"),
         ("import pii_redaction_backend.index.pdf\n", "pii_redaction_backend.index.pdf"),
@@ -188,6 +200,7 @@ def test_the_gate_lets_model_strings_and_comments_through(source: str) -> None:
     [
         ("from pii_redaction_backend.index.store import load", "pii_redaction_backend.index.store.load"),
         ("import pymupdf", "pymupdf"),
+        ("import pypdfium2", "pypdfium2"),
     ],
 )
 def test_the_gate_fires_on_a_falsified_copy_of_the_real_runner(line: str, expected: str) -> None:
@@ -222,6 +235,11 @@ def test_the_server_process_loads_no_parser_and_of_the_index_only_the_allowed_mo
     assert answer["parsers"] == []
     assert set(answer["index"]) <= ALLOWED_LOADED
     assert INDEX_MODEL in answer["index"], "the runner and nc import index.model"
+
+
+def test_both_gates_look_for_the_same_parsers() -> None:
+    # The probe runs isolated and cannot import this file, so it carries a list of its own.
+    assert runpy.run_path(str(PROBE))["PARSER_ROOTS"] == PARSER_ROOTS
 
 
 def test_the_import_probe_sees_a_parser_when_one_is_loaded(tmp_path: Path) -> None:
