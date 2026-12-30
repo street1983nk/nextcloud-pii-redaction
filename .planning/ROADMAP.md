@@ -347,6 +347,7 @@ Plans:
   5. Der Leck-Prüfer aus Phase 5 prüft die echte Ausgabe-PDF statt der Platzhalterdatei: verbotene Werte und erlaubte Vorkommen kommen aus den Schwärzungsflächen, erwartete Wörter und die Angaben zu leeren, textfreien und wortlosen Seiten aus dem Index; die Ableitung für die Platzhalterdatei ist entfernt, und ein Test scheitert, wenn eine Ausgabe ohne diesen Auftrag freigegeben wird (Owner 30.12.2026, D-05-10).
   6. Die Ausgabe enthält keine einzige Anmerkung mehr, auch keine Links; jede übrige stoppt die Ausgabe (Owner 30.12.2026, D-05-11).
   7. Die Grenze der Ausgabegröße zwischen Container und PHP-App (heute 32 MiB, N-16) ist an echten Ausgaben gemessen, vom Owner in der Höhe entschieden und auf beiden Seiten gleich; eine zu große Ausgabe endet mit der Meldung aus Phase 5.
+  8. Anhänge werden immer selbst aus der Kopie entfernt, das Original bleibt unverändert; Namen und Zahl der entfernten Anhänge stehen für Prüfseite und Protokoll bereit. Bleibt einer übrig, stoppt der Leck-Prüfer die Ausgabe (Owner 30.12.2026, D-05-14).
 
 **Plans**: TBD
 **Research flag**: MuPDF-Verhalten bei geteilten Form XObjects, `BDC`-ActualText, `subset_fonts` nach Schwärzung, Strukturbaum nach `apply_redactions` (mit Zoo-Dateien klären).
@@ -397,6 +398,7 @@ Plans:
   4. Die Seite ist vollständig per Tastatur mit Legende bedienbar (Einbuchstaben-Kürzel nur bei Fokus in der Liste oder abschaltbar), bietet eine zugängliche Textansicht, unterscheidet Kategorien nie nur über Farbe und besteht WCAG 2.1 AA / BITV 2.0 (axe plus manueller Durchgang, Playwright 3 Breiten hell/dunkel).
   5. Arbeiten zwei Personen gleichzeitig, wird der Konflikt erkannt (Revision, 409); Fundtext erscheint nie ungeschützt im HTML (kein `v-html`, Test mit Skript im Dokument).
   6. Der Prüfauftrag des Leck-Prüfers entsteht aus den Entscheiden der Prüfseite: jedes angenommene Vorkommen ist verboten, jedes abgelehnte erlaubt (D-05-02); ohne vollständigen Auftrag entsteht keine Ausgabe, und ein Test hält das fest (Owner 30.12.2026, D-05-10). Die Karten aus Phase 5 führen von der Meldung auf die betroffene Seite zurück.
+  7. Hat die Datei Anhänge, nennt die Prüfseite sie vor der Freigabe mit Namen und sagt, dass sie nicht in die Kopie übernommen werden; der Nutzer kann einen Anhang als eigene Datei speichern und genauso prüfen lassen (Owner 30.12.2026, D-05-14).
 
 **Plans**: TBD
 **UI hint**: yes
