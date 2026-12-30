@@ -7,6 +7,7 @@ list here and for real in CI (plan 15).
 """
 
 import json
+import random
 from pathlib import Path
 
 import pymupdf
@@ -106,6 +107,49 @@ def test_a_page_over_the_side_cap_is_rendered_with_a_lower_dpi(tmp_path: Path, s
         # The lowered dpi is the largest under the cap: 100 dpi for 14 400 pt.
         assert limits.MAX_RENDER_SIDE - 200 < max(size) <= limits.MAX_RENDER_SIDE
     assert (meta["width"], meta["height"]) == _png_size(out / "page-1.png")
+
+
+def _noisy(path: Path, size: tuple[float, float]) -> Path:
+    """A page like a large photo or a colour scan: hardly anything in it can be compressed."""
+    width, height = 1400, 2000
+    samples = random.Random(4).randbytes(width * height * 3)  # noqa: S311 the same noise in every run, no secret
+    noise = pymupdf.Pixmap(pymupdf.csRGB, width, height, samples, False)
+    with pymupdf.open() as document:
+        page = document.new_page(width=size[0], height=size[1])
+        page.insert_image(page.rect, pixmap=noise)
+        document.new_page(width=A4[0], height=A4[1])
+        document.save(path)
+    return path
+
+
+A1 = (1684.0, 2384.0)
+
+
+def test_a_page_whose_image_has_too_many_bytes_is_rendered_with_a_lower_dpi(tmp_path: Path) -> None:
+    """The PHP app shows no image over its cap, but the copy could be asked for without a look at the page."""
+    source = _noisy(tmp_path / "in.pdf", A1)
+    out = tmp_path / "out"
+    out.mkdir()
+
+    assert render.main([str(source), str(out), "120"]) == 0
+
+    size = (out / "page-1.png").stat().st_size
+    assert limits.MAX_RENDER_BYTES // 2 < size <= limits.MAX_RENDER_BYTES, "small enough, and no smaller than needed"
+    meta = _meta(out)
+    assert meta["reduced"] == [1]
+    assert (meta["width"], meta["height"]) == _png_size(out / "page-1.png")
+
+
+def test_a_page_with_too_many_bytes_even_at_the_lowest_dpi_ends_the_render(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(render, "MAX_RENDER_BYTES", 10_000)
+    source = _noisy(tmp_path / "in.pdf", A4)
+    out = tmp_path / "out"
+    out.mkdir()
+
+    assert render.main([str(source), str(out), "120"]) == 2
+    assert list(out.iterdir()) == []
 
 
 def test_the_side_cap_holds_for_the_meta_of_a_document_over_the_page_cap(tmp_path: Path) -> None:

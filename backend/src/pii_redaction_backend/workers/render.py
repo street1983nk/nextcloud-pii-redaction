@@ -24,7 +24,7 @@ import sys
 from pathlib import Path
 from typing import Any, Final
 
-from pii_redaction_backend.intake.limits import MAX_PAGES, MAX_RENDER_PIXELS, MAX_RENDER_SIDE
+from pii_redaction_backend.intake.limits import MAX_PAGES, MAX_RENDER_BYTES, MAX_RENDER_PIXELS, MAX_RENDER_SIDE
 from pii_redaction_backend.workers.pagefiles import page_name
 
 MIN_DPI: Final = 36
@@ -85,8 +85,6 @@ def main(argv: list[str]) -> int:
                 for number in range(1, pages + 1):
                     page = document[number - 1]
                     chosen = page_dpi(page, dpi, MAX_RENDER_SIDE)
-                    if chosen < dpi:
-                        reduced.append(number)
                     pixmap = page.get_pixmap(dpi=chosen)
                     if (
                         pixmap.width * pixmap.height > MAX_RENDER_PIXELS
@@ -97,6 +95,17 @@ def main(argv: list[str]) -> int:
                     target = outdir / page_name(number)
                     written.append(target)
                     pixmap.save(target)
+                    while (size := target.stat().st_size) > MAX_RENDER_BYTES:
+                        if chosen <= MIN_DPI:
+                            msg = "page image over the byte cap even at the lowest dpi"
+                            raise ValueError(msg)
+                        # The bytes go about with the pixels, so one more try is nearly always enough.
+                        chosen = max(MIN_DPI, math.floor(chosen * 0.95 * math.sqrt(MAX_RENDER_BYTES / size)))
+                        del pixmap
+                        pixmap = page.get_pixmap(dpi=chosen)
+                        pixmap.save(target)
+                    if chosen < dpi:
+                        reduced.append(number)
                     if number == 1:
                         width, height = pixmap.width, pixmap.height
                     del pixmap

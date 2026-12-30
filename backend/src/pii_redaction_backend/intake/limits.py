@@ -39,6 +39,9 @@ MAX_RENDER_PIXELS: Final = 50_000_000
 # test holds both equal). At 120 dpi a page over 12 000 pt is longer, and the PHP app
 # would refuse every review of that file.
 MAX_RENDER_SIDE: Final = 20_000
+# The bytes of such an image (ExAppService::MAX_PAGE_BYTES; a test holds both equal). A
+# large photo or colour scan has more, and the PHP app would show that page to nobody.
+MAX_RENDER_BYTES: Final = 16 * MIB
 
 # ZIP containers (DOCX, ODT). A Word document has a few dozen parts; 10 000 is
 # far beyond any real one and bounds the work of counting.

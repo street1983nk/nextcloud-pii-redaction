@@ -22,6 +22,13 @@ def test_the_source_limit_lives_in_one_place() -> None:
     assert limits.MAX_SOURCE_BYTES == 256 * MIB
 
 
+def test_the_bytes_of_a_page_image_are_the_ones_the_php_app_takes() -> None:
+    """ExAppService reads no page image over its cap: the page could never be looked at."""
+    service = (REPO_ROOT / "php" / "lib" / "Service" / "ExAppService.php").read_text(encoding="utf-8")
+    found = re.findall(r"public const MAX_PAGE_BYTES = (\d+);", service)
+    assert [int(value) for value in found] == [limits.MAX_RENDER_BYTES]
+
+
 def test_the_side_of_a_page_image_is_the_one_the_php_app_takes() -> None:
     """Beyond it the PHP app answers every review of the file with 400, and it can never be checked (WR-03)."""
     queue = (REPO_ROOT / "php" / "lib" / "Controller" / "QueueController.php").read_text(encoding="utf-8")
