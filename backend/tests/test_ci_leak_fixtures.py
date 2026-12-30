@@ -54,6 +54,7 @@ from tests.leak_markers import (
     EXPECTED,
     HEAD_WORD,
     MARKERS,
+    ONLY_LAYER,
     REASONS,
     STRUCTURE,
     cases_without_reason,
@@ -251,7 +252,7 @@ def test_the_tables_name_exactly_the_files_of_the_builder(made: Files) -> None:
 
 
 def test_every_leak_has_a_counterpart_and_every_chain_ends_in_a_clean_file(made: Files) -> None:
-    leaks = {name for name in made.data if made.markers(name) or name in STRUCTURE}
+    leaks = {name for name in made.data if made.markers(name) or set(STRUCTURE.get(name, ())) - {"encrypted"}}
 
     assert set(COUNTERPARTS) == leaks
     for name in leaks:
@@ -419,15 +420,34 @@ def archived(pieces: list[bytes]) -> list[bytes]:
     return members
 
 
+def unlocked(data: bytes) -> bytes:
+    """The same file without its encryption; a file without one comes back as it is."""
+    with pikepdf.open(io.BytesIO(data)) as pdf:
+        if not pdf.is_encrypted:
+            return data
+        out = io.BytesIO()
+        pdf.save(out, encryption=False, compress_streams=False)
+        return out.getvalue()
+
+
 def raw_finds(data: bytes, value: str) -> bool:
-    """Whether a value is in the file without a page: bytes, streams, strings, archives, drawn text."""
-    pieces = opened_pieces(data)
+    """Whether a value is in the file without a page: bytes, streams, strings, archives, drawn text.
+
+    Nothing is decrypted here, as in the layer raw of the product (05-07).
+    """
+    pieces = opened_pieces(data) if b"/Encrypt" not in data else [data]
     if any(spelled(piece, value) for piece in pieces + archived(pieces)):
         return True
     proof = ci_module("zoo/proof")
     # The pieces of a TJ array and a broken line stand torn in the bytes and joined in the drawn text.
     joined = squash("\n".join(run for drawn in proof.drawn_text(data) for run in drawn.runs))
     return value in joined or value in joined.replace("-", "")
+
+
+def stands_anywhere(data: bytes, value: str) -> bool:
+    """Whether any reader of this file finds a value, with the encryption taken away."""
+    shown = " ".join([*pypdf_pages(data).values(), *pdfminer_pages(data).values()])
+    return raw_finds(unlocked(data), value) or value in shown
 
 
 @pytest.mark.parametrize("name", sorted(EXPECTED))
@@ -587,7 +607,7 @@ def test_a_file_raises_exactly_the_structure_words_of_the_table(made: Files, nam
 @pytest.mark.parametrize("name", sorted(COUNTERPARTS))
 def test_no_marker_of_a_leak_is_left_in_its_counterpart(made: Files, name: str) -> None:
     counterpart = COUNTERPARTS[name]
-    left = [slot for slot, value in made.markers(name).items() if raw_finds(made[counterpart], value)]
+    left = [slot for slot, value in made.markers(name).items() if stands_anywhere(made[counterpart], value)]
 
     assert made.markers(counterpart) == {}
     assert left == []
@@ -904,6 +924,411 @@ def test_split_contents_draws_glyph_numbers_so_no_part_is_readable_alone(made: F
     readable = [slot for slot in ("split_font", "split_operand") if spelled(parts, MARKERS[slot])]
 
     assert readable == []
+
+
+# -- a deleted page ----------------------------------------------------------------------------
+
+
+def pages_outside_the_tree(data: bytes) -> list[Any]:
+    """The content of every page object no /Kids names, as operators."""
+    with pikepdf.open(io.BytesIO(data)) as pdf:
+        kept = {page.obj.objgen for page in pdf.pages}
+        lost = [
+            item
+            for item in pdf.objects
+            if isinstance(item, pikepdf.Dictionary) and item.get("/Type") == pikepdf.Name.Page
+        ]
+        return [operations(page.Contents) for page in lost if page.objgen not in kept]
+
+
+def structure_pages(data: bytes) -> tuple[int, int]:
+    """How many structure elements point at a page of the tree, and how many at one outside of it."""
+    with pikepdf.open(io.BytesIO(data)) as pdf:
+        kept = {page.obj.objgen for page in pdf.pages}
+        named = [item.Pg.objgen for item in pdf.Root.StructTreeRoot.K]
+        return sum(number in kept for number in named), sum(number not in kept for number in named)
+
+
+@pytest.mark.parametrize("name", ["orphan_page", "orphan_page_plain"])
+def test_the_deleted_page_is_held_by_the_structure_tree_only(made: Files, name: str) -> None:
+    [content] = pages_outside_the_tree(made[name])
+
+    assert structure_pages(made[name]) == (1, 1)
+    assert undrawn(made[name]) == ["Tj"]
+    assert [operator for _, operator in content if operator in PAINTING] == ["Tj"]
+
+
+def test_the_marker_of_orphan_page_is_drawn_and_readable_in_no_stream(made: Files) -> None:
+    value = MARKERS["orphan_page"]
+    readable = [form for piece in opened_pieces(made["orphan_page"]) for form in spelled(piece, value)]
+    drawn = raw_finds(made["orphan_page"], value)
+
+    assert readable == []
+    assert drawn, f"orphan_page: {fingerprint(value)} not drawn"
+
+
+def test_orphan_page_removed_holds_neither_the_page_nor_its_stream_nor_the_reference(made: Files) -> None:
+    kept = len(pypdf_objects(made["orphan_page_removed"]))
+
+    assert pages_outside_the_tree(made["orphan_page_removed"]) == []
+    assert structure_pages(made["orphan_page_removed"]) == (1, 0)
+    assert kept < len(pypdf_objects(made["orphan_page"]))
+    # What the reader of the page sees is the same in all three.
+    assert len({pypdf_pages(made[f"orphan_page{end}"])[1] for end in ("", "_plain", "_removed")}) == 1
+
+
+def pypdf_objects(data: bytes) -> list[int]:
+    import pypdf
+
+    return sorted(pypdf.PdfReader(io.BytesIO(data)).xref[0])
+
+
+# -- attachments of every kind -----------------------------------------------------------------
+
+
+def test_attachment_glyphs_is_a_pdf_that_draws_its_marker_and_never_spells_it(made: Files) -> None:
+    value = MARKERS["attachment_glyphs"]
+    [inner] = attached(made["attachment_glyphs"])
+    pieces = opened_pieces(made["attachment_glyphs"]) + opened_pieces(inner)
+    readable = [form for piece in pieces for form in spelled(piece, value)]
+    by_pypdf = value in pypdf_pages(inner)[1]
+    by_pdfminer = value in pdfminer_pages(inner)[1]
+    with pikepdf.open(io.BytesIO(inner)) as pdf:
+        problems = pdf.check_pdf_syntax()
+
+    assert problems == []
+    assert readable == []
+    assert by_pypdf
+    assert by_pdfminer
+
+
+KIND_WAYS: Final = {
+    "names": {"names"},
+    "af": {"af"},
+    "annotation": {"annotation"},
+    "filespec": {"filespec"},
+    # A portfolio is /Collection over the name tree; without the tree it holds no file at all.
+    "portfolio": {"portfolio", "names"},
+}
+
+
+@pytest.mark.parametrize("kind", sorted(KIND_WAYS))
+def test_attachment_kinds_hangs_the_same_note_on_the_file_in_one_way_each(made: Files, kind: str) -> None:
+    name = f"attachment_kinds_{kind}"
+
+    assert attachment_ways(made[name]) == KIND_WAYS[kind]
+    assert attached(made[name]) == attached(made["attachment_plain"])
+
+
+# -- fonts -------------------------------------------------------------------------------------
+
+#: Slot -> what its font says about its characters, and what it does not say.
+FONT_WAYS: Final[dict[str, tuple[bytes, bytes | None]]] = {
+    "font_maps_bfchar": (rb"beginbfchar", rb"beginbfrange"),
+    "font_maps_bfrange": (rb"beginbfrange\n<[0-9A-F]{4}> <[0-9A-F]{4}> <0030>\nendbfrange", rb"beginbfchar"),
+    "font_maps_array": (
+        rb"beginbfrange\n<[0-9A-F]{4}> <[0-9A-F]{4}> \[(<[0-9A-F]{4}> ?)+\]\nendbfrange",
+        rb"beginbfchar",
+    ),
+    "font_maps_no_codespace": (rb"beginbfchar", rb"codespacerange"),
+    "font_maps_adobe": (rb"/Differences \[ ?\d+ .*/seven", rb"/uni?0|ToUnicode|BaseEncoding"),
+    "font_maps_uni": (rb"/Differences \[ ?\d+ .*/uni0037", rb"/seven|/u0037|ToUnicode|BaseEncoding"),
+    "font_maps_u": (rb"/Differences \[ ?\d+ .*/u0037", rb"/seven|/uni0037|ToUnicode|BaseEncoding"),
+    "font_maps_winansi": (rb"/WinAnsiEncoding", rb"/Differences|ToUnicode"),
+    "font_maps_utf16": (rb"/UniGB-UTF16-H", rb"ToUnicode"),
+}
+
+
+def font_words(data: bytes) -> dict[str, tuple[bytes, bytes]]:
+    """Slot of font_maps -> what its font says about characters, and the string drawn with it."""
+    slots = [slot for slot in MARKERS if slot.startswith("font_maps_")]
+    words: dict[str, tuple[bytes, bytes]] = {}
+    with pikepdf.open(io.BytesIO(data)) as pdf:
+        fonts = pdf.pages[0].obj.Resources.Font
+        chosen, drawn = "", []
+        for operands, operator in operations(pdf.pages[0]):
+            if operator == "Tf":
+                chosen = str(operands[0])
+            elif operator == "Tj" and not bytes(operands[0]).startswith((b"Stadt", b"Merkzeichen")):
+                drawn.append((fonts[chosen], bytes(operands[0])))
+        for slot, (font, codes) in zip(slots, drawn, strict=True):
+            said = font.unparse_resolved() if hasattr(font, "unparse_resolved") else font.unparse(resolved=True)
+            encoding = font.get("/Encoding")
+            if isinstance(encoding, pikepdf.Dictionary):
+                said += encoding.unparse(resolved=True)
+            if "/ToUnicode" in font:
+                said += font.ToUnicode.read_bytes()
+            words[slot] = (said, codes)
+    return words
+
+
+@pytest.mark.parametrize("slot", sorted(FONT_WAYS))
+def test_every_font_of_font_maps_names_its_characters_in_its_own_way(made: Files, slot: str) -> None:
+    said, codes = font_words(made["font_maps"])[slot]
+    wanted, unwanted = FONT_WAYS[slot]
+    readable = spelled(codes, MARKERS[slot])
+
+    assert re.search(wanted, said, re.DOTALL) is not None
+    assert unwanted is None or re.search(unwanted, said) is None
+    # Only the two whose codes are the characters themselves stand readable in the bytes.
+    assert readable == {"font_maps_winansi": ["plain"], "font_maps_utf16": ["utf16be"]}.get(slot, [])
+
+
+def painted_glyphs(font: Any, codes: bytes) -> Image.Image:
+    """What a Type 3 font paints for some codes, out of the rectangles of its glyph procedures."""
+    names: dict[int, str] = {}
+    code = 0
+    for item in font.Encoding.Differences:
+        if isinstance(item, pikepdf.Name):
+            names[code] = str(item)
+            code += 1
+        else:
+            code = int(item)
+    boxes, pen = [], 0
+    for code in codes:
+        for x, y, width, height in rectangles(operations(font.CharProcs[names[code]])):
+            boxes.append((pen + x, y, width, height))
+        pen += int(font.Widths[code - int(font.FirstChar)])
+    return raster(boxes)
+
+
+def rectangles(steps: list[tuple[list[Any], str]]) -> list[tuple[int, int, int, int]]:
+    """The filled rectangles of a content stream in the units of its innermost matrix."""
+    open_path: list[tuple[int, int, int, int]] = []
+    filled: list[tuple[int, int, int, int]] = []
+    for operands, operator in steps:
+        if operator == "re":
+            x, y, width, height = (int(value) for value in operands)
+            open_path.append((x, y, width, height))
+        elif operator == "f":
+            filled += open_path
+            open_path = []
+    return filled
+
+
+def raster(boxes: list[tuple[int, int, int, int]], margin: int = 40) -> Image.Image:
+    """Rectangles as black pixels on white, one unit per pixel, y turned downwards."""
+    left, low = min(box[0] for box in boxes), min(box[1] for box in boxes)
+    right, high = max(box[0] + box[2] for box in boxes), max(box[1] + box[3] for box in boxes)
+    image = Image.new("L", (right - left + 2 * margin, high - low + 2 * margin), 255)
+    for x, y, width, height in boxes:
+        top = high - y - height
+        image.paste(0, (x - left + margin, top + margin, x - left + margin + width, top + margin + height))
+    return image
+
+
+#: Page of font_gap -> its slot and how many codes fewer than letters its string has.
+GAP_PAGES: Final = {
+    1: ("font_gap_names", 0),
+    2: ("font_gap_two", 1),
+    3: ("font_gap_three", 2),
+    5: ("font_gap_zero", -1),
+}
+
+
+def gap_line(data: bytes, page: int) -> tuple[bytes, Image.Image, list[str]]:
+    """The codes of the Type 3 line of a page, what they paint, and the names of their glyphs."""
+    with pikepdf.open(io.BytesIO(data)) as pdf:
+        fonts = pdf.pages[page - 1].obj.Resources.Font
+        [font] = [item for _, item in fonts.items() if item.Subtype == pikepdf.Name.Type3]
+        codes = [bytes(operands[0]) for operands, operator in operations(pdf.pages[page - 1]) if operator == "Tj"][-1]
+        names = [str(item) for item in font.Encoding.Differences if isinstance(item, pikepdf.Name)]
+        assert "/ToUnicode" not in font
+        return codes, painted_glyphs(font, codes), names
+
+
+@pytest.mark.parametrize("page", sorted(GAP_PAGES))
+def test_a_gap_paints_the_whole_marker_and_names_it_in_part(made: Files, page: int) -> None:
+    slot, fewer = GAP_PAGES[page]
+    codes, painted, names = gap_line(made["font_gap"], page)
+    letters = {f"/{char}" for char in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"} | {"/four", "/seven", "/nine"}
+    invented = [name for name in names if name not in letters]
+    seen = read_picture(painted)
+    fitting = len(codes) == len(MARKERS[slot]) - fewer
+
+    assert fitting
+    assert invented
+    assert len(invented) < len(names)
+    # A name that a reader could take for a code or a character would be no gap.
+    assert [name for name in invented if re.fullmatch(r"/(uni|u|g|c|cid|gid|glyph|a|index)?[0-9A-Fa-f]+", name)] == []
+    if seen is not None:
+        there = shows(seen, MARKERS[slot])
+        assert there, f"font_gap page {page}: {fingerprint(MARKERS[slot])} not painted"
+
+
+@pytest.mark.parametrize("page", sorted(GAP_PAGES))
+def test_the_reader_of_the_zoo_calls_a_gap_a_place_the_marker_fits_into(made: Files, page: int) -> None:
+    proof = ci_module("zoo/proof")
+    slot = GAP_PAGES[page][0]
+    leak = proof.glyphs().look(proof.drawn_text(made["font_gap"]), MARKERS[slot])
+    clean = proof.glyphs().look(proof.drawn_text(made["font_gap_plain"]), MARKERS[slot])
+    found = (leak.number, clean.number)
+
+    assert found == (None, None)
+    # The counterpart has the same gap between other letters: the marker does not fit there.
+    assert leak.blind
+    assert clean.blind == ()
+
+
+BAD_TARGETS: Final = {
+    "font_gap_nul": b"<0000>",
+    "font_gap_replacement": b"<FFFD>",
+    "font_gap_private": b"<E001>",
+    "font_gap_control": b"<0007>",
+}
+
+
+def alphabet(made: Files) -> dict[int, str]:
+    """Glyph number -> letter, out of the maps of files whose text pypdf and pdfminer read right."""
+    known: dict[int, str] = {}
+    [inner] = attached(made["attachment_glyphs"])
+    for data in (made["split_contents"], made["split_contents_plain"], made["orphan_page"], inner):
+        with pikepdf.open(io.BytesIO(data)) as pdf:
+            for item in pdf.objects:
+                if isinstance(item, pikepdf.Dictionary) and "/ToUnicode" in item:
+                    _, said = ci_module("zoo/glyphs").cmap(item.ToUnicode.read_bytes())
+                    assert all(known.get(code, char) == char for code, char in said.items())
+                    known |= said
+    return known
+
+
+def test_page_four_of_font_gap_maps_one_letter_of_each_marker_to_no_letter(made: Files) -> None:
+    letters = alphabet(made)
+    wrong = []
+    with pikepdf.open(io.BytesIO(made["font_gap"])) as pdf:
+        page = pdf.pages[3]
+        chosen, lines = "", []
+        for operands, operator in operations(page):
+            if operator == "Tf":
+                chosen = str(operands[0])
+            elif operator == "Tj" and chosen != "/F1":
+                lines.append((page.obj.Resources.Font[chosen].ToUnicode.read_bytes(), bytes(operands[0])))
+    for (slot, target), (said, codes) in zip(BAD_TARGETS.items(), lines, strict=True):
+        numbers = [int.from_bytes(codes[at : at + 2], "big") for at in range(0, len(codes), 2)]
+        whole = "".join(letters.get(number, "?") for number in numbers) == MARKERS[slot]
+        bad = [int(code, 16) for code, to in re.findall(rb"<([0-9A-F]{4})> (<[0-9A-F]{4}>)\n", said) if to == target]
+        others = [one for one in BAD_TARGETS.values() if one != target and one in said.split(b"beginbfchar")[1]]
+        if not whole or len(bad) != 1 or bad[0] not in numbers or others:
+            wrong.append(slot)
+
+    assert wrong == []
+
+
+# -- one layer alone ---------------------------------------------------------------------------
+
+SEALED: Final = ("only_pypdf", "only_pdfminer", "only_pdfium")
+
+
+@pytest.mark.parametrize("name", [name + end for name in SEALED for end in ("", "_plain")])
+def test_a_sealed_file_opens_without_a_password_and_spells_nothing(made: Files, name: str) -> None:
+    raw = made[name]
+    readable = [slot for slot, value in MARKERS.items() if spelled(raw, value)]
+    neutral = b"Musterhausen" in raw
+    with pikepdf.open(io.BytesIO(raw), password="") as pdf:
+        said = pdf.encryption
+
+    assert check_pdf(made.outdir / f"{name}.pdf").owner_protected
+    assert (said.V, said.R, said.bits) == (2, 3, 128)
+    assert readable == []
+    assert not neutral
+
+
+@pytest.mark.parametrize("name", SEALED)
+def test_the_marker_of_a_sealed_file_stands_in_it_once_it_is_unlocked(made: Files, name: str) -> None:
+    there = raw_finds(unlocked(made[name]), MARKERS[name])
+
+    assert there, f"{name}: {fingerprint(MARKERS[name])} missing"
+
+
+def test_only_pypdf_carries_its_marker_as_the_prefix_of_a_page_label(made: Files) -> None:
+    with pikepdf.open(io.BytesIO(made["only_pypdf"])) as pdf:
+        prefix = str(pdf.Root.PageLabels.Nums[1].P)
+    same = prefix.strip() == MARKERS["only_pypdf"]
+
+    assert same
+
+
+def test_only_pdfminer_draws_with_no_width_in_a_form_without_resources(made: Files) -> None:
+    with pikepdf.open(io.BytesIO(made["only_pdfminer"])) as pdf:
+        [form] = [item for item in pdf.objects if isinstance(item, pikepdf.Stream) and "/BBox" in item]
+        steps = operations(form)
+        names = "/Resources" in form
+    drawn = [bytes(operands[0]) for operands, operator in steps if operator == "Tj"]
+    same = drawn == [MARKERS["only_pdfminer"].encode()]
+
+    assert not names
+    assert [[int(value) for value in operands] for operands, operator in steps if operator == "Tz"] == [[0]]
+    assert same
+
+
+def test_only_pdfium_paints_another_word_than_its_actualtext_says(made: Files) -> None:
+    with pikepdf.open(io.BytesIO(made["only_pdfium"])) as pdf:
+        steps = operations(pdf.pages[0])
+        said = [str(operands[1].ActualText) for operands, operator in steps if operator == "BDC"]
+        drawn = b" ".join(bytes(operands[0]) for operands, operator in steps if operator == "Tj")
+    same = said == [MARKERS["only_pdfium"]]
+    painted = spelled(drawn, MARKERS["only_pdfium"])
+
+    assert same
+    assert painted == []
+
+
+@pytest.mark.parametrize("name", ["only_pixel", "only_pixel_plain"])
+def test_only_pixel_has_neither_a_picture_nor_a_letter(made: Files, name: str) -> None:
+    with pikepdf.open(io.BytesIO(made[name])) as pdf:
+        used = {
+            operator for item in pdf.objects if isinstance(item, pikepdf.Stream) for _, operator in operations(item)
+        }
+        images = [item for item in pdf.objects if isinstance(item, pikepdf.Stream) and "/Subtype" in item]
+
+    assert images == []
+    assert used & PAINTING == {"f"}
+
+
+def painted_areas(data: bytes, stream: int = 0) -> Image.Image:
+    """The rectangles the first page fills, as a picture."""
+    with pikepdf.open(io.BytesIO(data)) as pdf:
+        return raster(rectangles(operations(pdf.pages[stream])))
+
+
+def test_the_areas_of_only_pixel_show_its_marker(made: Files) -> None:
+    leak, clean = painted_areas(made["only_pixel"]), painted_areas(made["only_pixel_plain"])
+    seen, other = read_picture(leak), read_picture(clean)
+
+    assert leak.size != clean.size
+    if seen is not None and other is not None:
+        there, absent = shows(seen, MARKERS["only_pixel"]), not shows(other, MARKERS["only_pixel"])
+        assert there, f"only_pixel: {fingerprint(MARKERS['only_pixel'])} not read"
+        assert absent
+
+
+def test_every_pdf_layer_has_a_file_it_alone_can_prove_itself_at(made: Files) -> None:
+    shorter = {layer: row for layer, row in ONLY_LAYER.items() if layer != "pixel"}
+
+    assert leak_markers.layers_without_row(ONLY_LAYER) == []
+    # Self test: a table without a layer names it.
+    assert leak_markers.layers_without_row(shorter) == ["pixel"]
+    assert set(ONLY_LAYER) == set(leak_markers.PDF_LAYERS)
+
+
+@pytest.mark.parametrize("layer", sorted(ONLY_LAYER))
+def test_the_row_of_a_layer_names_a_value_no_other_layer_promises(made: Files, layer: str) -> None:
+    row = ONLY_LAYER[layer]
+    value = MARKERS[row.slot]
+    promising = [
+        other for other, pages in EXPECTED[row.file].items() if any(value in promised for promised in pages.values())
+    ]
+    # What the engines of this suite say themselves, beside what the table promises for them.
+    reading = [name for name, read in ENGINES.items() if any(value in text for text in read(made[row.file]).values())]
+    reading += ["raw"] if raw_finds(made[row.file], value) else []
+    left = stands_anywhere(made[row.counterpart], value)
+
+    assert promising == [layer]
+    assert reading == ([layer] if layer in (*ENGINES, "raw") else [])
+    assert list(made.markers(row.file)) == [row.slot]
+    assert COUNTERPARTS[row.file] == row.counterpart
+    assert not left
+    assert (row.state, row.plan is None) in {("measured", True), ("unmeasured", False)}
 
 
 def test_a_run_without_an_output_folder_stops_with_the_usage(capsys: pytest.CaptureFixture[str]) -> None:

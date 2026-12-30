@@ -14,7 +14,8 @@ capitals that starts with L, so ci/canary.sh finds any marker that leaks anywher
     STRUCTURE     file -> the structure words of 05-05 the file has to raise, whatever
                   value is searched. A file that is missing in it raises none
     COUNTERPARTS  leak -> the file that lacks exactly this leak; none of the markers of
-                  the leak may be found in it (forbidden)
+                  the leak may be found in it
+    ONLY_LAYER    layer -> the file whose value this layer finds and no other one
 
 What of EXPECTED is held by tests/test_ci_leak_fixtures.py: text_pypdf and text_pdfminer
 with the two real engines, in both directions (a marker found and not promised is red as
@@ -28,7 +29,7 @@ through fingerprint() only.
 
 import hashlib
 from collections.abc import Mapping
-from typing import Final
+from typing import Final, NamedTuple
 
 CANARY: Final = "PIIKANARIE7Q4XZ9"
 FINGERPRINT_CHARS: Final = 16
@@ -64,6 +65,29 @@ MARKERS: Final[dict[str, str]] = {
     "inline_image": "PIIKANARIE7Q4XZ9LBDAZWISCHEN",
     "split_font": "PIIKANARIE7Q4XZ9LSWAHL",
     "split_operand": "PIIKANARIE7Q4XZ9LSGETRENNT",
+    "attachment_glyphs": "PIIKANARIE7Q4XZ9LZGLYPHE",
+    "orphan_page": "PIIKANARIE7Q4XZ9LWVERWAIST",
+    "font_maps_bfchar": "PIIKANARIE7Q4XZ9LMZEICHEN",
+    "font_maps_bfrange": "PIIKANARIE7Q4XZ9LMSPANNE",
+    "font_maps_array": "PIIKANARIE7Q4XZ9LMFELDER",
+    "font_maps_no_codespace": "PIIKANARIE7Q4XZ9LMKNAPP",
+    "font_maps_adobe": "PIIKANARIE7Q4XZ9LMADEL",
+    "font_maps_uni": "PIIKANARIE7Q4XZ9LMVIERER",
+    "font_maps_u": "PIIKANARIE7Q4XZ9LMKURZUM",
+    "font_maps_winansi": "PIIKANARIE7Q4XZ9LMANSAGE",
+    "font_maps_utf16": "PIIKANARIE7Q4XZ9LMPEKING",
+    "font_gap_names": "PIIKANARIE7Q4XZ9LGERFUNDEN",
+    "font_gap_two": "PIIKANARIE7Q4XZ9LGPAARWERK",
+    "font_gap_three": "PIIKANARIE7Q4XZ9LGDREIERLEI",
+    "font_gap_nul": "PIIKANARIE7Q4XZ9LGNULLEN",
+    "font_gap_replacement": "PIIKANARIE7Q4XZ9LGERSATZ",
+    "font_gap_private": "PIIKANARIE7Q4XZ9LGPRIVATHEIT",
+    "font_gap_control": "PIIKANARIE7Q4XZ9LGSTEUERN",
+    "font_gap_zero": "PIIKANARIE7Q4XZ9LGTRENNUNG",
+    "only_pypdf": "PIIKANARIE7Q4XZ9LNVORSATZ",
+    "only_pdfminer": "PIIKANARIE7Q4XZ9LNSCHMAL",
+    "only_pdfium": "PIIKANARIE7Q4XZ9LNANDERS",
+    "only_pixel": "PIIKANARIE7Q4XZ9LNKACHELN",
 }
 
 # Case -> why the zoo (ci/zoo/classes.json) does not have it. 27 keys were read for this.
@@ -85,6 +109,20 @@ REASONS: Final[dict[str, str]] = {
     "inline_image": "No zoo writer puts a picture between BI and EI; there it is no object with a number.",
     "split_contents": "In 5 of 23 public authority PDFs the font is chosen in another part of /Contents than the "
     "one that draws, in none of the eight frozen files (measured 2026-12-30).",
+    "attachment_glyphs": "attachment_nested has a marker that unpacking makes readable. An attached PDF whose name "
+    "stands there as glyph numbers only is found by no search over bytes; only the attachment itself is.",
+    "attachment_kinds": "No zoo PDF carries an attachment. A file can hang on a PDF in five ways, and a rule that "
+    "knows one of them is not shown to know the others.",
+    "orphan_page": "A deleted page that the structure tree still holds exists in no zoo class. No text engine and no "
+    "rendered page sees it (measured 2026-12-30 on a Word PDF).",
+    "font_maps": "The zoo knows /ToUnicode with bfchar and WinAnsi. The other ways a font names its characters occur "
+    "nowhere: a range, an array, a map without a code space, /Differences by three kinds of names, a UTF-16 CMap.",
+    "font_gap": "No zoo file has a code that nobody can translate, one that stands for two or three letters, or a "
+    "/ToUnicode that names no character. A gap that swallows a name has to stop the output.",
+    "only_pypdf": "In the zoo a value in a page label is readable in the raw bytes too, so it proves no layer alone.",
+    "only_pdfminer": "No zoo class is found by pdfminer alone; without such a file the layer could be blind unnoticed.",
+    "only_pdfium": "The mutation of Z02 is found by raw too. Encrypted, the value in /ActualText is left to PDFium.",
+    "only_pixel": "No zoo class draws a name as areas. For the layer pixel there was not one file (blocker 5).",
 }
 
 # The word every page with a letter head shows; it is no marker and stands in clean files too.
@@ -111,6 +149,7 @@ _FILTERED: Final = ("filters_flate", "filters_ascii85", "filters_asciihex", "fil
 _ANNOTATED: Final = _slots(
     "annotation_title", "annotation_contents", "annotation_rich", "annotation_subject", "annotation_popup"
 )
+_MAPPED: Final = tuple(slot for slot in MARKERS if slot.startswith("font_maps_"))
 
 EXPECTED: Final[dict[str, dict[str, Pages]]] = {
     "visible": _text(
@@ -159,6 +198,39 @@ EXPECTED: Final[dict[str, dict[str, Pages]]] = {
         pixel={1: (HEAD_WORD, *_slots("split_font", "split_operand"))},
     ),
     "split_contents_plain": _PLAIN,
+    # No layer promises the marker inside of the attached PDF: the finding is the attachment.
+    "attachment_glyphs": _PLAIN,
+    **{f"attachment_kinds_{way}": _PLAIN for way in ("names", "af", "annotation", "filespec", "portfolio")},
+    "orphan_page": {**_PLAIN, "raw": {None: _slots("orphan_page")}},
+    "orphan_page_plain": _PLAIN,
+    "orphan_page_removed": _PLAIN,
+    "font_maps": _text(
+        {1: (HEAD_WORD, *_slots(*_MAPPED))},
+        raw={1: _slots(*_MAPPED)},
+        pixel={1: (HEAD_WORD, *_slots(*_MAPPED))},
+    ),
+    "font_maps_plain": _PLAIN,
+    # Nobody reads these out of the text: that is the case. The page shows all of them.
+    "font_gap": _text(
+        _FIVE_HEADS,
+        pixel={
+            1: (HEAD_WORD, *_slots("font_gap_names")),
+            2: (HEAD_WORD, *_slots("font_gap_two")),
+            3: (HEAD_WORD, *_slots("font_gap_three")),
+            4: (HEAD_WORD, *_slots(*(f"font_gap_{what}" for what in ("nul", "replacement", "private", "control")))),
+            5: (HEAD_WORD, *_slots("font_gap_zero")),
+        },
+    ),
+    "font_gap_plain": _text(_FIVE_HEADS, pixel=_FIVE_HEADS),
+    "only_pypdf": {**_PLAIN, "text_pypdf": {**_HEAD, None: _slots("only_pypdf")}},
+    "only_pypdf_plain": _PLAIN,
+    "only_pdfminer": {**_PLAIN, "text_pdfminer": {1: (HEAD_WORD, *_slots("only_pdfminer"))}},
+    "only_pdfminer_plain": _PLAIN,
+    "only_pdfium": {**_PLAIN, "text_pdfium": {1: (HEAD_WORD, *_slots("only_pdfium"))}},
+    "only_pdfium_plain": _PLAIN,
+    # Not even a letter head: the file has no text at all.
+    "only_pixel": {"pixel": {1: _slots("only_pixel")}},
+    "only_pixel_plain": {"pixel": {1: ()}},
 }
 
 # File -> structure words of 05-05 (StructureWord). A gap of a font is no part of this table: it
@@ -172,10 +244,26 @@ STRUCTURE: Final[dict[str, tuple[str, ...]]] = {
     "attachment_nested": ("attachment_present",),
     "attachment_plain": ("attachment_present",),
     "unused_image": ("orphan_content",),
+    "attachment_glyphs": ("attachment_present",),
+    "attachment_kinds_names": ("attachment_present",),
+    "attachment_kinds_af": ("attachment_present",),
+    "attachment_kinds_annotation": ("attachment_present", "annotation_present"),
+    "attachment_kinds_filespec": ("attachment_present",),
+    "attachment_kinds_portfolio": ("attachment_present",),
+    "orphan_page": ("orphan_content",),
+    "orphan_page_plain": ("orphan_content",),
+    "only_pypdf": ("encrypted",),
+    "only_pypdf_plain": ("encrypted",),
+    "only_pdfminer": ("encrypted",),
+    "only_pdfminer_plain": ("encrypted",),
+    "only_pdfium": ("encrypted",),
+    "only_pdfium_plain": ("encrypted",),
 }
 
 # Leak -> the file that lacks exactly this leak. A file that still raises a structure word is
-# itself a leak and has a counterpart in turn; a file without an entry is clean.
+# itself a leak and has a counterpart in turn; a file without an entry is clean. The one word
+# that ends no chain is encrypted: the three counterparts of the encrypted files keep it, because
+# it is what makes one layer the only one that reads, and it is no part of the leak.
 COUNTERPARTS: Final[dict[str, str]] = {
     "visible": "visible_plain",
     "encodings": "encodings_plain",
@@ -190,6 +278,48 @@ COUNTERPARTS: Final[dict[str, str]] = {
     "unused_image": "unused_image_removed",
     "inline_image": "inline_image_plain",
     "split_contents": "split_contents_plain",
+    "attachment_glyphs": "attachment_plain",
+    "attachment_kinds_names": "attachment_removed",
+    "attachment_kinds_af": "attachment_removed",
+    "attachment_kinds_annotation": "attachment_removed",
+    "attachment_kinds_filespec": "attachment_removed",
+    "attachment_kinds_portfolio": "attachment_removed",
+    "orphan_page": "orphan_page_removed",
+    "orphan_page_plain": "orphan_page_removed",
+    "font_maps": "font_maps_plain",
+    "font_gap": "font_gap_plain",
+    "only_pypdf": "only_pypdf_plain",
+    "only_pdfminer": "only_pdfminer_plain",
+    "only_pdfium": "only_pdfium_plain",
+    "only_pixel": "only_pixel_plain",
+}
+
+
+class OnlyLayer(NamedTuple):
+    """A file whose value one layer finds and no other one, the file without it, and how that is known.
+
+    state is "measured" or "unmeasured"; an unmeasured row names the plan that measures it.
+    """
+
+    file: str
+    slot: str
+    counterpart: str
+    state: str
+    plan: str | None = None
+
+
+# Layer -> the file at which this layer alone has to prove that it sees. The rows for office_text
+# come with 05-29 (ONLY_LAYER_OFFICE); 05-20 joins both and 05-18 makes a gate of them. orphan_page
+# and unused_image raise orphan_content as well: the proof of the layer is the value it finds, never
+# the structure word. "measured" speaks of the engines of 2026-12-30, not of the layers of the
+# product, which come later.
+ONLY_LAYER: Final[dict[str, OnlyLayer]] = {
+    "raw": OnlyLayer("orphan_page", "orphan_page", "orphan_page_removed", "measured"),
+    "text_pypdf": OnlyLayer("only_pypdf", "only_pypdf", "only_pypdf_plain", "measured"),
+    "text_pdfminer": OnlyLayer("only_pdfminer", "only_pdfminer", "only_pdfminer_plain", "measured"),
+    "text_pdfium": OnlyLayer("only_pdfium", "only_pdfium", "only_pdfium_plain", "measured"),
+    "pixel": OnlyLayer("only_pixel", "only_pixel", "only_pixel_plain", "measured"),
+    "embedded_images": OnlyLayer("unused_image", "unused_image", "unused_image_removed", "unmeasured", "05-23"),
 }
 
 
@@ -202,3 +332,8 @@ def cases_without_reason(cases: set[str], reasons: Mapping[str, str]) -> list[st
     """The cases nobody says a reason for, and the reasons that belong to no case."""
     spoken = {case for case, reason in reasons.items() if len(reason.split()) >= 8}
     return sorted(cases ^ spoken)
+
+
+def layers_without_row(table: Mapping[str, OnlyLayer]) -> list[str]:
+    """The PDF layers that have no file of their own to prove themselves at."""
+    return sorted(set(PDF_LAYERS) - set(table))
