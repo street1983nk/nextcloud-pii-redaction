@@ -38,6 +38,8 @@ import os
 import re
 import signal
 import sys
+import types
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Final
 
@@ -95,8 +97,34 @@ _PATH: Final = re.compile(r"(?<![\w.~-])[/~].*$")
 _NOT_PRINTABLE: Final = re.compile(r"[^\x20-\x7e]")
 
 
-# The Python children of this package; anything else is refused.
-PYTHON_CHILDREN: Final = frozenset({"render", "placeholder", "precheck", "sanitize", "index", "index_ocr"})
+# The Python children: the name a caller uses and the full path of its module;
+# anything else is refused. The table holds paths and not names of workers/,
+# because the children of the leak checker lie outside of workers/: that package
+# carries the document model and PyMuPDF, which the checker must never load
+# (LEAK-01, plan 05-01). check_request stays in workers/ all the same: it reads the
+# position index to write the check request, so it belongs to the producer side.
+# Every leak_ child and check_request has a sandbox profile of its own, held by
+# tests/test_jail_profiles.py. Tesseract and LibreOffice are no Python children: the
+# server starts them for the checker with the existing profiles ocr and soffice.
+PYTHON_CHILDREN: Final[Mapping[str, str]] = types.MappingProxyType(
+    {
+        "render": "pii_redaction_backend.workers.render",
+        "placeholder": "pii_redaction_backend.workers.placeholder",
+        "precheck": "pii_redaction_backend.workers.precheck",
+        "sanitize": "pii_redaction_backend.workers.sanitize",
+        "index": "pii_redaction_backend.workers.index",
+        "index_ocr": "pii_redaction_backend.workers.index_ocr",
+        "check_request": "pii_redaction_backend.workers.check_request",
+        "leak_extract_pypdf": "pii_redaction_backend.leakcheck.children.extract_pypdf",
+        "leak_extract_pdfminer": "pii_redaction_backend.leakcheck.children.extract_pdfminer",
+        "leak_extract_pdfium": "pii_redaction_backend.leakcheck.children.extract_pdfium",
+        "leak_scan_raw": "pii_redaction_backend.leakcheck.children.scan_raw",
+        "leak_render": "pii_redaction_backend.leakcheck.children.render_page",
+        "leak_extract_images": "pii_redaction_backend.leakcheck.children.extract_images",
+        "leak_read_export": "pii_redaction_backend.leakcheck.children.read_export",
+        "leak_judge": "pii_redaction_backend.leakcheck.children.judge",
+    }
+)
 
 # What asyncio reports for a child killed by SIGKILL (minus the signal number),
 # and what a child reports that only won the race against the group kill of the
@@ -191,10 +219,11 @@ def child_env(
 
 def python_child(name: str, *args: str) -> list[str]:
     """The argument list of a Python child of this package, isolated with -I."""
-    if name not in PYTHON_CHILDREN:
+    module = PYTHON_CHILDREN.get(name)
+    if module is None:
         msg = f"unknown child {name}"
         raise ValueError(msg)
-    return [sys.executable, "-I", "-m", f"pii_redaction_backend.workers.{name}", *args]
+    return [sys.executable, "-I", "-m", module, *args]
 
 
 async def run_child(
