@@ -1,7 +1,7 @@
 ---
 phase: 04-testsatz-leck-zoo-und-eval-harness
-verified: 2026-12-30T12:46:39Z
-status: human_needed
+verified: 2026-12-30T14:55:24Z
+status: passed
 score: 4/4 must-haves verified
 covered_files:
   - ".github/workflows/annotate.yml"
@@ -111,12 +111,14 @@ covered_files:
   - "backend/appinfo/info.xml"
   - "backend/src/pii_redaction_backend/api/status.py"
   - "backend/src/pii_redaction_backend/companion.py"
+  - "backend/src/pii_redaction_backend/intake/limits.py"
   - "backend/src/pii_redaction_backend/logs.py"
   - "backend/src/pii_redaction_backend/main.py"
   - "backend/src/pii_redaction_backend/model.py"
   - "backend/src/pii_redaction_backend/nc.py"
   - "backend/src/pii_redaction_backend/runner/runner.py"
   - "backend/src/pii_redaction_backend/store/repo.py"
+  - "backend/src/pii_redaction_backend/workers/render.py"
   - "backend/src/pii_redaction_backend/workers/soffice.py"
   - "backend/tests/conftest.py"
   - "backend/tests/drip_server.py"
@@ -127,6 +129,8 @@ covered_files:
   - "backend/tests/test_collection_reads_no_files.py"
   - "backend/tests/test_companion.py"
   - "backend/tests/test_container_zoo_cropped.py"
+  - "backend/tests/test_heartbeat_lease.py"
+  - "backend/tests/test_intake_limits.py"
   - "backend/tests/test_log_calls.py"
   - "backend/tests/test_logs.py"
   - "backend/tests/test_main.py"
@@ -255,23 +259,104 @@ covered_files:
   - "php/tests/Unit/SettingsControllerTest.php"
   - "php/tests/Unit/ShakyStorage.php"
   - "php/tests/bootstrap.php"
-covered_digest: "v4:sha256:e6d87bba4793b6444c92fb470029c9e59936baf35f7ff13be625c7c65dc96e5b"
+covered_digest: "v4:sha256:82f382d6cdaadbcbdebc44a4b40dae33a87a94b4f7ea998fb4029ec90d015a49"
 behavior_unverified: 0
 overrides_applied: 0
 re_verification:
-  previous_status: gaps_found
-  previous_score: 3/4
+  previous_status: human_needed
+  previous_score: 4/4
   gaps_closed:
-    - "Kriterium 1: Z07 docx_cropped_image hat einen Manifest-Eintrag, der strenge Lauf endet mit Exit 0 (entries=30 findings=0 open=0)"
+    - "Bestätigung des Owners zur Herkunft der elf Word-Dateien der Stufe B, 30.12.2026, wörtlich \"Ok\""
   gaps_remaining: []
   regressions: []
-human_verification:
-  - test: "Herkunft der elf Word-Dateien der Stufe B in ihrer heutigen Fassung bestätigen"
-    expected: "Der Owner bestätigt, dass die elf Dateien (acht DOCX-Klassen, pdf_structtree.pdf, stage_b_neutral.docx und stage_b_neutral.pdf) am 26.12.2026 auf seinem Rechner mit Word 16.0.20625.20254 über ci/zoo/build_windows.ps1 gebaut wurden"
-    why_human: "Seine Bestätigung vom 25.12.2026 galt Word 16.0.20625.20232. Alle elf Dateien sind am 26.12.2026 neu gebaut (04-37, 04-41), eine wörtliche Bestätigung dafür ist nicht zu finden. Die Dateien selbst nennen nur Microsoft Office Word 16 und Microsoft Word für Microsoft 365, nicht die Build-Nummer. Kein Blocker: Die Kanalbelege laufen unabhängig von der Herkunft."
 ---
 
 # Phase 4: Testsatz, Leck-Zoo und Eval-Harness, Verifikationsbericht
+
+**Phasenziel:** Es gibt einen nachprüfbaren Maßstab für "nichts Geschwärztes steckt mehr drin": ein Leck-Zoo je Leckklasse aus fremden Werkzeugen und ein eigener Testsatz mit Leckrate als Hauptkennzahl, beides unabhängig von der späteren Umsetzung.
+**Geprüft:** 30.12.2026, `main` auf `c8216e66f9d34c6afd8d1b74c87618ac6205d554`, elf Commits vor origin/main (`6e3b4ab`), nicht gepusht
+**Status:** passed (4 von 4 Kriterien, Bestätigung des Owners liegt vor)
+**Re-Verifikation:** Ja, kurze Nachverifikation. Der Bericht auf `6e3b4ab` (human_needed, 4 von 4) steht unten als früherer Stand, seine Fassung in Commit e99b269.
+
+## Nachverifikation vom 30.12.2026 auf c8216e6
+
+### Bestätigung des Owners
+
+**Erledigt.** Beide Stellen selbst im Sitzungsprotokoll gelesen, nach Zeitstempel gefiltert, der Wortlaut in `04-GATE.md` Abschnitt 9 stimmt:
+
+- **Frage, 12:47:50 UTC:** "Bestätigst du, dass diese elf Dateien am 26.12. auf deinem Rechner mit dem echten Microsoft Word (Version 16.0.20625.20254) über unser Skript `ci/zoo/build_windows.ps1` gebaut wurden?" Davor steht dort, dass das "Ja" vom 25.12. noch den alten Fassungen galt.
+- **Antwort, 12:54:25 UTC aus der Warteschlange geholt:** "Ok"
+
+Die Frage nennt Dateien, Datum, Rechner, Version und Skript, also alles, was zu bestätigen war. Dazu passen Manifest und Rezept (Version 16.0.20625.20254) und die Commits vom 26.12.2026. Die elf Dateien sind seither unverändert.
+
+**Grenze:** Zwischen Frage und Antwort liegt ein weiterer Text der Hauptsitzung (12:53:28 UTC). Ihn habe ich auftragsgemäß nicht gelesen. Vier Sekunden später folgt ein Werkzeugaufruf, das spricht gegen eine zweite Frage, beweist es aber nicht.
+
+### Änderungen seit 6e3b4ab
+
+Unter `ci/`, `.github/`, `php/lib`, `php/src`, `docs/`, in den READMEs und in `PRODUCT.md` hat sich nichts geändert. Geändert sind fünf Dateien Produktcode im Backend, Tests und `.planning/`.
+
+| Kriterium | Berührt? | Beleg |
+|---|---|---|
+| 1 Leck-Zoo | nein | `ci/zoo` unverändert seit dad37b5, `proof.py` importiert das Backend nicht. Strenger Lauf: `entries=30 findings=0 open=0 strict=ja`, Exit 0 |
+| 2 Positivkontrollen | nein | Dateien und Prüfer unverändert; in lauf11 kein Zoo-Test rot |
+| 3 Harness und Holdout | nein | `ci/eval` samt Pin unverändert, kein Import des Backends |
+| 4 Korpus | nein | `ci/corpus` unverändert, 11 Dateien |
+
+**Behebungen, im Code gelesen:**
+
+| Befund | Urteil | Beleg |
+|---|---|---|
+| WR-01 Lebenszeichen | behoben | Grenze 20 s, neuer Versuch nach 5 s (`runner.py`, `_heartbeat`). Nach zwei verlorenen geht das dritte bei Sekunde 80 hinaus, die Reservierung gilt 120 s. |
+| WR-02 Dateiabruf | behoben | Eine Absage zählt nur mit OCS-Hülle, auch 409; 200 ohne Etag gilt als nicht angekommen (`nc.py`, `_stream`, `_from_the_app`). Die Anfrage nennt `format=json`. |
+| WR-03 lange Seite | behoben | `MAX_RENDER_SIDE` 20000 gleich `QueueController::MAX_IMAGE_SIDE`. Die Texterkennung ruft `page_dpi` ohne diese Grenze auf, ihre Auflösung bleibt gleich. |
+| N-12 Sperre durch einen Nutzer | behoben | Abrufe ohne Antwort und fremde Seiten ab 500 zählen nach Nutzer, rot erst ab dem zweiten (`runner.py`, `companion.py`). Der Test hat die Gegenprobe mit zweitem Nutzer. |
+
+### Rückschritte
+
+**Keine gefunden.** Eigene Läufe auf c8216e6 mit `backend/.venv`, `-m "not container"`, leerer Ordner für `PII_TESTSET_DIR`, kein Schlüssel gesetzt:
+
+| Test | Ergebnis |
+|---|---|
+| `test_zoo_manifest.py` | 42 passed |
+| `test_queue_silence.py` | 36 passed |
+| `test_companion.py` | 79 passed |
+| `test_heartbeat_lease.py` | 12 passed |
+| `test_runner.py` | 402 passed, 3 skipped |
+| `test_nc.py` | 235 passed |
+| `test_render.py` | 31 passed |
+| `test_intake_limits.py` | 10 passed |
+
+Alle mit Exit 0. Beim Lauf von `test_render.py` fiel der freie Speicher kurz auf 3,97 GB, sonst blieb er über 4 GB.
+
+**Nur gelesen, nicht selbst gefahren** (Rohausgaben in `pii-0445-handoff\out2`):
+
+- **lauf10, PHP auf 97a6ada:** Nextcloud 33, 34 (SQLite, MariaDB, PostgreSQL) und 35, je 888 Tests, 0 rot, auf MariaDB und PostgreSQL je 1 übersprungen. Zusammenspiel auf 33 bis 35 ohne Exit-Code ungleich 0. `php/` ist seither unverändert.
+- **lauf11, Python auf 7e1c383:** 5609 passed, 82 skipped, 1 failed. Der rote Fall liegt in `test_queue_silence.py`. 1553a08 ändert nur diesen Test: Er erwartete bei 502 noch die Zählung nach Datei, seit N-12 zählt der Nutzer. Die Erwartung ist nach Ursache getrennt, nicht aufgeweicht. Die Datei ist jetzt grün.
+
+**CI auf 6e3b4ab** (nur lesend abgefragt): alle sieben Workflows grün im ersten Versuch, darunter die beiden damals ausstehenden, Sandbox 52744421446 und HaRP 52744421359.
+
+### Die fünf Hinweise des früheren Berichts
+
+| # | Hinweis | Stand |
+|---|---|---|
+| 1 | Roter geplanter Sandbox-Lauf vom 27.12. | festgehalten in `deferred-items.md`, **Ursache des Absturzes offen** |
+| 2 | AR-04-10 bis AR-04-13 fehlten in `04-ACCEPTED-RISKS.md` | erledigt, dazu AR-04-14 |
+| 3 | `04-GATE.md` auf dem Stand vom 26.12. | erledigt durch Abschnitt 9 |
+| 4 | `STATE.md` zählte 36 Pläne | erledigt, 45 von 45; nur `last_updated` steht noch auf dem 26.12.2026 |
+| 5 | Gate-Workflow seit f977376 nicht gelaufen | **offen**, letzter Lauf weiter 51753899970. Kein Blocker, Kennzahlen, Bericht, Gate-Skript und Pin sind unverändert. |
+
+### Offen, kein Blocker für die Phase
+
+- **Push:** Die elf Commits haben keine CI gesehen, auch nicht die Container- und Linux-Fälle. T-04-113 und T-04-136 bleiben laut `04-SECURITY.md` bis dahin offen.
+- **N-13 bis N-18:** niedrige Reste, dem Owner noch vorzulegen. N-16 (Ausgabegröße) muss vor der echten Schwärzung behoben sein.
+- **IN-02, IN-04 und IN-05** aus `04-45-REVIEW-2.md` sind nicht behoben.
+- **Nicht am echten Server belegt:** unter anderem 409 der Dateiroute, ein wirklich hängender Speicher und das 504 eines echten Vermittlers (Liste in `04-SECURITY.md`).
+
+---
+
+# Früherer Stand: Re-Verifikation auf 6e3b4ab (30.12.2026, 12:46 UTC)
+
+Ab hier unverändert. Aussagen zu Status, offener Bestätigung, ausstehenden Workflows und Hinweisen sind durch den Abschnitt oben überholt.
 
 **Phasenziel:** Es gibt einen nachprüfbaren Maßstab für "nichts Geschwärztes steckt mehr drin": ein Leck-Zoo je Leckklasse aus fremden Werkzeugen und ein eigener Testsatz mit Leckrate als Hauptkennzahl, beides unabhängig von der späteren Umsetzung.
 **Geprüft:** 30.12.2026, `main` auf `6e3b4ab722ac1886cff0524edf67097195a514c5`, gleich origin/main. Gegenüber `76f7ed3` ändert der letzte Commit nur drei Dateien unter `.planning/`.
