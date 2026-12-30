@@ -133,13 +133,13 @@ class CompanionState:
 class _Lost:
     """The lost reports of one kind since the last that arrived: the first, the last, and what they are about.
 
-    ``only`` is the one job or file they all belong to, which may be the cause itself;
+    ``only`` is the one job, file or user they all belong to, which may be the cause itself;
     None when there is no such excuse.
     """
 
     first: float
     last: float
-    only: int | None
+    only: int | str | None
 
 
 _INITIAL: Final = CompanionState(state=UNKNOWN, version=None, checked_at=None)
@@ -232,12 +232,12 @@ def _reports_missing() -> bool:
     )
 
 
-def note_report(answered: bool, kind: str = CHECK, about: int | None = None) -> None:
+def note_report(answered: bool, kind: str = CHECK, about: int | str | None = None) -> None:
     """The runner reported about a task: the end of a check or of a purge, or a stage (PROGRESS).
 
     An end that arrived makes up for lost stages, but no kind for the end of another.
     With FETCH it asked for the source instead, which makes up for nothing else.
-    ``about`` is the job, with FETCH the file, that may itself be the cause of the loss.
+    ``about`` is the job, with FETCH the file or the user, that may itself be the cause of the loss.
     """
     before = _reports_missing()
     if answered:

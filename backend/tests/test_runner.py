@@ -22,6 +22,7 @@ import sys
 import threading
 import zipfile
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -1780,7 +1781,42 @@ async def test_a_page_of_somebody_else_in_place_of_the_source_ends_no_job(fake: 
     fake.claims = [_claim()]
     await worker.run_once()
     assert [ack["result"] for ack in acks] == ["review"]
-    assert fake.fetched == [(False, 42), (True, 42)]
+    assert fake.fetched == [(False, "alice" if status == 500 else 42), (True, 42)]
+
+
+@pytest.mark.parametrize("silent", [None, 500, 502, 504])
+async def test_the_slow_storage_of_one_user_closes_no_check_of_the_others(
+    fake: Fake, monkeypatch: pytest.MonkeyPatch, silent: int | None
+) -> None:
+    # N-12: two files of one user on a storage that hangs. No answer in time, or the page of a
+    # proxy that gave up waiting, may have its cause there; only a second user tells more.
+    now = [1000.0]
+    companion.reset()
+    monkeypatch.setattr(companion, "_clock", lambda: now[0])
+
+    def php(request: httpx.Request) -> httpx.Response:
+        if "/files/" in request.url.path:
+            if silent is None:
+                raise httpx.ReadTimeout("no answer", request=request)
+            return httpx.Response(silent, text="<html>")
+        return httpx.Response(200, json={"ocs": {"meta": {}, "data": {"ok": True}}})
+
+    seams = _php_with_a_file_route(fake, [], [])
+    seams["client_factory"] = lambda: httpx.AsyncClient(transport=httpx.MockTransport(php), follow_redirects=False)
+    worker = fake.runner(**seams, note_report=companion.note_report)
+    good = companion.CompanionState(state=companion.OK, version="0.1.0", checked_at=0.0)
+    try:
+        for turn in range(12):
+            fake.claims = [replace(_claim(job_id=turn + 1), file_id=turn % 2)]
+            await worker.run_once()
+            now[0] += 125.0
+        assert companion.reported(good) == companion.OK
+
+        fake.claims = [replace(_claim(job_id=99), file_id=9, user_id="bob")]
+        await worker.run_once()
+        assert companion.reported(good) == companion.MISSING
+    finally:
+        companion.reset()
 
 
 @pytest.mark.parametrize(("status", "acked"), [(403, ["failed"]), (404, ["failed"]), (409, []), (503, [])])

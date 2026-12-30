@@ -142,6 +142,7 @@ MAX_PAGES: Final = 100_000
 # The PHP app takes no longer side, and the render child makes none.
 MAX_SIDE: Final = limits.MAX_RENDER_SIDE
 _HTTP_OK: Final = 200
+_HTTP_SERVER_ERROR: Final = 500
 # The child gave up because a layer of the jail was offered but could not be
 # loaded (sandbox/jail.py EXIT_LAYER_FAILED); the admin has to see it (D-02-11).
 _EXIT_LAYER_FAILED: Final = 71
@@ -753,7 +754,10 @@ class Runner:
             await asyncio.to_thread(_fresh_folder, folder)
             await self._report(job, stage, Stage.FETCHING, None, None)
             fetched = await self._fetch(self._client, job, folder / SOURCE_STEM, max_bytes=config.MAX_SOURCE_BYTES)
-            self._note_report(not fetched.lost, companion.FETCH, job.file_id)
+            # No answer, or that nobody could give one, may come from the storage of this one user,
+            # whatever the file; the page of somebody else in its place comes from the way.
+            slow = fetched.http_status is None or fetched.http_status >= _HTTP_SERVER_ERROR
+            self._note_report(not fetched.lost, companion.FETCH, job.user_id if fetched.lost and slow else job.file_id)
             if fetched.stale:
                 # The PHP app already set the job stale; nothing to report.
                 await asyncio.to_thread(_remove, folder)
