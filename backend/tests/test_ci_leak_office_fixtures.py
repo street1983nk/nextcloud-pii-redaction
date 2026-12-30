@@ -544,14 +544,16 @@ def test_each_of_the_three_markers_of_odt_hidden_text_is_hidden_on_a_way_of_its_
     assert inside == {way: [way] for way in ways}
     # Without the namespace of its prefix the condition is not evaluated, and the text is on the page.
     condition = str(ways["odt_hidden_field"][0].get(f"{TEXT}condition"))
-    assert condition.startswith("ooow:")
+    comparison = re.fullmatch(r"ooow:(\d+) == (\d+)", condition)
+    assert comparison is not None
+    # The field hides its text while the condition holds.
+    assert comparison[1] == comparison[2]
     assert b' xmlns:ooow="http://openoffice.org/2004/writer"' in members(made["odt_hidden_text"])["content.xml"]
 
 
 # -- what stands in the pixels -----------------------------------------------------------------
 
 SVG: Final = "{http://www.w3.org/2000/svg}"
-HREF: Final = "{http://www.w3.org/1999/xlink}href"
 #: Sizes at which a word is compared, well around those of the builder; the test does not ask it.
 SIZES: Final = range(8, 41)
 #: The part of the ink that may differ between a picture and the word it is taken for.
