@@ -659,12 +659,89 @@ async def test_the_source_is_written_and_hashed_in_the_stream(tmp_path: Path) ->
     assert request.url.params["token"] == TOKEN
 
 
-async def test_a_409_is_stale(tmp_path: Path) -> None:
-    async with _source(409, content=b"").client() as client:
-        result = await nc.fetch_source(client, _claim(), tmp_path / "src", max_bytes=1 << 20)
+def _refusal(status: int) -> Recorder:
+    """A DataResponse of the GatewayController: OCS answers in XML unless the request asks for JSON."""
 
-    assert (result.ok, result.stale, result.http_status) == (False, True, 409)
-    assert _entries(tmp_path) == []
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.params.get("format") == "json":
+            return _ocs([], status)
+        return httpx.Response(status, text="<?xml version='1.0'?><ocs><meta/><data/></ocs>")
+
+    return Recorder(answer)
+
+
+async def _fetch(php: Recorder, tmp_path: Path) -> nc.FetchResult:
+    async with php.client() as client:
+        result = await nc.fetch_source(client, _claim(), tmp_path / "src", max_bytes=1 << 20)
+    assert (_entries(tmp_path) == []) is not result.ok
+    return result
+
+
+async def test_a_409_is_stale(tmp_path: Path) -> None:
+    result = await _fetch(_refusal(409), tmp_path)
+
+    assert (result.ok, result.stale, result.lost, result.http_status) == (False, True, False, 409)
+
+
+@pytest.mark.parametrize("status", [400, 403, 404, 423, 503])
+async def test_a_refusal_of_the_gateway_arrives(tmp_path: Path, status: int) -> None:
+    result = await _fetch(_refusal(status), tmp_path)
+
+    assert (result.ok, result.stale, result.lost, result.http_status) == (False, False, False, status)
+
+
+FOREIGN = {
+    "page": b"<html>",
+    "nothing": b"",
+    "json of somebody else": b'{"error": "denied"}',
+    "envelope without data": b'{"ocs": {"meta": {}}}',
+    "nested without end": b"[" * 60_000,
+    "envelope behind too much": b" " * nc.REFUSAL_MAX_BYTES + b'{"ocs": {"meta": {}, "data": []}}',
+}
+
+
+@pytest.mark.parametrize("body", FOREIGN.values(), ids=FOREIGN)
+@pytest.mark.parametrize("status", [302, 400, 403, 404, 409, 500, 503])
+async def test_an_answer_of_somebody_else_decides_nothing_about_the_file(
+    tmp_path: Path, status: int, body: bytes
+) -> None:
+    """The rule of every report: a proxy that refuses the way to the file is not the PHP app (WR-02)."""
+    result = await _fetch(_source(status, content=body), tmp_path)
+
+    assert (result.ok, result.stale, result.lost, result.http_status) == (False, False, True, status)
+
+
+@pytest.mark.parametrize("endless", ["blocks", "silence"])
+async def test_a_refusal_is_read_only_up_to_a_size_and_a_time(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, endless: str
+) -> None:
+    monkeypatch.setattr(nc, "REFUSAL_SECONDS", 0.2 if endless == "silence" else 30.0)
+    sent = 0
+
+    class Endless(httpx.AsyncByteStream):
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            nonlocal sent
+            while True:
+                sent += 1
+                yield b" " * 1024
+                await asyncio.sleep(0 if endless == "blocks" else 3600)
+
+    async with asyncio.timeout(10):
+        result = await _fetch(Recorder(lambda _request: httpx.Response(404, stream=Endless())), tmp_path)
+
+    assert (result.ok, result.lost, result.http_status) == (False, True, 404)
+    assert sent <= nc.REFUSAL_MAX_BYTES // 1024 + 1
+
+
+async def test_a_200_without_the_etag_of_the_gateway_is_somebody_else(tmp_path: Path) -> None:
+    """The PHP app names it with every file, a login page does not."""
+    assert (await _fetch(_source(content=b"<html>", etag=None), tmp_path)).lost is True
+
+
+async def test_a_file_that_is_too_large_arrived(tmp_path: Path) -> None:
+    result = await _fetch(_source(content=b"x" * ((1 << 20) + 1)), tmp_path)
+
+    assert (result.ok, result.lost, result.http_status) == (False, False, 200)
 
 
 @pytest.mark.parametrize("status", [403, 404, 500])
@@ -711,7 +788,7 @@ async def test_a_stream_that_breaks_off_is_not_ok(tmp_path: Path) -> None:
     async with Recorder(broken).client() as client:
         result = await nc.fetch_source(client, _claim(), tmp_path / "src", max_bytes=1 << 20)
 
-    assert (result.ok, result.http_status) == (False, None)
+    assert (result.ok, result.lost, result.http_status) == (False, True, None)
     assert _entries(tmp_path) == []
 
 
@@ -755,7 +832,7 @@ async def test_a_source_that_drips_is_given_up(monkeypatch: pytest.MonkeyPatch, 
             result = await nc.fetch_source(client, _claim(), tmp_path / "src", max_bytes=1 << 28)
 
     # No status: nobody decided about the file, the job is handed out again.
-    assert (result.ok, result.stale, result.http_status) == (False, False, None)
+    assert (result.ok, result.stale, result.lost, result.http_status) == (False, False, True, None)
     assert _entries(tmp_path) == []
 
 
@@ -809,6 +886,9 @@ def test_the_limits_leave_room_for_one_slow_read_and_for_the_largest_file() -> N
     assert read is not None
     assert connect is not None
     assert read + connect < nc.ANSWER_SECONDS
+    # A refusal is a few hundred bytes, there at once behind its head.
+    assert nc.REFUSAL_SECONDS < nc.FETCH_GRACE_SECONDS
+    assert nc.REFUSAL_MAX_BYTES < nc.CHUNK_SIZE
     # The first block, at the lowest rate and after one slow read, is there before the grace is over.
     assert read + nc.CHUNK_SIZE / nc.FETCH_MIN_BYTES_PER_SECOND < nc.FETCH_GRACE_SECONDS
     # The largest file ends far below the fourteen days of the PHP app, three times over.

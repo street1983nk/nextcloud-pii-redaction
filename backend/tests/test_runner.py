@@ -206,8 +206,10 @@ class Fake:
         self.claim_unanswered = False
         # What the runner told the companion state about the queue, in order.
         self.asked: list[tuple[bool, bool]] = []
-        # The same for each attempt to close a task.
+        # The same for each attempt to close a task and for each stage.
         self.reported: list[tuple[bool, str]] = []
+        # And for each source: whether an answer of the PHP app came, and for which file.
+        self.fetched: list[tuple[bool, int | None]] = []
         self.sleeps: list[float] = []
         self.beats = asyncio.Event()
 
@@ -260,7 +262,9 @@ class Fake:
         if self.fetch_stale:
             return nc.FetchResult(ok=False, stale=True, sha256=None, size=0, etag=None, http_status=409)
         if self.fetch_status != 200:
-            return nc.FetchResult(ok=False, stale=False, sha256=None, size=0, etag=None, http_status=self.fetch_status)
+            status = self.fetch_status
+            lost = status is None
+            return nc.FetchResult(ok=False, stale=False, sha256=None, size=0, etag=None, http_status=status, lost=lost)
         _write(target, self.source)
         digest = hashlib.sha256(self.source).hexdigest()
         return nc.FetchResult(ok=True, stale=False, sha256=digest, size=len(self.source), etag=ETAG, http_status=200)
@@ -361,6 +365,12 @@ class Fake:
             raise self.convert_error
         return _converted(outdir, src)
 
+    def note_report(self, answered: bool, kind: str, about: int | None = None) -> None:
+        if kind == companion.FETCH:
+            self.fetched.append((answered, about))
+        else:
+            self.reported.append((answered, kind))
+
     async def sleep(self, seconds: float) -> None:
         # The fake clock: a heartbeat pause lasts until a test lets beats through.
         self.sleeps.append(seconds)
@@ -378,7 +388,7 @@ class Fake:
             "may_work": lambda: self.companion,
             "recheck_companion": self.recheck,
             "note_queue": lambda answered, task: self.asked.append((answered, task)),
-            "note_report": lambda answered, kind: self.reported.append((answered, kind)),
+            "note_report": self.note_report,
             "admit": lambda _kind: self.memory,
             "run_child": self.run_child,
             "convert": self.convert,
@@ -1734,6 +1744,57 @@ async def test_a_source_refused_or_sent_broken_is_not_readable(fake: Fake, statu
     fake.claims = [_claim()]
     await fake.runner(fetch_source=refused).run_once()
     assert fake.acks() == [("ack", "failed", {"reason": Reason.NOT_READABLE})]
+
+
+def _php_with_a_file_route(fake: Fake, answers: list[httpx.Response], acks: list[dict[str, Any]]) -> dict[str, Any]:
+    """The seams of a runner whose real client gets these answers for the file, one a round, and good ones else."""
+
+    def php(request: httpx.Request) -> httpx.Response:
+        if "/files/" in request.url.path:
+            return answers.pop(0)
+        if request.url.path.endswith("/ack"):
+            acks.append(json.loads(request.content))
+        return httpx.Response(200, json={"ocs": {"meta": {}, "data": {"ok": True}}})
+
+    return {
+        "progress": nc.progress_outcome,
+        "fetch_source": nc.fetch_source,
+        "ack": nc.ack_outcome,
+        "client_factory": lambda: httpx.AsyncClient(transport=httpx.MockTransport(php), follow_redirects=False),
+    }
+
+
+@pytest.mark.parametrize("status", [200, 400, 403, 404, 409, 423, 500])
+async def test_a_page_of_somebody_else_in_place_of_the_source_ends_no_job(fake: Fake, status: int) -> None:
+    # WR-02: a proxy that answers the way to the file by itself. The first try ended the
+    # job for good as "not readable"; now it is handed out again, three times at most.
+    acks: list[dict[str, Any]] = []
+    good = httpx.Response(200, content=fake.source, headers={"X-Pii-Etag": ETAG})
+    seams = _php_with_a_file_route(fake, [httpx.Response(status, text="<html>"), good], acks)
+    worker = fake.runner(**seams)
+    fake.claims = [_claim()]
+    await worker.run_once()
+    assert acks == []
+    assert not fake.work_dir(7).exists()
+
+    fake.claims = [_claim()]
+    await worker.run_once()
+    assert [ack["result"] for ack in acks] == ["review"]
+    assert fake.fetched == [(False, 42), (True, 42)]
+
+
+@pytest.mark.parametrize(("status", "acked"), [(403, ["failed"]), (404, ["failed"]), (409, []), (503, [])])
+async def test_a_refusal_of_the_gateway_is_a_decision_and_no_fault_of_the_way(
+    fake: Fake, status: int, acked: list[str]
+) -> None:
+    acks: list[dict[str, Any]] = []
+    refusal = httpx.Response(status, json={"ocs": {"meta": {}, "data": []}})
+    fake.claims = [_claim()]
+    await fake.runner(**_php_with_a_file_route(fake, [refusal], acks)).run_once()
+
+    assert [ack["result"] for ack in acks] == acked
+    assert [ack["reason"] for ack in acks] == ["not_readable"] * len(acked)
+    assert fake.fetched == [(True, 42)]
 
 
 async def _lose_the_apply(fake: Fake, worker: runner.Runner, by: str) -> None:

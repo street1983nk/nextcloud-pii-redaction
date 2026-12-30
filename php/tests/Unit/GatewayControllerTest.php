@@ -220,4 +220,42 @@ final class GatewayControllerTest extends TestCase {
 		self::assertSame(Http::STATUS_SERVICE_UNAVAILABLE, $response->getStatus());
 		self::assertSame(Status::Analyzing, $this->jobStatus($claim['jobId']));
 	}
+
+	/** @return iterable<string, array{0: int}> */
+	public static function refusals(): iterable {
+		yield 'a foreign caller' => [Http::STATUS_FORBIDDEN];
+		yield 'a foreign token' => [Http::STATUS_NOT_FOUND];
+		yield 'a changed file' => [Http::STATUS_CONFLICT];
+		yield 'a file that cannot be opened' => [Http::STATUS_SERVICE_UNAVAILABLE];
+	}
+
+	/**
+	 * The container asks for JSON and takes a refusal for one of the PHP app
+	 * only with the OCS envelope (_from_the_app in nc.py). Built here the way
+	 * the dispatcher of the server does it.
+	 */
+	#[DataProvider('refusals')]
+	public function testEveryRefusalCarriesTheOcsEnvelope(int $status): void {
+		$claim = $this->claimed();
+		$this->content = false;
+		$token = $claim['token'];
+		$caller = Application::BACKEND_APP_ID;
+		if ($status === Http::STATUS_FORBIDDEN) {
+			$caller = 'other_app';
+		} elseif ($status === Http::STATUS_NOT_FOUND) {
+			$token = str_repeat('0', 32);
+		} elseif ($status === Http::STATUS_CONFLICT) {
+			$this->etag = 'etag-2';
+		}
+		$controller = $this->controller($caller);
+
+		$response = $controller->file($claim['jobId'], $token);
+
+		self::assertInstanceOf(DataResponse::class, $response);
+		$sent = $controller->buildResponse($response, 'json');
+		self::assertSame($status, $sent->getStatus());
+		$body = json_decode($sent->render(), true, 16, JSON_THROW_ON_ERROR);
+		self::assertIsArray($body);
+		self::assertArrayHasKey('data', $body['ocs'] ?? []);
+	}
 }

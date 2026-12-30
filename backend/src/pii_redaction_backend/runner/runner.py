@@ -382,7 +382,7 @@ class Runner:
         fetch_source: Callable[..., Awaitable[nc.FetchResult]] = nc.fetch_source,
         may_work: Callable[[], bool] = companion.may_work,
         note_queue: Callable[[bool, bool], None] = companion.note_queue,
-        note_report: Callable[[bool, str], None] = companion.note_report,
+        note_report: Callable[..., None] = companion.note_report,
         recheck_companion: Callable[[], Awaitable[object]] = companion.check_once,
         admit: Callable[[str], bool] = memory_guard.admit,
         run_child: Callable[..., Awaitable[None]] = child.run_child,
@@ -744,16 +744,18 @@ class Runner:
             await asyncio.to_thread(_fresh_folder, folder)
             await self._report(job, stage, Stage.FETCHING, None, None)
             fetched = await self._fetch(self._client, job, folder / SOURCE_STEM, max_bytes=config.MAX_SOURCE_BYTES)
+            self._note_report(not fetched.lost, companion.FETCH, job.file_id)
             if fetched.stale:
                 # The PHP app already set the job stale; nothing to report.
                 await asyncio.to_thread(_remove, folder)
                 return
             if not fetched.ok:
                 status = fetched.http_status
-                if status is None or (status != _HTTP_OK and not nc.is_refusal(status)):
+                if fetched.lost or status is None or (status != _HTTP_OK and not nc.is_refusal(status)):
                     # Nobody decided about the file, the same rule as for every report: the lease
                     # runs out and the job is handed out again, three times at most, and then the
-                    # PHP app ends it as repeatedly_stuck. A 200 came without a usable file.
+                    # PHP app ends it as repeatedly_stuck. Otherwise the PHP app refused, or its
+                    # 200 came without a usable file.
                     await asyncio.to_thread(_remove, folder)
                     return
                 raise _Fail(Reason.NOT_READABLE)

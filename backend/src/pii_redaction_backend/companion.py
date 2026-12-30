@@ -36,6 +36,12 @@ The reports about a task have times of their own (``note_report``), one for each
 kind: with the one that closes a task lost, the PHP app hands the same task out
 again and again, and each time the queue answers well. The stages of a check
 count too, because one check can take longer than REPORT_MEMORY_SECONDS.
+
+The source of a check is one more kind (FETCH): with something in between that
+answers for the file route alone, every check would end without a result and
+all else would look well. But one file can be the cause itself, for example on
+a storage that hangs. So such a loss names what it is about and counts only
+once two different ones are lost and none arrived in between.
 """
 
 import asyncio
@@ -54,10 +60,11 @@ OK: Final = "ok"
 MISSING: Final = "missing"
 UNKNOWN: Final = "unknown"
 
-# The kinds of reports (note_report).
+# The kinds of reports (note_report); FETCH is the way of the source to the container.
 CHECK: Final = "check"
 PURGE: Final = "purge"
 PROGRESS: Final = "progress"
+FETCH: Final = "fetch"
 
 CHECK_INTERVAL_SECONDS: Final = 300
 # While the state is not ok the periodic check asks again this soon: right after
@@ -120,6 +127,19 @@ class CompanionState:
     checked_at: float | None
 
 
+@dataclass(frozen=True, slots=True)
+class _Lost:
+    """The lost reports of one kind since the last that arrived: the first, the last, and what they are about.
+
+    ``only`` is the one file they all belong to, which may be the cause itself;
+    None when there is no such excuse.
+    """
+
+    first: float
+    last: float
+    only: int | None
+
+
 _INITIAL: Final = CompanionState(state=UNKNOWN, version=None, checked_at=None)
 _current: CompanionState = _INITIAL
 _failures: int = 0
@@ -132,8 +152,9 @@ _asking: asyncio.Task[None] | None = None
 _queue_doubt_since: float | None = None
 _queue_doubt_weight: int = 0
 _queue_silent: bool = False
-# For each kind of report the first and the last lost one since the last that arrived.
-_reports_lost: dict[str, tuple[float, float]] = {}
+# For each kind of report the lost ones since the last that arrived; those that may have
+# a cause of their own (True) apart from the others, so that neither helps the other over the line.
+_reports_lost: dict[tuple[str, bool], _Lost] = {}
 _clock: Callable[[], float] = time.monotonic
 _sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
 
@@ -200,26 +221,35 @@ def note_queue(answered: bool, task: bool = False) -> None:
 def _reports_missing() -> bool:
     now = _clock()
     return any(
-        last - first >= DOUBT_UNTIL_MISSING_SECONDS and now - last < REPORT_MEMORY_SECONDS
-        for first, last in _reports_lost.values()
+        lost.only is None
+        and lost.last - lost.first >= DOUBT_UNTIL_MISSING_SECONDS
+        and now - lost.last < REPORT_MEMORY_SECONDS
+        for lost in _reports_lost.values()
     )
 
 
-def note_report(answered: bool, kind: str = CHECK) -> None:
+def note_report(answered: bool, kind: str = CHECK, about: int | None = None) -> None:
     """The runner reported about a task: the end of a check or of a purge, or a stage (PROGRESS).
 
     An end that arrived makes up for lost stages, but no kind for the end of another.
+    With FETCH it asked for the source instead, which makes up for nothing else.
+    ``about`` is the file that may itself be the cause of the loss.
     """
     before = _reports_missing()
     if answered:
-        _reports_lost.pop(kind, None)
-        _reports_lost.pop(PROGRESS, None)
+        for made_up in {kind, kind if kind == FETCH else PROGRESS}:
+            _reports_lost.pop((made_up, False), None)
+            _reports_lost.pop((made_up, True), None)
         if before and not _reports_missing():
             LOGGER.info("reports to the queue arrive again")
         return
     now = _clock()
-    first, last = _reports_lost.get(kind, (now, now))
-    _reports_lost[kind] = (first if now - last < REPORT_MEMORY_SECONDS else now, now)
+    key = (kind, about is not None)
+    lost = _reports_lost.get(key, _Lost(now, now, about))
+    # The tries of one job end within DOUBT_UNTIL_MISSING_SECONDS. Where a check is rare, the
+    # next one, hours later, must still count together with the last, or the loss stays unseen.
+    first = lost.first if about is not None or now - lost.last < REPORT_MEMORY_SECONDS else now
+    _reports_lost[key] = _Lost(first, now, about if lost.only == about else None)
     if not before and _reports_missing():
         LOGGER.warning("reports to the queue do not arrive")
 

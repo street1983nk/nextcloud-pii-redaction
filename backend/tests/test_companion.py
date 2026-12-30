@@ -779,6 +779,78 @@ async def test_reports_of_one_kind_do_not_hide_the_loss_of_another(monkeypatch: 
     assert _reported() == "ok"
 
 
+# -- the source of a check: the way to it, or only one file (WR-02) --------------------------
+
+
+async def test_sources_that_do_not_arrive_are_missing_from_the_second_file_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = await _ok(monkeypatch)
+    seen = []
+    for file_id in (42, 42, 42, 43, 43, 43):
+        companion.note_report(answered=False, kind="fetch", about=file_id)
+        seen.append(_reported())
+        clock.now += 100.0
+    assert seen == ["ok"] * 3 + ["missing"] * 3
+
+    companion.note_report(answered=True, kind="fetch", about=44)
+    assert _reported() == "ok"
+
+
+async def test_one_file_that_never_arrives_is_no_fault(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = await _ok(monkeypatch)
+    for _ in range(50):
+        companion.note_report(answered=False, kind="fetch", about=42)
+        clock.now += 125.0
+        assert _reported() == "ok"
+
+
+async def test_two_files_within_five_minutes_are_no_fault_yet(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = await _ok(monkeypatch)
+    companion.note_report(answered=False, kind="fetch", about=42)
+    clock.now += companion.DOUBT_UNTIL_MISSING_SECONDS - 1
+    companion.note_report(answered=False, kind="fetch", about=43)
+    assert _reported() == "ok"
+    clock.now += 1
+    companion.note_report(answered=False, kind="fetch", about=43)
+    assert _reported() == "missing"
+
+
+async def test_with_few_checks_a_day_lost_sources_are_seen_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Three tries of one job end within five minutes; only the next file, hours later, tells more."""
+    clock = await _ok(monkeypatch)
+    for _ in range(3):
+        companion.note_report(answered=False, kind="fetch", about=42)
+        clock.now += 125.0
+    clock.now += 5 * 3600.0
+    assert _reported() == "ok"
+    companion.note_report(answered=False, kind="fetch", about=43)
+    assert _reported() == "missing"
+    # Like every other: no new check starts meanwhile, so it must end by itself.
+    clock.now += companion.REPORT_MEMORY_SECONDS
+    assert _reported() == "ok"
+
+
+@pytest.mark.parametrize("lost", ["check", "purge", "progress"])
+async def test_a_source_that_arrives_makes_up_for_no_report(monkeypatch: pytest.MonkeyPatch, lost: str) -> None:
+    clock = await _ok(monkeypatch)
+    for _ in range(6):
+        companion.note_report(answered=False, kind=lost)
+        companion.note_report(answered=True, kind="fetch", about=42)
+        clock.now += 60.0
+    assert _reported() == "missing"
+
+
+async def test_a_report_that_arrives_makes_up_for_no_source(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = await _ok(monkeypatch)
+    for file_id in range(6):
+        companion.note_report(answered=False, kind="fetch", about=file_id)
+        for kind in ("check", "purge", "progress"):
+            companion.note_report(answered=True, kind=kind)
+        clock.now += 60.0
+    assert _reported() == "missing"
+    companion.enable_changed()
+    assert _reported() == "ok"
+
+
 async def test_a_closed_task_makes_up_for_its_lost_stages(monkeypatch: pytest.MonkeyPatch) -> None:
     clock = await _ok(monkeypatch)
     for _ in range(11):

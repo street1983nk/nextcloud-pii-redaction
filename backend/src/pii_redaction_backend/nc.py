@@ -41,6 +41,7 @@ URL (it holds the claim token), a user, an etag or a body.
 
 import asyncio
 import hashlib
+import json
 import logging
 import os
 import re
@@ -148,6 +149,10 @@ FETCH_GRACE_SECONDS: float = 120.0
 FETCH_MIN_BYTES_PER_SECOND: int = 64 * 1024
 # One mebibyte per block (Findling's measured value); nothing is kept per block.
 CHUNK_SIZE: Final = 1024 * 1024
+# A refusal in place of the source is a few hundred bytes of the PHP app, there right
+# behind its head; what is larger or slower is the page of somebody else.
+REFUSAL_MAX_BYTES: Final = 64 * 1024
+REFUSAL_SECONDS: float = 10.0
 _OK: Final = 200
 _CONFLICT: Final = 409
 
@@ -265,14 +270,19 @@ def _user_id(value: object) -> str | None:
     return value if value.isprintable() else None
 
 
-def _ocs_envelope(response: httpx.Response) -> Mapping[str, Any]:
-    """The ``ocs`` part of a JSON answer, empty when it is not one."""
+def _envelope(body: bytes) -> Mapping[str, Any]:
+    """The ``ocs`` part of a JSON document, empty when it is not one."""
     try:
-        payload = response.json()
-    except ValueError:
+        payload = json.loads(body)
+    except (ValueError, RecursionError):
         return {}
     ocs = _mapping(payload)
     return (_mapping(ocs.get("ocs")) if ocs is not None else None) or {}
+
+
+def _ocs_envelope(response: httpx.Response) -> Mapping[str, Any]:
+    """The ``ocs`` part of a JSON answer, empty when it is not one."""
+    return _envelope(response.content)
 
 
 def _ocs_data(response: httpx.Response) -> object:
@@ -732,8 +742,11 @@ class FetchResult:
     """The outcome of one source download.
 
     ``ok`` only for a 200 with a valid etag header whose bytes stayed within the
-    cap and now sit at the target. ``stale`` for a 409: the file changed since
-    the job started.
+    cap and now sit at the target. ``stale`` for a 409 of the PHP app: the file
+    changed since the job started. ``lost`` when no answer of the PHP app came
+    through: nothing, a broken stream, or the page of somebody in between, with
+    whatever status. Then nobody decided about the file (the same rule as for
+    every report, :class:`Outcome`).
     """
 
     ok: bool
@@ -742,6 +755,7 @@ class FetchResult:
     size: int
     etag: str | None
     http_status: int | None
+    lost: bool = False
 
 
 def _write(handle: BinaryIO, chunk: bytes) -> None:
@@ -757,9 +771,23 @@ def _unlink(path: Path) -> None:
     path.unlink(missing_ok=True)
 
 
-def _refused(job_id: int, reason: str, status: int | None, *, stale: bool = False) -> FetchResult:
+def _refused(job_id: int, reason: str, status: int, *, stale: bool = False, lost: bool = False) -> FetchResult:
     LOGGER.info("source download refused", extra={"job_id": job_id, "reason": reason, "http_status": status})
-    return FetchResult(ok=False, stale=stale, sha256=None, size=0, etag=None, http_status=status)
+    return FetchResult(ok=False, stale=stale, sha256=None, size=0, etag=None, http_status=status, lost=lost)
+
+
+async def _from_the_app(response: httpx.Response) -> bool:
+    """Whether the PHP app itself refused: its answer has the OCS envelope, the page of a proxy has not."""
+    body = bytearray()
+    try:
+        async with asyncio.timeout(REFUSAL_SECONDS):
+            async for block in response.aiter_bytes():
+                body += block
+                if len(body) > REFUSAL_MAX_BYTES:
+                    return False
+    except (httpx.HTTPError, TimeoutError):
+        return False
+    return "data" in _envelope(bytes(body))
 
 
 async def _stream(
@@ -771,20 +799,22 @@ async def _stream(
     async with client.stream(
         "GET",
         _base_url() + FILES_PATH.format(job_id=claim.job_id),
-        params={"token": claim.token},
+        # A refusal is an OCS answer, and those are XML unless the request asks for JSON.
+        params={"token": claim.token, "format": "json"},
         headers=app_api_headers(),
         follow_redirects=False,
     ) as response:
         status = response.status_code
-        if status == _CONFLICT:
-            return _refused(claim.job_id, "stale", status, stale=True)
         if status != _OK:
-            # A redirect (not followed), a refusal or an error. The body is not
-            # read: it may be an OCS document or a proxy page.
-            return _refused(claim.job_id, "status", status)
+            # A redirect (not followed), a refusal or an error, of the PHP app or of
+            # somebody in between. Only its own 409 means that it set the job stale.
+            lost = not await _from_the_app(response)
+            stale = status == _CONFLICT and not lost
+            return _refused(claim.job_id, "stale" if stale else "status", status, stale=stale, lost=lost)
         etag = _etag(response.headers.get(ETAG_HEADER))
         if etag is None:
-            return _refused(claim.job_id, "etag", status)
+            # The PHP app names it with every file, so this is a login page or the like.
+            return _refused(claim.job_id, "etag", status, lost=True)
         declared = response.headers.get("Content-Length", "")
         if declared.isascii() and declared.isdigit() and int(declared) > max_bytes:
             return _refused(claim.job_id, "too_large", status)
@@ -812,7 +842,8 @@ async def fetch_source(client: httpx.AsyncClient, claim: Claim, target: Path, *,
     the part file is deleted and ``target`` stays as it was. 409 is ``stale``;
     any other status, a redirect, a missing etag header, more than
     ``max_bytes``, a short read, a broken stream or one slower than
-    FETCH_MIN_BYTES_PER_SECOND is not ``ok``.
+    FETCH_MIN_BYTES_PER_SECOND is not ``ok``. ``lost`` says whether the PHP app
+    had a part in it.
     """
     part = target.with_name(target.name + ".part")
     try:
@@ -820,7 +851,7 @@ async def fetch_source(client: httpx.AsyncClient, claim: Claim, target: Path, *,
             result = await _stream(client, claim, part, max_bytes, limit)
     except (httpx.HTTPError, TimeoutError) as exc:
         LOGGER.warning("source download broke off", extra={"job_id": claim.job_id, "exc_type": type(exc).__name__})
-        result = FetchResult(ok=False, stale=False, sha256=None, size=0, etag=None, http_status=None)
+        result = FetchResult(ok=False, stale=False, sha256=None, size=0, etag=None, http_status=None, lost=True)
     except OSError as exc:
         LOGGER.warning("source could not be written", extra={"job_id": claim.job_id, "exc_type": type(exc).__name__})
         result = FetchResult(ok=False, stale=False, sha256=None, size=0, etag=None, http_status=None)
