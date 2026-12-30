@@ -39,3 +39,14 @@ Aus der vierten Planprüfung (30.12.2026, Stand 74b542b: 0 Blocker, 0 Warnungen)
 - **05-21:** Rohtext samt U+FFFE unverändert an `normalize` geben und je Rohzeichen eine Box schreiben.
 - **05-34:** Vorschaubilder und weitere Einzelbilder brauchen eine eigene Nummer.
 - **05-06:** Modulnamen dürfen mit einer Ziffer beginnen (mypyc).
+
+## Befunde aus dem Bau von 05-29 (31.12.2026, Beleg: 05-29-SUMMARY.md)
+
+- **05-10, 05-11 (Pläne berichtigt):** Der Textexport von LibreOffice enthält verborgenen Text. Exporttreffer zählen nur so weit als sichtbar, wie die Rohschicht sie sichtbar findet.
+- **05-07, 05-10:** Das Waisenteil heißt `word/footer1.xml`. Eine reine Namensregel hielte es für sichtbar. Ein Teil ohne Beziehung ist nie sichtbar und trägt `office_part`.
+- **05-07:** Die Tiefengrenze 3 ist nur mit 5 und 2 Archiven geprüft; Fälle mit genau 3 und 4 ergänzen. Das OLE-Teil könnte zusätzlich `part_unknown` auslösen. Bei `docx_svg` ist `image_inline` neben `image_vector` kein Fehler.
+- **05-07:** Gepackte PNG-Textblöcke (`zTXt`, `iTXt`) hat keine Kleindatei. Den Fall selbst bauen.
+- **05-23:** Tesseract las auch das 14-Pixel-Bild, es bleibt trotzdem `unverifiable`. Aus Fotokorn entstehen in der Vergrößerung falsche Wörter (`--psm 6` und `11`).
+- **05-11:** Das weiße Wort in `docx_image_alpha` hat im PDF von LibreOffice einen schwachen Rand; eine Pixelschicht könnte es erkennen.
+- **05-20:** `cases.json` heißt in 05-03 und 05-29 gleich, getrennte Ordner verwenden.
+- **Eigener kleiner Auftrag, noch offen:** `ci/make_index_fixtures.py` nutzt die Bedingung `ooow:1 == 1`, ohne den Namensraum `ooow` zu erklären. Der verborgene Text ist dort vermutlich sichtbar (ungemessen). Messen, dann berichtigen, weil diese Dateien den Lese-Teil der App belegen.
