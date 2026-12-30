@@ -136,3 +136,9 @@ Alle standen schon vor 04-40 im Code. "Gemessen" heißt ausgeführt, "gelesen" h
 - **Vergleich pdf_actualtext schläft in python.yml.** `tests/test_zoo_cross_phase3.py:136` überspringt den Fall mit "plan 04-10 has not delivered the zoo half yet", obwohl 04-10 fertig ist: Die Datei der Stufe A wird nur in sandbox.yml gebaut und steht über `PII_ZOO`, der Test trägt aber keinen Containermarker. In den gelesenen Protokollen von python.yml und sandbox.yml läuft er damit nicht. Die Klasse Z02 selbst ist im Container belegt (04-GATE.md), es fehlt nur der Vergleich mit dem Fall aus Phase 3. Zu klären in der Re-Verifikation.
 
 - **Namenswächter, PDF als Anhang einer PDF (26.12.2026, Nachprüfung 04-41, niedrig):** `ci/owner_name_guard.py` öffnet sie nicht und meldet sie auch nicht, obwohl der Kopfkommentar das verspricht; lz4 ebenso. Heute hat keine der 13 verfolgten PDF einen Anhang. Beheben, bevor eine solche Datei in den Baum kommt.
+
+## Aus dem Abschluss von Phase 4 (30.12.2026)
+
+- **Absturz einer Vergleichsmessung im geplanten Sandbox-Lauf:** Lauf 52096564591 vom 27.12.2026 auf dad37b5, amd64, `test_container_soffice.py:1872`. Die Kontrollvariante `control-omp-limit-1` endete mit `exit=-11`, also durch Signal 11 und nicht durch eine Zeitgrenze. Beide Varianten mit den Produkteinstellungen waren im selben Lauf grün, die Läufe davor und danach auch. Ursache offen. Kommt es wieder vor, Protokoll sichern und nicht einfach neu starten.
+- **Störungsanzeige und Sperre trennen (N-17, N-18):** Dateiabrufe ohne Antwort auf der Admin-Seite nur anzeigen und neue Prüfungen damit nicht sperren. Dann genügt ein Nutzer für den Hinweis, und ein gemeinsamer hängender Speicher sperrt niemanden mehr.
+- **Ausgabegröße im Container begrenzen (N-16):** Die PHP-App nimmt höchstens 32 MiB, der Container prüft das nicht. Vor der echten Schwärzung beheben, sonst endet jede größere Kopie als `repeatedly_stuck`.

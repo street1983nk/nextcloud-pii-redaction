@@ -19,6 +19,11 @@ Messquellen, wenn nicht anders genannt: `04-MEASUREMENTS.json` (Containerbelege 
 | AR-04-07 | Kosten der Fremdmodell-Messung | T-04-47 | annehmen | entschieden 25.12. |
 | AR-04-08 | Z07 beschnittenes Bild ohne Manifest-Eintrag | T-04-05, T-04-56 | nicht angenommen: Folgeplan vor Phase 5 | entschieden 25.12.; erledigt durch 04-37 und 04-38, Runner-Beleg 04-39 am 26.12. |
 | AR-04-09 | Klarname des Owners in Autorfeldern eingefrorener Dateien und in der Git-Historie | T-04-118, T-04-124, T-04-125 | aktueller Stand bereinigt, Historie bleibt | B1 und C1 entschieden 25.12., Spendenlinks, Digestdatei, rsid und Adresse in Dateien 26.12.; umgesetzt durch 04-41, Runner-Beleg für amd64 und arm64 am 26.12. |
+| AR-04-10 | Zwischendaten nach entzogener Freigabe oder gelöschtem Nutzer | T-04-145 | annehmen | entschieden 26.12. |
+| AR-04-11 | Reste nach Absturz oder Fehlschlag | T-04-137, T-04-153, T-04-154, T-04-155 | annehmen | entschieden 27.12. |
+| AR-04-12 | Andere ExApps handeln im Namen der Nutzer | T-04-160 | annehmen | entschieden 27.12. |
+| AR-04-13 | Sitzungsdateien durch Anfragen des Backends | T-04-161 | annehmen | entschieden 27.12. |
+| AR-04-14 | Niedrige Reste der Störungsanzeige | T-04-164 | annehmen | entschieden 30.12. |
 
 ---
 
@@ -192,3 +197,65 @@ Messquellen, wenn nicht anders genannt: `04-MEASUREMENTS.json` (Containerbelege 
 - **Owner-Entscheid zu den Punkten 2, 3 und 7, 26.12.2026: annehmen.** Frage der Hauptsitzung "Darf ich genau den Commit `dad37b5861e643e512d2b958dd0bcf737a164c91` auf `main` von `street1983nk/nextcloud-pii-redaction` pushen, und nimmst du die drei Restrisiken so an?", Antwort des Owners wörtlich "Ja". Es ist eine gemeinsame Antwort auf Push und Restrisiken. Genannt waren in der Frage: die öffentlichen Prüfsummen des Namens, die Commit-Adresse mit Nachnamen in 58 Dateien und die zwei Word-Kennungen (rsid), an denen Dateien desselben Rechners erkennbar sein können.
 - **Runner-Beleg, erster Teil (SHA dad37b5):** `python.yml` Lauf 51963469032: 5241 passed, 19 skipped, 301 deselected, Warnung `OwnerNameRefusal` steht im Bericht, der Wächter mit Namensdatei findet im Protokoll nichts.
 - **Runner-Beleg, zweiter Teil (SHA dad37b5, `sandbox.yml` Lauf 51963469072, Versuch 1):** amd64 (Job 160661797171): 298 passed; arm64 (Job 160661797656): 297 passed, 1 skipped (`test_container_soffice_risk.py:121`, nur für amd64 bestimmt). Auf beiden `ZOO-MANIFEST entries=30 findings=0` und Schrittausgaben `hits=0`. Der Wächter mit Namensdatei findet in den Protokollen aller sieben Läufe nichts.
+
+---
+
+Die Einträge AR-04-10 bis AR-04-13 sind am 30.12.2026 aus `04-SECURITY.md` nachgetragen, die Belege stehen dort in der Zeile der Threat-ID.
+
+## AR-04-10
+
+**Titel:** Zwischendaten nach entzogener Freigabe oder gelöschtem Nutzer
+
+- **Threat-ID(s):** T-04-145 (Information Disclosure, low)
+- **Restwirkung:** Wird eine Freigabe entzogen oder verlassen, bleiben die Zwischendaten bis zur Frist von 14 Tagen nach der letzten Änderung liegen. Dasselbe gilt für Aufträge eines gelöschten Nutzers auf Dateien anderer.
+- **Gegenmaßnahmen:** Die Prüfseite prüft das Leserecht bei jedem Aufruf. Verschwindet die Datei selbst, enden die Aufträge mit dem nächsten stündlichen Lauf des CleanupJob, sofern cron läuft.
+- **Bedingung für Neubewertung:** Die Frist ändert sich, oder der Zugriff auf Zwischendaten bekommt einen weiteren Weg.
+- **Owner-Entscheid, 26.12.2026:** wörtlich "Ja" auf "Setzen wir alle sieben Punkte wie empfohlen um?".
+
+---
+
+## AR-04-11
+
+**Titel:** Reste nach Absturz oder Fehlschlag
+
+- **Threat-ID(s):** T-04-137, T-04-153, T-04-155 (Information Disclosure, low), T-04-154 (Tampering, low)
+- **Restwirkung:** Einzelne Wörter einer Fehlerausgabe können im Protokoll des Backends stehen, eine halbe Kopie im Ordner des Nutzers bleiben, eine fertige Kopie über 8 MB im Temp-Ordner des Webservers. Bei abgeschalteter Dateisperre des Servers bleibt beim Überschreiben eine kleine Lücke.
+- **Gegenmaßnahmen:** Pfade, Adressen und Zitate werden im Protokoll ersetzt, höchstens 12 Zeilen zu 160 Zeichen. Die App löscht nichts ohne Herkunftsbeweis und prüft direkt vor dem Schreiben noch einmal.
+- **Bedingung für Neubewertung:** Ein neues Kindprogramm schreibt Inhalte in seine Fehlerausgabe, oder der Schreibweg der Kopie ändert sich.
+- **Owner-Entscheid, 27.12.2026:** einzeln vorgelegt, wörtlich "Ok".
+
+---
+
+## AR-04-12
+
+**Titel:** Andere vom Admin installierte ExApps handeln im Namen der Nutzer
+
+- **Threat-ID(s):** T-04-160 (Elevation of Privilege, medium)
+- **Restwirkung:** Eine andere vom Admin installierte ExApp darf laut Bauart von AppAPI im Namen von Nutzern oder als Admin handeln und erreicht so auch Prüfbilder und fertige Kopien im Backend. Gemessen ist das Lesen über WebDAV, der Weg zum Backend ist nur gelesen.
+- **Gegenmaßnahmen:** Keine in der App, die Ursache liegt außerhalb.
+- **Bedingung für Neubewertung:** AppAPI trennt die Rechte der ExApps voneinander.
+- **Owner-Entscheid, 27.12.2026:** einzeln vorgelegt, wörtlich "Ok".
+
+---
+
+## AR-04-13
+
+**Titel:** Sitzungsdateien durch Anfragen des Backends
+
+- **Threat-ID(s):** T-04-161 (Denial of Service, low)
+- **Restwirkung:** Jede Anfrage des Backends legt eine Sitzungsdatei an, gerechnet höchstens 8640 am Tag im Leerlauf, je höchstens 580 Byte. Gemessen: 20 Abrufe, 20 Dateien.
+- **Gegenmaßnahmen:** Das Aufräumen leistet die Bereinigung von PHP.
+- **Bedingung für Neubewertung:** Das Backend fragt öfter, oder ein Server ohne Bereinigung wird gemeldet.
+- **Owner-Entscheid, 27.12.2026:** einzeln vorgelegt, wörtlich "Ok".
+
+---
+
+## AR-04-14
+
+**Titel:** Niedrige Reste der Störungsanzeige
+
+- **Threat-ID(s):** T-04-164 (Repudiation, medium, behoben mit niedrigem Rest)
+- **Restwirkung:** Die Admin-Seite kann grün bleiben, wenn dauerhaft nur einzelne Aufträge oder Meldungen verloren gehen (N-06, N-10), der Runner in einem Auftrag hängt (N-08) oder dauerhaft Speicher fehlt (N-09). Ist die Rückmeldung stundenlang gestört, kann ein über 45 Tage alter Arbeitsordner gelöscht werden, obwohl sein Auftrag noch wartet (N-11). Der Auftrag endet dann mit einem Fehler, das Original bleibt unberührt.
+- **Nicht enthalten:** N-13 bis N-18 aus den Nachprüfungen vom 30.12.2026. Sie sind niedrig und dem Owner noch vorzulegen.
+- **Bedingung für Neubewertung:** Die Anzeige sperrt neue Prüfungen nicht mehr, oder ein Admin meldet eine unbemerkte Störung.
+- **Owner-Entscheid, 30.12.2026:** Frage der Hauptsitzung "Darf ich genau den Commit `6e3b4ab722ac1886cff0524edf67097195a514c5` auf `main` von `street1983nk/nextcloud-pii-redaction` pushen, und nimmst du die niedrigen Reste N-06 und N-08 bis N-11 so an?", Antwort wörtlich "Ja". Es ist eine gemeinsame Antwort auf Push und Restrisiken.

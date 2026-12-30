@@ -2,15 +2,15 @@
 phase: 04
 slug: testsatz-leck-zoo-und-eval-harness
 status: verified
-threats_total: 165
-threats_closed: 163
+threats_total: 166
+threats_closed: 164
 threats_open: 0
 pending_push_gate: [T-04-113, T-04-136]
 asvs_level: 1
 block_on: high
 register_authored_at_plan_time: true
 created: 2026-12-25
-audited_commit: 76f7ed3
+audited_commit: 7e1c383
 branch: main (dritter Durchgang f6dc4d1 mit 36 Commits vor 9a7f871; gepusht als a322839 am 26.12.2026; davor Prüfstand 27c9796 mit 45 Commits vor 0a7c8e4; gepusht als 9e7924f am 25.12.2026, Nachtrag lokal)
 audited_by: gsd-security-auditor
 ---
@@ -359,6 +359,7 @@ auf die Nachschärfung von AR-04-06 zum harten Release-Tor.
 | AR-04-11 | **T-04-137**, **T-04-153**, **T-04-154**, **T-04-155** | Reste nach Absturz oder Fehlschlag: einzelne Wörter im Protokoll des Backends, eine halbe Kopie im Ordner des Nutzers, eine Lücke bei abgeschalteter Dateisperre, eine Kopie im Temp-Ordner | Owner ("Ok") | 27.12.2026 |
 | AR-04-12 | **T-04-160** | andere vom Admin installierte ExApps können im Namen der Nutzer handeln (Bauart von AppAPI) | Owner ("Ok") | 27.12.2026 |
 | AR-04-13 | **T-04-161** | bis zu etwa 8600 kleine Sitzungsdateien am Tag, zusammen höchstens rund 5 MB | Owner ("Ok") | 27.12.2026 |
+| AR-04-14 | T-04-164 | niedrige Reste der Störungsanzeige, N-06 und N-08 bis N-11 | Owner ("Ja", zusammen mit der Push-Freigabe für 6e3b4ab) | 30.12.2026 |
 
 *Die Bedingungen für Neubewertung stehen je Eintrag in `04-ACCEPTED-RISKS.md`. An Phase 5 gebunden
 sind AR-04-02, AR-04-04 und AR-04-08, an Phase 12 AR-04-01 und AR-04-06, an Phase 15 AR-04-06, an
@@ -544,6 +545,7 @@ Die Hinweise 1 bis 7 des Prüfberichts zum zweiten Durchgang, hier als 12 bis 18
 | 2026-12-26 | 130 | 129 | 0 (+1: T-04-113 bis zur Re-Verifikation) | Nachtrag nach Weg A (04-41 Task 6, zweiter Teil): Sandbox und Deploy des SHA dad37b5 grün im ersten Versuch, T-04-127 geschlossen |
 | 2026-12-27 | 165 | 155 | 0 (+2: T-04-113 bis zur Re-Verifikation, T-04-136 bis zum Tor; +8 nicht sperrend) | gsd-security-auditor, fünfter Durchgang (04-42 bis 04-45, 891ac12) |
 | 2026-12-30 | 165 | 163 | 0 (+2: T-04-113 bis zur Re-Verifikation, T-04-136 bis zum Push) | gsd-security-auditor, Nachprüfungen auf 418084b, 8c0798c, dc81bb5 und 76f7ed3: T-04-162 und T-04-164 behoben; sechs Restrisiken vom Owner angenommen |
+| 2026-12-30 | 166 | 164 | 0 (+2: T-04-113 und T-04-136 bis zum nächsten Push) | gsd-security-auditor, Nachprüfungen auf d12f9df und 7e1c383 nach dem zweiten Code-Review: WR-01 bis WR-03 behoben, N-12 als T-04-165 gefunden und behoben |
 
 ---
 
@@ -800,7 +802,8 @@ Codezeilen gelten auf 891ac12; wo sich etwas verschoben hat, stehen die Zeilen a
 
 **Rest zu T-04-164, alles niedrig, nicht sperrend:** N-06 bleibt mit Absicht offen. Die vorgeschlagene Behebung brächte bei
 unsicherem Netz Fehlalarme, und solange die Seite "missing" meldet, beginnt keine neue Prüfung. N-08 (der Runner lebt, hängt aber in einem Auftrag) und
-N-09 (dauerhaft wenig Speicher, beschädigte `state.db`, gestörter Dateiabruf) sind keine Fehler des Rückwegs.
+N-09 (dauerhaft wenig Speicher, beschädigte `state.db`, gestörter Dateiabruf) sind keine Fehler des Rückwegs. Der Dateiabruf
+wird seit 1e5ec19 mitgezählt, siehe den folgenden Abschnitt.
 
 **Restrisiken:** Dem Owner am 27.12.2026 einzeln vorgelegt, Antwort wörtlich "Ok", siehe AR-04-11 bis AR-04-13 und AR-03 in `01-SECURITY.md`.
 
@@ -810,3 +813,54 @@ N-09 (dauerhaft wenig Speicher, beschädigte `state.db`, gestörter Dateiabruf) 
 Nutzer der cron-Sitzung und nimmt ihn im `finally` wieder heraus (`pl/BackgroundJob/PublishJob.php:64,72`), ohne neue Rechte.
 
 **Nicht geprüft:** HaRP und Reverse Proxy mit gestörtem Rückweg, Linux und ARM für die Zeitmessungen, PostgreSQL in der CI.
+
+---
+
+## Nachtrag vom 30.12.2026: zweites Code-Review, Nachprüfung auf d12f9df und 7e1c383
+
+**Ergebnis:** 166 Threat-IDs, 164 CLOSED, 0 sperrend offen. **T-04-113** und **T-04-136** bleiben bis zum nächsten Push offen.
+
+**Ablauf:**
+- 6e3b4ab ging am 30.12.2026 mit wörtlicher Freigabe des Owners ("Ja") hinaus, alle sieben Workflows waren im ersten Versuch grün.
+- Die Commits 891ac12 bis 76f7ed3 hatten vor diesem Push Tests und eine Sicherheitsprüfung, aber **kein eigenes Code-Review**. Der
+  Owner erfuhr das erst danach. Das nachgeholte Review (`04-45-REVIEW-2.md`) fand WR-01 bis WR-03; sie stehen im gepushten Stand 6e3b4ab.
+- Behoben in 2a9b7c7, 1e5ec19 und c176b87 (`04-45-REVIEW-FIX-2.md`). Die Nachprüfung auf d12f9df fand darin N-12, behoben in 7e1c383.
+  1553a08 ändert danach nur einen Test: Eine Antwort ab 500 wird ab dem zweiten Nutzer rot, nicht ab der zweiten Datei.
+- PHP-Tests und Zusammenspiel am echten Server liefen auf 97a6ada (Nextcloud 33, 34 und 35; 34 mit SQLite, MariaDB und PostgreSQL): je 888 Tests,
+  0 rot. Seitdem hat sich unter `php/` nichts geändert.
+
+| Threat ID | Kategorie | Schwere | Disposition | Bedrohung | Beleg | Status |
+|---|---|---|---|---|---|---|
+| T-04-165 | Denial of Service | medium | mitigate | Neu (04-45, N-12): Ein Nutzer sperrt mit zwei Dateien auf einem hängenden Speicher neue Prüfungen und Freigaben für alle (`pl/Service/JobService.php:104`, `pl/Controller/ReviewController.php:208`) | Abrufe ohne Antwort und fremde Antworten ab 500 zählen nach Nutzer `be/runner/runner.py:757-760`, rot erst ab zwei Nutzern `be/companion.py:225-232,251-256`. Fremde Seiten mit 2xx bis 4xx zählen weiter nach Datei. Test: `tests/test_runner.py:1788` (keine Antwort, 500, 502, 504; Gegenprobe mit zweitem Nutzer). Eigene Messung über 5 h: 0 abgelehnte Versuche statt bis zu 28 von 30. **Rest, niedrig:** N-18, zwei Nutzer mit Dateien auf demselben hängenden Speicher | CLOSED |
+
+**T-04-164 (weiter CLOSED, Rest niedrig):** Neu zählt auch der Dateiabruf: fremde Seiten mit 2xx bis 4xx ab der zweiten Datei, keine Antwort
+und fremde Antworten ab 500 ab dem zweiten Nutzer, von der PHP-App abgelehnte Meldungen ab dem zweiten Auftrag. Zeilen auf 7e1c383:
+`be/runner/runner.py:502-523,684-698,653-654,679-682,757-760,660-666,475-479,520-523,436-470,558-562,456-468`,
+`be/companion.py:69,111,225-258,261-266`, `be/nc.py:507-515,527-541,779-790,807-817`.
+
+**Weitere Reste, alle niedrig, vom Owner noch nicht angenommen:**
+- **N-13:** Braucht Nextcloud je Lebenszeichen über 20 s, wird die Seite in Schritten über rund 6 min etwa 200 s lang falsch rot.
+- **N-14:** 500 oder 503 der PHP-App selbst beim Dateiabruf bleibt grün, die Aufträge enden als `repeatedly_stuck`.
+- **N-15:** Lehnt die PHP-App alles ab und gibt es nur einen Auftrag, bleibt die Seite grün; ab dem zweiten wird sie rot.
+- **N-16:** Der Container prüft die Ausgabegröße nicht, die PHP-App nimmt höchstens 32 MiB. Wirkt erst mit der echten Schwärzung.
+- **N-17:** Bei nur einem aktiven Nutzer bleibt die Seite grün, wenn jeder Dateiabruf ohne Antwort bleibt oder eine fremde Antwort ab 500 bekommt.
+  Jeder Auftrag endet sichtbar als `repeatedly_stuck`.
+- **N-18:** Prüfen zwei Nutzer Dateien vom selben hängenden Speicher, sind neue Prüfungen für alle gesperrt, bis 15 min nach dem letzten Verlust.
+  Wo sich Fremde selbst ein Konto anlegen dürfen, wiegt das mittel.
+
+**Vorschlag für später:** Solche Abrufe auf der Admin-Seite nur anzeigen und neue Prüfungen damit nicht sperren. Das löst N-17 und N-18 zusammen.
+
+**Verschobene Zeilen auf 7e1c383:**
+
+| Kennung | Zeilen |
+|---|---|
+| T-04-130 | `be/runner/runner.py:684-698,655`; `tests/test_runner.py:1563,1584,1675` |
+| T-04-131 | `be/runner/runner.py:709-712`; `tests/test_runner.py:1896,1922` |
+| T-04-132 | `be/runner/runner.py:1082-1101`; `tests/test_runner.py:2714,2733` |
+| T-04-133 | `be/runner/runner.py:446-448,558-562,1082-1101`; `tests/test_runner.py:682,2714` |
+| T-04-134 | `be/runner/runner.py:499-501`; `tests/test_runner.py:603,612` |
+| T-04-135 | `be/runner/runner.py:124,1163-1172,495,535-556`, Aufruf `:456-468`; `tests/test_runner.py:2419,2492` |
+| T-04-162 | `be/runner/runner.py:102,648-652`; `tests/test_runner.py:2318,2338` |
+
+**Nicht am echten Server belegt:** 409 der Dateiroute, 412 bei abgeschaltetem Container, 503 in der Wartung, ein abgebrochenes
+Lebenszeichen, ein wirklich hängender Speicher und das 504 eines echten Vermittlers.

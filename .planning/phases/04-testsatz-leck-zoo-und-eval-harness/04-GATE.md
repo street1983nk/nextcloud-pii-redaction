@@ -210,3 +210,13 @@ Die Abschnitte 0 bis 7 bleiben als Stand vom 25.12.2026 stehen. Seitdem gilt fü
 - **Strenger Lauf, lokal am 26.12.2026:** `ZOO-MANIFEST entries=30 findings=0 open=0 strict=ja`, Exit 0. Phase 5 liest damit 30 Schlüssel, und alle 23 Leckklassen haben einen Manifest-Eintrag.
 - **Noch offen:** der Beleg am echten Runner auf amd64 und arm64, mit 04-39. Bis dahin ist die gepinnte Messung lokal und nur auf amd64 erbracht.
 - **LEAK-04 bleibt Partial:** der Prüfer-Recall je Leckklasse wird in Phase 5 gemessen (Owner 25.12.2026).
+
+## 9. Nachtrag: Stand vom 30.12.2026
+
+Die Abschnitte 0 bis 8 bleiben als Stand ihres Datums stehen. Seitdem gilt:
+
+- **Runner-Beleg für Z07 erbracht:** SHA a322839, Lauf 51937114080, amd64 und arm64 mit Tesseract 5.5.0 und gleichen Werten (AR-04-08). Der Satz "Noch offen" in Abschnitt 8 ist damit erledigt.
+- **Word-Dateien:** Alle elf sind am 26.12.2026 mit Word 16.0.20625.20254 neu gebaut (04-37, 04-41). Abschnitt 1 nennt noch 16.0.20625.20232.
+- **Größe von `ci/zoo/files/`:** 17 Dateien, 881.858 Byte (`04-VERIFICATION.md`). Abschnitt 4 nennt noch 881.809 Byte.
+- **Herkunft bestätigt:** Frage der Hauptsitzung am 30.12.2026 "Bestätigst du, dass diese elf Dateien am 26.12. auf deinem Rechner mit dem echten Microsoft Word (Version 16.0.20625.20254) über unser Skript `ci/zoo/build_windows.ps1` gebaut wurden?", Antwort des Owners wörtlich "Ok".
+- **Push 6e3b4ab (30.12.2026):** alle sieben Workflows grün im ersten Versuch, Sandbox 52744421446 (amd64 und arm64), HaRP 52744421359.
