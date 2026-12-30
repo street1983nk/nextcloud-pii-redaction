@@ -26,10 +26,12 @@ gate was made: no server file imported anything of the index but model):
   index.store; the constant lives in config.py now, so the reason is gone and
   the server process loads no reader of the document model any more.
 
-pypdfium2 is on the list since plan 05-01, before the package itself comes with
-plan 05-02 (D-05-04, D-05-08): it renders and reads foreign files with a
-prebuilt binary, so it belongs in a jailed child of the leak checker only.
-pypdfium2_raw is the binding below it, a top level package of the same wheel.
+pypdfium2 is on the list since plan 05-01 (D-05-04, D-05-08): it renders and
+reads foreign files with a prebuilt binary, so it belongs in a jailed child of
+the leak checker only. Its wheel brings four top level packages, and all four
+are listed: pypdfium2_raw is the binding, pypdfium2_cli opens files on its own,
+pypdfium2_cfg holds settings. A test compares the list with the installed
+distributions, so a fifth one is seen (plan 05-02).
 """
 
 import ast
@@ -38,6 +40,7 @@ import runpy
 import subprocess
 import sys
 from collections.abc import Iterable
+from importlib.metadata import packages_distributions
 from pathlib import Path
 from typing import Final
 
@@ -161,6 +164,8 @@ def test_the_scanner_sees_the_imports_the_server_files_have() -> None:
         ("import pypdfium2 as pdfium\n", "pypdfium2"),
         ("from pypdfium2 import raw\n", "pypdfium2.raw"),
         ("import pypdfium2_raw\n", "pypdfium2_raw"),
+        ("import pypdfium2_cfg\n", "pypdfium2_cfg"),
+        ("from pypdfium2_cli import __main__\n", "pypdfium2_cli.__main__"),
         ("def later():\n    from pypdfium2 import PdfDocument\n", "pypdfium2.PdfDocument"),
         ("from pii_redaction_backend.index import store\n", "pii_redaction_backend.index.store"),
         ("from pii_redaction_backend import index\n", "pii_redaction_backend.index"),
@@ -240,6 +245,23 @@ def test_the_server_process_loads_no_parser_and_of_the_index_only_the_allowed_mo
 def test_both_gates_look_for_the_same_parsers() -> None:
     # The probe runs isolated and cannot import this file, so it carries a list of its own.
     assert runpy.run_path(str(PROBE))["PARSER_ROOTS"] == PARSER_ROOTS
+
+
+@pytest.mark.parametrize("distribution", ["pypdf", "pdfminer.six", "pypdfium2"])
+def test_the_list_names_every_top_level_package_of_a_checker_parser(distribution: str) -> None:
+    # Read from what is installed, not from this file: a wheel that brings a
+    # further top level package would otherwise open a way past the gate.
+    brought = {name for name, owners in packages_distributions().items() if distribution in owners}
+
+    assert brought, f"{distribution} is not installed"
+    assert brought - PARSER_ROOTS == set()
+
+
+def test_the_import_probe_sees_pdfium_when_it_is_loaded(tmp_path: Path) -> None:
+    # Positive control with the real package: the binding and the settings come along.
+    answer = _probe(tmp_path, "pypdfium2")
+
+    assert {"pypdfium2", "pypdfium2_cfg", "pypdfium2_raw"} <= set(answer["parsers"])
 
 
 def test_the_import_probe_sees_a_parser_when_one_is_loaded(tmp_path: Path) -> None:
