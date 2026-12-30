@@ -961,7 +961,7 @@ def test_the_marker_of_orphan_page_is_drawn_and_readable_in_no_stream(made: File
     drawn = raw_finds(made["orphan_page"], value)
 
     assert readable == []
-    assert drawn, f"orphan_page: {fingerprint(value)} not drawn"
+    assert drawn, f"orphan_page: {fingerprint(MARKERS['orphan_page'])} not drawn"
 
 
 def test_orphan_page_removed_holds_neither_the_page_nor_its_stream_nor_the_reference(made: Files) -> None:
@@ -1451,7 +1451,7 @@ def test_orphan_symbolic_draws_with_a_font_that_says_nothing_about_its_letters(m
     assert max(codes) < 0x20
     if seen is not None:
         there = shows(seen, value)
-        assert there, f"orphan_symbolic: {fingerprint(value)} not painted"
+        assert there, f"orphan_symbolic: {fingerprint(MARKERS['orphan_symbolic'])} not painted"
 
 
 def resource_names(data: bytes, kind: str) -> tuple[set[str], set[str]]:

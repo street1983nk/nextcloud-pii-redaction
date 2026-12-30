@@ -341,6 +341,8 @@ PLACES: Final = {
     # The question to one language alone and the reading of Z07 with all of them (plan 04-37).
     "backend/tests/test_container_zoo_cropped.py": {"language": ONE, "LANGUAGES": SEVERAL},
     "backend/tests/test_container_zoo_mrc.py": {"LANGUAGES": SEVERAL},
+    # The painted markers of the small files of plan 05-03; they are capitals and digits.
+    "backend/tests/test_ci_leak_fixtures.py": {"'eng'": ONE},
     # An expectation about the call of tests/test_container_soffice.py, no call of its own.
     "backend/tests/test_soffice_risks.py": {"diag.OCR_LANGUAGE": ONE},
 }
