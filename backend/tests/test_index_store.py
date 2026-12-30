@@ -4,6 +4,7 @@ The index lives only in work/<job>/index; children write and read it, the
 server never calls load(). The texts here are neutral words, no canary.
 """
 
+import ast
 import json
 import math
 import stat
@@ -13,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from pii_redaction_backend import config
 from pii_redaction_backend.index import store
 from pii_redaction_backend.index.model import Anchor, Origin, PageInfo, Visibility
 from pii_redaction_backend.index.normalize import join_units
@@ -341,7 +343,50 @@ def test_new_unit_refuses_anchors_outside_xml_and_xml_without_anchors() -> None:
 
 
 def test_max_index_bytes_starts_at_256_mib() -> None:
-    assert store.MAX_INDEX_BYTES == 256 * 1024 * 1024
+    assert store.MAX_INDEX_BYTES == config.MAX_INDEX_BYTES == 256 * 1024 * 1024
+
+
+def _cap_reads(source: str) -> tuple[int, list[str]]:
+    """How often a source reads MAX_INDEX_BYTES as a plain name, and every other way it uses the name."""
+    plain = 0
+    other: list[str] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Name) and node.id == "MAX_INDEX_BYTES":
+            if isinstance(node.ctx, ast.Load):
+                plain += 1
+            else:
+                other.append(f"line {node.lineno}: assigned")
+        elif isinstance(node, ast.Attribute) and node.attr == "MAX_INDEX_BYTES":
+            other.append(f"line {node.lineno}: attribute")
+    return plain, other
+
+
+def test_every_check_reads_the_cap_as_the_name_the_tests_replace() -> None:
+    # The constant lives in config.py since plan 05-01 and store only binds the name. A check
+    # that read config.MAX_INDEX_BYTES would pass by every monkeypatch below without going red.
+    source = Path(store.__file__).read_text(encoding="utf-8")
+    assert _cap_reads(source) == (5, [])
+    # Self test on a falsified copy: one check reads the attribute and is named.
+    falsified = source.replace("if size > MAX_INDEX_BYTES:", "if size > config.MAX_INDEX_BYTES:", 1)
+    plain, other = _cap_reads(falsified)
+    assert plain == 4
+    assert len(other) == 1
+    assert other[0].endswith("attribute")
+
+
+def test_a_patched_cap_reaches_the_writer_and_the_loader(
+    written: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    unit = _page_unit(0, "A" * 20)
+    # Positive control: under the real cap the same unit is taken and the same index loads.
+    IndexWriter(tmp_path / "taken", fmt="pdf", engine=ENGINE, pages=PAGES).add_unit(unit)
+    assert len(load(written).units) == 2
+
+    monkeypatch.setattr(store, "MAX_INDEX_BYTES", 200)
+    with pytest.raises(ValueError, match="size"):
+        IndexWriter(tmp_path / "refused", fmt="pdf", engine=ENGINE, pages=PAGES).add_unit(unit)
+    with pytest.raises(ValueError, match="size"):
+        load(written)
 
 
 def test_load_refuses_an_index_over_the_size_cap(written: Path, monkeypatch: pytest.MonkeyPatch) -> None:

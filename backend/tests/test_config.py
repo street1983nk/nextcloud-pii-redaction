@@ -1,10 +1,16 @@
 """Environment parsing: broken values fall back, they never stop the container."""
 
+import ast
+import importlib.util
+import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from pii_redaction_backend import config
+from tests.conftest import BACKEND_ROOT
 
 
 @pytest.mark.parametrize(("value", "expected"), [("DEBUG", "debug"), (" warning ", "warning"), ("loud", "info")])
@@ -67,3 +73,109 @@ def test_a_job_id_below_one_has_no_work_directory(job_id: int) -> None:
 
 def test_the_source_cap_is_256_mib() -> None:
     assert config.MAX_SOURCE_BYTES == 256 * 1024 * 1024 == 268435456
+
+
+def test_the_index_cap_is_256_mib() -> None:
+    assert config.MAX_INDEX_BYTES == 256 * 1024 * 1024 == 268435456
+
+
+def test_the_language_data_lies_in_the_folder_of_the_debian_packages() -> None:
+    assert config.TESSDATA == "/usr/share/tesseract-ocr/5/tessdata"
+
+
+# -- LEAK-01: the sandbox knows neither the document model nor the producer children ---------------
+
+PACKAGE = "pii_redaction_backend"
+PROFILES_MODULE = f"{PACKAGE}.sandbox.profiles"
+MODEL_SIDE = (f"{PACKAGE}.index", f"{PACKAGE}.workers")
+IMPORT_TIMEOUT_S = 120
+
+
+def model_side(names: list[str]) -> list[str]:
+    """The modules that belong to the document model or to the producer children."""
+    return [name for name in names if any(name == root or name.startswith(root + ".") for root in MODEL_SIDE)]
+
+
+def loaded_by(module: str) -> list[str]:
+    """What a fresh, isolated interpreter really holds of this package after one import, sorted."""
+    code = (
+        "import importlib, json, sys; importlib.import_module(sys.argv[1]); "
+        "print(json.dumps(sorted(n for n in sys.modules if n.split('.')[0] == 'pii_redaction_backend')))"
+    )
+    result = subprocess.run(  # noqa: S603 - a fixed interpreter and a fixed line of code
+        [sys.executable, "-I", "-c", code, module],
+        check=False,
+        timeout=IMPORT_TIMEOUT_S,
+        capture_output=True,
+    )
+    assert result.returncode == 0, result.returncode
+    return json.loads(result.stdout)
+
+
+def import_closure(module: str) -> set[str]:
+    """Every module name reachable from module through import lines, those inside functions included.
+
+    First party modules are followed, everything else is named and not opened. The parent
+    packages count as well, because importing a module runs their __init__.
+    """
+    seen: set[str] = set()
+    todo = [module]
+    while todo:
+        name = todo.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        if name.split(".")[0] != PACKAGE:
+            continue
+        todo += [name.rsplit(".", 1)[0]] if "." in name else []
+        spec = importlib.util.find_spec(name)
+        assert spec is not None, name
+        assert spec.origin is not None, name
+        path = Path(spec.origin)
+        assert path.is_relative_to(BACKEND_ROOT / "src"), path
+        package = name if path.name == "__init__.py" else name.rpartition(".")[0]
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                todo += [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                base = importlib.util.resolve_name("." * node.level + (node.module or ""), package)
+                todo.append(base)
+                if base.split(".")[0] == PACKAGE:
+                    # "from package import module" names a module as well.
+                    named = [f"{base}.{alias.name}" for alias in node.names]
+                    todo += [full for full in named if _is_module(full)]
+    return seen
+
+
+def _is_module(name: str) -> bool:
+    try:
+        return importlib.util.find_spec(name) is not None
+    except ModuleNotFoundError:
+        # The parent is a module and no package: the name is a value in it.
+        return False
+
+
+def test_importing_the_profiles_loads_no_document_model_and_no_producer_child() -> None:
+    loaded = loaded_by(PROFILES_MODULE)
+
+    assert model_side(loaded) == []
+    assert set(loaded) == {
+        PACKAGE,
+        f"{PACKAGE}.config",
+        f"{PACKAGE}.intake",
+        f"{PACKAGE}.intake.limits",
+        f"{PACKAGE}.sandbox",
+        PROFILES_MODULE,
+    }
+    # Positive control: the same probe does name the index where a module of it is imported.
+    assert f"{PACKAGE}.index.store" in model_side(loaded_by(f"{PACKAGE}.index.store"))
+
+
+def test_no_import_line_leads_from_the_profiles_to_pymupdf_or_the_document_model() -> None:
+    closure = import_closure(PROFILES_MODULE)
+
+    assert f"{PACKAGE}.config" in closure
+    assert model_side(sorted(closure)) == []
+    assert not {"pymupdf", "fitz"} & closure
+    # Positive control: the OCR child names pymupdf only inside functions, and the closure sees it.
+    assert "pymupdf" in import_closure(f"{PACKAGE}.workers.index_ocr")
