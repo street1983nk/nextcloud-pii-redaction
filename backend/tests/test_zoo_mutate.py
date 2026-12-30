@@ -602,7 +602,7 @@ class FakeQpdf:
         target = Path(argv[-1])
         if argv[0] != self.module.QPDF:
             files = target / "files"
-            files.mkdir(parents=True)
+            files.mkdir(parents=True, exist_ok=True)
             (files / "pdf_mrc_substitute.pdf").write_bytes(pdf_of(self.document["qpdf"][1]))
             return "ok"
         if "--json-output" in argv:
@@ -762,12 +762,12 @@ def test_pdf_the_alternative_text_belongs_to_a_figure_in_the_tree_of_the_file(tm
 
 
 def test_pdf_the_shared_header_is_one_form_that_three_pages_paint(tmp_path: Path) -> None:
-    pages = PdfReader(written("pdf_shared_header_xobject", tmp_path)[0].red).pages
+    pages: Any = PdfReader(written("pdf_shared_header_xobject", tmp_path)[0].red).pages
 
     forms = {
         page["/Resources"]["/XObject"].raw_get(name).idnum for page in pages for name in page["/Resources"]["/XObject"]
     }
-    painted = [b" Do" in page.get_contents().get_data() for page in pages]  # pyright: ignore[reportOptionalMemberAccess]
+    painted = [b" Do" in page.get_contents().get_data() for page in pages]
 
     assert (len(pages), len(forms)) == (3, 1)
     assert painted == [True, True, True]
@@ -825,6 +825,15 @@ def test_pdf_the_acrobat_mark_is_set_and_not_applied(tmp_path: Path) -> None:
     assert {"/Contents", "/OverlayText", "/T"} & set(note) == set()
 
 
+def masked(update: str, value: str) -> str:
+    """An order with its streams in the clear and the marker taken out of all of it."""
+    objects = json.loads(update)["qpdf"][1]
+    for said in objects.values():
+        if "stream" in said:
+            said["stream"]["data"] = base64.b64decode(said["stream"]["data"]).decode()
+    return json.dumps(objects).replace(value, "<value>")
+
+
 VARIANT_KEYS: Final = tuple(key for key, entry in classes().items() if entry["class"] == "Z18")
 
 
@@ -834,13 +843,13 @@ def test_pdf_the_four_structure_variants_differ_in_the_switches_of_qpdf_alone(tm
         (tmp_path / key).mkdir()
         one, fake = written(key, tmp_path / key)
         value = classes()[key]["markers"][one.slot]
-        orders[key] = (fake.updates[0].replace(value, "<value>"), fake.options)
+        orders[key] = (masked(fake.updates[0], value), fake.options)
 
-    changes = {text for text, _ in orders.values()}
+    changes = len({text for text, _ in orders.values()})
     switches = [tuple(options) for _, options in orders.values()]
 
     assert len(VARIANT_KEYS) == 4
-    assert len(changes) == 1
+    assert changes == 1
     assert len(set(switches)) == 4
     assert "--user-password=" in orders["pdf_struct_encrypted"][1]
     # The zoo builder writes the files of the class with the same switches.
@@ -951,6 +960,33 @@ def test_pdf_the_image_layer_comes_from_the_builder_of_its_class(tmp_path: Path)
     assert len(fake.calls) == 1
     # Only the class file stays; the folder the builder worked in is gone.
     assert [path.name for path in (tmp_path / "red").iterdir()] == [built[0].red.name]
+
+
+def test_pdf_a_work_folder_that_stays_is_a_refusal_and_never_silent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The folder carries every canary of the class; LibreOffice on Windows lets go of it late."""
+    module = builder()
+    monkeypatch.setattr(module, "DISCARD_WAIT_S", 0)
+    held = tmp_path / "held"
+    held.mkdir()
+    real, tries = module.shutil.rmtree, []
+
+    def late(folder: Path, ignore_errors: bool) -> None:
+        tries.append(ignore_errors)
+        if len(tries) == 3:
+            real(folder)
+
+    monkeypatch.setattr(module.shutil, "rmtree", late)
+    module.discard(held)
+    gone = held.exists()
+    held.mkdir()
+    monkeypatch.setattr(module.shutil, "rmtree", lambda folder, ignore_errors: None)
+
+    with pytest.raises(module.Refused, match="cannot be removed"):
+        module.discard(held)
+
+    assert (len(tries), gone) == (3, False)
 
 
 @pytest.mark.parametrize("key", keys_of(REVISION_KIND))

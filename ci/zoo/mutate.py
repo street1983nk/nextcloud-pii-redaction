@@ -7,14 +7,31 @@ the unchanged counterpart, and every call names both, so no test can forget the 
 
 The rule of ci/zoo/classes.json holds here word for word: a marker comes back in with a foreign
 tool and never with the redaction code. ZIP packages are taken apart with zipfile and changed as
-bytes, without an XML tree. Neither the product nor any library that redacts or checks stands
-behind this module; it imports the standard library and nothing else, and
-tests/test_zoo_mutate.py holds that as a gate.
+bytes, without an XML tree; PDF files are changed by the program qpdf over its JSON form, and
+the picture layer of Z09 comes from LibreOffice through ci/zoo/build_mrc.py. Neither the product
+nor any library that redacts or checks stands behind this module; it imports the standard
+library and nothing else, and tests/test_zoo_mutate.py holds that as a gate.
+
+    usage: /app/.venv/bin/python -I ci/zoo/mutate.py <zoo> <outdir>
 
     mutation_of(key)                  the mutation entry of a key, out of the class table
-    mutate(key, counterpart, outdir)  one Mutation per slot of that entry
+    mutate(key, counterpart, outdir)  one Mutation per slot of that entry, or Frozen
+    qpdf_update(key, document_json)   the change of one PDF class as text, without any program
+    run_qpdf(argv)                    one call of qpdf: a finished file or none at all
+    uncovered(table)                  every key without a builder and every builder without a key
 
-Kind, part and slot of a mutation come out of the table; this module knows only HOW a part of a
+The command line builds every mutation of the table. <zoo> is the folder build_ci.py wrote its
+counterparts into (files/neutral_pdf.pdf, files/neutral_odt.odt); the DOCX counterpart is the
+frozen one of Word. <outdir> gets red/, green/ (the counterparts, copied unchanged, so the
+folder stands on its own) and mutations.json, whose paths are relative to it. The interpreter
+has to be the one with the packages of build_mrc.py, because Z09 is built through it.
+
+The three classes made of an Acrobat revision (Z05, P2, Z20) are not mutated: qpdf writes a file
+anew and removes the very revision they consist of, and no new Acrobat licence is bought
+(D-05-09). mutate() answers them with Frozen and the path of the frozen file, which is an answer
+of its own and never a gap.
+
+Kind, part, target and slot of a mutation come out of the table; this module knows only HOW a
 class is written. Three rules stand in the code:
 
     a part the counterpart lacks   is added with its content type, its relationship and the
@@ -33,18 +50,46 @@ own markup without a canary, and a part that carries one is refused.
 No message carries a marker: it names the key, the slot and the fingerprint (T-04-04). This
 module does not prove its own work. That is the job of the channel of the class in
 ci/zoo/proof.py, asked by the tests before the checker sees the file.
+
+Lines of the command line, exit 2 for a refusal and 0 otherwise:
+
+    ZOO-MUTATE key=<key> slot=<slot> bytes=<n> fingerprint=<16 hex characters>
+    ZOO-MUTATE key=<key> frozen=<path>
+    ZOO-MUTATE-TOTAL mutations=<n> frozen=<n>
 """
 
+import base64
 import hashlib
 import json
+import os
 import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
 import zipfile
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
-__all__ = ["Mutation", "Refused", "fingerprint", "mutate", "mutation_of"]
+__all__ = [
+    "BUILT",
+    "FROZEN",
+    "PAINTED",
+    "Frozen",
+    "Mutation",
+    "Refused",
+    "fingerprint",
+    "main",
+    "mutate",
+    "mutation_of",
+    "qpdf_update",
+    "run_qpdf",
+    "uncovered",
+]
 
 HERE: Final = Path(__file__).resolve().parent
 CLASSES: Final = HERE / "classes.json"
@@ -72,6 +117,15 @@ class Mutation:
     red: Path
     green: Path
     fingerprint: str
+
+
+@dataclass(frozen=True)
+class Frozen:
+    """A class that is never mutated: the frozen file of the zoo stands for it (D-05-09)."""
+
+    key: str
+    slots: tuple[str, ...]
+    file: Path
 
 
 def fingerprint(value: str) -> str:
@@ -478,48 +532,554 @@ def conditional_text(package: Package, member: str, value: str) -> None:
     package.insert(member, b"</office:text>", piece.encode())
 
 
-# How the part of a class is written. Which part, which slot and which kind stands in the table.
-ZIP_RECIPES: Final[dict[str, Callable[[Package, str, str], None]]] = {
-    "docx_cropped_image": cropped_image,
-    "docx_textbox_fallback": textbox_fallback,
-    "docx_smartart": smartart,
-    "docx_chart_cache": chart_cache,
-    "docx_data_binding": data_binding,
-    "docx_glossary": glossary,
-    "docx_header_variants": header_variant,
-    "docx_properties": creator_of(b"</cp:coreProperties>"),
-    "odt_conditional_text": conditional_text,
-    "odt_meta_thumbnail": creator_of(b"</office:meta>"),
+# -- a PDF as the JSON form of qpdf -----------------------------------------------------------
+
+QPDF: Final = "qpdf"
+# Everything but the stream data, which no recipe looks at: 2 is the form qpdf writes since 11.
+QPDF_READ: Final = ("--json-output", "--json-stream-data=none", "--decode-level=none")
+QPDF_JSON: Final = 2
+QPDF_TIMEOUT_S: Final = 600.0
+REFERENCE: Final = re.compile(r"\d+ \d+ R")
+# The four structure variants of Z18: the switches of ci/zoo/build_ci.py, written out here because
+# this module loads no other one. The test holds the two tables equal.
+VARIANTS: Final[dict[str, tuple[str, ...]]] = {
+    "pdf_struct_plain": ("--object-streams=disable", "--compress-streams=n"),
+    "pdf_struct_objstm": ("--object-streams=generate", "--compress-streams=y"),
+    "pdf_struct_linear": ("--linearize",),
+    "pdf_struct_encrypted": ("--encrypt", "--user-password=", "--owner-password=zoo", "--bits=256", "--"),
 }
 
 
-def member_replace(key: str, mutation: Mapping[str, Any], value: str, green: Path, red: Path) -> None:
+class Document:
+    """The objects of one PDF as qpdf names them, and the changes a recipe makes to them.
+
+    qpdf replaces an object as a whole when an update names it, so a change here is always a
+    copy of the old value with something added. Nothing is ever taken out of the counterpart.
+    """
+
+    def __init__(self, text: str) -> None:
+        try:
+            head, objects = json.loads(text)["qpdf"]
+            version = head["jsonversion"]
+            numbers = [int(name.removeprefix("obj:").split()[0]) for name in objects if name != "trailer"]
+            self.root = str(objects["trailer"]["value"]["/Root"])
+        except (ValueError, KeyError, TypeError) as reason:
+            raise Refused("qpdf gave no JSON of a document") from reason
+        if version != QPDF_JSON:
+            raise Refused(f"qpdf wrote its JSON in the form {version}, this builder reads {QPDF_JSON}")
+        self.objects: dict[str, Any] = objects
+        self.changes: dict[str, Any] = {}
+        self.free = max(numbers, default=0) + 1
+
+    def entry(self, reference: str) -> dict[str, Any]:
+        name = f"obj:{reference}"
+        return self.changes.get(name) or self.objects.get(name) or {"value": None}
+
+    def value(self, said: Any) -> Any:
+        """A value with the reference it may be taken off; a stream has none and comes back as None."""
+        while isinstance(said, str) and REFERENCE.fullmatch(said):
+            said = self.entry(said).get("value")
+        return said
+
+    def put(self, reference: str, value: Any) -> None:
+        self.changes[f"obj:{reference}"] = {"value": value}
+
+    def add(self, value: Any) -> str:
+        reference = f"{self.free} 0 R"
+        self.free += 1
+        self.put(reference, value)
+        return reference
+
+    def stream(self, content: str, entries: Mapping[str, Any] | None = None) -> str:
+        reference = self.add(None)
+        data = base64.b64encode(content.encode("ascii")).decode()
+        self.changes[f"obj:{reference}"] = {"stream": {"dict": dict(entries or {}), "data": data}}
+        return reference
+
+    def catalog(self, more: Mapping[str, Any]) -> None:
+        """The catalog with further entries."""
+        self.put(self.root, {**self.value(self.root), **more})
+
+    def pages(self) -> Iterator[str]:
+        """The page objects in the order of the document; every node once, so a ring ends the walk."""
+        waiting = [self.value(self.root).get("/Pages")]
+        seen: set[str] = set()
+        while waiting:
+            reference = waiting.pop()
+            node = self.value(reference)
+            if not isinstance(node, dict) or not isinstance(reference, str) or reference in seen:
+                continue
+            seen.add(reference)
+            if "/Kids" in node:
+                waiting.extend(reversed(self.value(node["/Kids"]) or []))
+            else:
+                yield reference
+
+    def inherited(self, page: Mapping[str, Any], name: str) -> Any:
+        """An entry of a page or of the nearest node above it (ISO 32000-1, 7.7.3.4)."""
+        node: Any = page
+        for _ in range(64):
+            if not isinstance(node, Mapping) or name in node:
+                break
+            node = self.value(node.get("/Parent"))
+        return self.value(node.get(name)) if isinstance(node, Mapping) else None
+
+    def first_page(self) -> str:
+        for page in self.pages():
+            return page
+        raise Refused("the counterpart has no page")
+
+    def corner(self, page: str) -> tuple[float, float, float]:
+        """Left, bottom and top of a page."""
+        box = self.inherited(self.value(page), "/MediaBox")
+        if not isinstance(box, list) or len(box) != 4:
+            raise Refused("the counterpart has a page without a size")
+        return float(box[0]), float(box[1]), float(box[3])
+
+    def paint(self, reference: str, content: str, **resources: Mapping[str, Any]) -> None:
+        """Content behind everything a page paints already, in a graphics state of its own.
+
+        What the counterpart paints is put between q and Q, so nothing it leaves behind moves
+        or colours the new content; its streams stay the objects they are.
+        """
+        page = dict(self.value(reference))
+        old = page.get("/Contents")
+        listed = self.value(old)
+        before = listed if isinstance(listed, list) else [old] if old else []
+        page["/Contents"] = [self.stream("q\n"), *before, self.stream(f"\nQ\n{content}\n")]
+        wanted = dict(self.inherited(page, "/Resources") or {})
+        for name, more in resources.items():
+            wanted[f"/{name}"] = {**(self.value(wanted.get(f"/{name}")) or {}), **more}
+        page["/Resources"] = wanted
+        self.put(reference, page)
+
+    def update(self) -> str:
+        """The text of --update-from-json: the head it wants and the changed objects, nothing else."""
+        return json.dumps({"qpdf": [{"jsonversion": QPDF_JSON}, self.changes]}, indent=1)
+
+
+# -- the recipes of the PDF kinds -------------------------------------------------------------
+
+# What the page shows where Z02 says the canary in the entry /ActualText, and no word of any
+# counterpart: a reader of the glyphs finds this one and a reader of the entry finds the other.
+PAINTED: Final = "Sonnenblume"
+SIZE: Final = 11
+LEFT: Final = 56
+# Two lines at the foot of the page, below the text of every counterpart.
+UPPER: Final = 60
+LOWER: Final = 40
+# The width of every character of Courier in parts of the font size.
+MONO: Final = 0.6
+# Neither font is embedded: the reader takes one of its own, which is the font replacement of Z08.
+SANS: Final = {
+    "/Type": "/Font",
+    "/Subtype": "/Type1",
+    "/BaseFont": "/Helvetica",
+    "/Encoding": {
+        "/Type": "/Encoding",
+        "/BaseEncoding": "/WinAnsiEncoding",
+        # The two ligatures of the standard fonts; the encoding itself has no place for them.
+        "/Differences": [1, "/fi", "/fl"],
+    },
+}
+COURIER: Final = {**SANS, "/BaseFont": "/Courier", "/Encoding": "/WinAnsiEncoding"}
+
+
+def line(x: float, y: float, text: str, font: str = "ZooSans") -> str:
+    return f"BT /{font} {SIZE} Tf {x:g} {y:g} Td ({text}) Tj ET"
+
+
+def fonts(document: Document) -> dict[str, str]:
+    return {"/ZooSans": document.add(SANS), "/ZooMono": document.add(COURIER)}
+
+
+def marked_line(document: Document, value: str) -> tuple[str, str, tuple[float, float, float, float]]:
+    """The canary on a line of its own: the page, the content, and the rectangle over the canary."""
+    page = document.first_page()
+    left, bottom, _ = document.corner(page)
+    x, y = left + LEFT, bottom + LOWER
+    content = (
+        f"{line(x, bottom + UPPER, 'Das Zeichen dieses Vorgangs steht darunter.')}\n{line(x, y, value, 'ZooMono')}"
+    )
+    return page, content, (x - 2, y - 4, x + MONO * SIZE * len(value) + 2, y + SIZE)
+
+
+def actual_text(document: Document, value: str) -> None:
+    """Z02: a span that paints one word and says another one in its entry /ActualText (AR-04-04)."""
+    page = document.first_page()
+    left, bottom, _ = document.corner(page)
+    document.paint(
+        page,
+        f"BT /ZooSans {SIZE} Tf {left + LEFT:g} {bottom + LOWER:g} Td (Das Kennwort lautet ) Tj\n"
+        f"/Span <</ActualText ({value})>> BDC\n({PAINTED}) Tj\nEMC\n( in diesem Vorgang.) Tj ET",
+        Font=fonts(document),
+    )
+
+
+def shared_header(document: Document, value: str) -> None:
+    """Z06: one form with the letterhead, painted by three pages; the pages that lack are added."""
+    letters = fonts(document)
+    form = document.stream(
+        line(0, 4, f"Amt fuer Bauaufsicht {value}"),
+        {
+            "/Type": "/XObject",
+            "/Subtype": "/Form",
+            "/BBox": [0, 0, 480, 20],
+            "/Resources": {"/Font": letters},
+        },
+    )
+    pages = list(document.pages())
+    if not pages:
+        raise Refused("the counterpart has no page")
+    top = document.value(document.root)["/Pages"]
+    size = document.inherited(document.value(pages[0]), "/MediaBox")
+    added = [
+        document.add({"/Type": "/Page", "/Parent": top, "/MediaBox": size, "/Resources": {}})
+        for _ in range(len(pages), 3)
+    ]
+    node = document.value(top)
+    kids = [*document.value(node["/Kids"]), *added]
+    document.put(top, {**node, "/Kids": kids, "/Count": len(pages) + len(added)})
+    for number, page in enumerate([*pages, *added], start=1):
+        left, bottom, upper = document.corner(page)
+        text = line(left + LEFT, bottom + LOWER, f"Blatt {number} des Vermerks")
+        document.paint(
+            page,
+            f"q 1 0 0 1 {left + LEFT:g} {upper - 30:g} cm /ZooHead Do Q\n{text}",
+            Font=letters,
+            XObject={"/ZooHead": form},
+        )
+
+
+def rare_glyphs(document: Document, value: str) -> None:
+    """Z08: ligatures, a soft hyphen and no-break spaces around the canary, which stands in another font."""
+    page = document.first_page()
+    left, bottom, _ = document.corner(page)
+    document.paint(
+        page,
+        f"BT /ZooSans {SIZE} Tf {left + LEFT:g} {bottom + LOWER:g} Td (P\\001f\\001ge Auf\\255sicht:\\240) Tj\n"
+        f"/ZooMono {SIZE} Tf ({value}) Tj\n/ZooSans {SIZE} Tf (\\240ist das Zeichen.) Tj ET",
+        Font=fonts(document),
+    )
+
+
+def structure_text(document: Document, value: str) -> None:
+    """Z18: the canary on the page and as the name of a destination, as ci/zoo/build_ci.py does it.
+
+    The page text stands in a stream of its own; the name is a string in an ordinary object, and
+    that is what qpdf moves into a compressed object stream or encrypts. The switches of
+    VARIANTS are the only difference between the four files.
+    """
+    page, content, _ = marked_line(document, value)
+    document.paint(page, content, Font=fonts(document))
+    name_tree(document, value)
+
+
+def overlay(document: Document, value: str) -> None:
+    """P1: a black bar painted over the canary, and the text is still there."""
+    page, content, (x, y, right, top) = marked_line(document, value)
+    document.paint(page, f"{content}\n0 g {x:g} {y:g} {right - x:g} {top - y:g} re f", Font=fonts(document))
+
+
+def redact_mark(document: Document, value: str) -> None:
+    """Z19: the mark Acrobat sets for a redaction, over the canary and never applied."""
+    page, content, (x, y, right, top) = marked_line(document, value)
+    document.paint(page, content, Font=fonts(document))
+    mark = document.add(
+        {
+            "/Type": "/Annot",
+            "/Subtype": "/Redact",
+            "/Rect": [x, y, right, top],
+            "/QuadPoints": [x, top, right, top, x, y, right, y],
+            "/IC": [0, 0, 0],
+            "/F": 4,
+            "/P": page,
+        }
+    )
+    said = document.value(page)
+    document.put(page, {**said, "/Annots": [*(document.value(said.get("/Annots")) or []), mark]})
+
+
+def alternative_text(document: Document, value: str) -> None:
+    """Z01: a figure in the structure tree whose alternative text is the canary."""
+    catalog = document.value(document.root)
+    tree = catalog.get("/StructTreeRoot")
+    known = isinstance(tree, str)
+    root = tree if known else document.add(tree)
+    node = document.value(root) or {"/Type": "/StructTreeRoot"}
+    kids = document.value(node.get("/K"))
+    before = kids if isinstance(kids, list) else [node["/K"]] if kids is not None else []
+    figure = document.add(
+        {"/Type": "/StructElem", "/S": "/Figure", "/P": root, "/Pg": document.first_page(), "/Alt": f"u:{value}"}
+    )
+    document.put(root, {**node, "/K": [*before, figure]})
+    if not known:
+        document.catalog({"/StructTreeRoot": root, "/MarkInfo": {"/Marked": True}})
+
+
+def page_labels(document: Document, value: str) -> None:
+    """Z03: a number tree of page labels whose prefix is the canary."""
+    document.catalog({"/PageLabels": {"/Nums": [0, {"/S": "/r", "/P": f"u:{value}"}]}})
+
+
+def destination(document: Document) -> list[Any]:
+    return [document.first_page(), "/XYZ", None, None, None]
+
+
+def name_tree(document: Document, value: str) -> None:
+    """Z04: a named destination in the name tree of the catalog (PDF 1.2)."""
+    names = document.value(document.value(document.root).get("/Names")) or {}
+    if "/Dests" in names:
+        raise Refused("the counterpart carries a name tree of destinations already, so its order would be a guess")
+    tree = document.add({"/Names": [f"u:{value}", destination(document)]})
+    document.catalog({"/Names": {**names, "/Dests": tree}})
+
+
+def catalog_dests(document: Document, value: str) -> None:
+    """Z21: a named destination in the dictionary /Dests of the catalog (PDF 1.1)."""
+    before = document.value(document.value(document.root).get("/Dests")) or {}
+    document.catalog({"/Dests": document.add({**before, f"/{value}": destination(document)})})
+
+
+# -- running the foreign programs -------------------------------------------------------------
+
+Runner = Callable[[Sequence[str], float], str]
+
+
+def run_group(argv: Sequence[str], timeout_s: float) -> str:
+    """Run argv in its own process group: ok, timeout (group killed) or exit <code>."""
+    try:
+        process = subprocess.Popen(  # noqa: S603 - a fixed command, the paths come from this script
+            list(argv),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except FileNotFoundError:
+        raise Refused(f"{Path(argv[0]).name} is not installed, so this class is not built here") from None
+    try:
+        code = process.wait(timeout=timeout_s)
+    except subprocess.TimeoutExpired:
+        kill_group(process)
+        process.wait()
+        return "timeout"
+    finally:
+        kill_group(process)
+    return "ok" if code == 0 else f"exit {code}"
+
+
+def kill_group(process: "subprocess.Popen[bytes]") -> None:
+    """Whatever the program left in its group goes with it (the pattern of ci/convert_corpus.py)."""
+    if sys.platform == "win32":
+        process.kill()
+        return
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        return
+
+
+def run_qpdf(argv: Sequence[str], run: Runner = run_group) -> None:
+    """One call of qpdf whose last word is the file it writes: that file is finished or not there.
+
+    qpdf writes into a folder of its own and the result is moved, so a run that failed, hung or
+    warned (exit 3) leaves nothing a later step could take for a mutation.
+    """
+    target = Path(argv[-1])
+    with tempfile.TemporaryDirectory(prefix=".qpdf-", dir=target.parent) as work:
+        made = Path(work) / target.name
+        said = run([QPDF, *argv[:-1], str(made)], QPDF_TIMEOUT_S)
+        if said != "ok":
+            raise Refused(f"{QPDF} ended with {said}")
+        if not made.is_file():
+            raise Refused(f"{QPDF} wrote no file")
+        made.replace(target)
+
+
+# -- the four kinds ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Recipe:
+    """How one class is written, and for which kind and target of the table that holds."""
+
+    kind: str
+    write: Callable[..., None]
+    target: str = ""
+
+    @property
+    def asked(self) -> str:
+        return f"{self.kind} {self.target}".strip()
+
+
+def asked_by(mutation: Mapping[str, Any]) -> str:
+    return f"{mutation['kind']} {mutation.get('target', '')}".strip()
+
+
+@dataclass(frozen=True)
+class Order:
+    """One file to build: what the table says, the marker, and the two places."""
+
+    key: str
+    mutation: Mapping[str, Any]
+    value: str
+    green: Path
+    red: Path
+    run: Runner
+
+
+ZIP: Final = "zip_member_replace"
+ODF: Final = "odf_member_replace"
+STRUCTURE: Final = "pdf_structure_insert"
+STREAM: Final = "pdf_stream_insert"
+IMAGE: Final = "image_layer_insert"
+REVISION: Final = "pdf_revision_append"
+
+
+def member_replace(order: Order) -> None:
     """The two ZIP kinds: take the package apart, change the part of the class, write it back."""
-    recipe = ZIP_RECIPES.get(key)
-    if recipe is None:
-        raise Refused("no recipe writes this class")
-    package = Package(green)
-    recipe(package, str(mutation["members"][0]), value)
-    package.write(red)
+    package = Package(order.green)
+    BUILT[order.key].write(package, str(order.mutation["members"][0]), order.value)
+    package.write(order.red)
+
+
+def qpdf_update(key: str, document_json: str, table: Mapping[str, Mapping[str, Any]] | None = None) -> str:
+    """The change of one PDF class as the text --update-from-json takes, out of the JSON of its file."""
+    slot = str(mutation_of(key, table)["slots"][0])
+    try:
+        return updated(key, document_json, marker_of(key, slot, table))
+    except Refused as reason:
+        raise Refused(f"{key}: {str(reason).removeprefix(f'{key}: ')}") from None
+
+
+def updated(key: str, document_json: str, value: str) -> str:
+    recipe = BUILT.get(key)
+    if recipe is None or recipe.kind not in (STRUCTURE, STREAM):
+        raise Refused("this class is no order to qpdf")
+    document = Document(document_json)
+    recipe.write(document, value)
+    return document.update()
+
+
+def pdf_insert(order: Order) -> None:
+    """The two qpdf kinds: read the counterpart as JSON, write the change, let qpdf put it in."""
+    with tempfile.TemporaryDirectory(prefix=".mutate-", dir=order.red.parent) as folder:
+        text = Path(folder) / "document.json"
+        change = Path(folder) / "update.json"
+        run_qpdf([str(order.green), *QPDF_READ, str(text)], order.run)
+        update = updated(order.key, text.read_text(encoding="utf-8"), order.value)
+        change.write_text(update, encoding="utf-8", newline="\n")
+        switches = VARIANTS.get(order.key, ())
+        run_qpdf([str(order.green), f"--update-from-json={change}", *switches, str(order.red)], order.run)
+
+
+MRC_BUILDER: Final = HERE / "build_mrc.py"
+# Six conversions of LibreOffice and a reading per picture, each with a limit of its own.
+MRC_TIMEOUT_S: Final = 3600.0
+DISCARD_TRIES: Final = 20
+DISCARD_WAIT_S: Final = 0.5
+
+
+def image_layer(order: Order) -> None:
+    """Z09: the builder of the class writes the file; a counterpart cannot be given a scan by qpdf.
+
+    The file carries the other two canaries of the class as well, because that builder proves
+    them against each other. The slot of the mutation is the one the table names.
+    """
+    work = Path(tempfile.mkdtemp(prefix=".mrc-", dir=order.red.parent))
+    try:
+        said = order.run([sys.executable, "-I", str(MRC_BUILDER), str(work)], MRC_TIMEOUT_S)
+        made = work / "files" / f"{order.key}.pdf"
+        if said != "ok" or not made.is_file():
+            raise Refused(f"{MRC_BUILDER.name} ended with {said} and gave no file for this class")
+        made.replace(order.red)
+    finally:
+        discard(work)
+
+
+def discard(folder: Path) -> None:
+    """Remove a work folder; on Windows LibreOffice holds its profile for a moment after it ended."""
+    for _ in range(DISCARD_TRIES):
+        shutil.rmtree(folder, ignore_errors=True)
+        if not folder.exists():
+            return
+        time.sleep(DISCARD_WAIT_S)
+    raise Refused("the work folder of this class cannot be removed")
+
+
+KINDS: Final[dict[str, Callable[[Order], None]]] = {
+    ZIP: member_replace,
+    ODF: member_replace,
+    STRUCTURE: pdf_insert,
+    STREAM: pdf_insert,
+    IMAGE: image_layer,
+}
+
+# Every class with a builder. Which part and which slot it changes stands in the class table.
+BUILT: Final[dict[str, Recipe]] = {
+    "docx_cropped_image": Recipe(ZIP, cropped_image),
+    "docx_textbox_fallback": Recipe(ZIP, textbox_fallback),
+    "docx_smartart": Recipe(ZIP, smartart),
+    "docx_chart_cache": Recipe(ZIP, chart_cache),
+    "docx_data_binding": Recipe(ZIP, data_binding),
+    "docx_glossary": Recipe(ZIP, glossary),
+    "docx_header_variants": Recipe(ZIP, header_variant),
+    "docx_properties": Recipe(ZIP, creator_of(b"</cp:coreProperties>")),
+    "odt_conditional_text": Recipe(ODF, conditional_text),
+    "odt_meta_thumbnail": Recipe(ODF, creator_of(b"</office:meta>")),
+    "pdf_structtree": Recipe(STRUCTURE, alternative_text, "struct_alt"),
+    "pdf_page_labels": Recipe(STRUCTURE, page_labels, "page_labels"),
+    "pdf_named_dests": Recipe(STRUCTURE, name_tree, "names_dests"),
+    "pdf_catalog_dests": Recipe(STRUCTURE, catalog_dests, "names_dests"),
+    "pdf_actualtext": Recipe(STREAM, actual_text),
+    "pdf_shared_header_xobject": Recipe(STREAM, shared_header),
+    "pdf_rare_glyphs": Recipe(STREAM, rare_glyphs),
+    **{key: Recipe(STREAM, structure_text) for key in VARIANTS},
+    "pdf_overlay": Recipe(STREAM, overlay),
+    "pdf_acrobat_sanitize": Recipe(STREAM, redact_mark),
+    "pdf_mrc_substitute": Recipe(IMAGE, image_layer),
+}
+# The classes made of an Acrobat revision: the frozen file stands for them (D-05-09).
+FROZEN: Final = ("pdf_signature", "pdf_incremental", "pdf_acrobat_incremental")
+
+
+def uncovered(table: Mapping[str, Mapping[str, Any]]) -> list[str]:
+    """Why table and builders do not cover each other, key by key; empty is clean (T-05-69)."""
+    problems: list[str] = []
+    wanted = {key: asked_by(entry["mutation"]) for key, entry in table.items() if entry.get("mutation")}
+    offered = {key: recipe.asked for key, recipe in BUILT.items()} | dict.fromkeys(FROZEN, REVISION)
+    for key in sorted(wanted.keys() | offered.keys()):
+        if key not in offered:
+            problems.append(f"{key}: the table asks for a mutation and no builder writes it")
+        elif key not in wanted:
+            problems.append(f"{key}: a builder stands here and the table asks for no mutation")
+        elif wanted[key] != offered[key]:
+            problems.append(f"{key}: the builder writes {offered[key]} and the table asks for {wanted[key]}")
+    return problems
 
 
 # -- one mutation -----------------------------------------------------------------------------
 
-KINDS: Final[dict[str, Callable[[str, Mapping[str, Any], str, Path, Path], None]]] = {
-    "zip_member_replace": member_replace,
-    "odf_member_replace": member_replace,
-}
-
 
 def mutate(
-    key: str, counterpart: Path, outdir: Path, table: Mapping[str, Mapping[str, Any]] | None = None
-) -> tuple[Mutation, ...]:
+    key: str,
+    counterpart: Path,
+    outdir: Path,
+    table: Mapping[str, Mapping[str, Any]] | None = None,
+    run: Runner = run_group,
+) -> tuple[Mutation, ...] | Frozen:
     """One file per slot of the mutation of a key; the counterpart is read and never written."""
     mutation = mutation_of(key, table)
+    if key in FROZEN:
+        file = FROZEN_FILES / f"{key}.pdf"
+        if not file.is_file():
+            raise Refused(f"{key}: the frozen file is not there")
+        return Frozen(key, tuple(mutation["slots"]), file)
+    recipe = BUILT.get(key)
+    if recipe is None or recipe.asked != asked_by(mutation):
+        raise Refused(f"{key}: no builder for {asked_by(mutation)}")
     suffix = f".{entry_of(key, table)['format']}"
-    build = KINDS.get(str(mutation["kind"]))
-    if build is None:
-        raise Refused(f"{key}: no builder for the kind {mutation['kind']}")
     if counterpart.suffix != suffix:
         raise Refused(f"{key}: the counterpart is no {suffix} file")
     outdir.mkdir(parents=True, exist_ok=True)
@@ -531,11 +1091,106 @@ def mutate(
             raise Refused(f"{key}: the target is its own counterpart, and that one is never written")
         half = red.with_name(f"{red.name}.half")
         try:
-            build(key, mutation, value, counterpart, half)
+            KINDS[recipe.kind](Order(key, mutation, value, counterpart, half, run))
             half.replace(red)
         except (Refused, OSError, KeyError, zipfile.BadZipFile) as reason:
             half.unlink(missing_ok=True)
-            said = str(reason) if isinstance(reason, Refused) else type(reason).__name__
+            # An operating system error names its cause and never the path, which names the class file.
+            said = str(reason) if isinstance(reason, Refused) else getattr(reason, "strerror", None)
+            said = said or type(reason).__name__
             raise Refused(f"{key}: {said}") from None
         built.append(Mutation(key, slot, red, counterpart, fingerprint(value)))
     return tuple(built)
+
+
+# -- the command line -------------------------------------------------------------------------
+
+INDEX: Final = "mutations.json"
+
+
+def counterparts(zoo: Path) -> dict[str, Path]:
+    """The clean file of every format, all of them there before the first mutation is built."""
+    files = {
+        "pdf": zoo / "files" / "neutral_pdf.pdf",
+        "odt": zoo / "files" / "neutral_odt.odt",
+        "docx": FROZEN_FILES / "stage_b_neutral.docx",
+    }
+    lost = sorted(path.name for path in files.values() if not path.is_file())
+    if lost:
+        raise Refused(f"the counterparts {', '.join(lost)} are not there")
+    return files
+
+
+def build(zoo: Path, outdir: Path, run: Runner) -> tuple[list[Mutation], list[Frozen]]:
+    """Every mutation of the table into outdir, and the index of them behind the last one."""
+    index = outdir / INDEX
+    # An index of an earlier run would speak for files this run did not finish.
+    index.unlink(missing_ok=True)
+    table = table_of()
+    problems = uncovered(table)
+    if problems:
+        raise Refused("; ".join(problems))
+    greens: dict[str, Path] = {}
+    for kind, path in counterparts(zoo).items():
+        greens[kind] = outdir / "green" / path.name
+        greens[kind].parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, greens[kind])
+    mutations: list[Mutation] = []
+    frozen: list[Frozen] = []
+    for key, entry in table.items():
+        if not entry.get("mutation"):
+            continue
+        said = mutate(key, greens[str(entry["format"])], outdir / "red", table, run)
+        if isinstance(said, Frozen):
+            frozen.append(said)
+        else:
+            mutations.extend(said)
+    text = json.dumps(
+        {
+            "mutations": [
+                {
+                    "key": one.key,
+                    "slot": one.slot,
+                    "red": one.red.relative_to(outdir).as_posix(),
+                    "green": one.green.relative_to(outdir).as_posix(),
+                    "fingerprint": one.fingerprint,
+                }
+                for one in mutations
+            ],
+            "frozen": [
+                {
+                    "key": one.key,
+                    "slots": {slot: fingerprint(marker_of(one.key, slot, table)) for slot in one.slots},
+                    "file": f"ci/zoo/files/{one.file.name}",
+                }
+                for one in frozen
+            ],
+        },
+        indent=1,
+    )
+    half = outdir / f"{INDEX}.tmp"
+    half.write_text(f"{text}\n", encoding="utf-8", newline="\n")
+    half.replace(index)
+    return mutations, frozen
+
+
+def main(argv: list[str], run: Runner = run_group) -> int:
+    if len(argv) != 2 or any(one.startswith("-") for one in argv):
+        sys.stderr.write("usage: python -I mutate.py <zoo> <outdir>\n")
+        return 2
+    try:
+        mutations, frozen = build(Path(argv[0]), Path(argv[1]), run)
+    except Refused as refusal:
+        sys.stderr.write(f"{refusal}\n")
+        return 2
+    for one in mutations:
+        size = one.red.stat().st_size
+        print(f"ZOO-MUTATE key={one.key} slot={one.slot} bytes={size} fingerprint={one.fingerprint}", flush=True)
+    for one in frozen:
+        print(f"ZOO-MUTATE key={one.key} frozen=ci/zoo/files/{one.file.name}", flush=True)
+    print(f"ZOO-MUTATE-TOTAL mutations={len(mutations)} frozen={len(frozen)}", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
