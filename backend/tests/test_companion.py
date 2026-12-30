@@ -845,6 +845,43 @@ async def test_with_few_checks_a_day_lost_sources_are_seen_too(monkeypatch: pyte
     assert _reported() == "ok"
 
 
+@pytest.mark.parametrize(("kind", "pair"), [("fetch", ("bob", "alice")), ("fetch", (43, 42)), ("check", (8, 7))])
+async def test_an_old_loss_of_two_causes_does_not_judge_a_new_one_alone(
+    monkeypatch: pytest.MonkeyPatch, kind: str, pair: tuple[int | str, int | str]
+) -> None:
+    """Nothing arrived since, as no new check could start: the next loss of one cause begins anew."""
+    clock = await _ok(monkeypatch)
+    companion.note_report(answered=False, kind=kind, about=pair[0])
+    clock.now += 400.0
+    companion.note_report(answered=False, kind=kind, about=pair[1])
+    assert _reported() == "missing"
+    clock.now += companion.REPORT_MEMORY_SECONDS
+    assert _reported() == "ok"
+    for _ in range(4):
+        clock.now += 7 * 86_400.0
+        companion.note_report(answered=False, kind=kind, about=pair[1])
+        assert _reported() == "ok"
+    # A second cause counts with it as before.
+    companion.note_report(answered=False, kind=kind, about=pair[0])
+    assert _reported() == "missing"
+
+
+async def test_one_user_and_one_file_are_not_two_causes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The proxy answers 504 at first (counted by user) and 429 later (by file): still one user with one file."""
+    clock = await _ok(monkeypatch)
+    for about in ("alice", 42) * 5:
+        companion.note_report(answered=False, kind="fetch", about=about)
+        clock.now += 400.0
+        assert _reported() == "ok"
+    companion.note_report(answered=False, kind="fetch", about="bob")
+    assert _reported() == "missing"
+    # A source that arrives makes up for both.
+    companion.note_report(answered=True, kind="fetch", about=44)
+    assert _reported() == "ok"
+    companion.note_report(answered=False, kind="fetch", about=43)
+    assert _reported() == "ok"
+
+
 @pytest.mark.parametrize("lost", ["check", "purge", "progress"])
 async def test_a_source_that_arrives_makes_up_for_no_report(monkeypatch: pytest.MonkeyPatch, lost: str) -> None:
     clock = await _ok(monkeypatch)

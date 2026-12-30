@@ -155,8 +155,8 @@ _queue_doubt_since: float | None = None
 _queue_doubt_weight: int = 0
 _queue_silent: bool = False
 # For each kind of report the lost ones since the last that arrived; those that may have
-# a cause of their own (True) apart from the others, so that neither helps the other over the line.
-_reports_lost: dict[tuple[str, bool], _Lost] = {}
+# a cause of their own apart from the others, and users apart from files, so that none helps the other over the line.
+_reports_lost: dict[tuple[str, type], _Lost] = {}
 _clock: Callable[[], float] = time.monotonic
 _sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
 
@@ -241,19 +241,21 @@ def note_report(answered: bool, kind: str = CHECK, about: int | str | None = Non
     """
     before = _reports_missing()
     if answered:
-        for made_up in {kind, kind if kind == FETCH else PROGRESS}:
-            _reports_lost.pop((made_up, False), None)
-            _reports_lost.pop((made_up, True), None)
+        made_up = {kind, kind if kind == FETCH else PROGRESS}
+        for key in [key for key in _reports_lost if key[0] in made_up]:
+            del _reports_lost[key]
         if before and not _reports_missing():
             LOGGER.info("reports to the queue arrive again")
         return
     now = _clock()
-    key = (kind, about is not None)
-    lost = _reports_lost.get(key, _Lost(now, now, about))
-    # The tries of one job end within DOUBT_UNTIL_MISSING_SECONDS. Where a check is rare, the
-    # next one, hours later, must still count together with the last, or the loss stays unseen.
-    first = lost.first if about is not None or now - lost.last < REPORT_MEMORY_SECONDS else now
-    _reports_lost[key] = _Lost(first, now, about if lost.only == about else None)
+    key = (kind, type(about))
+    lost = _reports_lost.get(key)
+    # Where a check is rare, the next one, hours later, must still count together with the last,
+    # or the loss stays unseen. But once two causes made it missing and that ran out, the count
+    # begins anew: otherwise the next loss of one alone would close all checks again.
+    if lost is None or (lost.only is None and now - lost.last >= REPORT_MEMORY_SECONDS):
+        lost = _Lost(now, now, about)
+    _reports_lost[key] = _Lost(lost.first, now, about if lost.only == about else None)
     if not before and _reports_missing():
         LOGGER.warning("reports to the queue do not arrive")
 
