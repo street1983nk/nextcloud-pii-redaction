@@ -24,6 +24,7 @@ Messquellen, wenn nicht anders genannt: `04-MEASUREMENTS.json` (Containerbelege 
 | AR-04-12 | Andere ExApps handeln im Namen der Nutzer | T-04-160 | annehmen | entschieden 27.12. |
 | AR-04-13 | Sitzungsdateien durch Anfragen des Backends | T-04-161 | annehmen | entschieden 27.12. |
 | AR-04-14 | Niedrige Reste der Störungsanzeige | T-04-164 | annehmen | entschieden 30.12. |
+| AR-04-15 | Weitere niedrige Reste der Störungsanzeige und des Dateiabrufs | T-04-164, T-04-165 | annehmen | entschieden 30.12. |
 
 ---
 
@@ -256,6 +257,21 @@ Die Einträge AR-04-10 bis AR-04-13 sind am 30.12.2026 aus `04-SECURITY.md` nach
 
 - **Threat-ID(s):** T-04-164 (Repudiation, medium, behoben mit niedrigem Rest)
 - **Restwirkung:** Die Admin-Seite kann grün bleiben, wenn dauerhaft nur einzelne Aufträge oder Meldungen verloren gehen (N-06, N-10), der Runner in einem Auftrag hängt (N-08) oder dauerhaft Speicher fehlt (N-09). Ist die Rückmeldung stundenlang gestört, kann ein über 45 Tage alter Arbeitsordner gelöscht werden, obwohl sein Auftrag noch wartet (N-11). Der Auftrag endet dann mit einem Fehler, das Original bleibt unberührt.
-- **Nicht enthalten:** N-13 bis N-18 aus den Nachprüfungen vom 30.12.2026. Sie sind niedrig und dem Owner noch vorzulegen.
+- **Nicht enthalten:** N-13 bis N-18 aus den Nachprüfungen vom 30.12.2026. Sie stehen in AR-04-15.
 - **Bedingung für Neubewertung:** Die Anzeige sperrt neue Prüfungen nicht mehr, oder ein Admin meldet eine unbemerkte Störung.
 - **Owner-Entscheid, 30.12.2026:** Frage der Hauptsitzung "Darf ich genau den Commit `6e3b4ab722ac1886cff0524edf67097195a514c5` auf `main` von `street1983nk/nextcloud-pii-redaction` pushen, und nimmst du die niedrigen Reste N-06 und N-08 bis N-11 so an?", Antwort wörtlich "Ja". Es ist eine gemeinsame Antwort auf Push und Restrisiken.
+
+---
+
+## AR-04-15
+
+**Titel:** Weitere niedrige Reste der Störungsanzeige und des Dateiabrufs
+
+- **Threat-ID(s):** T-04-164 (Repudiation, medium) und T-04-165 (Denial of Service, medium), beide behoben mit niedrigem Rest
+- **Restwirkung:**
+  1. **Anzeige bleibt grün:** wenn nur ein Nutzer (N-17) oder nur ein Auftrag (N-15) betroffen ist oder Nextcloud selbst beim Dateiabruf 500 oder 503 meldet (N-14). Die Aufträge enden sichtbar mit einem Fehler.
+  2. **Anzeige wird falsch rot:** etwa 200 s lang, wenn Nextcloud je Lebenszeichen über 20 s braucht (N-13).
+  3. **Gemeinsamer hängender Speicher:** Prüfen zwei Nutzer Dateien von dort, sind neue Prüfungen für alle gesperrt, bis 15 Minuten nach dem letzten Verlust (N-18). Bei freier Selbstregistrierung wiegt das mittel.
+  4. **Ausgabegröße:** Der Container prüft sie nicht, die PHP-App nimmt höchstens 32 MiB (N-16).
+- **Bedingung für Neubewertung:** Vor der echten Schwärzung muss N-16 behoben sein. N-17 und N-18 entfallen, wenn die Anzeige neue Prüfungen nicht mehr sperrt (`deferred-items.md`).
+- **Owner-Entscheid, 30.12.2026:** Frage der Hauptsitzung "Darf ich genau den Commit `148d467ae690dee7e816f66f0971ad60e2d435e8` auf `main` von `street1983nk/nextcloud-pii-redaction` pushen, und nimmst du die niedrigen Reste N-13 bis N-18 so an?", Antwort wörtlich "Ja". Es ist eine gemeinsame Antwort auf Push und Restrisiken.

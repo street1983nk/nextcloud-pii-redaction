@@ -3,9 +3,9 @@ phase: 04
 slug: testsatz-leck-zoo-und-eval-harness
 status: verified
 threats_total: 166
-threats_closed: 164
+threats_closed: 166
 threats_open: 0
-pending_push_gate: [T-04-113, T-04-136]
+pending_push_gate: []
 asvs_level: 1
 block_on: high
 register_authored_at_plan_time: true
@@ -328,7 +328,7 @@ Weg A zählt das nicht in `threats_open`. Zeilenangaben auf 27c9796 nachgezogen 
 | T-04-110 | Repudiation | medium | mitigate | Z07 verlässt die Liste offener Klassen nicht im selben Commit, oder eine Lücke reißt später unbemerkt wieder auf: Task 2: ein Commit mit allen fünf Dateien; strenger Lauf Exit 0 als Test; test_a_gap_torn_open_again_turns_the_phase_gate_red bleibt Positivkontrolle; keine leere Parametrisierung | `tests/test_zoo_manifest.py:776`, Positivkontrolle `:818`; strenger Lauf `entries=30 findings=0 open=0`, Exit 0 | CLOSED |
 | T-04-111 | Repudiation | high | mitigate | Push ohne Freigabe, eines anderen SHA oder mit einem roten Zwischenstand eines anderen Plans: Task 2 blocking-human mit genau einem SHA, Commit-Liste mit Autorzeilen gezeigt, jeder Plan der Liste mit Self-Check PASSED; Wortlaut im SUMMARY | Steht: Vorprüfung nach 04-39 Task 2; schließt mit dem Nachtrag nach dem Push | CLOSED (Nachtrag 26.12.2026) |
 | T-04-112 | Repudiation | high | mitigate | Rot am Runner durch Neustart grün gemacht oder als fremd abgetan: Task 3: kein Neustart, jedes Rot mit Lauf, Job und Zeile; Regel für deploy-harp im Kontext; Zweitlesung der Artefakte mit reading_z07.py | Steht: Regel in 04-39 Task 3; schließt mit dem Nachtrag nach dem Push | CLOSED (Nachtrag 26.12.2026) |
-| T-04-113 | Repudiation | high | mitigate | Phase 4 gilt als geschlossen ohne secure-phase-Durchgang oder ohne Re-Verifikation: Task 1 vor dem Push mit threats_open 0 als Bedingung; Übergabe an die Re-Verifikation nach Task 3; 04-VERIFICATION.md schreibt nur der Verifier | Steht: dieser Durchgang liegt vor dem Push; schließt erst mit der Re-Verifikation nach dem Push | OFFEN BIS ZUM PUSH |
+| T-04-113 | Repudiation | high | mitigate | Phase 4 gilt als geschlossen ohne secure-phase-Durchgang oder ohne Re-Verifikation: Task 1 vor dem Push mit threats_open 0 als Bedingung; Übergabe an die Re-Verifikation nach Task 3; 04-VERIFICATION.md schreibt nur der Verifier | Steht: dieser Durchgang liegt vor dem Push; schließt erst mit der Re-Verifikation nach dem Push | CLOSED (Nachtrag 30.12.2026) |
 | T-04-114 | Tampering | medium | mitigate | Benachrichtigungszustand widerspricht dem Auftragszustand (späte review_ready nach job_stale, zwei Einträge eines Auftrags): Task 1 belegt und reproduziert ohne Zufall; Task 3 setzt die Abhilfe nach Owner-Entscheid um, mit grünem PHPUnit-Fall je Wirkung | `JobMapper.php:98,121`, `NotificationSender.php` (`replace`), `JobService.php:567-588`; `NotificationRaceTest:92`, `NotificationSenderTest:86`, `JobServiceTest:735,766,839` | CLOSED |
 | T-04-115 | Repudiation | medium | mitigate | Wettlauf durch Wiederholung oder gelockerte Zusicherung verdeckt: retries bleibt 0, kein Neustart; der Playwright-Fall prüft den Endzustand je Auftrag strenger als vorher | `retries: 0`; `ci/playwright/notification.spec.ts` verlangt genau eine Meldung je Auftrag mit dem Titel des Endzustands | CLOSED |
 | T-04-116 | Information Disclosure | low | mitigate | heruntergeladene Protokolle oder Trace landen im Repo: nur im Scratchpad in eigenen leeren Ordnern, nichts davon in einem Commit | unter den neuen Dateien kein Protokoll und kein Trace | CLOSED |
@@ -360,6 +360,7 @@ auf die Nachschärfung von AR-04-06 zum harten Release-Tor.
 | AR-04-12 | **T-04-160** | andere vom Admin installierte ExApps können im Namen der Nutzer handeln (Bauart von AppAPI) | Owner ("Ok") | 27.12.2026 |
 | AR-04-13 | **T-04-161** | bis zu etwa 8600 kleine Sitzungsdateien am Tag, zusammen höchstens rund 5 MB | Owner ("Ok") | 27.12.2026 |
 | AR-04-14 | T-04-164 | niedrige Reste der Störungsanzeige, N-06 und N-08 bis N-11 | Owner ("Ja", zusammen mit der Push-Freigabe für 6e3b4ab) | 30.12.2026 |
+| AR-04-15 | T-04-164, T-04-165 | weitere niedrige Reste der Störungsanzeige und des Dateiabrufs, N-13 bis N-18 | Owner ("Ja", zusammen mit der Push-Freigabe für 148d467) | 30.12.2026 |
 
 *Die Bedingungen für Neubewertung stehen je Eintrag in `04-ACCEPTED-RISKS.md`. An Phase 5 gebunden
 sind AR-04-02, AR-04-04 und AR-04-08, an Phase 12 AR-04-01 und AR-04-06, an Phase 15 AR-04-06, an
@@ -546,6 +547,7 @@ Die Hinweise 1 bis 7 des Prüfberichts zum zweiten Durchgang, hier als 12 bis 18
 | 2026-12-27 | 165 | 155 | 0 (+2: T-04-113 bis zur Re-Verifikation, T-04-136 bis zum Tor; +8 nicht sperrend) | gsd-security-auditor, fünfter Durchgang (04-42 bis 04-45, 891ac12) |
 | 2026-12-30 | 165 | 163 | 0 (+2: T-04-113 bis zur Re-Verifikation, T-04-136 bis zum Push) | gsd-security-auditor, Nachprüfungen auf 418084b, 8c0798c, dc81bb5 und 76f7ed3: T-04-162 und T-04-164 behoben; sechs Restrisiken vom Owner angenommen |
 | 2026-12-30 | 166 | 164 | 0 (+2: T-04-113 und T-04-136 bis zum nächsten Push) | gsd-security-auditor, Nachprüfungen auf d12f9df und 7e1c383 nach dem zweiten Code-Review: WR-01 bis WR-03 behoben, N-12 als T-04-165 gefunden und behoben |
+| 2026-12-30 | 166 | 166 | 0 | Nachtrag nach dem Push 148d467: wörtliche Freigabe, sieben Workflows grün im ersten Versuch, Re-Verifikation 4 von 4; T-04-113 und T-04-136 geschlossen |
 
 ---
 
@@ -770,7 +772,7 @@ Codezeilen gelten auf 891ac12; wo sich etwas verschoben hat, stehen die Zeilen a
 | T-04-133 | Information Disclosure | high | mitigate | LibreOffice-Profil bleibt nach hartem Prozessende liegen | Start `be/runner/runner.py:426-428`, Löschauftrag `:1008-1027`, `be/workers/soffice.py:172-200`; `tests/test_runner.py:531,2395`, `tests/test_render.py:252,268`. Zeilen auf 76f7ed3: Start `be/runner/runner.py:438-440` mit `_sweep_profiles` `:550-554`, Löschauftrag `:1052-1071`; `tests/test_runner.py:671,2617` | CLOSED |
 | T-04-134 | Information Disclosure | medium | mitigate | Löschaufträge ruhen bei knappem Speicher | `be/runner/runner.py:468-470`, `be/nc.py:410-431`, `pl/Controller/QueueController.php:105-115`; `tests/test_runner.py:453,462`. Zeilen auf 76f7ed3: `be/runner/runner.py:491-493`; `be/nc.py:446-467`; `tests/test_runner.py:592,601` | CLOSED |
 | T-04-135 | Tampering | medium | mitigate | Aufräumen trifft fremde Dateien oder den laufenden Auftrag | Namensregel `be/runner/runner.py:117`, keine Verweise `:1089-1098`, 45 Tage `:103`. Abweichung vom Plan: Den laufenden Auftrag schützt die eine Schleife mit gemeinsamem Slot (`:464,492-513`), nicht mehr ein Parameter; `tests/test_runner.py:2100,2173`. Zeilen auf 76f7ed3: `be/runner/runner.py:118`, `:1133-1142`, `:487,527-548`, Aufruf `:448-460` (geändert, siehe N-11); `tests/test_runner.py:2322,2395` | CLOSED |
-| T-04-136 | Tampering | high | mitigate | Commits gehen ohne Durchsicht nach main und hinaus | Kein Commit der vier Pläne liegt auf origin/main. Die zwei Warnungen aus `04-45-REVIEW.md` sind behoben, siehe T-04-162 und T-04-164. Offen: Freigabe des Owners für genau einen SHA | OFFEN BIS ZUM PUSH |
+| T-04-136 | Tampering | high | mitigate | Commits gehen ohne Durchsicht nach main und hinaus | Kein Commit der vier Pläne liegt auf origin/main. Die zwei Warnungen aus `04-45-REVIEW.md` sind behoben, siehe T-04-162 und T-04-164. Offen: Freigabe des Owners für genau einen SHA | CLOSED (Nachtrag 30.12.2026) |
 | T-04-137 | Information Disclosure | low | accept | Rest der Fehlerausgabe gescheiterter Kinder im Protokoll | `be/workers/child.py:88-94,125-142` (Pfade, Adressen, Zitate ersetzt, höchstens 12 Zeilen zu 160 Zeichen); `tests/test_child.py:199,437`. Unzitierte Wörter sind nicht ausgeschlossen. | CLOSED (angenommen, AR-04-11) |
 | T-04-138 | Information Disclosure | high | mitigate | Ordner gelöscht oder Ereignis ausgeblieben, Klartext bleibt | `pl/Listener/FileLifecycleListener.php:61-127`, `pl/BackgroundJob/CleanupJob.php:79-101,155-175`, `pl/Db/JobMapper.php:61,228-244`; `pt/OriginalGoneTest.php:135,294`, `pt/CleanupJobTest.php:80,102,589`. Ausnahme: Solange eine Übertragung ohne Ende läuft, greift die Frist nicht (04-45-REVIEW IN-02). Zeilen auf 76f7ed3: `pl/Db/JobMapper.php:61,236-252`; `be/nc.py:819` | CLOSED |
 | T-04-139 | Denial of Service | medium | mitigate | Löschen vieler Ordner wird langsam | `pl/Listener/FileLifecycleListener.php:94-97`; `pt/FileLifecycleListenerTest.php:217,288` | CLOSED |
@@ -838,7 +840,7 @@ und fremde Antworten ab 500 ab dem zweiten Nutzer, von der PHP-App abgelehnte Me
 `be/runner/runner.py:502-523,684-698,653-654,679-682,757-760,660-666,475-479,520-523,436-470,558-562,456-468`,
 `be/companion.py:69,111,225-258,261-266`, `be/nc.py:507-515,527-541,779-790,807-817`.
 
-**Weitere Reste, alle niedrig, vom Owner noch nicht angenommen:**
+**Weitere Reste, alle niedrig, vom Owner am 30.12.2026 angenommen (AR-04-15):**
 - **N-13:** Braucht Nextcloud je Lebenszeichen über 20 s, wird die Seite in Schritten über rund 6 min etwa 200 s lang falsch rot.
 - **N-14:** 500 oder 503 der PHP-App selbst beim Dateiabruf bleibt grün, die Aufträge enden als `repeatedly_stuck`.
 - **N-15:** Lehnt die PHP-App alles ab und gibt es nur einen Auftrag, bleibt die Seite grün; ab dem zweiten wird sie rot.
@@ -878,3 +880,9 @@ Eine eigene Sicherheitsprüfung nach 7e1c383 gab es nicht, `audited_commit` blei
   sich trotzdem anfordern. Seit 8ae0a75 rendert der Container die Seite mit weniger dpi, bis das Bild passt, sonst endet der Auftrag mit einem Fehler
   (`be/workers/render.py`, `be/intake/limits.py` `MAX_RENDER_BYTES`; ein Test hält den Wert gleich mit `ExAppService::MAX_PAGE_BYTES`).
 - **Läufe auf c0ea66e:** Python 5625 bestanden, 82 übersprungen, 0 rot; ruff, format, pyright und vulture ohne Befund.
+
+### Nachtrag nach dem Push 148d467 (30.12.2026)
+
+- **T-04-136 CLOSED:** Der Push ging mit wörtlicher Freigabe für genau `148d467ae690dee7e816f66f0971ad60e2d435e8` hinaus, davor lagen Tests, Code-Review, Namens- und Geheimnisprüfung.
+- **T-04-113 CLOSED:** Der secure-phase-Durchgang steht, die Re-Verifikation meldet 4 von 4 (`04-VERIFICATION.md`, passed).
+- **Workflows, alle grün im ersten Versuch:** Python 52781525242, PHP 52781525163, Security 52781525064, Scorecard 52781525063, Abbild 52781525112, Sandbox 52781524995 (amd64 298 bestanden, arm64 297 bestanden und 1 übersprungen, je `ZOO-MANIFEST entries=30 findings=0`), HaRP 52781525151.
